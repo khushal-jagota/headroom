@@ -19,7 +19,6 @@
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
-  import { DOCKED_CREDENTIAL_REQUEST } from '../../../lib/conversation/composer';
   import { TURN_STOPPED_STATUS, ASK_CARD_CONTEXT, askShownByItsCard, backgroundTasksAfterTheTurn, backgroundWorkSentence, type AskCardReading } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
     destinationName, reader, models, ownSenderLabel, outgoingMessages = [], acknowledgedMessageIds = new Set<string>(), withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
@@ -35,8 +34,6 @@
       ownSenderLabel: string | null;
   } = $props();
   const askCard = getContext<AskCardReading | undefined>(ASK_CARD_CONTEXT);
-  /** The key request the composer is asking in its own place; drawn there, not here. */
-  const dockedCredential = getContext<(() => string | null) | undefined>(DOCKED_CREDENTIAL_REQUEST);
   let openRows = $derived(reader.openTools);
   let wholeDetails = new SvelteMap<string, string>();
   // Only a deferred ending needs a body read to discover that it has no visual
@@ -121,8 +118,6 @@
           return !askShownByItsCard({ state: item.body.value.state, answerFate: item.body.value.answer_fate }, activityUncertain, askCard?.saysAvailabilityUnknown('permission', item.body.value.ask_id) ?? false);
       if (item.body.kind === 'inline' && item.body.value.kind === 'user_input')
           return !askShownByItsCard({ state: item.body.value.state, answerFate: item.body.value.answer_fate }, activityUncertain, askCard?.saysAvailabilityUnknown('user_input', item.body.value.request_id) ?? false);
-      if (item.body.kind === 'inline' && item.body.value.kind === 'credential_request')
-          return item.body.value.request_id !== (dockedCredential?.() ?? null);
       if (item.row_kind !== 'turn_ended')
           return true;
       if (item.body.kind === 'deferred')

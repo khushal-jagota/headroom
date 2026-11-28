@@ -25,3 +25,21 @@ export class CredentialRequestDraft {
 export type CredentialRequestDrafts = Map<string, CredentialRequestDraft>;
 export const CREDENTIAL_REQUEST_DRAFTS = Symbol('credential-request-drafts');
 export const CREDENTIAL_REQUEST_READ_ONLY = Symbol('credential-request-read-only');
+
+/** What a save keeps of a typed key, said without the key: its length, and what the save
+ *  removes. The server applies the same rule (`pasted_secret` and the request's field save),
+ *  so the note tells the person in advance what is saved. */
+export function pastedKeyNote(value: string, bearer: boolean): { text: string; removes: boolean } | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const saved = bearer ? trimmed.replace(/^bearer\s+/i, '') : trimmed;
+  const removed = [
+    ...(trimmed !== value ? ['spaces at the ends'] : []),
+    ...(saved !== trimmed ? ['the "Bearer " prefix'] : [])
+  ];
+  const count = Array.from(saved).length;
+  const length = `${count} ${count === 1 ? 'character' : 'characters'}`;
+  return removed.length
+    ? { text: `${length} · Removes ${removed.join(' and ')}`, removes: true }
+    : { text: length, removes: false };
+}

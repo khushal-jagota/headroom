@@ -32,8 +32,7 @@ describe("a waiting ask in the docked conversation", () => {
   it("is the composer at rest, and the dock line gives it the preview's room", () => {
     for (const [props, label] of [
       [{ ask }, "Needs your permission"],
-      [{ userInput }, "Needs your answer"],
-      [{ recordedCredentialRequest: keyRequest }, "Needs a key"]
+      [{ userInput }, "Needs your answer"]
     ] as const) {
       const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", ...props } }).body;
       expect(body).toContain(label);
@@ -46,8 +45,8 @@ describe("a waiting ask in the docked conversation", () => {
 });
 
 describe("a waiting ask in the opened conversation", () => {
-  it("marks the transcript region open over the ask, for a question, a permission ask or a key request", () => {
-    for (const props of [{ ask }, { userInput }, { recordedCredentialRequest: keyRequest }]) {
+  it("marks the transcript region open over the ask, for a question or a permission ask", () => {
+    for (const props of [{ ask }, { userInput }]) {
       const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", running: true, ...props } }).body;
       expect(body).toMatch(/conversation-transcript-region[^>]*data-conversation-ask-open/);
     }
@@ -59,6 +58,24 @@ describe("a waiting ask in the opened conversation", () => {
     const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", running: true, ask } }).body;
     expect(body).not.toContain("Waiting for you");
     expect(body).not.toContain("data-conversation-waiting-line");
+  });
+});
+
+// Risk: a pending key request taking over the composer again. It hid the text box for hours,
+// and a second request split between the composer and Chat.
+describe("a pending key request", () => {
+  it("stays in Chat as its card, and the composer keeps its text box", () => {
+    const rows = [
+      { key: "e1", kind: "credential_request" as const, sequence: 1, createdAt: 1, request: keyRequest },
+      { key: "e2", kind: "credential_request" as const, sequence: 2, createdAt: 2, request: { ...keyRequest, request_id: "r-2", provider: "PostHog" } }
+    ];
+    const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", rows } }).body;
+    expect(body.match(/data-credential-request="r-[12]"/g)).toEqual(['data-credential-request="r-1"', 'data-credential-request="r-2"']);
+    const box = body.indexOf("data-conversation-box");
+    expect(box).toBeGreaterThan(-1);
+    expect(body.slice(box)).not.toContain("data-credential-request");
+    expect(body).toContain("data-conversation-input");
+    expect(body).not.toContain("data-conversation-ask-open");
   });
 });
 

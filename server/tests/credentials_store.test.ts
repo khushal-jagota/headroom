@@ -16,7 +16,7 @@ import {
   rename_credential,
   replace_credential_in_transaction,
 } from '../credentials/actions.ts';
-import { FileCredentialCipher } from '../credentials/store.ts';
+import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
 import { read_metadata } from '../credentials/data.ts';
 import {
   associated_data,
@@ -128,6 +128,61 @@ test('wrong keys and stale revisions leave ciphertext and metadata unchanged', (
   ).toThrow('credential changed');
   expect(database.read((sql) => sql.all('SELECT * FROM credentials'))).toEqual(original);
   expect(database.read((sql) => read_metadata(sql, metadata.id)).revision).toBe(1);
+});
+
+// Risk: a pasted key keeps its trailing spaces or its "Bearer " prefix, and the provider refuses
+// it (Wren, 29 Nov 2026). No other test reads back what a save stored. Both writers reuse this fixture.
+test('a saved key loses the spaces and the Bearer prefix that a paste brings', () => {
+  const database = fixture();
+  const key = key_path();
+  const options = { principal: OWNER, now: 100, key_path: key };
+  const stored = (name: string) =>
+    database.read(
+      (sql) =>
+        new DatabaseCredentialResolver(sql, new FileCredentialCipher(key, true)).resolve({
+          scheme: 'local',
+          name,
+        }).secret,
+    );
+  const bearer = database.write((tx) =>
+    create_credential_in_transaction(
+      tx,
+      {
+        reference: { scheme: 'local', name: 'pasted' },
+        auth_kind: 'bearer',
+        secret: { kind: 'bearer', token: '  Bearer phx_synthetic  ' },
+      },
+      options,
+    ),
+  );
+  expect(stored('pasted')).toEqual({ kind: 'bearer', token: 'phx_synthetic' });
+  database.write((tx) =>
+    replace_credential_in_transaction(
+      tx,
+      bearer.id,
+      { kind: 'bearer', token: 'sk_synthetic \n' },
+      1,
+      options,
+    ),
+  );
+  expect(stored('pasted')).toEqual({ kind: 'bearer', token: 'sk_synthetic' });
+  database.write((tx) =>
+    create_credential_in_transaction(
+      tx,
+      {
+        reference: { scheme: 'local', name: 'header' },
+        auth_kind: 'header',
+        secret: { kind: 'header', header_name: 'X-Api-Key', value: ' Bearer kept ' },
+      },
+      options,
+    ),
+  );
+  // A header value is sent as given, so only its spaces go.
+  expect(stored('header')).toEqual({
+    kind: 'header',
+    header_name: 'X-Api-Key',
+    value: 'Bearer kept',
+  });
 });
 
 // JSON comparison lists cannot send malformed raw UTF-8 or prove parser error privacy.

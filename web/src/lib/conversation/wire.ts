@@ -238,8 +238,6 @@ export type ConversationView = {
   pending_messages: PendingMessage[];
   pending_permission_ask: PendingPermissionAsk | null;
   pending_user_input: PendingUserInput | null;
-  /** The newest key request still waiting on the owner. */
-  pending_credential_request?: CredentialRequestRowBody | null;
 };
 
 /** One earlier conversation of the same owner, as the record lists it.

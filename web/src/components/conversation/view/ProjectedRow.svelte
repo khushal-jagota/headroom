@@ -7,8 +7,6 @@
   import { rowForBody } from '../../../lib/conversation/view/presentation';
   import ConversationTranscript from '../ConversationTranscript.svelte';
   import ConversationCredentialRequestCard from '../ConversationCredentialRequestCard.svelte';
-  import { getContext } from 'svelte';
-  import { DOCKED_CREDENTIAL_REQUEST } from '../../../lib/conversation/composer';
   import ToolCallRow from '../ToolCallRow.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import { turnEndingStatus, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
@@ -31,7 +29,6 @@
   let progress = $state<string | null>(null);
   const presentationAttempt = $derived(reader.restorationAnchor?.key === item.key ? reader.restorationAttempt : 0);
   const body = $derived(item.body.kind === 'inline' ? item.body.value : deferred?.reference.body_id === item.body.reference.body_id && deferred.reference.version === item.body.reference.version ? deferred.body : null);
-  const dockedCredential = getContext<(() => string | null) | undefined>(DOCKED_CREDENTIAL_REQUEST);
   const row = $derived(body === null ? null : rowForBody(item, body));
   /** v6: in Full, prose that is not its turn's final message is narration; while the turn is
    *  live, all of its prose is. */
@@ -93,8 +90,7 @@
 {:else if row !== null && endingStatus !== null}
   <TranscriptStatusRow status={endingStatus} role={endingStatus.tone === 'error' ? 'alert' : 'status'} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
-  <!-- The pending request the composer asks is drawn there, once. -->
-  {#if row.request.request_id !== (dockedCredential?.() ?? null)}<ConversationCredentialRequestCard request={row.request}/>{/if}
+  <ConversationCredentialRequestCard request={row.request}/>
 {:else if row!==null}
   {#key presentationAttempt}
   <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
