@@ -116,7 +116,10 @@ test('the owner connects an account, an agent reads, and an approved mail goes o
       areas: [
         {
           prefix: '/api',
-          routes: createGoogleAccountRoutes({ core: f.core, writes: new ConversationHttpWriteScope() }),
+          routes: createGoogleAccountRoutes({
+            core: f.core,
+            writes: new ConversationHttpWriteScope(),
+          }),
         },
       ],
     },
@@ -139,7 +142,11 @@ test('the owner connects an account, an agent reads, and an approved mail goes o
       headers: OWNER_HEADERS,
     });
     expect(back.statusCode).toBe(303);
-    const accounts = await app.inject({ method: 'GET', url: '/api/google-accounts', headers: agent });
+    const accounts = await app.inject({
+      method: 'GET',
+      url: '/api/google-accounts',
+      headers: agent,
+    });
     expect(accounts.json().accounts).toEqual([
       expect.objectContaining({ email: 'wren@example.com' }),
     ]);
