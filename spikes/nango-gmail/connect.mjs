@@ -31,7 +31,9 @@ async function gmail_integration() {
   return found[0].unique_key;
 }
 
-const [command, label] = process.argv.slice(2);
+const [command, label, mode] = process.argv.slice(2);
+// `link <label> full` asks for the managed app's own scopes. Google blocks the narrow request
+// ("This app is blocked"), because Nango's app is verified only for its own scope set.
 if (command === 'link') {
   const integration = await gmail_integration();
   const { data } = await nango('/connect/sessions', {
@@ -39,7 +41,7 @@ if (command === 'link') {
     body: {
       tags: { end_user_id: 'owner', label: label ?? 'gmail' },
       allowed_integrations: [integration],
-      integrations_config_defaults: { [integration]: { connection_config: { oauth_scopes_override: SCOPES.join(',') } } },
+      ...(mode === 'full' ? {} : { integrations_config_defaults: { [integration]: { connection_config: { oauth_scopes_override: SCOPES.join(',') } } } }),
     },
   });
   console.log(JSON.stringify({ connect_link: data.connect_link, expires_at: data.expires_at }));
