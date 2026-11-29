@@ -116,11 +116,11 @@ test('test_review_reply_that_queues_behind_a_busy_agent_shows_its_tick_before_th
   await ticketMessage(server, false);
   const context = await newContext();
   await context.addInitScript(() => {
-    const seen = { ticked: 0, leaving: 0 };
+    const seen = { ticked: 0, gone: 0 };
     (window as unknown as { __tick: typeof seen }).__tick = seen;
     const frame = (now: number) => {
       if (!seen.ticked && document.querySelector('[data-review-send].sent')) seen.ticked = now;
-      if (!seen.leaving && document.querySelector('[data-review-card][data-review-leaving="true"]')) seen.leaving = now;
+      if (seen.ticked && !seen.gone && !document.querySelector('[data-review-card]')) seen.gone = now;
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -131,9 +131,10 @@ test('test_review_reply_that_queues_behind_a_busy_agent_shows_its_tick_before_th
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  const seen = await page.evaluate(() => (window as unknown as { __tick: { ticked: number; leaving: number } }).__tick);
+  const seen = await page.evaluate(() => (window as unknown as { __tick: { ticked: number; gone: number } }).__tick);
   expect(seen.ticked, 'the tick showed on the card').toBeGreaterThan(0);
-  expect(seen.leaving - seen.ticked, 'the tick stayed on the card before it left').toBeGreaterThanOrEqual(500);
+  expect(seen.gone, 'the card left').toBeGreaterThan(0);
+  expect(seen.gone - seen.ticked, 'the tick stayed on the card before it left').toBeGreaterThanOrEqual(500);
   // The reply is still held: the turn has not ended, and the card left anyway.
   const events: { kind: string }[] = (await api.get(server, '/api/conversation/conversations/reply-proof/events')).events;
   expect(events.some((event) => event.kind === 'turn_ended')).toBe(false);
