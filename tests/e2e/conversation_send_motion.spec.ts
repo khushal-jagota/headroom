@@ -125,10 +125,12 @@ async function sendAndReadFrames(
     const frames: DockedFrame[] = [];
     (window as any).__dockedFrames = frames;
     const start = performance.now();
+    // Earlier sends can still carry the outgoing mark, and a taller composer can show one of them.
+    const earlier = new Set([...document.querySelectorAll('[data-conversation-outgoing]')].map((element) => element.getAttribute('data-conversation-outgoing')));
     const read = (time: number) => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
       const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
-      const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].at(-1);
+      const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].filter((element) => !earlier.has(element.getAttribute('data-conversation-outgoing'))).at(-1);
       const box = sent?.getBoundingClientRect();
       const threadTop = thread?.getBoundingClientRect().top ?? 0;
       frames.push({
@@ -152,6 +154,7 @@ async function sendAndReadFrames(
   const first = all.findIndex((frame) => frame.shown);
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
   const frames = all.slice(first);
+  console.log('FRAMES ' + id + '\n' + frames.map((f) => [f.time.toFixed(0), f.top.toFixed(0), f.fromThreadTop.toFixed(0), f.scrollTop.toFixed(0), f.threadBottom.toFixed(0), f.paneHeight.toFixed(0)].join(' ')).join('\n')); // DEBUG-REMOVE
   expect(frames.length).toBeGreaterThan(10);
   return frames;
 }
