@@ -140,7 +140,8 @@ async function sendAndReadFrames(
         fromThreadTop: box ? box.top - threadTop : NaN,
         paneHeight: pane?.getBoundingClientRect().height ?? NaN,
         threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
-      });
+        room: (document.querySelector('[data-conversation-reserved-space]') as HTMLElement | null)?.getBoundingClientRect().height ?? 0, max: thread ? thread.scrollHeight - thread.clientHeight : NaN, pad: thread ? Number.parseFloat(getComputedStyle(thread).paddingTop) : NaN, ch: thread?.clientHeight ?? NaN, // DEBUG-REMOVE
+      } as DockedFrame);
       if (time - start < 3000) requestAnimationFrame(read);
     };
     requestAnimationFrame(read);
@@ -154,7 +155,7 @@ async function sendAndReadFrames(
   const first = all.findIndex((frame) => frame.shown);
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
   const frames = all.slice(first);
-  console.log('FRAMES ' + id + '\n' + frames.map((f) => [f.time.toFixed(0), f.top.toFixed(0), f.fromThreadTop.toFixed(0), f.scrollTop.toFixed(0), f.threadBottom.toFixed(0), f.paneHeight.toFixed(0)].join(' ')).join('\n')); // DEBUG-REMOVE
+  console.log('FRAMES ' + id + '\n' + frames.map((f) => [f.time.toFixed(0), f.top.toFixed(0), f.fromThreadTop.toFixed(0), f.scrollTop.toFixed(0), f.threadBottom.toFixed(0), f.paneHeight.toFixed(0), (f as any).room.toFixed(0), (f as any).max.toFixed(0), (f as any).pad, (f as any).ch].join(' ')).join('\n')); // DEBUG-REMOVE
   expect(frames.length).toBeGreaterThan(10);
   return frames;
 }
