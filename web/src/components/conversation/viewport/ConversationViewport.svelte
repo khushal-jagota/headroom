@@ -469,6 +469,16 @@
 
   /** Where a docked send first showed, on the page. The thread holds it there while the dock opens. */
   let dockHold: { messageId: string; top: number } | null = null;
+  /** Notes where a send that waits for the dock shows when its bubble is first drawn. False until it is noted. */
+  function noteTheDockedSend(thread: HTMLDivElement): boolean {
+    if (!canMeasure() || !dockIsOpening(thread)) return false;
+    const waiting = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
+      .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
+    if (waiting === undefined) return false;
+    if (dockHold?.messageId === waiting.dataset.conversationOutgoing) return true;
+    dockHold = { messageId: waiting.dataset.conversationOutgoing!, top: waiting.getBoundingClientRect().top };
+    return false;
+  }
   /**
    * While the dock opens, the thread keeps content fixed to the card bottom. A draft of several
    * lines clears on send, the composer shrinks, and the card bottom moves down with it, so the
@@ -476,16 +486,8 @@
    * ends too soon. This adds no wait: the slide still starts when the dock ends.
    */
   function holdTheDockedSend(thread: HTMLDivElement): void {
-    if (!dockIsOpening(thread)) return;
-    const waiting = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
-      .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
-    if (waiting === undefined) return;
-    // The first frame that the thread draws the send is where it first shows.
-    const hold = dockHold;
-    if (hold === null || hold.messageId !== waiting.dataset.conversationOutgoing) {
-      dockHold = { messageId: waiting.dataset.conversationOutgoing!, top: waiting.getBoundingClientRect().top };
-      return;
-    }
+    if (!noteTheDockedSend(thread)) return;
+    const hold = dockHold!;
     const message = threadGeometry(thread, reservedSpaceElement).sentMessage(hold.messageId);
     if (message === null) return;
     const drift = message.getBoundingClientRect().top - hold.top;
@@ -1323,6 +1325,7 @@
     });
     const acceptanceObserver = new MutationObserver(() => {
       navigationPending = false;
+      noteTheDockedSend(thread);
       if (hasUnplacedAcceptedSend()) supersedeRestorationWithAcceptedSend();
       repairLayout(thread);
       requestReconciliation();
