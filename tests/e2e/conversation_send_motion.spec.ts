@@ -152,6 +152,7 @@ async function sendAndReadFrames(
   await page.waitForTimeout(3200);
   const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
   await testInfo.attach('frames.json', { body: JSON.stringify(all), contentType: 'application/json' });
+  console.log('HOLD ' + JSON.stringify(await page.evaluate(() => (window as any).__hold ?? []))); // DEBUG-REMOVE
   const first = all.findIndex((frame) => frame.shown);
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
   const frames = all.slice(first);
