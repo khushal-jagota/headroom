@@ -871,9 +871,14 @@
         } else if (waitingForTheDock) {
           // The earlier send's room is not this send's room. Drop it now, so the thread ends at
           // this message while the pane grows. The room for this send is built at the dock's end.
+          // Where the message stands now is where it first shows. Note it before the old room goes.
+          const waitingId = accepted!.dataset.conversationOutgoing!;
+          if (dockHold?.messageId !== waitingId) {
+            dockHold = { messageId: waitingId, top: accepted!.getBoundingClientRect().top };
+            reservedSpacePixels = 0;
+          }
           heldSent = null;
           answerRoomMessageId = null;
-          if (dockHold?.messageId !== accepted!.dataset.conversationOutgoing) reservedSpacePixels = 0;
           retainedTopInset = null;
           liveArrivalPixels = 0;
           withTheNewestLineBeforeTheWrite = true;
@@ -952,9 +957,8 @@
         } else if (!settledOnOpening || pendingOpen) {
           landTheOpen(thread);
         } else if (waitingForTheDock) {
-          const waitingId = accepted!.dataset.conversationOutgoing!;
-          const shown = geometry.sentMessage(waitingId);
-          if (dockHold?.messageId !== waitingId && shown !== null) dockHold = { messageId: waitingId, top: shown.getBoundingClientRect().top };
+          // Removing the old room can have moved the message before it is drawn. Put it back now.
+          holdTheDockedSend(thread);
           // The send is placed when the dock ends. Until then the thread keeps the newest
           // line at the card bottom as the pane grows (see the following callback), and the
           // old answer room must not move it.
