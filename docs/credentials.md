@@ -43,19 +43,10 @@ The agent then learns the outcome through an ordinary prompt that names the requ
 - Names hide the secret from scripts' source, not from the running script. Resolution is key indirection, not a sandbox. See [Project measures](measures.md).
 - Panels knows no provider's token rules. Some APIs need a short-lived token that is signed or exchanged from stored values: App Store Connect, Google service accounts, AWS request signing. The script reads the named fields and makes that token itself. A new provider needs a script, not a Panels change.
 
-## Google accounts (a spike)
-
-A spike tests Panels as the one place that keeps outside logins. The owner connects a Google account under Settings › Connections. Google's consent screen returns to the home's HTTPS address, and the home keeps the account's long-lived login in this store as a fields credential. The owner's own Google sign-in client is a fields credential too. Only the home renews the short-lived token, and it keeps that token in memory.
-
-Agents reach Gmail through `panels mcp`, a small MCP tool server in the `panels` command. Claude launches start it. Each tool call is an ordinary request over the machine's existing channel, so the home runs it as the calling agent. No machine holds a token. While this is a test, mail can go only to connected accounts.
-
-An agent can send a mail at once, or propose it. A proposed mail is a card in the agent's own conversation, like a key request. The owner sends or declines it on the web, the home does the send, and the agent hears the outcome as an ordinary message. The card's conversation events are its only record.
-
 ## Code
 
 - `server/credentials/`: the store, cipher, resolver, public metadata routes, and the CLI.
 - `server/credentials/requests/`: requests, owner answers, and result delivery.
-- `server/google_accounts/`: Google sign-in, renewal, Gmail calls, and the mail approval card. `server/cli/mcp.ts`: the tool server.
 - `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the web card.
 - `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `Logic/CredentialRequestEntry.swift`: the iPhone card.
 

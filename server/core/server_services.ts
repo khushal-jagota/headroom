@@ -30,7 +30,6 @@ import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../credentials/requests/service.ts';
 import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
-import { createGoogleAccountRoutes } from '../google_accounts/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
@@ -426,10 +425,6 @@ export class ServerServices {
       areas: [
         ...areas.areas,
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
-        {
-          prefix: '/api',
-          routes: createGoogleAccountRoutes(core ? { core, writes: conversationWrites } : null),
-        },
         {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes({

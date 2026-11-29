@@ -10,7 +10,6 @@
   import MachineSettings from "../components/settings/MachineSettings.svelte";
   import BackendSettings from "../components/settings/BackendSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
-  import ConnectionSettings from "../components/settings/ConnectionSettings.svelte";
 
   /* The page half of Settings. The rail half, with the section list and the search field,
      stands in the workspace rail's place. A search shows its results here. */
@@ -27,6 +26,5 @@
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "machines"}<MachineSettings />
   {:else if section === "backends"}<BackendSettings />
-  {:else if section === "connections"}<ConnectionSettings />
   {:else}<DiagnosticsSettings />{/if}
 </div>
