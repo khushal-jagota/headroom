@@ -84,7 +84,6 @@ export function in_focus(payload: ConversationEventPayload, owner_label = 'owner
     case 'agent_turn_started':
     case 'command_reply':
     case 'credential_request':
-    case 'mail_approval':
     case 'permission_asked':
     case 'permission_answered':
     case 'user_input_requested':
@@ -118,8 +117,6 @@ export function row_body(
   switch (source.kind) {
     case 'credential_request':
       return settlement?.kind === 'credential_request' ? settlement.request : source.request;
-    case 'mail_approval':
-      return settlement?.kind === 'mail_approval' ? settlement.approval : source.approval;
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':

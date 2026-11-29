@@ -1,5 +1,4 @@
 /** Frozen source admission and fresh, actual-use credential resolution. */
-import { is_google_login_credential } from '../google_accounts/accounts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { FileCredentialCipher, DatabaseCredentialResolver } from '../credentials/store.ts';
@@ -31,9 +30,6 @@ export function prepare_admission(
   });
   const credentials: CredentialResolver = {
     resolve(reference) {
-      // Google logins serve the home's own Gmail calls only, never a script.
-      if (is_google_login_credential(reference.name))
-        throw new PlannerError('agent_forbidden', 'this credential is not available to scripts');
       return database.read((sql) =>
         new DatabaseCredentialResolver(sql, new FileCredentialCipher(key_path, true)).resolve(
           reference,

@@ -23,7 +23,7 @@ import type {
   UserInputQuestion
 } from "./wire";
 import { messageContentOf } from "./wire";
-import type { CredentialRequestRowBody, MailApprovalRowBody } from './view/contracts';
+import type { CredentialRequestRowBody } from './view/contracts';
 import type { ConversationFeed } from "./feed";
 import { isMessageOutcome, latestMessageOutcomes } from "./messageOutcome";
 
@@ -40,7 +40,6 @@ export type TranscriptRow =
   | { key: string; kind: "background_task_started"; sequence: number; createdAt: number; taskDescription: string }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
   | { key: string; kind: 'credential_request'; sequence: number; createdAt: number; request: CredentialRequestRowBody }
-  | { key: string; kind: 'mail_approval'; sequence: number; createdAt: number; approval: MailApprovalRowBody }
   | {
       key: string;
       kind: "prompt";
@@ -465,7 +464,6 @@ export function transcriptRows(
   const askRowIndex = new Map<string, number>();
   const userInputRowIndex = new Map<string, number>();
   const credentialRequestRowIndex = new Map<string, number>();
-  const mailApprovalRowIndex = new Map<string, number>();
   // Half-finished output belongs to a turn that is running. When the turn is gone,
   // whatever was left in flight is not arriving, and it is not drawn.
   const turnIsGone = reading.turnStoppedWithoutAnEnding === true;
@@ -492,18 +490,6 @@ export function transcriptRows(
         } else {
           const row = rows[previous];
           if (row?.kind === 'credential_request') rows[previous] = { ...row, request };
-        }
-        break;
-      }
-      case 'mail_approval': {
-        const approval = event.payload.approval;
-        const previous = mailApprovalRowIndex.get(approval.approval_id);
-        if (previous === undefined) {
-          mailApprovalRowIndex.set(approval.approval_id, rows.length);
-          rows.push({ key: `e${sequence}`, kind: 'mail_approval', sequence, createdAt, approval });
-        } else {
-          const row = rows[previous];
-          if (row?.kind === 'mail_approval') rows[previous] = { ...row, approval };
         }
         break;
       }

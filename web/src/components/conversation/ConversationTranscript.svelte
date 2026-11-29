@@ -7,7 +7,6 @@
    */
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
-  import ConversationMailApprovalCard from './ConversationMailApprovalCard.svelte';
   import { MessageExits } from "../../lib/conversation/messageExits";
   import ViewItem from "./view/ViewItem.svelte";
   import UserMessage from "./UserMessage.svelte";
@@ -217,8 +216,6 @@
       </article>
     {:else if item.row.kind === 'credential_request'}
       <ConversationCredentialRequestCard request={item.row.request} />
-    {:else if item.row.kind === 'mail_approval'}
-      <ConversationMailApprovalCard approval={item.row.approval} />
     {:else if (item.row.kind === "permission_ask" || item.row.kind === "user_input") && askShownByItsCard(item.row, activityUncertain,
       askCard?.saysAvailabilityUnknown(item.row.kind === "permission_ask" ? "permission" : "user_input", item.row.kind === "permission_ask" ? item.row.askId : item.row.requestId) ?? false)}
       <!-- Waiting: the card above the composer asks it, and the turn head says it waits. -->

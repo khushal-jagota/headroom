@@ -31,12 +31,6 @@ export function event_effect(
         lookup_id: payload.request.request_id,
         settlement: true,
       });
-    case 'mail_approval':
-      return effect('mail_approval', true, {
-        lookup_kind: 'mail_approval',
-        lookup_id: payload.approval.approval_id,
-        settlement: true,
-      });
     case 'agent_turn_started':
       return effect('agent_turn_started', true, { opens_turn: true });
     case 'background_task_started':

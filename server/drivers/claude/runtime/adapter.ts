@@ -250,9 +250,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
-      // Panels' own tools, such as Gmail, through the `panels` command on this machine. The
-      // command holds no secret: each call goes to the home over the existing channel.
-      mcpServers: { panels: { type: 'stdio', command: 'panels', args: ['mcp'] } },
       includePartialMessages: true,
       canUseTool: this.asks.can_use_tool,
       stderr: (line) => this.note_standard_error(line),
