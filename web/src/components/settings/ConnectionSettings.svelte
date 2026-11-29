@@ -29,7 +29,11 @@
   }
   async function disconnect(email: string): Promise<void> {
     busy = email; error = null;
-    try { await mutateJson(`/api/google-accounts/${encodeURIComponent(email)}`, { method: "DELETE" }); await load(); }
+    try {
+      const answer = await mutateJson<{ revoked_at_google: boolean }>(`/api/google-accounts/${encodeURIComponent(email)}`, { method: "DELETE" });
+      await load();
+      if (!answer.revoked_at_google) error = `Disconnected ${email} here, but Google did not confirm the revoke. Remove Panels' access at myaccount.google.com/permissions.`;
+    }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { busy = null; }
   }

@@ -10,7 +10,8 @@ const CONSENT_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const GMAIL_URL = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const REQUEST_LIMIT_MS = 15_000;
+/** Short enough that a renewal and a call fit inside a machine's 20 second read limit. */
+const REQUEST_LIMIT_MS = 8_000;
 
 export interface GoogleClient {
   client_id: string;

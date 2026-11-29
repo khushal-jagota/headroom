@@ -8,7 +8,7 @@ import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure } from './errors.ts';
 import { send } from './http.ts';
 
-const PROTOCOL_VERSION = '2025-06-18';
+const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 /** The exit code of a write the machine could not confirm. */
 const UNCONFIRMED_EXIT = 3;
 
@@ -111,26 +111,28 @@ const TOOLS: Tool[] = [
   },
 ];
 
-function failure_text(failure: CliFailure): string {
+function failure_text(failure: CliFailure, sends: boolean): string {
   // The CLI's own usage hint names `panels mcp`, which means nothing to the agent.
   const text = (failure.result.stderr || failure.result.stdout)
     .split('\n')
     .filter((line) => !line.startsWith('Use: '))
     .join('\n')
     .trim();
-  return failure.result.exit_code === UNCONFIRMED_EXIT
-    ? `${text}\nThe machine could not confirm that the home received this call. For a send, do not call it again: check the Sent folder first.`
-    : text;
+  // A send that timed out or went unconfirmed may still have gone out.
+  return sends && failure.result.exit_code !== 1
+    ? `${text}\nThis send has no clear outcome. It may have gone out. Do not send it again before you check the Sent folder.`
+    : failure.result.exit_code === UNCONFIRMED_EXIT
+      ? `${text}\nThe machine could not confirm that the home received this call.`
+      : text;
 }
 
 async function handle(inv: Invocation, message: any): Promise<unknown> {
   switch (message.method) {
     case 'initialize':
       return {
-        protocolVersion:
-          typeof message.params?.protocolVersion === 'string'
-            ? message.params.protocolVersion
-            : PROTOCOL_VERSION,
+        protocolVersion: PROTOCOL_VERSIONS.includes(message.params?.protocolVersion)
+          ? message.params.protocolVersion
+          : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
         serverInfo: { name: 'panels', version: inv.environment.PLAN_APP_SHA ?? 'source' },
       };
@@ -153,7 +155,10 @@ async function handle(inv: Invocation, message: any): Promise<unknown> {
         return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
       } catch (error) {
         if (!(error instanceof CliFailure)) throw error;
-        return { content: [{ type: 'text', text: failure_text(error) }], isError: true };
+        return {
+          content: [{ type: 'text', text: failure_text(error, tool.name === 'gmail_send') }],
+          isError: true,
+        };
       }
     }
     default:
@@ -183,7 +188,10 @@ export async function run_mcp_command(inv: Invocation): Promise<CommandResult> {
         void write({
           jsonrpc: '2.0',
           id: message.id,
-          error: { code: error?.code ?? -32603, message: String(error?.message ?? error) },
+          error: {
+            code: Number.isInteger(error?.code) ? error.code : -32603,
+            message: String(error?.message ?? error),
+          },
         }),
     );
     running.add(task);

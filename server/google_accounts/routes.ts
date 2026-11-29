@@ -187,8 +187,10 @@ export function createGoogleAccountRoutes(
       const ctx = services.identity(request);
       requireOwner(ctx);
       const email = services.database.read((sql) => account_of(sql, request.params.email));
-      await tokens.disconnect(email, ctx.principal);
-      return { disconnected: email };
+      return {
+        disconnected: email,
+        revoked_at_google: await tokens.disconnect(email, ctx.principal),
+      };
     });
 
     app.get<{ Querystring: { account?: string; query?: string; max_results?: string } }>(
@@ -267,7 +269,17 @@ export function createGoogleAccountRoutes(
       const mail = services.database.read((sql) =>
         outgoing_mail(request.body, connected_addresses(sql)),
       );
-      return { account: mail.account, to: mail.to, gmail_message_id: await send_mail(mail) };
+      try {
+        return { account: mail.account, to: mail.to, gmail_message_id: await send_mail(mail) };
+      } catch (error) {
+        // A Google server error does not prove that nothing went out.
+        if (error instanceof google.GoogleRefusal && Number(error.detail.status) >= 500)
+          throw new PlannerError(
+            'send_outcome_unknown',
+            `${error.message}. The mail may have gone out. Check the Sent folder before you send it again.`,
+          );
+        throw error;
+      }
     });
 
     app.post('/gmail/mail-approvals', async (request) =>

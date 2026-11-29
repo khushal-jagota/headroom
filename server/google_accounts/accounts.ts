@@ -18,6 +18,11 @@ export const GOOGLE_LOGIN_PREFIX = 'google_login_';
 /** Renew a little before Google's stated expiry. */
 const EXPIRY_MARGIN_MS = 60_000;
 
+/** The credentials that hold Google logins. No script may resolve them. */
+export function is_google_login_credential(name: string): boolean {
+  return name === GOOGLE_CLIENT_CREDENTIAL || name.startsWith(GOOGLE_LOGIN_PREFIX);
+}
+
 export interface GoogleAccount {
   email: string;
   connected_at: number;
@@ -131,20 +136,32 @@ export class GoogleAccessTokens {
     }
   }
 
-  /** Revoke the grant at Google, then delete the stored login. */
-  async disconnect(email: string, principal: Principal): Promise<void> {
+  /**
+   * Delete the stored login, and revoke the grant at Google. The login goes even when Google
+   * cannot be reached, and the answer says whether the grant was revoked.
+   */
+  async disconnect(email: string, principal: Principal): Promise<boolean> {
+    credential_actions.require_plaintext_owner(principal);
     const token = this.#database.read((sql) => refresh_token(sql, this.#key_path, email));
-    await google.revoke(token);
+    let revoked = true;
+    try {
+      await google.revoke(token);
+    } catch (error) {
+      console.error(
+        'Google did not confirm the revoke',
+        email,
+        error instanceof Error ? error.message : error,
+      );
+      revoked = false;
+    }
     this.forget(email);
     this.#database.write((tx) => {
       const metadata = credential_data.find_metadata(tx, {
         scheme: 'local',
         name: GOOGLE_LOGIN_PREFIX + email,
       });
-      if (metadata !== null) {
-        credential_actions.require_plaintext_owner(principal);
-        credential_actions.delete_credential(tx, metadata.id);
-      }
+      if (metadata !== null) credential_actions.delete_credential(tx, metadata.id);
     });
+    return revoked;
   }
 }

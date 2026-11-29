@@ -52,12 +52,12 @@ export function latest_approval(sql: ReadSql, approval_id: string): StoredApprov
 function outcome_prompt(approval: MailApprovalRowBody): string {
   const what =
     approval.state === 'sent'
-      ? `Khushal approved it and the home sent it. Gmail message id: ${approval.detail}.`
+      ? `The owner approved it and the home sent it. Gmail message id: ${approval.detail}.`
       : approval.state === 'declined'
-        ? 'Khushal declined it. It was not sent.'
+        ? 'The owner declined it. It was not sent.'
         : approval.state === 'failed'
-          ? `Khushal approved it, but Google refused the send, so it was not sent: ${approval.detail}.`
-          : 'Khushal approved it, but the send did not finish with a clear answer. It may or may not have gone out. Do not send it again without checking the Sent folder.';
+          ? `The owner approved it, but Google refused the send, so it was not sent: ${approval.detail}.`
+          : 'The owner approved it, but the send did not finish with a clear answer. It may or may not have gone out. Do not send it again without checking the Sent folder.';
   return `Mail approval result for "${approval.subject}" to ${approval.to.join(', ')} (approval ${approval.approval_id}): ${what}`;
 }
 
@@ -92,7 +92,16 @@ export class MailApprovalOperations {
     const principal = ctx.principal;
     if (!['chief', 'manager', 'ticket'].includes(principal.kind))
       throw new PlannerError('agent_forbidden', 'only an agent proposes a mail for approval');
-    const origin = this.#runtime.database.read((sql) => origin_conversation(sql, ctx));
+    let origin: string;
+    try {
+      origin = this.#runtime.database.read((sql) => origin_conversation(sql, ctx));
+    } catch (error) {
+      if (!(error instanceof PlannerError)) throw error;
+      throw new PlannerError(
+        'agent_forbidden',
+        'a mail proposal needs the current conversation of the proposing agent',
+      );
+    }
     const value = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     if (typeof value.reason !== 'string' || !value.reason.trim())
       throw new PlannerError('validation', 'say in reason why the mail should go');
@@ -138,11 +147,11 @@ export class MailApprovalOperations {
           detail = await this.#runtime.send_mail(outgoing_mail(taken, connected));
           state = 'sent';
         } catch (error) {
-          // A refusal from Google or from the recipient rule proves nothing was sent.
-          // Anything else, such as a timeout, leaves the outcome unknown.
+          // A refusal from Google or from the recipient rule proves nothing was sent. Anything
+          // else, such as a timeout or a Google server error, leaves the outcome unknown.
           const refused =
             error instanceof PlannerError &&
-            (error.code === 'google_refused' ||
+            ((error.code === 'google_refused' && Number(error.detail.status) < 500) ||
               error.code === 'google_sign_in_needed' ||
               error.code === 'recipient_not_allowed' ||
               error.code === 'validation' ||
