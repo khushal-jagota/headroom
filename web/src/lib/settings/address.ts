@@ -1,6 +1,6 @@
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has seven sections in three groups. Agents and Workers also have a detail page
+ * Settings has eight sections in three groups. Agents and Workers also have a detail page
  * for one row. Every other place reads this one list, so the rail, the router and the
  * search index cannot disagree about which sections exist.
  */
@@ -12,6 +12,7 @@ export type SettingsSection =
   | "workers"
   | "machines"
   | "backends"
+  | "connections"
   | "diagnostics";
 
 export type SettingsSectionDefinition = { key: SettingsSection; label: string };
@@ -19,7 +20,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionDefinition[] }[] = [
   { label: "Panels", sections: [{ key: "general", label: "General" }, { key: "notifications", label: "Notifications" }] },
   { label: "Agents", sections: [{ key: "agents", label: "Agents" }, { key: "workers", label: "Workers" }] },
-  { label: "System", sections: [{ key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
+  { label: "System", sections: [{ key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "connections", label: "Connections" }, { key: "diagnostics", label: "Diagnostics" }] }
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flatMap(group => group.sections);

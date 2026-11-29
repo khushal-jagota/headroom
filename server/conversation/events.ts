@@ -1,6 +1,9 @@
 /** Stored event payloads and transient frames. The backend seam shares these value types. */
 import type { Principal } from '../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../web/src/lib/conversation/view/contracts.ts';
+import type {
+  CredentialRequestRowBody,
+  MailApprovalRowBody,
+} from '../../web/src/lib/conversation/view/contracts.ts';
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,
@@ -11,6 +14,7 @@ import {
 
 export const ConversationEventKind = {
   credential_request: 'credential_request',
+  mail_approval: 'mail_approval',
   prompt: 'prompt',
   agent_turn_started: 'agent_turn_started',
   background_task_started: 'background_task_started',
@@ -567,6 +571,15 @@ export class CredentialRequestEventPayload {
   }
 }
 
+/** The owner's approval card for a mail. Each change appends a new snapshot of the card. */
+export class MailApprovalEventPayload {
+  readonly kind = ConversationEventKind.mail_approval;
+  readonly approval: MailApprovalRowBody;
+  constructor(values: { approval: MailApprovalRowBody }) {
+    this.approval = values.approval;
+  }
+}
+
 export class AgentMessageDeltaFrame {
   readonly text_delta: string;
   constructor(values: { text_delta: string }) {
@@ -592,6 +605,7 @@ export type ConversationEventPayload =
   | BackgroundTaskStartedEventPayload
   | BackgroundTaskEndedEventPayload
   | CredentialRequestEventPayload
+  | MailApprovalEventPayload
   | PromptEventPayload
   | PromptDeliveryRefusedEventPayload
   | PromptDeliveryUncertainEventPayload

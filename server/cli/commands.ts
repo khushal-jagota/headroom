@@ -82,6 +82,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'everyone', hidden: true },
   );
 
+  command(
+    'mcp',
+    'Serve Panels tools, such as Gmail, to this agent over MCP on stdin and stdout.',
+    [],
+    { audience: 'everyone', hidden: true },
+  );
+
   group('attention', 'Read where owner involvement went over selected dates.', 'data');
   command('attention setup-collection', 'Set up daily collection of attention figures.', [
     option('project_id', '--project <TEXT>', text, { required: true }),
