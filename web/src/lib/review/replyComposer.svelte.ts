@@ -24,10 +24,6 @@ export type ReviewOutgoingReply = ReviewReplyAttempt & {
   postedUploads?: PendingAttachment[];
 };
 
-function isAccepted(attempt: ReviewOutgoingReply): boolean {
-  return attempt.status === 'accepted' || attempt.status === 'sent';
-}
-
 function uploadFailed(upload: PendingAttachment): boolean {
   return upload.phase === 'failed' || upload.phase === 'interrupted';
 }
@@ -79,8 +75,10 @@ export class ReviewReplyComposer {
   submitting = $state(false);
   intakeBusy = $state(false);
   error = $state<unknown>(null);
-  /** The newest reply the conversation recorded, and the read boundary it was sent with. */
-  delivered = $state<{ through: number | undefined; fate: 'started' | 'injected' } | null>(null);
+  /** The newest reply home accepted, and the read boundary it was sent with. */
+  accepted = $state<{ through: number | undefined } | null>(null);
+  /** The IDs of replies home accepted in this visit. Only the queue read below says which are still held. */
+  #acceptedIds = $state.raw<string[]>([]);
 
   constructor(options: Options) {
     this.#options = options;
@@ -90,8 +88,18 @@ export class ReviewReplyComposer {
   }
 
   get draftKey() { return this.#key; }
-  get hasHeldReply() { return this.attempts.some(attempt => attempt.status === 'accepted'); }
-  get hasUnsettled() { return this.attempts.some(attempt => !isAccepted(attempt)); }
+  /** Home holds a reply this visit sent, because the agent is busy. */
+  get hasHeldReply() {
+    return this.queueView?.held_prompts.some(prompt => !prompt.delivery_uncertain
+      && prompt.sender_message_id != null && this.#acceptedIds.includes(prompt.sender_message_id)) ?? false;
+  }
+  /** The note under a box that stays on screen while a reply is held. */
+  get heldNote(): string | undefined {
+    if (!this.hasHeldReply) return undefined;
+    const recipient = { chief: 'Chief', manager: 'the Manager', ticket: 'the Worker' }[this.#options.owner.kind];
+    return `Queued. It goes when ${recipient} finishes its turn.`;
+  }
+  get hasUnsettled() { return this.attempts.length > 0; }
   get canAttach() {
     return this.attachmentReady && (this.uploadDestination.expected_conversation_id !== null || !this.attempts.some(attempt =>
       attempt.status === 'preparing' || attempt.status === 'waiting' || attempt.status === 'uploading' || attempt.status === 'sending'));
@@ -173,11 +181,6 @@ export class ReviewReplyComposer {
 
   #observeQueue(id: string | null): (() => void) | undefined {
     this.queueView = null;
-    // A reply accepted into a conversation that is no longer this one's, after a refused
-    // start or a reset, has no tail here to settle it. Read its outcome now.
-    for (const attempt of this.attempts) {
-      if (attempt.status === 'accepted' && attempt.conversationId !== id) void this.#check(attempt);
-    }
     if (id === null) return;
 
     const scope = new AbortController();
@@ -204,12 +207,6 @@ export class ReviewReplyComposer {
             },
             onTrouble: () => { closeTail = undefined; scheduleRetry(); }
           });
-          const held = new Set(view.held_prompts.filter(prompt => !prompt.delivery_uncertain)
-            .map(prompt => prompt.sender_message_id));
-          await Promise.all(this.attempts.filter(attempt => attempt.status === 'accepted'
-            && attempt.conversationId === id && !held.has(attempt.message.messageId))
-            .map(attempt => this.#check(attempt, scope.signal)));
-
         }
       } catch {
         scheduleRetry();
@@ -341,8 +338,8 @@ export class ReviewReplyComposer {
   }
 
   #store(attempts: ReviewOutgoingReply[]): Promise<boolean> {
-    // An accepted reply stays stored until it is recorded, so a reload still reads its outcome.
-    const contents = attempts.filter(attempt => attempt.status !== 'sent').map(({ message, conversationId, localRefusal, pendingUploads }) => ({
+    // A reply is stored until home accepts it. Then it is removed.
+    const contents = attempts.map(({ message, conversationId, localRefusal, pendingUploads }) => ({
       message, conversationId, localRefusal,
       pendingUploads: pendingUploads?.map(upload => ({ ...upload }))
     }));
@@ -371,24 +368,20 @@ export class ReviewReplyComposer {
       await this.#remove(id);
       return;
     }
-    if (outcome.status === 'accepted' || outcome.status === 'sent') {
-      const firstAcceptance = outcome.status === 'accepted' && current.status !== 'accepted';
+    if (outcome.status === 'sent') {
       const through = attempt.message.ownerReadThroughSequence;
-      if ((delivery.fate === 'started' || delivery.fate === 'injected')
-        && (this.delivered?.through === undefined || (through !== undefined && through >= this.delivered.through))) {
-        this.delivered = { through, fate: delivery.fate };
+      if (this.accepted?.through === undefined || (through !== undefined && through >= this.accepted.through)) {
+        this.accepted = { through };
       }
+      this.#acceptedIds = [...this.#acceptedIds, id];
       if (this.#options.legacyConversationId === undefined && !this.uploads.length
         && delivery.conversation_id !== this.uploadDestination.expected_conversation_id
         && attempt.conversationId === this.uploadDestination.expected_conversation_id) {
         this.#updateUploadDestination(delivery.conversation_id);
       }
-      this.attempts = this.attempts.map(entry => entry.message.messageId === id
-        ? { ...entry, conversationId: delivery.conversation_id } : entry);
-      this.#update(id, { status: outcome.status, note: outcome.note });
-      // The outcome can be recorded before the send's answer arrives. Read it at once.
-      if (firstAcceptance) void this.#refreshQueue?.();
-      await this.#store(this.attempts);
+      // Read the queue now, so a held reply shows its note.
+      void this.#refreshQueue?.();
+      await this.#remove(id);
       return;
     }
     this.#update(id, { status: outcome.status, note: outcome.note });
@@ -419,7 +412,7 @@ export class ReviewReplyComposer {
   }
 
   #noteMissingResult(attempt: ReviewOutgoingReply): void {
-    if (attempt.status === 'uncertain' || attempt.status === 'accepted') return;
+    if (attempt.status === 'uncertain') return;
     this.#update(attempt.message.messageId, { status: 'connection-failed', note: 'Panels did not confirm the send.' });
   }
 
@@ -427,7 +420,7 @@ export class ReviewReplyComposer {
     if (!this.ready || this.submitting) return;
     await Promise.all(this.attempts
       .filter(attempt => attempt.status === 'checking' || attempt.status === 'connection-failed'
-        || attempt.status === 'uncertain' || attempt.status === 'accepted')
+        || attempt.status === 'uncertain')
       .map(attempt => this.#check(attempt, signal)));
   }
 

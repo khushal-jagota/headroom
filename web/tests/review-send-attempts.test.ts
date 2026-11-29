@@ -80,15 +80,19 @@ it('reopens an attachment-only message without saving its browser file or previe
   }
 });
 
-// A send answers at acceptance. Only a recorded reply may tick and finish the card; a
-// pending one keeps it open, and a later refusal or uncertainty ends it with its words.
-it('keeps an accepted reply waiting until its outcome read settles it', () => {
-  expect(reviewReplyOutcome({ fate: 'accepted', message_id: 'm', conversation_id: 'c' }, 'sending'))
-    .toEqual({ status: 'accepted', note: 'Accepted for delivery' });
+// A send is done when home accepts it, held for a busy agent or not. A later refusal or
+// uncertainty shows in the recipient's conversation, so a read of it settles the reply the same way.
+it('counts every success answer as done and reads a later outcome the same way', () => {
+  for (const delivery of [
+    { fate: 'accepted' as const, message_id: 'm', conversation_id: 'c' },
+    { fate: 'queued' as const, queue_position: 1, conversation_id: 'c' },
+    { fate: 'started' as const, conversation_id: 'c' },
+    { fate: 'injected' as const, conversation_id: 'c' }
+  ]) expect(reviewReplyOutcome(delivery, 'sending')?.status).toBe('sent');
   const read = (outcome: OwnerSendOutcome['outcome'], fields: Partial<OwnerSendOutcome> = {}) => reviewReplyOutcome(
     ownerSendOutcomeAsDelivery({ message_id: 'm', conversation_id: 'c', outcome, refusal_reason: null, reason: null, ...fields }),
-    'accepted');
-  expect(read('pending')?.status).toBe('accepted');
+    'checking');
+  expect(read('pending')?.status).toBe('sent');
   expect(read('delivered')?.status).toBe('sent');
   expect(read('refused', { refusal_reason: 'model_resolution_failed' }))
     .toEqual({ status: 'failed', note: 'Not delivered. The selected model is unavailable.' });
