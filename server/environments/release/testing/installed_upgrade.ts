@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -104,7 +104,18 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
-  const turn = (after_rollback = false, worker_artifact?: 'before-update' | 'after-rollback') =>
+  // The installed package decides how its replies stream: a release without the live socket has only the tail.
+  const reply_stream = async () =>
+    (await stat(join(o.base, 'installed/app/server/live_updates/contracts.ts')).then(
+      () => true,
+      () => false,
+    ))
+      ? 'live_socket'
+      : 'conversation_tail';
+  const turn = async (
+    after_rollback = false,
+    worker_artifact?: 'before-update' | 'after-rollback',
+  ) =>
     smoke_file_turn(
       url,
       {
@@ -113,6 +124,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         workspace,
         after_rollback,
         worker_artifact,
+        reply_stream: await reply_stream(),
       },
       o.machine_id,
     );
