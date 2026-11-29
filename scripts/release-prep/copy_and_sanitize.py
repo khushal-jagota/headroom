@@ -1,6 +1,6 @@
 """Copy live read-only (SQLite online backup + conversation files), then make the copy harmless.
 Usage: python3 -I copy_and_sanitize.py REHEARSAL_ROOT EVIDENCE_JSON"""
-import json, os, shutil, sqlite3, subprocess, sys, time
+import hashlib, json, os, shutil, sqlite3, subprocess, sys, time
 
 LIVE = "/home/vps/Deployments/Panels/current/data"
 root, evidence = sys.argv[1], sys.argv[2]
@@ -38,7 +38,9 @@ SANITIZE = [
     ("notification_deliveries", "DELETE FROM notification_deliveries"),
     ("notification_web_push_identity", "DELETE FROM notification_web_push_identity"),
     ("notification_apns_devices", "DELETE FROM notification_apns_devices"),
-    ("credentials", "DELETE FROM credentials"),
+    # Keep the credential rows so a schema step that rebuilds the table can be checked row by row.
+    # Their secret bytes are replaced by random bytes of the same length, and the copy has no key.
+    ("credentials", "UPDATE credentials SET ciphertext=randomblob(length(ciphertext)), nonce=randomblob(length(nonce)), encryption_context=randomblob(length(encryption_context))"),
     ("credential_request_delivery_attempts", "DELETE FROM credential_request_delivery_attempts"),
     ("credential_requests", "DELETE FROM credential_requests"),
     ("agent_launch_tokens", "DELETE FROM agent_launch_tokens"),
@@ -51,6 +53,9 @@ removed = {}
 with dst:
     for name, sql in SANITIZE:
         removed[name] = dst.execute(sql).rowcount
+credential_rows = dst.execute(
+    "SELECT id,scheme,name,auth_kind,encryption_version,hex(encryption_context),hex(nonce),hex(ciphertext),revision,created_at,updated_at FROM credentials ORDER BY id").fetchall()
+credential_fingerprint = hashlib.sha256(json.dumps(credential_rows).encode()).hexdigest()
 fk = dst.execute("PRAGMA foreign_key_check").fetchall()
 schema = dst.execute("SELECT version_num FROM alembic_version").fetchall()
 dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -64,6 +69,8 @@ out = {
     "sidecar_bytes": os.path.getsize(copy + ".vps-metrics.sqlite3"),
     "sidecar_tables_before": sidecar_tables,
     "sanitized_rows": removed,
+    "credential_rows": len(credential_rows),
+    "credential_fingerprint": credential_fingerprint,
     "foreign_key_violations": len(fk),
     "schema_before": [r[0] for r in schema],
 }

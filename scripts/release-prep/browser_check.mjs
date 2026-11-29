@@ -133,7 +133,8 @@ for (const t of targets) {
 // Every distinct stream route the app opened (one URL per path): re-open it from the page and read its first bytes.
 const retry_frames = await page.evaluate(async () => {
   const seen = new Map();
-  for (const s of window.__streams) { const u = new URL(s.url, location.href); const key = u.pathname.replace(/conv_[0-9a-f]+/, ':id'); if (!seen.has(key)) seen.set(key, u.href); }
+  // A WebSocket route (/api/live) has no event-stream retry frame, and fetch cannot open it.
+  for (const s of window.__streams) { const u = new URL(s.url, location.href); if (u.protocol === 'ws:' || u.protocol === 'wss:') continue; const key = u.pathname.replace(/conv_[0-9a-f]+/, ':id'); if (!seen.has(key)) seen.set(key, u.href); }
   const out = [];
   for (const [route, href] of seen) {
     const controller = new AbortController();

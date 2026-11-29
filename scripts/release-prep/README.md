@@ -20,3 +20,12 @@ Still missing: `snapshot_flow.py` needs a `release.json` in the rehearsal root. 
 - `browser_check.mjs` prints the cause of each failed target, watches the shell status card, and times the snapshot of each conversation on the page's live socket. `browser_diag.mjs` diagnoses one pane. Playwright is not installed in the checkout: install the locked version from `tests/e2e/package-lock.json` under `TMPDIR` and set `PLAYWRIGHT_FROM`.
 - `new_routes_probe.mjs` checks the desktop notification stream's framing and the routes `POST /api/client-events` and `GET /api/connection-records` through `run_probe_server.mjs`. `sidecar_open.mjs` opens a copy of the sidecar with a checkout's `Store`.
 - The hosted candidate package comes from a manual dispatch of `typescript-first-install.yml` on staging (`first-install-packages-ubuntu-24.04-<run>`). Owner sends to a copy with no machine are accepted and held, not refused.
+
+## Added for the 29 Nov release (candidate 3fd964b7, then the spike revert)
+
+- `update_from_live.py` updates the copy from a home that runs the live release, in the installer's order: the live release takes the staged snapshot and the catch-up, the candidate runs the schema steps, and the live release checks the snapshot. Start the copy with `launch_copy.sh` on a copy of the live release folder (`cp -a current/.release-<live sha>`), and admit the hosted candidate package with the live release's code: `<live app>/node/bin/node unpack_and_admit.ts <live app>/server ...`.
+- `old_page_watch.mjs` keeps a page from the live release open through that update. It shows whether the page reloads onto the candidate's screens.
+- `copy_and_sanitize.py` keeps the credential rows, with random secret bytes, and prints their fingerprint. Compare it after the schema steps when a step rebuilds the credentials table.
+- `claude_mcp_launch_check.mjs` launches Claude through the candidate's Agent SDK with an MCP server and counts the processes while the session stays open.
+- `desktop_compare.py` compares a tested and a published signed desktop ZIP. Only `package.json` (the version) may differ inside `app.asar`.
+- `browser_check.mjs` skips WebSocket routes in its retry-frame probe.
