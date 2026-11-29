@@ -1,7 +1,7 @@
 /** Small source-reference mutations used by the incremental projection writer. */
 import type { ViewRowKind } from './contracts.ts';
 export type LookupKind =
-  'tool' | 'permission' | 'user_input' | 'sender_message' | 'credential_request';
+  'tool' | 'permission' | 'user_input' | 'sender_message' | 'credential_request' | 'mail_approval';
 export interface EventEffect {
   row_kind: ViewRowKind | null;
   focus_visible: boolean;

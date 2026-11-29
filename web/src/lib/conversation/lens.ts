@@ -59,6 +59,7 @@ export function conversationEventIsInFocus(
     // (server/conversation/views/logic/bodies.ts) keeps the same rule.
     case "agent_turn_started":
     case "credential_request":
+    case "mail_approval":
     case "command_reply":
       return true;
     case "permission_asked":
@@ -117,6 +118,7 @@ export function conversationRowsForLens(
     || row.kind === "permission_ask"
     || row.kind === "user_input"
     || row.kind === "credential_request"
+    || row.kind === "mail_approval"
     || row.kind === "command_reply"
     || (row.kind === "turn_ended" && row.ending !== "completed")
     || row.kind === "turn_stopped"

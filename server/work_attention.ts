@@ -2,6 +2,7 @@ import type { Database } from './core/database/contracts.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
 import { readDurableFactsFor } from './conversation/publication/durable.ts';
 import { pendingCredentialConversations } from './conversation/publication/coordinator.ts';
+import { pending_mail_approval_conversations } from './google_accounts/pending.ts';
 import { ticket_need, ticketIsTerminal } from './navigation/views/logic.ts';
 import { TICKET_NEEDS, type TicketNeed } from './tickets/contracts.ts';
 async function signals(
@@ -121,7 +122,10 @@ export async function add_work_attention(
         links,
         conversation_ids,
         durable: readDurableFactsFor(sql, conversation_ids),
-        pending_keys: pendingCredentialConversations(sql, conversation_ids),
+        pending_keys: new Set([
+          ...pendingCredentialConversations(sql, conversation_ids),
+          ...pending_mail_approval_conversations(sql, conversation_ids),
+        ]),
       };
     },
   );

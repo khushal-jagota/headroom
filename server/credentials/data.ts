@@ -54,6 +54,15 @@ export function list_metadata(sql: ReadSql, limit: number, offset: number) {
     .map(metadata);
   return { credentials, page: pageFacts(count, credentials.length, { limit, offset }) };
 }
+/** Every credential whose name starts with this text, oldest first. */
+export function list_metadata_by_name_prefix(sql: ReadSql, prefix: string): CredentialMetadata[] {
+  return sql
+    .all<MetadataRow>(
+      `SELECT ${PUBLIC_COLUMNS} FROM credentials WHERE scheme='local' AND substr(name,1,?)=? ORDER BY created_at,id`,
+      [prefix.length, prefix],
+    )
+    .map(metadata);
+}
 export function read_encrypted(sql: ReadSql, id: string): EncryptedCredential {
   const row = sql.get<EncryptedCredential>('SELECT nonce,ciphertext FROM credentials WHERE id=?', [
     id,

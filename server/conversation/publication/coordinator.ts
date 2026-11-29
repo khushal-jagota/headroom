@@ -1,4 +1,5 @@
 /** Publish current runtime and durable facts within ordinary source transactions. */
+import { pending_mail_approval_conversations } from '../../google_accounts/pending.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { CurrentAuthority } from '../../../web/src/lib/navigation/contracts.ts';
@@ -133,7 +134,9 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     // A key request waits on the owner as an ask or a question does, and it outlives the turn
     // that made it. Creating or settling one appends its card event to the conversation, and
     // that append marks the conversation dirty, so this is read again whenever it changes.
-    const key_pending = pendingCredentialConversations(tx, new Set([id])).has(id);
+    const key_pending =
+      pendingCredentialConversations(tx, new Set([id])).has(id) ||
+      pending_mail_approval_conversations(tx, new Set([id])).has(id);
     return {
       signal: {
         working: turn !== null || durable.has_live_background_task,
