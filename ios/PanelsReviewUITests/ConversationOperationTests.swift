@@ -376,6 +376,55 @@ final class ConversationOperationTests: XCTestCase {
         app.terminate()
     }
 
+    /// One-off walk: a key request is a card in Chat, and the owner saves one key and
+    /// declines another from the phone. The stub keeps only each save's outline.
+    @MainActor func testCredentialRequestCardsSaveAndDecline() async throws {
+        continueAfterFailure = false
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
+        try await proof(base, "credentials")
+        let app = XCUIApplication()
+        app.launchArguments = ["--conversation-smoke", "--conversation-stub", base]
+        app.launch()
+        defer { app.terminate() }
+        let line = app.buttons["conversation-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
+        XCTAssertTrue(app.readableText("I asked for the two keys above.").waitForExistence(timeout: 8))
+        capture(app, "credential-cards-pending")
+
+        let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "A pending key request draws no card in Chat")
+        let secret = app.secureTextFields["credential-secret"].firstMatch
+        XCTAssertTrue(secret.waitForExistence(timeout: 5))
+        let save = app.buttons["credential-save"].firstMatch
+        XCTAssertFalse(save.isEnabled, "Save goes before a key is entered")
+        secret.tap(); secret.typeText("  ghp_exampleExampleExample1234  ")
+        XCTAssertTrue(app.readableText("29 characters · Removes spaces at the ends").waitForExistence(timeout: 5))
+        capture(app, "credential-key-entered")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.readableText("GitHub API key · GITHUB_CHARTS_TOKEN · Saved").waitForExistence(timeout: 8))
+
+        // The fields request asks for each named value and a file for the private key.
+        XCTAssertTrue(app.secureTextFields["credential-field-key_id"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.secureTextFields["credential-field-issuer_id"].exists)
+        XCTAssertTrue(app.buttons["credential-file-private_key"].exists)
+        capture(app, "credential-fields-request")
+        let decline = app.buttons["credential-decline"].firstMatch
+        XCTAssertTrue(decline.isHittable || { app.swipeUp(); return decline.isHittable }())
+        decline.tap()
+        XCTAssertTrue(app.readableText("App Store Connect API key · APP_STORE_CONNECT · Declined").waitForExistence(timeout: 8))
+        XCTAssertFalse(app.secureTextFields["credential-secret"].exists)
+        capture(app, "credential-cards-settled")
+
+        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/credential-writes")!)
+        let writes = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(writes.count, 2)
+        XCTAssertEqual(writes.first?["name"] as? String, "GITHUB_CHARTS_TOKEN")
+        XCTAssertEqual(writes.first?["value"] as? Int, 33, "The phone sends the key as typed; the server trims it")
+        XCTAssertEqual(writes.last?["rejected"] as? Bool, true)
+    }
+
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
