@@ -4,7 +4,7 @@
 // checks it against Nango, and never shows or logs it.
 // It also offers one single-use handoff, so that the Mac test Ticket can fetch the key
 // once over the tailnet: GET <base>handoff/<token>. The token is printed to stdout.
-// Usage: node key_form.mjs <port> <base_path>
+// Usage: node key_form.mjs <port>. Any path serves the form, so it works behind a path prefix.
 
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -28,7 +28,7 @@ button{margin-top:12px;font:inherit;padding:8px 16px;border:0;border-radius:8px;
 <h1>Nango secret key</h1>
 <p>Paste the key from Nango › Environment Settings › API Keys. It is saved on the VPS only, in a private file, and is never shown again. The Mac test Ticket then fetches it once.</p>
 ${message ? `<p class="msg">${message}</p>` : ''}
-<form method="post" action="${base}"><input type="password" name="key" autocomplete="off" required placeholder="Secret key"><button>Save</button></form>
+<form method="post" action=""><input type="password" name="key" autocomplete="off" required placeholder="Secret key"><button>Save</button></form>
 <p>Saved now: ${existsSync(FILE) ? 'yes' : 'no'}.</p></main></body></html>`;
 
 async function check(key) {
@@ -42,8 +42,9 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     res.end(body);
   };
-  if (req.method === 'GET' && url.pathname === base) return send(200, page());
-  if (req.method === 'POST' && url.pathname === base) {
+  const m = url.pathname.match(/handoff\/([A-Za-z0-9_-]+)$/);
+  if (req.method === 'GET' && !m) return send(200, page());
+  if (req.method === 'POST') {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const key = (new URLSearchParams(raw).get('key') ?? '').trim().replace(/^Bearer\s+/i, '');
@@ -53,11 +54,10 @@ createServer(async (req, res) => {
     mkdirSync(DIR, { recursive: true, mode: 0o700 });
     writeFileSync(FILE, key, { mode: 0o600 });
     handoff_token = randomBytes(24).toString('base64url');
-    console.log(JSON.stringify({ saved: true, handoff_path: `${base}handoff/${handoff_token}` }));
+    console.log(JSON.stringify({ saved: true, handoff_path: `handoff/${handoff_token}` }));
     return send(200, page('Saved, and Nango accepts it. You can close this page.'));
   }
-  const m = url.pathname.match(/handoff\/([A-Za-z0-9_-]+)$/);
-  if (req.method === 'GET' && m && url.pathname.startsWith(base)) {
+  if (req.method === 'GET' && m) {
     if (!handoff_token || m[1] !== handoff_token) return send(404, 'gone', 'text/plain');
     handoff_token = null;
     console.log(JSON.stringify({ handoff_used: true }));
