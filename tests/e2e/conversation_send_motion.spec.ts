@@ -129,11 +129,12 @@ async function sendAndReadFrames(
     const earlier = new Set([...document.querySelectorAll('[data-conversation-outgoing]')].map((element) => element.getAttribute('data-conversation-outgoing')));
     // Read after the frame is painted. In the frame itself, this reader can run before the page's
     // own position write, and then it sees a layout that the page corrects before it draws.
-    const read = (time: number) => {
-      if (time - start < 3000) requestAnimationFrame(read);
-      setTimeout(() => capture(time), 0);
+    const read = (frameTime: number) => {
+      if (frameTime - start < 3000) requestAnimationFrame(read);
+      setTimeout(capture, 0);
     };
-    const capture = (time: number) => {
+    const capture = () => {
+      const time = performance.now();
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
       const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
       const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].filter((element) => !earlier.has(element.getAttribute('data-conversation-outgoing'))).at(-1);
