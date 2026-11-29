@@ -493,7 +493,6 @@
     const message = threadGeometry(thread, reservedSpaceElement).sentMessage(hold.messageId);
     if (message === null) return;
     const drift = message.getBoundingClientRect().top - hold.top;
-    ((window as any).__hold ??= []).push([Math.round(performance.now()), Math.round(drift), Math.round(thread.scrollTop), Math.round(thread.scrollHeight - thread.clientHeight), reservedSpacePixels, thread.clientHeight]); // DEBUG-REMOVE
     if (drift < .5) return;
     const wanted = thread.scrollTop + drift;
     const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);

@@ -127,7 +127,13 @@ async function sendAndReadFrames(
     const start = performance.now();
     // Earlier sends can still carry the outgoing mark, and a taller composer can show one of them.
     const earlier = new Set([...document.querySelectorAll('[data-conversation-outgoing]')].map((element) => element.getAttribute('data-conversation-outgoing')));
+    // Read after the frame is painted. In the frame itself, this reader can run before the page's
+    // own position write, and then it sees a layout that the page corrects before it draws.
     const read = (time: number) => {
+      if (time - start < 3000) requestAnimationFrame(read);
+      setTimeout(() => capture(time), 0);
+    };
+    const capture = (time: number) => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
       const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
       const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].filter((element) => !earlier.has(element.getAttribute('data-conversation-outgoing'))).at(-1);
@@ -140,9 +146,7 @@ async function sendAndReadFrames(
         fromThreadTop: box ? box.top - threadTop : NaN,
         paneHeight: pane?.getBoundingClientRect().height ?? NaN,
         threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
-        room: (document.querySelector('[data-conversation-reserved-space]') as HTMLElement | null)?.getBoundingClientRect().height ?? 0, max: thread ? thread.scrollHeight - thread.clientHeight : NaN, dock: thread?.closest('[data-conversation-dock-state]')?.hasAttribute('data-conversation-dock-transition') ? 1 : 0, pad: thread ? Number.parseFloat(getComputedStyle(thread).paddingTop) : NaN, // DEBUG-REMOVE
-      } as DockedFrame);
-      if (time - start < 3000) requestAnimationFrame(read);
+      });
     };
     requestAnimationFrame(read);
   });
@@ -152,11 +156,9 @@ async function sendAndReadFrames(
   await page.waitForTimeout(3200);
   const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
   await testInfo.attach('frames.json', { body: JSON.stringify(all), contentType: 'application/json' });
-  console.log('HOLD ' + JSON.stringify(await page.evaluate(() => (window as any).__hold ?? []))); // DEBUG-REMOVE
   const first = all.findIndex((frame) => frame.shown);
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
   const frames = all.slice(first);
-  console.log('FRAMES ' + id + '\n' + frames.map((f) => [f.time.toFixed(0), f.top.toFixed(0), f.fromThreadTop.toFixed(0), f.scrollTop.toFixed(0), f.threadBottom.toFixed(0), f.paneHeight.toFixed(0), ...['room', 'max', 'dock', 'pad'].map((k) => (f as any)[k])].join(' ')).join('\n')); // DEBUG-REMOVE
   expect(frames.length).toBeGreaterThan(10);
   return frames;
 }
