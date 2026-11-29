@@ -1322,6 +1322,8 @@
         if (shrank && endGapBeforeResize <= 1 && heldSent === null && !pendingOpen && placementReady)
           moveTheThread(thread, thread.scrollHeight);
       }
+      // A layout change the motion frame did not make (the dock's own height) lands before paint here.
+      if (canMeasure()) holdTheDockedSend(thread);
       endGapBeforeResize = thread.scrollHeight - thread.scrollTop - thread.clientHeight;
       // A height change no motion made (the Latest shelf coming or going) is not one the
       // next motion frame should compensate for, so it becomes the new baseline.
