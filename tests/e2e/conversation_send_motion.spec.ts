@@ -73,84 +73,125 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
 
 type DockedFrame = { time: number; shown: boolean; top: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
 
-for (const mode of ['idle', 'steer'] as const) {
-  test(`a send from the docked composer slides up once (${mode})`, async ({ signalServer, newContext }, testInfo) => {
-    const context = await newContext({ viewport: { width: 1280, height: 800 } });
-    const id = `send-motion-docked-${mode}`;
-    const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion docked' });
-    const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
-    await openConversationLayer(page);
-    const field = page.locator('[data-conversation-input]');
-    const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
-    for (let turn = 1; turn <= 4; turn++) {
-      await send(`History message number ${turn}`);
-      await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion docked', text: `Reply number ${turn}. `.repeat(8) });
-      await post(signalServer, `/api/test/signals/${id}/finish`);
-      await page.waitForTimeout(700);
-    }
-    await page.waitForTimeout(1000);
+/**
+ * Sets up a conversation with history, optionally at rest (docked) and with a running turn (steer),
+ * reads the sent message on every frame across one send, and returns the frames from the first
+ * one that shows it.
+ */
+async function sendAndReadFrames(
+  { signalServer, newContext }: { signalServer: any; newContext: any },
+  testInfo: any,
+  { name, pane, steer, lines }: { name: string; pane: 'open' | 'docked'; steer: boolean; lines: number }
+): Promise<DockedFrame[]> {
+  const context = await newContext({ viewport: { width: 1280, height: 800 } });
+  const id = `send-motion-${name}`;
+  const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion docked' });
+  const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
+  await openConversationLayer(page);
+  const field = page.locator('[data-conversation-input]');
+  const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
+  for (let turn = 1; turn <= 4; turn++) {
+    await send(`History message number ${turn}`);
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion docked', text: `Reply number ${turn}. `.repeat(8) });
+    await post(signalServer, `/api/test/signals/${id}/finish`);
+    await page.waitForTimeout(700);
+  }
+  await page.waitForTimeout(1000);
+  if (pane === 'docked') {
     // Hold the conversation at rest, so that the send opens the pane.
     await page.locator('[data-conversation-collapse]').click();
     await page.locator('[data-conversation-state="rest"]').waitFor();
     await page.waitForTimeout(800);
-    if (mode === 'steer') {
-      await post(signalServer, `/api/test/signals/${id}/start`);
-      await page.waitForTimeout(1200);
-      await field.fill('Add this to the running turn.');
-      await page.locator('[data-conversation-send-mode-trigger]').click();
-      await page.locator('[data-conversation-send-mode-choice="steer"]').click();
-      await expect(page.locator('[data-conversation-state="rest"]')).toBeVisible();
-    }
-    await page.evaluate(() => {
-      const frames: DockedFrame[] = [];
-      (window as any).__dockedFrames = frames;
-      const start = performance.now();
-      const read = (time: number) => {
-        const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
-        const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
-        const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].at(-1);
-        const box = sent?.getBoundingClientRect();
-        const threadTop = thread?.getBoundingClientRect().top ?? 0;
-        frames.push({
-          time,
-          shown: !!box && !!thread && box.top >= thread.getBoundingClientRect().top && box.top < thread.getBoundingClientRect().bottom,
-          top: box ? box.top : NaN,
-          fromThreadTop: box ? box.top - threadTop : NaN,
-          paneHeight: pane?.getBoundingClientRect().height ?? NaN,
-          threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
-        });
-        if (time - start < 3000) requestAnimationFrame(read);
-      };
-      requestAnimationFrame(read);
-    });
-    if (mode === 'idle') await send('Okay, I will do that.');
-    else await page.locator('[data-conversation-send]').click();
-    await page.waitForTimeout(3200);
-    const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
-    await testInfo.attach('frames.json', { body: JSON.stringify(all), contentType: 'application/json' });
-    const first = all.findIndex((frame) => frame.shown);
-    expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
-    const frames = all.slice(first);
-    expect(frames.length).toBeGreaterThan(10);
-    // On screen, the message stays at the bottom while the pane opens, then slides up. It never
-    // moves down after it first shows, except for the few pixels that the sent message's own top
-    // inset adds in the first frame of the slide (4 px measured).
-    // The slide is a move over 240 ms, so a slow frame moves it further. A step is judged against
-    // the time it covers: at most 1.5 times the speed of the whole slide. The longer of the last two
-    // frame times counts, because the page's own move and this reader can run in either order within
-    // a frame. A slide that jumped in one frame would be many times that speed. (Over 16 runs, the
-    // fastest step was 1.02 times the speed of the whole slide, whatever the frame times.)
-    const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 240;
-    for (let index = 1; index < frames.length; index++) {
-      expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);
-      if (index < 2) continue;
-      const elapsed = Math.max(frames[index].time - frames[index - 1].time, frames[index - 1].time - frames[index - 2].time);
-      expect(Math.abs(frames[index].top - frames[index - 1].top), `step at frame ${index}`).toBeLessThanOrEqual(1.5 * slideSpeed * elapsed);
-    }
-    // No creep either: the message never ends a frame more than 8 px below where it first showed.
-    expect(Math.max(...frames.map((frame) => frame.top)) - frames[0].top, 'lowest point after first showing').toBeLessThanOrEqual(8);
-    // The pane opened, and the message ends near the top of the thread.
-    expect(Math.max(...frames.map((frame) => frame.paneHeight))).toBeGreaterThan(400);
-    expect(frames.at(-1)!.fromThreadTop).toBeLessThanOrEqual(40);
+  }
+  if (steer) {
+    await post(signalServer, `/api/test/signals/${id}/start`);
+    await page.waitForTimeout(1200);
+  }
+  // A draft of several lines is cleared by the send, and the composer shrinks to one line
+  // while the message slides. The thread grows by the same height.
+  const draft = Array.from({ length: lines }, (_, index) => `Line ${index + 1} of the message I am sending now.`).join('\n');
+  if (steer || lines > 1) {
+    await field.click();
+    await field.fill(steer && lines === 1 ? 'Add this to the running turn.' : draft);
+  }
+  if (steer) {
+    await page.locator('[data-conversation-send-mode-trigger]').click();
+    await page.locator('[data-conversation-send-mode-choice="steer"]').click();
+    if (pane === 'docked') await expect(page.locator('[data-conversation-state="rest"]')).toBeVisible();
+  }
+  // The composer takes a moment to grow to the draft's height before the send is read.
+  if (lines > 1) await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const frames: DockedFrame[] = [];
+    (window as any).__dockedFrames = frames;
+    const start = performance.now();
+    const read = (time: number) => {
+      const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
+      const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
+      const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].at(-1);
+      const box = sent?.getBoundingClientRect();
+      const threadTop = thread?.getBoundingClientRect().top ?? 0;
+      frames.push({
+        time,
+        shown: !!box && !!thread && box.top >= thread.getBoundingClientRect().top && box.top < thread.getBoundingClientRect().bottom,
+        top: box ? box.top : NaN,
+        fromThreadTop: box ? box.top - threadTop : NaN,
+        paneHeight: pane?.getBoundingClientRect().height ?? NaN,
+        threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
+      });
+      if (time - start < 3000) requestAnimationFrame(read);
+    };
+    requestAnimationFrame(read);
+  });
+  if (steer) await page.locator('[data-conversation-send]').click();
+  else if (lines > 1) await page.keyboard.press('Enter');
+  else await send('Okay, I will do that.');
+  await page.waitForTimeout(3200);
+  const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
+  await testInfo.attach('frames.json', { body: JSON.stringify(all), contentType: 'application/json' });
+  const first = all.findIndex((frame) => frame.shown);
+  expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
+  const frames = all.slice(first);
+  expect(frames.length).toBeGreaterThan(10);
+  return frames;
+}
+
+function expectOneSlideUp(frames: DockedFrame[]): void {
+  // On screen, the message stays at the bottom while the pane opens, then slides up. It never
+  // moves down after it first shows, except for the few pixels that the sent message's own top
+  // inset adds in the first frame of the slide (4 px measured).
+  // The slide is a move over 240 ms, so a slow frame moves it further. A step is judged against
+  // the time it covers: at most 1.5 times the speed of the whole slide. The longer of the last two
+  // frame times counts, because the page's own move and this reader can run in either order within
+  // a frame. A slide that jumped in one frame would be many times that speed. (Over 16 runs, the
+  // fastest step was 1.02 times the speed of the whole slide, whatever the frame times.)
+  const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 240;
+  for (let index = 1; index < frames.length; index++) {
+    expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);
+    if (index < 2) continue;
+    const elapsed = Math.max(frames[index].time - frames[index - 1].time, frames[index - 1].time - frames[index - 2].time);
+    expect(Math.abs(frames[index].top - frames[index - 1].top), `step at frame ${index}`).toBeLessThanOrEqual(1.5 * slideSpeed * elapsed);
+  }
+  // No creep either: the message never ends a frame more than 8 px below where it first showed.
+  expect(Math.max(...frames.map((frame) => frame.top)) - frames[0].top, 'lowest point after first showing').toBeLessThanOrEqual(8);
+  // The pane opened, and the message ends near the top of the thread.
+  expect(Math.max(...frames.map((frame) => frame.paneHeight))).toBeGreaterThan(400);
+  expect(frames.at(-1)!.fromThreadTop).toBeLessThanOrEqual(40);
+}
+
+for (const mode of ['idle', 'steer'] as const) {
+  test(`a send from the docked composer slides up once (${mode})`, async (fixtures, testInfo) => {
+    expectOneSlideUp(await sendAndReadFrames(fixtures, testInfo, { name: `docked-${mode}`, pane: 'docked', steer: mode === 'steer', lines: 1 }));
+  });
+}
+
+/**
+ * An 8-line draft makes the composer shrink by about 150 px during the slide. The thread grows
+ * by the same height, and the answer room that was sized when the slide started is then too
+ * small. Only a draft of several lines does this, so the one-line cases above cannot show it.
+ */
+for (const [name, pane, steer] of [['open pane', 'open', false], ['open pane, steer', 'open', true], ['docked composer', 'docked', false]] as const) {
+  test(`an 8-line send slides up once (${name})`, async (fixtures, testInfo) => {
+    expectOneSlideUp(await sendAndReadFrames(fixtures, testInfo, { name: `lines-${pane}-${steer}`, pane, steer, lines: 8 }));
   });
 }

@@ -4,7 +4,7 @@
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
    */
-  import { onMount, tick, untrack, setContext, type Snippet } from "svelte";
+  import { flushSync, onMount, tick, untrack, setContext, type Snippet } from "svelte";
   import type { ConversationJump } from "./viewportConfiguration";
   import ProjectedTranscript from '../view/ProjectedTranscript.svelte';
   import type {ConversationViewReader,ViewReaderAnchor} from '../../../lib/conversation/view/reader.svelte';
@@ -464,6 +464,26 @@
       }, duration, undefined, true, start);
     if (!completed) replyLineDue = -Infinity;
     return completed;
+  }
+
+  /**
+   * The sent message rises to the top. Every frame sizes the answer room for the thread's
+   * height now and takes the end from the message's place now, so a thread that grows
+   * during the slide (the composer shrinks, an attachment strip clears) cannot pull the
+   * message down and leaves no correction for the end.
+   */
+  async function slideTheSent(thread: HTMLDivElement, sent: Element): Promise<boolean> {
+    const first = threadGeometry(thread, reservedSpaceElement);
+    const remaining = thread.scrollTop - first.sentMessageScrollTop(sent);
+    replyLineDue = -Infinity;
+    if (Math.abs(remaining) < .5) return true;
+    return conversationMotion(thread).move(positionMotion, fraction => {
+      const message = heldSentElement(thread) ?? sent;
+      reservedSpacePixels = threadGeometry(thread, reservedSpaceElement).answerRoomPixels(message);
+      flushSync();
+      const geometry = threadGeometry(thread, reservedSpaceElement);
+      moveTheThread(thread, geometry.sentMessageScrollTop(message) + remaining * (1 - fraction));
+    }, CONVERSATION_MOVE_MS, undefined, true);
   }
 
   function moveTheThread(thread: HTMLDivElement, wanted: number): void {
@@ -957,7 +977,7 @@
         } else if (sentMessageToPlace !== null && currentPlacement(placement, reader)) {
           const sent = heldSentElement(thread);
           if (sent === null || !presentationReady(sent)) return;
-          const completed = await travel(thread, geometry.sentMessageScrollTop(sent));
+          const completed = await slideTheSent(thread, sent);
           if (!completed || startedIn !== generation || gesture !== gestureGeneration) return;
           settledMessageIds.add(sentMessageToPlace);
           placement = null;
