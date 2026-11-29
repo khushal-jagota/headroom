@@ -21,7 +21,11 @@
   import { reviewMessageHref, unreadOwnerMessages } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
   import { readConversation, readEventsAfter } from "../lib/conversation/wire";
-  import {reviewHistoryKey,currentReviewSummary,remainingReviewSummary,sameReviewHistory,type ReviewSummaryState} from "../lib/review/return";
+  import {reviewHistoryKey,currentReviewSummary,remainingReviewSummary,sameReviewHistory,NEW_RETURN_LABEL,SKIPPED_RETURN_LABEL,type ReviewSummaryState} from "../lib/review/return";
+  import {applyingSkips,isSkipped,skipHistoryKeys,skipKey,unloadedSkipKeys} from "../lib/review/skips";
+  import {reviewSkips} from "../lib/review/skipStore.svelte";
+  import {REVIEW_PASS_CONTEXT,type ReviewPassAction} from "../lib/review/pass";
+  import {createEntryCheck} from "../lib/review/entryCheck";
   import {shownReviewItem} from "../lib/review/shown";
   import type {ReviewHistoryKey,ReviewSummary} from "../lib/navigation/contracts";
 
@@ -37,7 +41,7 @@
     navigation.owner.setDemand('review',{
       review_skipped_keys:skippedHistory,review_priority_keys:returnCohort,
       review_conversation_ids:heldCard ? heldCard.review_item_type==='message' ? [heldCard.conversation_id] : heldCard.messages.map(message=>message.conversation_id) : [],
-      windows:[viewWindow('review',null,{anchor:reviewAnchor,limit:30})]});
+      windows:[viewWindow('review',null,tailLimit===null ? {anchor:reviewAnchor,limit:30} : {anchor:null,direction:'before',limit:tailLimit})]});
     reviewRequest=navigation.owner.getRequest();
   }
   $effect(()=>{try {updateReviewDemand();} catch(error) {
@@ -47,9 +51,64 @@
     finalLatched=true;
   }});
   onDestroy(()=>navigation.owner.setDemand('review',undefined));
+  // Cards skipped on this visit. They stay hidden until the visit ends, even if the card changes.
   let skipped = $state<Record<string, boolean>>({});
-  let skippedHistory=$state<ReviewHistoryKey[]>([]);
+  // Cards this device skipped on any visit, kept by the skip store for this server. Review shows the
+  // cards that are not skipped, and "Review skipped" shows these. A skip ends when its card changes.
+  const skipScope=$derived(displayed?.publication.authority.permit.installation_id ?? null);
+  const skips=$derived(reviewSkips.list(skipScope));
+  // What the server counts as skipped: the skips that still apply to the cards the page has loaded.
+  const loadedCards=$derived(reviewSkips.known(skipScope));
+  let skippedHistory=$derived(skipHistoryKeys(applyingSkips(skips,[...loadedCards.values(),...(review?.items ?? [])])));
+  // The skipped cards go last in the queue. Set when a pass starts and kept, so the order does not move while you review.
   let returnCohort=$state<ReviewHistoryKey[]>([]);
+  // Skipped cards sit at the tail of the queue. A queue of many windows is read once from the tail, before the first
+  // card shows, so that every skip is checked against its card. The skipped cohort is then fixed, and the order does not
+  // move during the pass. A pass that starts later reads the tail again (see `startPass`).
+  const TAIL_ROWS=60;
+  let tailLimit=$state<number|null>(null);
+  let settled=$state(false);
+  const entryCheck=createEntryCheck({waitMs:3_000,knownCohort:()=>untrack(()=>skippedHistory),
+    settle:cohort=>{returnCohort=cohort;tailLimit=null;settled=true;}});
+  onDestroy(()=>entryCheck.dispose());
+  $effect(()=>{
+    if(settled || skipScope===null || !review || !queueWindow)return;
+    const stored=untrack(()=>skips);
+    if(!Object.keys(stored).length){entryCheck.finish([]);return;}
+    // Waiting for a queue read of this session is not worth a blank page for long: the check gives up after a while.
+    entryCheck.started();
+    if(!displayed?.runtimeCurrent || displayed.publication.view?.scopeGeneration!==navigation.owner.getRequest().scope_generation)return;
+    untrack(()=>{
+      if(tailLimit===null){
+        reviewSkips.know(skipScope,review!.items);
+        const unloaded=unloadedSkipKeys(stored,new Set(reviewSkips.known(skipScope).keys()));
+        if(unloaded.length && queueWindow!.next){
+          // Only the skipped cards that are not loaded go last, so the tail holds exactly those.
+          returnCohort=unloaded;
+          tailLimit=Math.min(unloaded.length,TAIL_ROWS);
+          return;
+        }
+      } else if(queueWindow!.request.direction!=='before') return;
+      else reviewSkips.know(skipScope,review!.items);
+      // Every skip that can be checked has been. The cohort holds the skips that still apply.
+      entryCheck.finish(skippedHistory);
+    });
+  });
+  // Which pass this is, and for the skipped pass, the cards it holds. The set stays as it was when the pass began.
+  let pass=$state<'new'|'skipped'>('new');
+  let passKeys=$state<ReadonlySet<string>>(new Set());
+  // The queue loads one window at a time. Each window is handed to the store, so the count and the pruning know
+  // every card the walk has loaded. The skips of cards that left the queue end when a walk from the top reaches the
+  // last window. Only a queue read this session counts: a copy saved by the last session can be older than a skip.
+  $effect(()=>{
+    const items=review?.items;
+    if(!items || !displayed?.runtimeCurrent || skipScope===null || !queueWindow || !settled || queueWindow.request.direction==='before')return;
+    // The tail is not a walk from the top of the queue, so it never says that a card left.
+    const publication=displayed.publication.view;
+    const current=Boolean(publication?.reviewSummary && publication.scopeGeneration===navigation.owner.getRequest().scope_generation);
+    const deadKeysSent=current && publication!.reviewSummary!.skipped<untrack(()=>skippedHistory).length;
+    untrack(()=>reviewSkips.observe(skipScope,items,{first:queueWindow.request.anchor===null,last:!queueWindow.next && deadKeysSent}));
+  });
   // The note and edited text of the proposal on screen. The card and the bar under its
   // artifact are one decision, so they read and write the same draft.
   let proposalDraft=$state<{identity:string;text:string;editedBody?:string}|null>(null);
@@ -66,6 +125,16 @@
   // card mounted by another screen at the same time can never be the one a Review
   // keystroke reaches.
   let screenElement = $state<HTMLElement | null>(null);
+  // The other pass, offered in each card's top band. The count is the last known one, so it does not blink while a skip reaches the server.
+  let lastSummary = $state.raw<ReviewSummary | null>(null);
+  $effect(() => { if (finalSummaryState.kind==='known') lastSummary = finalSummaryState.summary; });
+  const passAction = $derived.by((): ReviewPassAction | null => {
+    const summary = lastSummary;
+    if (!summary) return null;
+    if (pass==='new') return summary.skipped>0 ? {label:`${SKIPPED_RETURN_LABEL} (${summary.skipped})`,run:()=>void startPass('skipped'),disabled:returning||messageBusy} : null;
+    return summary.new>0 ? {label:NEW_RETURN_LABEL,run:()=>void startPass('new'),disabled:returning||messageBusy} : null;
+  });
+  setContext(REVIEW_PASS_CONTEXT, { action: () => passAction });
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
@@ -79,6 +148,17 @@
 
   function itemKey(item: ReviewItem): string {
     return item.review_item_type === 'ticket' ? `ticket:${item.ticket_id}` : item.review_item_type === 'ask' ? `ask:${askKey(item)}` : `message:${item.conversation_id}`;
+  }
+  /** The card as the queue holds it. A skip remembers this, not a card shown with part of it already answered. */
+  function queueItem(item: ReviewItem): ReviewItem {
+    return (review?.items ?? []).find(candidate=>itemKey(candidate)===itemKey(item)) ?? item;
+  }
+  /** Not part of this pass: skipped on this visit, or, in the new pass, skipped before; in the skipped pass, not skipped when the pass began. */
+  function hidden(item: ReviewItem): boolean {
+    if(skipped[itemKey(item)])return true;
+    if(pass==='skipped')return !passKeys.has(skipKey(reviewHistoryKey(item)));
+    // The card on screen stays, even when another tab skipped it: it leaves when this tab acts on it.
+    return itemKey(item)!==pinnedKey && isSkipped(skips,queueItem(item));
   }
   /** One ask, not its conversation: a second ask in the same turn is a new card, not the answered one. */
   function askKey(ask: ReviewAskItem): string { return `${ask.conversation_id}:${ask.waiting_since}`; }
@@ -133,7 +213,7 @@
   let pinnedKey=$state<string|null>(null);
   function advancePast(item:ReviewItem):void {
     const key=itemKey(item);
-    const next=items.find(candidate=>itemKey(candidate)!==key && !skipped[itemKey(candidate)]);
+    const next=items.find(candidate=>itemKey(candidate)!==key && !hidden(candidate));
     pinnedKey=next ? itemKey(next) : null;
   }
   function messageEligible(message:import('../lib/types').ReviewMessageItem):boolean {
@@ -156,7 +236,8 @@
     }
     return true;
   }
-  let reviewReady = $derived(Boolean(review));
+  // Not while the tail of the queue is on screen: it is read to check the skips, and no card of it is shown.
+  let reviewReady = $derived(Boolean(review) && settled && queueWindow?.request.direction!=='before');
   let currentItem = $derived.by<ReviewItem | null>(() => {
     if (!reviewReady) return null;
     if(heldCard && !skipped[itemKey(heldCard)]) {
@@ -172,7 +253,7 @@
         }
       }
     }
-    const waiting=items.filter(item=>!skipped[itemKey(item)]);
+    const waiting=items.filter(item=>!hidden(item));
     return shownReviewItem(waiting,pinnedKey,itemKey).item;
   });
   let messageBusy = $derived(conversationsOf(currentItem).some(id=>busyConversations[id]));
@@ -200,21 +281,48 @@
   });
 
   $effect(()=>{
-    if(reviewReady && !showFinal && queueWindow?.next && items.length && items.every(item=>skipped[itemKey(item)])) {
+    if(reviewReady && !showFinal && queueWindow?.next && items.length && items.every(hidden)) {
       reviewAnchor=queueWindow.next;
     }
   });
 
-  async function backToReview(): Promise<void> {
+  /**
+   * Checks every skipped card against the queue as it is now, as the page does at entry. A card may have changed
+   * since. The final page stays on screen meanwhile. A queue of one window needs no tail read: its next read holds every card.
+   */
+  async function readTail(): Promise<void> {
+    const count=Object.keys(skips).length;
+    if(skipScope===null || !count || (displayed?.publication.view?.counts.review ?? 0)<=30)return;
+    returnCohort=skipHistoryKeys(skips);
+    tailLimit=Math.min(count,TAIL_ROWS);
+    reviewAnchor=null;
+    try {
+      await tick();
+      updateReviewDemand();
+      await navigation.owner.recover();
+      await tick();
+      const request=navigation.owner.getRequest();
+      if(displayed?.runtimeCurrent && displayed.publication.view?.scopeGeneration===request.scope_generation && queueWindow?.request.direction==='before' && review)
+        reviewSkips.know(skipScope,review.items);
+    } finally {
+      tailLimit=null;
+    }
+  }
+
+  /** Start a pass over the new cards or over the skipped ones. The skipped cards go last in the queue either way. */
+  async function startPass(next: 'new' | 'skipped'): Promise<void> {
     if (returning) return;
     returning = true;
     returnError = null;
-    returnCohort = [...skippedHistory];
-    reviewAnchor = null;
-    skipped = {};
-    heldCard = null;
-    pinnedKey = null;
     try {
+      await readTail();
+      pass = next;
+      passKeys = new Set(skippedHistory.map(skipKey));
+      returnCohort = [...skippedHistory];
+      reviewAnchor = null;
+      skipped = {};
+      heldCard = null;
+      pinnedKey = null;
       // Let the reset window demand reach the owner before requesting a fresh view.
       // Keep the composer mounted until that read succeeds, even for an empty result.
       await tick();
@@ -224,7 +332,7 @@
       const request=navigation.owner.getRequest();
       if (displayed?.runtimeCurrent && displayed.publication.view?.scopeGeneration===request.scope_generation
         && sameReviewHistory(request.review_priority_keys,returnCohort) && sameReviewHistory(request.review_skipped_keys,skippedHistory)
-        && queueWindow?.request.anchor === null && currentItem) finalLatched = false;
+        && queueWindow?.request.anchor === null && (currentItem || next==='skipped')) finalLatched = false;
     } catch (error) {
       returnError = error;
     } finally {
@@ -237,8 +345,7 @@
     // A skip made under the artifact finishes the item: the artifact goes with it.
     if (heldFile) { deck.layerExit='left'; artifact.close(); }
     advancePast(item);
-    const key=reviewHistoryKey(item);
-    if(!skippedHistory.some(previous=>previous.kind===key.kind && previous.id===key.id))skippedHistory=[...skippedHistory,key];
+    if(skipScope!==null)reviewSkips.skip(skipScope,queueItem(item));
     skipped = { ...skipped, [itemKey(item)]: true };
     heldCard=null;
   }
@@ -489,7 +596,7 @@
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
           {#key coverEpoch}
           {#if showFinal}
-            <ReviewFinalState summary={finalSummary} pending={finalSummaryState.kind==='pending'} {runningWorkerCount} {returning} {returnError} onReturn={() => void backToReview()} />
+            <ReviewFinalState summary={finalSummary} pending={finalSummaryState.kind==='pending'} {runningWorkerCount} {returning} {returnError} onReturn={next => void startPass(next)} />
           {:else if currentItem}
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}

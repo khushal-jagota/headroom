@@ -6,6 +6,7 @@ import PermissionAskCard from "../src/components/conversation/PermissionAskCard.
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
+import { pastedKeyNote } from "../src/lib/conversation/credentialRequest.svelte";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 
 const command = "xcrun altool --upload-app -f build/Wren-41.ipa -t ios --apiKey $ASC_KEY_ID";
@@ -185,6 +186,7 @@ describe("the credential request", () => {
     use: "Upload dSYMs from CI after each TestFlight build.",
     auth_kind: "bearer",
     header_name: null,
+    fields: null,
     help: "Sentry → Settings → Auth Tokens.",
     help_url: "https://docs.sentry.io/account/auth-tokens/",
     replacement: null,
@@ -192,6 +194,16 @@ describe("the credential request", () => {
     credential: null,
     delivery: null
   };
+
+  // Risk: the field hides a paste, so the owner cannot see spaces or a "Bearer " prefix that
+  // break the key. The note says what the save keeps, without the key.
+  it("says the length a save keeps and what it removes, never the key", () => {
+    expect(pastedKeyNote("", true)).toBeNull();
+    expect(pastedKeyNote("phx_abc", true)).toEqual({ text: "7 characters", removes: false });
+    expect(pastedKeyNote("phx_abc  ", true)).toEqual({ text: "7 characters · Removes spaces at the ends", removes: true });
+    expect(pastedKeyNote(" Bearer sk_1 ", true)).toEqual({ text: '4 characters · Removes spaces at the ends and the "Bearer " prefix', removes: true });
+    expect(pastedKeyNote("Bearer sk_1", false)).toEqual({ text: "11 characters", removes: false });
+  });
 
   it("has a title saying what the key is for, labelled fields and a worded help toggle", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
@@ -220,6 +232,25 @@ describe("the credential request", () => {
   it("offers the help as a link-styled disclosure", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toMatch(/class="help-toggle[^"]*"[^>]*aria-expanded="false"[^>]*>How to get a key<svg class="help-chevron/);
+  });
+
+  // Risk: a fields request renders the single API key input, so the owner cannot enter a .p8.
+  it("asks a fields request for each named value, with a file picker for a file field", () => {
+    const { body } = render(ConversationCredentialRequestCard, {
+      props: {
+        request: {
+          ...request,
+          provider: "App Store Connect",
+          auth_kind: "fields",
+          fields: [{ name: "key_id", file: false }, { name: "private_key", file: true }]
+        }
+      }
+    });
+    expect(body).toMatch(/<input[^>]*type="password"[^>]*data-credential-field="key_id"/);
+    expect(body).toMatch(/<input[^>]*type="file"[^>]*hidden[^>]*data-credential-field-file="private_key"/);
+    expect(body).toMatch(/data-credential-field="private_key"[^>]*>Choose file</);
+    expect(body).not.toContain('aria-label="API key"');
+    expect(body).toMatch(/<button[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
   });
 
   it("keeps a settled request a quiet line, without the ask label", () => {

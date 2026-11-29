@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
-  import type { CredentialRequestRowBody } from "../../lib/conversation/view/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
@@ -17,7 +16,7 @@
   import { belongsInHeldQueue, heldQueuePosition, transcriptOutgoing, TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/transcriptOutgoing";
   import type { PendingComposerSend } from "../../lib/conversation/videoUploads/localSends";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
-  import { askShape, DOCKED_CREDENTIAL_REQUEST, pendingCredentialRequest, type RunValues } from "../../lib/conversation/composer";
+  import { askShape, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import type { OutgoingMessage } from "../../lib/conversation/outgoing";
   import type { HeldPromptRow } from "../../lib/conversation/heldPrompts";
@@ -99,7 +98,6 @@
     lens = $bindable("focus"),
     conversationState = $bindable(null),
     waitingOnPage = null,
-    recordedCredentialRequest = null,
     emptyState,
     reader = null,
     acknowledgedMessageIds = new Set<string>(),
@@ -217,9 +215,6 @@
     /** A decision for the person that the page shows above the dock (a proposal awaiting
      *  their approval). The dock's line then says the conversation waits on them. */
     waitingOnPage?: "approval" | null;
-    /** The record's newest key request still waiting on the owner. A docked conversation
-     *  reads no transcript, so this is how it knows the key request it shows. */
-    recordedCredentialRequest?: CredentialRequestRowBody | null;
     emptyState?: Snippet;
     onSend: (
       content: SentMessagePiece[],
@@ -247,11 +242,6 @@
   setContext(CREDENTIAL_REQUEST_READ_ONLY, () => readOnly);
   const credentialDrafts = $derived.by(() => { conversationId; return new Map() as CredentialRequestDrafts; });
   setContext(CREDENTIAL_REQUEST_DRAFTS, () => credentialDrafts);
-  /** The key request asked in the composer's place: the newest pending one, never in a
-   *  read-only pane. The transcript leaves exactly this one out (DOCKED_CREDENTIAL_REQUEST);
-   *  settled requests, and any older one still pending, stay inline. */
-  let credentialRequest = $derived(readOnly ? null : pendingCredentialRequest(rows, reader?.pages.flatMap(page => page.items) ?? [], recordedCredentialRequest));
-  setContext(DOCKED_CREDENTIAL_REQUEST, () => credentialRequest?.request_id ?? null);
   /** An ask slides in only when it arrives while the person is looking at this conversation.
    *  One that is already waiting when the page loads, the person navigates here, the tab comes
    *  back or the dock opens or closes is shown in place. */
@@ -260,7 +250,7 @@
   $effect(() => {
     const status = reader?.status;
     const requestKey = status?.pending_user_input?.request_id
-      ?? status?.pending_permission?.request_id ?? credentialRequest?.request_id ?? null;
+      ?? status?.pending_permission?.request_id ?? null;
     animateAskEntrance = askEntrance.update({ source: reader, ready: status?.authority === "current",
       visible: transcriptVisible, mode: conversationState, requestKey });
   });
@@ -290,8 +280,6 @@
    *  ("Message <role>") already names who does the work. */
   let headSettingUp = $derived(!running && !backgroundWorking && workerSetup !== null);
   const headElapsed = elapsedTurnTime(() => running && !activityUncertain ? turnStartedAt : null);
-  // A key request blocks on the person as an ask or a question does, so the bar says so too.
-  let credentialWaiting = $derived(credentialRequest !== null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
@@ -308,8 +296,8 @@
     return {
       readOnly,
       activityUncertain,
-      waitingForYou: ask !== null || userInput !== null || credentialWaiting || waitingOnPage !== null,
-      waitingFor: ask !== null ? "approval" as const : userInput !== null ? "answer" as const : credentialWaiting ? "key" as const : waitingOnPage,
+      waitingForYou: ask !== null || userInput !== null || waitingOnPage !== null,
+      waitingFor: ask !== null ? "approval" as const : userInput !== null ? "answer" as const : waitingOnPage,
       running,
       backgroundWorking,
       // The dock's words: "Setting up", with no step and no clock.
@@ -324,7 +312,7 @@
   /** The dock's line: setting up, working, idle or machine offline. */
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
-    askWaiting: ask !== null || userInput !== null || credentialWaiting,
+    askWaiting: ask !== null || userInput !== null,
     offline: activityUncertain,
     turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds)
   }));
@@ -671,7 +659,7 @@
     </div>
   {/if}
   <div class="conversation-transcript-region" data-conversation-entry={reader?.entryPhase ?? 'idle'}
-    data-conversation-ask-open={!readOnly && (ask !== null || userInput !== null || credentialWaiting) ? true : undefined}
+    data-conversation-ask-open={!readOnly && (ask !== null || userInput !== null) ? true : undefined}
     style:visibility={!hasNewOutgoing && (!placementReady || reader && ['loading', 'placing', 'error'].includes(reader.entryPhase)) ? 'hidden' : undefined}
     aria-busy={reader?.entryPhase !== 'error' && (!placementReady || entryPresentationPending || transcriptLoading || reader?.entryPhase === 'loading' || reader?.entryPhase === 'placing')}>
   <ConversationViewport
@@ -704,7 +692,7 @@
   <!-- Activity and the latest unread preview belong to the dock surface above the input. -->
   {#if conversationState === "rest"}
     <ConversationRestBar preview={unreadPreview} status={dockStatus}
-      askBelow={ask !== null || userInput !== null || credentialWaiting} onOpen={moveThroughTheStates} />
+      askBelow={ask !== null || userInput !== null} onOpen={moveThroughTheStates} />
   {/if}
 
   <!-- The way back to the newest line is a 32px round icon button centred on the column,
@@ -740,7 +728,6 @@
       {conversationExists}
       {running}
       {ask}
-      {credentialRequest}
       {animateAskEntrance}
       {askNote}
     {userInputNote}

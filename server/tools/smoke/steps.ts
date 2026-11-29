@@ -11,6 +11,7 @@ import { createDatabase } from '../../core/database/index.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../../drivers/built_in.ts';
 import { load_worker_runtime_definitions } from '../../worker_types/configuration.ts';
 import { smoke_worker_token } from './identity.ts';
+import { live_frames } from '../../live_updates/testing/client.ts';
 
 type Json = Record<string, unknown>;
 type Event = ReturnType<typeof public_event>;
@@ -213,6 +214,8 @@ export async function smoke_file_turn(
   options: Pick<SmokeOptions, 'model' | 'reply' | 'workspace' | 'step'> & {
     after_rollback?: boolean;
     worker_artifact?: 'before-update' | 'after-rollback';
+    /** 'conversation_tail' is only for a predecessor release that has no /api/live. Remove it once no qualified predecessor lacks /api/live. */
+    reply_stream?: 'live_socket' | 'conversation_tail';
   },
   machine_id?: string,
 ) {
@@ -252,38 +255,59 @@ export async function smoke_file_turn(
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     let live_reply: Promise<void> | undefined;
     try {
-      const tail = await fetch(new URL(base).origin + conversation + '/tail', {
-        redirect: 'error',
-        signal,
-      });
-      assert.equal(tail.status, 200);
-      assert.ok(tail.headers.get('content-type')?.startsWith('text/event-stream'));
-      assert.ok(tail.body);
-      reader = tail.body.getReader();
-      const owned_reader = reader;
-      live_reply = (async () => {
-        const decoder = new TextDecoder();
-        let pending = '',
-          reply = '';
-        while (true) {
-          const chunk = await owned_reader.read();
-          assert.ok(!chunk.done, 'Live tail ended before the reply');
-          pending += decoder.decode(chunk.value, { stream: true });
-          let boundary: number;
-          while ((boundary = pending.indexOf('\n\n')) >= 0) {
-            const frame = pending.slice(0, boundary);
-            pending = pending.slice(boundary + 2);
-            if (!frame.startsWith('event: conversation-frame\n')) continue;
-            const data = frame.split('\n').find((line) => line.startsWith('data: '));
-            assert.ok(data);
-            const value = JSON.parse(data.slice(6)) as Json;
+      if (options.reply_stream === 'conversation_tail') {
+        const tail = await fetch(new URL(base).origin + conversation + '/tail', {
+          redirect: 'error',
+          signal,
+        });
+        assert.equal(tail.status, 200);
+        assert.ok(tail.headers.get('content-type')?.startsWith('text/event-stream'));
+        assert.ok(tail.body);
+        reader = tail.body.getReader();
+        const owned_reader = reader;
+        live_reply = (async () => {
+          const decoder = new TextDecoder();
+          let pending = '',
+            reply = '';
+          while (true) {
+            const chunk = await owned_reader.read();
+            assert.ok(!chunk.done, 'Live tail ended before the reply');
+            pending += decoder.decode(chunk.value, { stream: true });
+            let boundary: number;
+            while ((boundary = pending.indexOf('\n\n')) >= 0) {
+              const frame = pending.slice(0, boundary);
+              pending = pending.slice(boundary + 2);
+              if (!frame.startsWith('event: conversation-frame\n')) continue;
+              const data = frame.split('\n').find((line) => line.startsWith('data: '));
+              assert.ok(data);
+              const value = JSON.parse(data.slice(6)) as Json;
+              if (value.frame !== 'agent_message_delta') continue;
+              assert.ok(typeof value.text_delta === 'string');
+              reply += value.text_delta;
+              if (reply === options.reply) return;
+            }
+          }
+        })();
+      } else {
+        const tail = live_frames(
+          new URL(base).origin,
+          { kind: 'conversation_events', conversation_id, params: { after: '0' } },
+          signal,
+        );
+        live_reply = (async () => {
+          let reply = '';
+          for await (const frame of tail) {
+            assert.notEqual(frame.kind, 'ended', 'Live tail ended before the reply');
+            if (frame.kind !== 'conversation-frame') continue;
+            const value = frame.data as Json;
             if (value.frame !== 'agent_message_delta') continue;
             assert.ok(typeof value.text_delta === 'string');
             reply += value.text_delta;
             if (reply === options.reply) return;
           }
-        }
-      })();
+          throw new Error('Live tail ended before the reply');
+        })();
+      }
       void live_reply.catch(() => {});
       const sent = await api(conversation + '/send', {
         content,

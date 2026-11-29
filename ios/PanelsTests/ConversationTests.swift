@@ -305,18 +305,11 @@ import UniformTypeIdentifiers
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
-        var parser = ConversationTailParser()
-        // Bytes as the server writes them: CRLF line ends and U+2028 left unescaped in text.
+        // A socket frame as the server writes it: U+2028 is left unescaped in the text.
         func frame(_ event: String, _ value: [String: Any]) async throws -> ConversationTailFrame {
             let json = String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self).replacingOccurrences(of: "\\u2028", with: "\u{2028}")
-            let bytes = AsyncStream<UInt8> { continuation in
-                for byte in Data(": heartbeat\r\n\r\nevent: \(event)\r\ndata: \(json)\r\n\r\n".utf8) { continuation.yield(byte) }
-                continuation.finish()
-            }
-            var frames: [ConversationTailFrame] = []
-            for try await line in ServerSentLines(bytes) { if let frame = try parser.consume(line) { frames.append(frame) } }
-            XCTAssertEqual(frames.count, 1)
-            return try XCTUnwrap(frames.first)
+            let envelope = try LiveEnvelope.parse(#"{"seq":1,"sub":"s1","kind":"\#(event)","data":\#(json)}"#)
+            return try XCTUnwrap(try ConversationTailFrame(LiveEvent(kind: envelope.kind, data: try XCTUnwrap(envelope.data))))
         }
         var snapshot = try JSONSerialization.jsonObject(with: Data(Self.snapshot([ordered("a", 1, "First"), ordered("b", 2, "Second")]).utf8)) as! [String: Any]
         snapshot["coverage"] = ["through_sequence": 2]
@@ -1021,12 +1014,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.items.map(\.key), ["fresh"])
         XCTAssertEqual(model.tailAfterSequence(transcript: true), 31)
         XCTAssertTrue(model.scopeReaderReady)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
-        let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
-        for try await _ in api.conversationTail("conv_1", lens: .focus, transcript: false) {}
-        let query = URLComponents(url: try XCTUnwrap(ConversationRequestStub.request?.url), resolvingAgainstBaseURL: false)?.queryItems
-        XCTAssertEqual(query?.first { $0.name == "transcript" }?.value, "false")
+        let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!)
+        XCTAssertEqual(try api.conversationTailParams(lens: .focus, transcript: false, ranges: [], after: nil)["transcript"], "false")
     }
 
     func testOwnerReplacementClearsOldDisplayAndKeepsUnsentWorkAndRecordedDestination() async throws {
@@ -1341,10 +1330,9 @@ import UniformTypeIdentifiers
         XCTAssertEqual(after, 8)
         model.beginTail(resuming: true)
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!)
-        let request = try api.conversationTailRequest("conv_1", lens: .full, transcript: true, ranges: model.retainedRanges, after: after)
-        let query = try XCTUnwrap(URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
-        XCTAssertEqual(query.first { $0.name == "after" }?.value, "8")
-        let encodedRanges = try XCTUnwrap(query.first { $0.name == "ranges" }?.value)
+        let params = try api.conversationTailParams(lens: .full, transcript: true, ranges: model.retainedRanges, after: after)
+        XCTAssertEqual(params["after"], "8")
+        let encodedRanges = try XCTUnwrap(params["ranges"])
         let ranges = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(encodedRanges.utf8)) as? [[String: Any]])
         XCTAssertEqual(Set(ranges.compactMap { ($0["scope"] as? [String: Any])?["kind"] as? String }), ["timeline", "turn", "work_group"])
         let timelineScope = try XCTUnwrap(ranges.compactMap { $0["scope"] as? [String: Any] }.first { $0["kind"] as? String == "timeline" })
@@ -1419,6 +1407,97 @@ import UniformTypeIdentifiers
         var item: [String: Any] = ["kind": "row", "key": id, "body": ["kind": "inline", "value": ["kind": kind, "content": [["piece": "text", "text": text]]]]]
         if let sender { item["sender_message_id"] = sender }
         return item
+    }
+    /// The server's public request shape (CredentialRequestRowBody) becomes a card, and a
+    /// fields save sends each value under the exact field name the request gave it.
+    func testCredentialRequestRowBecomesACardAndSavesFieldsUnderTheirNames() async throws {
+        let request: [String: Any] = [
+            "kind": "credential_request", "request_id": "22222222-2222-4222-8222-222222222222",
+            "name": "APP_STORE_CONNECT", "provider": "App Store Connect", "use": "Read TestFlight build status.",
+            "auth_kind": "fields", "header_name": NSNull(),
+            "fields": [["name": "key_id", "file": false], ["name": "private_key", "file": true]],
+            "help": NSNull(), "help_url": NSNull(), "replacement": NSNull(), "state": "pending",
+            "credential": NSNull(), "delivery": NSNull(),
+        ]
+        let item: [String: Any] = ["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": request]]
+        let service = ConversationStub(fate: "started")
+        await service.setSnapshot(Self.snapshot([item]))
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        await model.refresh(using: service, transcript: true)
+        let row = try XCTUnwrap(model.rows.first)
+        XCTAssertEqual(row.presentation, .credential)
+        XCTAssertNil(row.note, "The card replaces the old Respond on the web note")
+        let body = try XCTUnwrap(row.body)
+        XCTAssertEqual(CredentialRequestEntry.requestedFields(body), [.init(name: "key_id", file: false), .init(name: "private_key", file: true)])
+
+        let draft = model.credentialDrafts.draft(for: body)
+        draft.fields["key_id"] = " ABC123 "
+        XCTAssertFalse(CredentialRequestEntry.canSave(body, draft: draft), "Every field needs a value")
+        draft.fields["private_key"] = "-----BEGIN PRIVATE KEY-----\nMIG\n-----END PRIVATE KEY-----\n"
+        var settled = request; settled["state"] = "saved"
+        settled["delivery"] = ["attempt_id": "a-1", "status": "queued", "refusal_reason": NSNull()]
+        let answer = try Self.credentialBody(settled)
+        let credentials = CredentialRequestStub(answer: { _, _ in answer })
+        await draft.submit(body, row: body, using: credentials)
+        let sent = try XCTUnwrap(credentials.saves.first)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try sent.json()) as? [String: Any])
+        XCTAssertEqual(json["name"] as? String, "APP_STORE_CONNECT")
+        XCTAssertTrue(json["expected_revision"] is NSNull)
+        XCTAssertEqual(json["value"] as? [String: String], ["key_id": " ABC123 ", "private_key": "-----BEGIN PRIVATE KEY-----\nMIG\n-----END PRIVATE KEY-----\n"],
+                       "Field names keep their spelling, and the server applies the one trim rule")
+        XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
+        let shown = CredentialRequestEntry.current(body, draft: draft)
+        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect API key · APP_STORE_CONNECT · Saved")
+        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the agent.")
+        XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
+                       "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
+
+        // A request settled elsewhere forgets an entered value, though its card is off screen.
+        draft.fields["key_id"] = "typed"
+        await service.setSnapshot(Self.snapshot([["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": settled]]]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(draft.fields, [:])
+        // Leaving the conversation forgets an entered value.
+        draft.secret = "typed"
+        model.conversationID = "conv_2"
+        XCTAssertEqual(draft.secret, "")
+    }
+
+    /// A replacement saved against a key that changed asks for Review, keeps no value,
+    /// and Review lets the owner enter the key again.
+    func testStaleReplacementAsksForReviewAndKeepsNoValue() async throws {
+        var request: [String: Any] = [
+            "kind": "credential_request", "request_id": "33333333-3333-4333-8333-333333333333",
+            "name": "GITHUB_TOKEN", "provider": "GitHub", "use": "Read pull requests.", "auth_kind": "bearer",
+            "header_name": NSNull(), "help": NSNull(), "help_url": NSNull(), "state": "pending",
+            "replacement": ["credential_id": "cred-1", "name": "GITHUB_TOKEN", "revision": 4],
+            "credential": NSNull(), "delivery": NSNull(),
+        ]
+        let body = try Self.credentialBody(request)
+        request["replacement"] = ["credential_id": "cred-1", "name": "GITHUB_TOKEN", "revision": 5]
+        let reviewed = try Self.credentialBody(request)
+        let draft = CredentialRequestDraft(name: "ignored")
+        draft.secret = "ghp_new"
+        let credentials = CredentialRequestStub(answer: { action, _ in
+            if action == .save { throw CredentialRequestFailure(message: "Could not save. Try again.", stale: true) }
+            return reviewed
+        })
+        await draft.submit(body, row: body, using: credentials)
+        XCTAssertEqual(credentials.saves.first?.name, "GITHUB_TOKEN", "A replacement keeps its name")
+        XCTAssertEqual(credentials.saves.first?.expectedRevision, 4)
+        XCTAssertTrue(draft.stale)
+        XCTAssertEqual(draft.secret, "")
+        XCTAssertEqual(draft.error, "This key changed. Review it before you replace it. Your replacement was not saved.")
+        await draft.act(.review, body, row: body, using: credentials)
+        XCTAssertFalse(draft.stale)
+        XCTAssertTrue(draft.reviewed)
+        XCTAssertEqual(CredentialRequestEntry.current(body, draft: draft).replacement?.revision, 5)
+        // A newer row from the server replaces this phone's own copy.
+        request["replacement"] = ["credential_id": "cred-1", "name": "GITHUB_TOKEN", "revision": 6]
+        XCTAssertEqual(CredentialRequestEntry.current(try Self.credentialBody(request), draft: draft).replacement?.revision, 6)
+    }
+    private static func credentialBody(_ value: [String: Any]) throws -> ConversationBody {
+        try APIClient.decoder().decode(ConversationBody.self, from: JSONSerialization.data(withJSONObject: value))
     }
     private static func snapshot(_ items: [[String: Any]], live: [String: Any]? = nil, ownerSequence: Int = 0, rest: [String: Any] = [:]) -> String {
         var facts: [String: Any] = ["plan_progress": [:], "latest_owner_message_sequence": ownerSequence]
@@ -1535,4 +1614,15 @@ final class PhotoPreparationProbe: @unchecked Sendable {
         }
     }
     func release() { gate.signal() }
+}
+
+/// Records each owner save in outline and answers as the test says.
+private final class CredentialRequestStub: CredentialRequestServing, @unchecked Sendable {
+    private(set) var saves: [CredentialSave] = []
+    let answer: (CredentialRequestAction, CredentialSave?) throws -> ConversationBody
+    init(answer: @escaping (CredentialRequestAction, CredentialSave?) throws -> ConversationBody) { self.answer = answer }
+    func credentialRequest(_ requestID: String, _ action: CredentialRequestAction, save: CredentialSave?) async throws -> ConversationBody {
+        if let save { saves.append(save) }
+        return try answer(action, save)
+    }
 }

@@ -4,7 +4,7 @@
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
    */
-  import { onMount, tick, untrack, setContext, type Snippet } from "svelte";
+  import { flushSync, onMount, tick, untrack, setContext, type Snippet } from "svelte";
   import type { ConversationJump } from "./viewportConfiguration";
   import ProjectedTranscript from '../view/ProjectedTranscript.svelte';
   import type {ConversationViewReader,ViewReaderAnchor} from '../../../lib/conversation/view/reader.svelte';
@@ -363,9 +363,10 @@
     } else if (heldSent !== null) {
       const sent = heldSentElement(thread);
       if (sent) moveTheThread(thread, geometry.sentMessageScrollTop(sent));
-    } else if (withTheNewestLineBeforeTheWrite && streamWrites.size === 0 && liveArrivalPixels === 0 && pendingFullMessageKey === null && arrivingMessages.size === 0 && !dockIsOpening(thread)) {
+    } else if (withTheNewestLineBeforeTheWrite && streamWrites.size === 0 && liveArrivalPixels === 0 && pendingFullMessageKey === null && arrivingMessages.size === 0 && !dockIsOpening(thread) && dockHold === null) {
       // While the dock opens, the following callback holds the card bottom. Pinning to the
-      // newest line here would follow the padding that changes during the open.
+      // newest line here would follow the padding that changes during the open. A docked send
+      // that waits for its placement stays where it was held until the slide starts.
       moveTheThread(thread, geometry.newestLineScrollTop(newestLineBottomPixels));
     }
     noteFollowShape(thread);
@@ -464,6 +465,66 @@
       }, duration, undefined, true, start);
     if (!completed) replyLineDue = -Infinity;
     return completed;
+  }
+
+  /** Where the slide of a docked send starts on the page: where the hold left it. */
+  let slideStartTop: number | null = null;
+  /** Where a docked send first showed, on the page. The thread holds it there while the dock opens. */
+  let dockHold: { messageId: string; top: number } | null = null;
+  /** Notes where a send that waits for the dock shows when its bubble is first drawn. False until it is noted. */
+  function noteTheDockedSend(thread: HTMLDivElement): boolean {
+    if (!canMeasure() || !dockIsOpening(thread)) return false;
+    const waiting = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
+      .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
+    if (waiting === undefined) return false;
+    if (dockHold?.messageId === waiting.dataset.conversationOutgoing) return true;
+    dockHold = { messageId: waiting.dataset.conversationOutgoing!, top: waiting.getBoundingClientRect().top };
+    return false;
+  }
+  /**
+   * While the dock opens, the thread keeps content fixed to the card bottom. A draft of several
+   * lines clears on send, the composer shrinks, and the card bottom moves down with it, so the
+   * message would ride down, and a thread that starts small can hold it too high. Put it back where
+   * it first showed, with room under it if the thread ends too soon. This adds no wait: the slide still starts when the dock ends.
+   */
+  function holdTheDockedSend(thread: HTMLDivElement): void {
+    if (!noteTheDockedSend(thread)) return;
+    const hold = dockHold!;
+    const message = threadGeometry(thread, reservedSpaceElement).sentMessage(hold.messageId);
+    if (message === null) return;
+    const drift = message.getBoundingClientRect().top - hold.top;
+    if (Math.abs(drift) < .5) return;
+    const wanted = thread.scrollTop + drift;
+    const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);
+    if (shortBy > 0) {
+      reservedSpacePixels += Math.ceil(shortBy);
+      flushSync();
+    }
+    moveTheThread(thread, wanted);
+  }
+
+  /**
+   * The sent message rises to the top. Every frame sizes the answer room for the thread's
+   * height now and takes the end from the message's place now, so a thread that grows
+   * during the slide (the composer shrinks, an attachment strip clears) cannot pull the
+   * message down and leaves no correction for the end.
+   */
+  async function slideTheSent(thread: HTMLDivElement, sent: Element): Promise<boolean> {
+    const first = threadGeometry(thread, reservedSpaceElement);
+    // The room and top inset of the placement can move the message a few pixels before the first
+    // frame. The slide starts from where the hold left it, so it never moves down.
+    const held = slideStartTop === null ? 0 : Math.max(0, sent.getBoundingClientRect().top - slideStartTop);
+    slideStartTop = null;
+    const remaining = thread.scrollTop + held - first.sentMessageScrollTop(sent);
+    replyLineDue = -Infinity;
+    if (Math.abs(remaining) < .5) return true;
+    return conversationMotion(thread).move(positionMotion, fraction => {
+      const message = heldSentElement(thread) ?? sent;
+      reservedSpacePixels = threadGeometry(thread, reservedSpaceElement).answerRoomPixels(message);
+      flushSync();
+      const geometry = threadGeometry(thread, reservedSpaceElement);
+      moveTheThread(thread, geometry.sentMessageScrollTop(message) + remaining * (1 - fraction));
+    }, CONVERSATION_MOVE_MS, undefined, true);
   }
 
   function moveTheThread(thread: HTMLDivElement, wanted: number): void {
@@ -804,7 +865,8 @@
         }
         const accepted = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
           .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
-        if (accepted !== undefined) supersedeRestorationWithAcceptedSend();
+        if (accepted === undefined) dockHold = null;
+        else supersedeRestorationWithAcceptedSend();
         const waitingForTheDock = accepted !== undefined && dockIsOpening(thread);
         if (accepted !== undefined && presentationReady(accepted) && !waitingForTheDock) {
           const id = accepted.dataset.conversationOutgoing!;
@@ -813,6 +875,8 @@
             placement = threadPlacement(reader, 'sent', id);
           }
           sentMessageToPlace = id;
+          slideStartTop = dockHold?.messageId === id ? dockHold.top : null;
+          dockHold = null;
           recoveryToPlace = null;
           newestPlacementMessageId = id;
           answerRoomMessageId = id;
@@ -825,9 +889,9 @@
         } else if (waitingForTheDock) {
           // The earlier send's room is not this send's room. Drop it now, so the thread ends at
           // this message while the pane grows. The room for this send is built at the dock's end.
+          if (dockHold?.messageId !== accepted!.dataset.conversationOutgoing) reservedSpacePixels = 0;
           heldSent = null;
           answerRoomMessageId = null;
-          reservedSpacePixels = 0;
           retainedTopInset = null;
           liveArrivalPixels = 0;
           withTheNewestLineBeforeTheWrite = true;
@@ -906,6 +970,8 @@
         } else if (!settledOnOpening || pendingOpen) {
           landTheOpen(thread);
         } else if (waitingForTheDock) {
+          // Removing the old room can have moved the message before it is drawn. Put it back now.
+          holdTheDockedSend(thread);
           // The send is placed when the dock ends. Until then the thread keeps the newest
           // line at the card bottom as the pane grows (see the following callback), and the
           // old answer room must not move it.
@@ -957,7 +1023,7 @@
         } else if (sentMessageToPlace !== null && currentPlacement(placement, reader)) {
           const sent = heldSentElement(thread);
           if (sent === null || !presentationReady(sent)) return;
-          const completed = await travel(thread, geometry.sentMessageScrollTop(sent));
+          const completed = await slideTheSent(thread, sent);
           if (!completed || startedIn !== generation || gesture !== gestureGeneration) return;
           settledMessageIds.add(sentMessageToPlace);
           placement = null;
@@ -1238,6 +1304,7 @@
         const clamped = now - lastFollowedAt < 100 && thread.scrollTop >= thread.scrollHeight - height - 1 && thread.scrollTop < lastFollowedScrollTop;
         moveTheThread(thread, (clamped ? lastFollowedScrollTop : thread.scrollTop) + difference);
       }
+      holdTheDockedSend(thread);
       repairLayout(thread);
       lastFollowedScrollTop = thread.scrollTop;
       lastFollowedAt = performance.now();
@@ -1255,6 +1322,8 @@
         if (shrank && endGapBeforeResize <= 1 && heldSent === null && !pendingOpen && placementReady)
           moveTheThread(thread, thread.scrollHeight);
       }
+      // A layout change the motion frame did not make (the dock's own height) lands before paint here.
+      if (canMeasure()) holdTheDockedSend(thread);
       endGapBeforeResize = thread.scrollHeight - thread.scrollTop - thread.clientHeight;
       // A height change no motion made (the Latest shelf coming or going) is not one the
       // next motion frame should compensate for, so it becomes the new baseline.
@@ -1265,6 +1334,7 @@
     });
     const acceptanceObserver = new MutationObserver(() => {
       navigationPending = false;
+      noteTheDockedSend(thread);
       if (hasUnplacedAcceptedSend()) supersedeRestorationWithAcceptedSend();
       repairLayout(thread);
       requestReconciliation();

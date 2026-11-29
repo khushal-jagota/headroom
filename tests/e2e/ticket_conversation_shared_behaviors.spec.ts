@@ -270,11 +270,11 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   const card = page.locator(cardSelector);
   await page.reload();
   await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
-  // Docked, the page reads no transcript: the waiting key request still shows on first load,
-  // with no open and close of the conversation first.
-  await expect(page.locator(`[data-conversation-ask-dock] ${cardSelector}`)).toBeVisible({ timeout: WAIT_MS });
+  // A key request lives in Chat only: the docked composer never takes it over.
+  await expect(page.locator(cardSelector)).toHaveCount(0);
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'pending', { timeout: WAIT_MS });
+  await expect(page.locator(`[data-conversation-box] ${cardSelector}`)).toHaveCount(0);
   // Three captures share this connected case; no repeated backend or state matrix.
   for (const [label, width, height] of [
     ['desktop', 1280, 900],
@@ -291,7 +291,12 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   const posted: [string, string | null][] = [];
   page.on('request', (request) => posted.push([request.url(), request.postData()]));
   await card.getByRole('textbox', { name: 'Key name', exact: true }).fill(requestedName + '_edited');
-  await card.getByLabel('API key', { exact: true }).fill(secret);
+  // A paste with spaces at the end: the card says what the save keeps, without the key.
+  await card.getByLabel('API key', { exact: true }).fill(secret + '  ');
+  await expect(card.locator('[data-credential-key-note]')).toHaveText(
+    `${secret.length} characters · Removes spaces at the ends`,
+  );
+  await captureSuccess(page, 'credential-request-connected-pasted.png');
   const savedResponse = page.waitForResponse(
     (result) =>
       result.url().endsWith(`/credentials/requests/${requestId}/save`) && result.request().method() === 'POST',
@@ -301,7 +306,7 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await expectResponse(saved.status(), 200, saved);
   expect(saved.request().postDataJSON()).toEqual({
     name: requestedName + '_edited',
-    value: secret,
+    value: secret + '  ',
     expected_revision: null,
   });
   const body = await saved.json();

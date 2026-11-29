@@ -20,6 +20,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import live_socket_stub
+
+# One installation per run: the phone keeps its Review skips per installation, so a run
+# never sees an earlier run's skips.
+INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
+
 ROOT = Path(__file__).resolve().parents[2]
 DEVICE = os.environ.get("PANELS_CONVERSATION_DEVICE", "5BEBCEA8-BDF2-4F47-9CAA-0E25C1D147B6")
 LANE = os.environ.get("PANELS_CONVERSATION_LANE", "PanelsLaneA")
@@ -109,6 +115,43 @@ def row(
     }
 
 
+def credential_request(
+    request_id: str,
+    name: str,
+    provider: str,
+    use: str,
+    auth_kind: str = "bearer",
+    fields: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A pending request in the server's public shape. It never holds a secret."""
+    return {
+        "kind": "row",
+        "key": "credential-" + request_id,
+        "row_kind": "credential_request",
+        "sender_message_id": None,
+        "turn_key": None,
+        "body": {
+            "kind": "inline",
+            "value": {
+                "kind": "credential_request",
+                "request_id": request_id,
+                "name": name,
+                "provider": provider,
+                "use": use,
+                "auth_kind": auth_kind,
+                "header_name": None,
+                "fields": fields,
+                "help": "Create a fine-grained token with read access to this repository.",
+                "help_url": "https://example.com/tokens",
+                "replacement": None,
+                "state": "pending",
+                "credential": None,
+                "delivery": None,
+            },
+        },
+    }
+
+
 class Stub:
     def __init__(self, output: Path) -> None:
         self.output = output
@@ -136,6 +179,8 @@ class Stub:
         self.uploads: dict[str, dict[str, Any]] = {}
         self.video_sends: dict[str, Any] = {}
         self.running_until = 0
+        # Only what a save carried in outline: the name, the value's length or field names.
+        self.credential_writes: list[dict[str, Any]] = []
 
     def tick(self) -> None:
         now = time.monotonic()
@@ -429,7 +474,7 @@ def main() -> int:
                 "delivery_session_id": "fixture",
                 "availability": {"state": "current", "generation": "1", "reason": None},
                 "permit": {"scope": "fixture", "runtime_epoch": "fixture",
-                    "installation_id": "fixture", "generation": "1"},
+                    "installation_id": INSTALLATION_ID, "generation": "1"},
             }, "content": content,
         }
 
@@ -465,7 +510,7 @@ def main() -> int:
                         "latest_happened": {
                             "kind": latest["kind"],
                             "sender_label": latest.get("sender_label"),
-                            "excerpt": latest["content"][0]["text"],
+                            "excerpt": (latest.get("content") or [{"text": latest.get("name", "")}])[0]["text"],
                         },
                         "latest_tool": None,
                         "permission_title_excerpt": None,
@@ -492,24 +537,25 @@ def main() -> int:
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
-            if path in {"/api/navigation/view/snapshot", "/api/navigation/view/events"}:
-                request = json.loads(parse_qs(urlparse(self.path).query)["view"][0])
-                snapshot = navigation_snapshot(request)
-                if path.endswith("/snapshot"):
-                    self.respond(snapshot)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.end_headers()
-                try:
-                    while not stub.offline:
-                        self.wfile.write(
-                            b"event: snapshot\ndata: " + json.dumps(snapshot).encode() + b"\n\n"
-                        )
-                        self.wfile.flush()
-                        time.sleep(1)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+            if path == "/api/live":
+                def frames(subscription):
+                    if subscription["kind"] == "navigation":
+                        return [("snapshot", json.dumps(
+                            navigation_snapshot(json.loads(subscription["params"]["view"]))))]
+                    # The app applies tail frames instead of reading /view again. A snapshot
+                    # frame may arrive at any point, so the stub sends its current view.
+                    full = subscription["params"].get("lens") == "full"
+                    with stub.lock:
+                        stub.tick()
+                        return [("snapshot", json.dumps(self.conversation_view(full)))]
+                live_socket_stub.serve(
+                    self, frames, periods={"navigation": 1, "conversation_view": 0.5},
+                    changes=False, alive=lambda: not stub.offline,
+                )
+                return
+            if path == "/api/navigation/view/snapshot":
+                snapshot = navigation_snapshot(json.loads(parse_qs(urlparse(self.path).query)["view"][0]))
+                self.respond(snapshot)
                 return
             if path == "/api/goals":
                 self.respond({
@@ -652,6 +698,31 @@ def main() -> int:
                     )
                 self.respond({})
                 return
+            if path == "/proof/credentials":
+                with stub.lock:
+                    stub.reset()
+                    stub.items.append(credential_request(
+                        "11111111-1111-4111-8111-111111111111", "GITHUB_CHARTS_TOKEN", "GitHub",
+                        "Read pull request counts for the Chief page charts.",
+                    ))
+                    stub.items.append(credential_request(
+                        "22222222-2222-4222-8222-222222222222", "APP_STORE_CONNECT", "App Store Connect",
+                        "Read TestFlight build status.", "fields",
+                        [{"name": "key_id", "file": False}, {"name": "issuer_id", "file": False},
+                         {"name": "private_key", "file": True}],
+                    ))
+                    stub.items.append(credential_request(
+                        "33333333-3333-4333-8333-333333333333", "POSTHOG_PRODUCTION", "PostHog",
+                        "Read weekly active users.", "header",
+                    ))
+                    stub.items[-1]["body"]["value"]["header_name"] = "Authorization"
+                    stub.items.append(row("after-credentials", "I asked for the three keys above."))
+                self.respond({})
+                return
+            if path == "/proof/credential-writes":
+                with stub.lock:
+                    self.respond(stub.credential_writes)
+                return
             if path == "/proof/reset":
                 with stub.lock:
                     stub.reset()
@@ -685,24 +756,6 @@ def main() -> int:
                     self.respond({"error": {"message": "Unknown driver"}}, 404)
                 else:
                     self.respond_bytes(*icon)
-                return
-            if path.endswith("/view/tail"):
-                # The app applies tail frames instead of reading /view again. A snapshot
-                # frame may arrive at any point, so the stub sends its current view.
-                full = parse_qs(urlparse(self.path).query).get("lens") == ["full"]
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.end_headers()
-                try:
-                    while not stub.offline:
-                        with stub.lock:
-                            stub.tick()
-                            frame = json.dumps(self.conversation_view(full))
-                        self.wfile.write(b"event: snapshot\ndata: " + frame.encode() + b"\n\n")
-                        self.wfile.flush()
-                        time.sleep(0.5)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
                 return
             with stub.lock:
                 stub.tick()
@@ -796,6 +849,35 @@ def main() -> int:
                 # A Ticket's own catalogue is read by POST with its ticket_id.
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 self.respond(backends_body())
+                return
+            if path.startswith("/api/credentials/requests/"):
+                request_id, action = path.split("/")[-2:]
+                raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                with stub.lock:
+                    item = next((i for i in stub.items if i.get("body", {}).get("value", {}).get("request_id") == request_id), None)
+                    if item is None or action not in {"save", "reject"}:
+                        self.respond({"error": {"code": "not_found", "message": "no such request"}}, 404)
+                        return
+                    body = item["body"]["value"]
+                    if action == "save":
+                        data = json.loads(raw)
+                        value = data["value"]
+                        stub.credential_writes.append({
+                            "request_id": request_id, "name": data["name"],
+                            "expected_revision": data["expected_revision"],
+                            "value": sorted(value) if isinstance(value, dict) else len(value),
+                        })
+                        body["state"] = "saved"
+                        body["credential"] = {
+                            "id": "cred-" + request_id[:8],
+                            "reference": {"scheme": "local", "name": data["name"]},
+                            "auth_kind": body["auth_kind"], "revision": 1,
+                        }
+                    else:
+                        stub.credential_writes.append({"request_id": request_id, "rejected": True})
+                        body["state"] = "rejected"
+                    body["delivery"] = {"attempt_id": "attempt-" + request_id[:8], "status": "injected", "refusal_reason": None}
+                    self.respond(body)
                 return
             if path.endswith("/interrupt"):
                 with stub.lock:

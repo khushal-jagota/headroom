@@ -9,7 +9,6 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { serverAddress } from './server_address';
 import { desktopIdentityHeaders } from './client_identity';
-import { recordRelayFailure, startRelayErrorLog } from './connection_log';
 import type { ScreenPresentation } from './screens/controller';
 
 // Node gives a URL of a custom scheme the origin "null", so pages are told apart by host.
@@ -70,7 +69,6 @@ export function handleAppScheme(): void {
     return notFound();
   });
   refuseWritesFromOtherSites();
-  startRelayErrorLog(SCREENS_HOST);
 }
 
 function isForwarded(url: URL): boolean {
@@ -149,9 +147,9 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
 /**
  * Send one screen request to the server and hand back its response as it streams.
  *
- * If the server cannot be reached, answer with a network error, not an HTTP error. A live
- * stream (`EventSource`) closes for good on an HTTP error, but on a network error it
- * reconnects by itself when the server is back.
+ * If the server cannot be reached, answer with a network error, not an HTTP error. The page
+ * reads a network error as "the server is not there" and an HTTP error as "the server answered".
+ * The live feeds do not pass through here: the page opens its own WebSocket.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
   const address = serverAddress();
@@ -169,9 +167,7 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   let response: Response;
   try {
     response = await net.fetch(`${address}${url.pathname}${url.search}`, init);
-  } catch (error) {
-    // A page that closed its own request is not a failure of the connection.
-    if (!request.signal.aborted) recordRelayFailure(url.pathname, error);
+  } catch {
     return Response.error();
   }
   // Preserve Electron's fetch metadata and untouched body so its native relay owns

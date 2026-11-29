@@ -176,7 +176,7 @@ test('the screens reach the server through the app, and links leave it', async (
         };
         return fetchDesktopCompatibility(address);
       }, server.base);
-      expect(compatibility).toEqual({ minimum_bridge_version: 2 });
+      expect(compatibility).toEqual({ minimum_bridge_version: 3 });
     }, { timeout: WAIT_MS * 3 });
 
     await test.step('the native forward identifies API reads and files', async () => {
@@ -249,10 +249,10 @@ test('the screens reach the server through the app, and links leave it', async (
       for (let index = 0; index < 8; index++) {
         const marker = `desktop-close-${index}`;
         await page.evaluate(marker => new Promise<void>((resolve, reject) => {
-          const source = new EventSource(`/api/changes?proof=${marker}`);
+          const source = new EventSource(`/api/notifications/desktop?proof=${marker}`);
           (window as unknown as { proofStream: EventSource }).proofStream = source;
           source.onopen = () => resolve();
-          source.onerror = () => reject(new Error('The forwarded change stream did not open.'));
+          source.onerror = () => reject(new Error('The forwarded notification stream did not open.'));
         }), marker);
         await expect.poll(async () => (await nativeRequests()).some(request => request.url.includes(marker) && !request.ended), { timeout: WAIT_MS }).toBe(true);
         await page.evaluate(() => (window as unknown as { proofStream: EventSource }).proofStream.close());
@@ -280,25 +280,11 @@ test('the screens reach the server through the app, and links leave it', async (
       for (const ticket of tickets) await checkTicket(page, ticket);
       await captureSuccess(page, 'desktop-eight-tickets.png');
 
-      const selectionStream = (request: NativeRequest, id: string) => {
-        const url = new URL(request.url);
-        return url.pathname === '/api/navigation/view/events' &&
-          JSON.parse(url.searchParams.get('view') ?? '{}').selected?.id === id;
-      };
-      // Replace each scope as soon as its upstream request starts, before its body settles.
-      for (const ticket of tickets) {
-        await page.evaluate(id => { location.hash = `#/workspace/${id}`; }, ticket.id);
-        await expect.poll(async () => (await nativeRequests()).some(request =>
-          selectionStream(request, ticket.id) && !request.ended), { timeout: WAIT_MS }).toBe(true);
-      }
+      // The navigation feed is a subscription on the page's own WebSocket, not a forwarded request.
+      // Replace each scope at once, so that every earlier subscription is ended before its snapshot.
+      for (const ticket of tickets) await page.evaluate(id => { location.hash = `#/workspace/${id}`; }, ticket.id);
       const current = tickets.at(-1)!;
       await expect(page.locator('.ticket-title')).toHaveText(current.title, { timeout: WAIT_MS });
-      const retired = tickets.slice(0, -1).map(ticket => ticket.id);
-      await expect.poll(async () => (await nativeRequests()).filter(request =>
-        retired.some(id => selectionStream(request, id)) && !request.ended), { timeout: WAIT_MS }).toEqual([]);
-      await expect.poll(async () => (await nativeRequests()).filter(request =>
-        new URL(request.url).pathname === '/api/navigation/view/events' && !request.ended)
-        .map(request => JSON.parse(new URL(request.url).searchParams.get('view')!).selected?.id), { timeout: WAIT_MS }).toEqual([current.id]);
       const read = await page.evaluate(async () => (await fetch('/api/meta')).status);
       expect(read).toBe(200);
       await api.patch(server, `/api/tickets/${current.id}`, { title: 'Desktop navigation live update' });
@@ -334,7 +320,7 @@ test('the screens reach the server through the app, and links leave it', async (
 
     await test.step('forwarded requests share identity and the server retains it', async () => {
       const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
-      for (const path of ['/api/meta', '/api/tickets', '/files/missing-client-identity-proof', '/api/changes'])
+      for (const path of ['/api/meta', '/api/tickets', '/files/missing-client-identity-proof', '/api/notifications/desktop'])
         expect(forwarded.some((request) => request.path === path)).toBe(true);
       const identities = forwarded.map((request) => {
         expect(request.origin).toBeNull();
@@ -342,8 +328,11 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 2, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 3, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
+      // The bridge hands the page the same address and identity, for its own WebSocket.
+      expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))
+        .toEqual({ address: server.base, identity: nativeIdentity });
       // The server received and retained these facts, independent of the observation above.
       expect(withDatabase(server, (db) => db.read((sql) => sql.get<{ identity_json: string }>(
         "SELECT identity_json FROM client_versions WHERE kind='desktop' AND device_id=?", [nativeIdentity.device_id],

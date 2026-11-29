@@ -28,8 +28,8 @@ interface PendingTurn {
   readonly pending_permission_ask_ids: ReadonlySet<string>;
   readonly pending_user_input_questions: ReadonlyMap<string, unknown>;
 }
-/** Conversations holding a key request the owner has not answered. Like a permission ask or a
- *  question, it stops on the owner, so it counts as awaiting an answer. It is a stored row,
+/** Conversations holding a key request the owner has not answered. It waits on the owner, so
+ *  it counts as awaiting an answer, though the agent keeps working. It is a stored row,
  *  not live turn state, so it holds across restarts and after the turn that asked ended. */
 export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): Set<string> {
   if (
@@ -49,23 +49,6 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
       )
       .map((row) => row.conversation_id),
   );
-}
-
-/** The newest key request in one conversation that still waits on the owner, as its stored
- *  row body. The docked conversation reads no transcript, so this is how it learns the key
- *  request it must show, as it learns a waiting permission ask or question. */
-export function pendingCredentialRequestBody(sql: ReadSql, conversation_id: string): unknown {
-  if (
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
-    undefined
-  )
-    return null;
-  const row = sql.get<{ body: string }>(
-    'SELECT body FROM credential_requests WHERE conversation_id=? ' +
-      "AND json_extract(body,'$.state')='pending' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-    [conversation_id],
-  );
-  return row === undefined ? null : (JSON.parse(row.body) as unknown);
 }
 
 const identity = () => randomUUID().replaceAll('-', '');

@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 @MainActor @Observable final class ConversationModel {
     @ObservationIgnored private let outgoingStore: LocalStore
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
+    /// Values typed into credential request cards. Memory only, never saved with the conversation.
+    @ObservationIgnored let credentialDrafts = CredentialRequestDrafts()
     init(outgoingStore: LocalStore = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
         self.outgoingStore = outgoingStore
         self.imageWorkStarted = imageWorkStarted
@@ -13,7 +15,7 @@ import UniformTypeIdentifiers
     var machineId: String?
     var conversationMachineId: String?
     var presentedMachineId: String? { conversationMachineId ?? machineId }
-    var conversationID: String? { didSet { if oldValue != conversationID { invalidateReader() } } }
+    var conversationID: String? { didSet { if oldValue != conversationID { credentialDrafts.removeAll(); invalidateReader() } } }
     private var composerRevision = 0
     private var composerConfigurationGeneration = 0
     private var clearedPhotoDrafts: [String: (revision: Int, draftKey: String)] = [:]
@@ -34,6 +36,7 @@ import UniformTypeIdentifiers
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; retryAliases = [:]; supersededIDs = []; clearedPhotoDrafts = [:]; refusedSequences = [:]
+        credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         defer { restoring = false }
         items = []; expandedBodies = [:]; status = nil; older = nil
@@ -328,7 +331,7 @@ import UniformTypeIdentifiers
         rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
     }
     var lens: ConversationLens = .focus { didSet { if oldValue != lens { projectionRevision += 1; invalidateReader() } } }
-    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1 } } }
+    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
     var status: ConversationStatus?
@@ -631,7 +634,6 @@ import UniformTypeIdentifiers
             case "prompt_discarded": note = "Not delivered · no longer applicable"
             case "permission_ask": note = [body.answeredOptionLabel, body.answerSentence, body.state == "live" ? "Respond on the web" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
             case "user_input": note = [body.answers?.flatMap(\.answers).joined(separator: ", "), body.failureDetail, body.answerSentence, body.state == "live" ? "Respond on the web" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
-            case "credential_request": note = [body.state?.capitalized, body.delivery?.status, "Respond on the web"].compactMap { $0 }.joined(separator: " · ")
             default: note = nil
             }
             let presentation: ConversationRow.Presentation
@@ -642,6 +644,7 @@ import UniformTypeIdentifiers
                 let narration = lens == .full && turn.map { $0.settled != true || $0.latestMessageKey != item.key } == true
                 presentation = body.toOwner == false || narration ? .narration : .message
             case "tool_call": presentation = .tool
+            case "credential_request": presentation = .credential
             default: presentation = .system
             }
             return ConversationRow(id: retryAliases[item.id] ?? item.id, text: body.text, own: body.isOwnerPrompt, note: note,

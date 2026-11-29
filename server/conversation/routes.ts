@@ -16,7 +16,8 @@ import {
   keep_answer_attachments,
   type SentAnswerAttachment,
 } from './http/user_input.ts';
-import { public_event, send_event_tail } from './http/record.ts';
+import { open_event_tail, public_event } from './http/record.ts';
+import { pump_frames } from '../live_updates/frames.ts';
 import type { ConversationHttpWriteScope } from './http/writes.ts';
 import { readable_tool_call_detail } from './tool_detail.ts';
 import { MessageFileMissing } from './record/message_files.ts';
@@ -50,7 +51,6 @@ import type { ConversationViewRuntime } from './views/routes.ts';
 import { VideoUploadService } from './video_uploads/service.ts';
 import { VideoUploadError } from './video_uploads/contracts.ts';
 import { video_send_admission } from './video_send_admission.ts';
-import { pendingCredentialRequestBody } from './publication/coordinator.ts';
 
 export interface ConversationHttpRuntime {
   readonly core: SqliteProcessConversationSystem;
@@ -184,9 +184,6 @@ async function state_json(
       event.payload instanceof UserInputRequestedEventPayload &&
       inputs.has(event.payload.request_id),
   )?.payload;
-  const credential_request = runtime.record.database.read((sql) =>
-    pendingCredentialRequestBody(sql, conversation_id),
-  );
   return {
     conversation_id: record.conversation_id,
     machine_id: runtime.record.database.read(
@@ -259,7 +256,6 @@ async function state_json(
             })),
           }
         : null,
-    pending_credential_request: credential_request,
   };
 }
 function direct_send_body(body: unknown, reply: FastifyReply) {
@@ -336,6 +332,18 @@ export function createConversationRoutes(
   runtime: ConversationHttpRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    services.live_subscriptions?.register('conversation_events', (request, sink) => {
+      if (request.conversation_id === null) throw new HttpError(422, 'conversation_id is required');
+      const { after } = integer_queries(request.params, ['after']);
+      const record = require_conversation(runtime, request.conversation_id);
+      const tail = open_event_tail(
+        runtime.record,
+        request.conversation_id,
+        record.backend_key,
+        after ?? 0,
+      );
+      return pump_frames(tail.frames, tail.close, sink);
+    });
     app.get<{
       Params: { message_id: string };
       Querystring: { owner_kind?: string; owner_id?: string };
@@ -470,16 +478,6 @@ export function createConversationRoutes(
             backend_key: record.backend_key,
           }),
         };
-      },
-    );
-    app.get<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/tail',
-      { config: { uncompressed: true } },
-      async (request, reply) => {
-        const { after } = integer_queries(request.query, ['after']);
-        const id = request.params.conversation_id;
-        const record = require_conversation(runtime, id);
-        return send_event_tail(runtime.record, id, record.backend_key, after ?? 0, reply);
       },
     );
     app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({

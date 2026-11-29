@@ -13,6 +13,7 @@ import * as data from './data.ts';
 import {
   associated_data,
   invalid,
+  pasted_secret,
   text,
   validate_secret,
   validate_write,
@@ -53,6 +54,7 @@ export function create_credential_in_transaction(
   options: CredentialWriteOptions,
 ): CredentialMetadata {
   require_plaintext_owner(options.principal);
+  write = { ...write, secret: pasted_secret(write.secret) };
   validate_write(write);
   require_unused_name(tx, write.reference);
   const metadata: CredentialMetadata = {
@@ -103,6 +105,7 @@ export function replace_credential_in_transaction(
   require_plaintext_owner(options.principal);
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);
+  secret = pasted_secret(secret);
   validate_secret(secret, current.auth_kind);
   const cipher = new FileCredentialCipher(options.key_path, true);
   const context = data.read_encryption_context(tx, id);
