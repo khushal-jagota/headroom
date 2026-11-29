@@ -376,8 +376,10 @@ final class ConversationOperationTests: XCTestCase {
         app.terminate()
     }
 
-    /// One-off walk: a key request is a card in Chat, and the owner saves one key and
-    /// declines another from the phone. The stub keeps only each save's outline.
+    /// One-off walk: a key request is a card in Chat. The owner saves a pasted key, saves
+    /// named fields with a key file from Files, and declines a third request. The stub keeps
+    /// only each save's outline. Before the run, place AuthKey_TEST.p8 (a fake key) in the
+    /// Simulator's On My iPhone folder.
     @MainActor func testCredentialRequestCardsSaveAndDecline() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
@@ -389,7 +391,7 @@ final class ConversationOperationTests: XCTestCase {
         defer { app.terminate() }
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
-        XCTAssertTrue(app.readableText("I asked for the two keys above.").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("I asked for the three keys above.").waitForExistence(timeout: 8))
         capture(app, "credential-cards-pending")
 
         let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
@@ -406,22 +408,45 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertTrue(app.readableText("GitHub API key · GITHUB_CHARTS_TOKEN · Saved").waitForExistence(timeout: 8))
 
         // The fields request asks for each named value and a file for the private key.
-        XCTAssertTrue(app.secureTextFields["credential-field-key_id"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.secureTextFields["credential-field-issuer_id"].exists)
-        XCTAssertTrue(app.buttons["credential-file-private_key"].exists)
+        let keyID = app.secureTextFields["credential-field-key_id"]
+        XCTAssertTrue(keyID.waitForExistence(timeout: 5))
+        keyID.tap(); keyID.typeText("ABC123")
+        let issuer = app.secureTextFields["credential-field-issuer_id"]
+        issuer.tap(); issuer.typeText("issuer-1")
+        let choose = app.buttons["credential-file-private_key"]
+        if !choose.isHittable { app.swipeUp() }
+        choose.tap()
+        let onPhone = app.descendants(matching: .any)["On My iPhone"].firstMatch
+        if !onPhone.waitForExistence(timeout: 8) {
+            let browse = app.buttons["Browse"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 5)); browse.tap()
+        }
+        if onPhone.waitForExistence(timeout: 5) { onPhone.tap() }
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'AuthKey_TEST'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 8), "The Files picker shows no AuthKey_TEST.p8")
+        capture(app, "credential-files-picker")
+        file.tap()
+        XCTAssertTrue(app.readableText("AuthKey_TEST.p8").waitForExistence(timeout: 8), "The chosen file was dropped")
         capture(app, "credential-fields-request")
+        let saveFields = app.buttons["credential-save"].firstMatch
+        XCTAssertTrue(saveFields.isEnabled, "Every field and the file are entered")
+        saveFields.tap()
+        XCTAssertTrue(app.readableText("App Store Connect API key · APP_STORE_CONNECT · Saved").waitForExistence(timeout: 8))
+
         let decline = app.buttons["credential-decline"].firstMatch
-        XCTAssertTrue(decline.isHittable || { app.swipeUp(); return decline.isHittable }())
+        XCTAssertTrue(decline.waitForExistence(timeout: 5))
+        if !decline.isHittable { app.swipeUp() }
         decline.tap()
-        XCTAssertTrue(app.readableText("App Store Connect API key · APP_STORE_CONNECT · Declined").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("PostHog API key · POSTHOG_PRODUCTION · Declined").waitForExistence(timeout: 8))
         XCTAssertFalse(app.secureTextFields["credential-secret"].exists)
         capture(app, "credential-cards-settled")
 
         let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/credential-writes")!)
         let writes = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        XCTAssertEqual(writes.count, 2)
+        XCTAssertEqual(writes.count, 3)
         XCTAssertEqual(writes.first?["name"] as? String, "GITHUB_CHARTS_TOKEN")
         XCTAssertEqual(writes.first?["value"] as? Int, 33, "The phone sends the key as typed; the server trims it")
+        XCTAssertEqual(writes[1]["value"] as? [String], ["issuer_id", "key_id", "private_key"])
         XCTAssertEqual(writes.last?["rejected"] as? Bool, true)
     }
 

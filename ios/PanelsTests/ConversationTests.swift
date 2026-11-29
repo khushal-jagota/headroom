@@ -1438,7 +1438,7 @@ import UniformTypeIdentifiers
         settled["delivery"] = ["attempt_id": "a-1", "status": "queued", "refusal_reason": NSNull()]
         let answer = try Self.credentialBody(settled)
         let credentials = CredentialRequestStub(answer: { _, _ in answer })
-        await draft.submit(body, using: credentials)
+        await draft.submit(body, row: body, using: credentials)
         let sent = try XCTUnwrap(credentials.saves.first)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try sent.json()) as? [String: Any])
         XCTAssertEqual(json["name"] as? String, "APP_STORE_CONNECT")
@@ -1452,6 +1452,11 @@ import UniformTypeIdentifiers
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
 
+        // A request settled elsewhere forgets an entered value, though its card is off screen.
+        draft.fields["key_id"] = "typed"
+        await service.setSnapshot(Self.snapshot([["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": settled]]]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(draft.fields, [:])
         // Leaving the conversation forgets an entered value.
         draft.secret = "typed"
         model.conversationID = "conv_2"
@@ -1477,16 +1482,19 @@ import UniformTypeIdentifiers
             if action == .save { throw CredentialRequestFailure(message: "Could not save. Try again.", stale: true) }
             return reviewed
         })
-        await draft.submit(body, using: credentials)
+        await draft.submit(body, row: body, using: credentials)
         XCTAssertEqual(credentials.saves.first?.name, "GITHUB_TOKEN", "A replacement keeps its name")
         XCTAssertEqual(credentials.saves.first?.expectedRevision, 4)
         XCTAssertTrue(draft.stale)
         XCTAssertEqual(draft.secret, "")
         XCTAssertEqual(draft.error, "This key changed. Review it before you replace it. Your replacement was not saved.")
-        await draft.act(.review, body, using: credentials)
+        await draft.act(.review, body, row: body, using: credentials)
         XCTAssertFalse(draft.stale)
         XCTAssertTrue(draft.reviewed)
         XCTAssertEqual(CredentialRequestEntry.current(body, draft: draft).replacement?.revision, 5)
+        // A newer row from the server replaces this phone's own copy.
+        request["replacement"] = ["credential_id": "cred-1", "name": "GITHUB_TOKEN", "revision": 6]
+        XCTAssertEqual(CredentialRequestEntry.current(try Self.credentialBody(request), draft: draft).replacement?.revision, 6)
     }
     private static func credentialBody(_ value: [String: Any]) throws -> ConversationBody {
         try APIClient.decoder().decode(ConversationBody.self, from: JSONSerialization.data(withJSONObject: value))

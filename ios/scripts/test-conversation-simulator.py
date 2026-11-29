@@ -711,7 +711,12 @@ def main() -> int:
                         [{"name": "key_id", "file": False}, {"name": "issuer_id", "file": False},
                          {"name": "private_key", "file": True}],
                     ))
-                    stub.items.append(row("after-credentials", "I asked for the two keys above."))
+                    stub.items.append(credential_request(
+                        "33333333-3333-4333-8333-333333333333", "POSTHOG_PRODUCTION", "PostHog",
+                        "Read weekly active users.", "header",
+                    ))
+                    stub.items[-1]["body"]["value"]["header_name"] = "Authorization"
+                    stub.items.append(row("after-credentials", "I asked for the three keys above."))
                 self.respond({})
                 return
             if path == "/proof/credential-writes":

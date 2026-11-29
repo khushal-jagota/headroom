@@ -10,7 +10,9 @@ struct ConversationCredentialCard: View {
     let model: ConversationModel
     let readOnly: Bool
     @Environment(AppStore.self) private var store
-    @State private var importingField: String?
+    @State private var importing = false
+    /// The file field being chosen. The picker clears `importing` before its completion runs.
+    @State private var importTarget: String?
 
     var body: some View {
         let draft = model.credentialDrafts.draft(for: request)
@@ -24,7 +26,6 @@ struct ConversationCredentialCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("credential-card")
-        .onChange(of: request.state) { _, state in if state != "pending" { draft.clearSecret(); draft.local = nil } }
     }
 
     private func quietLine(_ text: String) -> some View {
@@ -95,7 +96,7 @@ struct ConversationCredentialCard: View {
             if current.help?.isEmpty == false || current.helpUrl != nil { help(current, draft: draft) }
             if let error = draft.error { errorText(error) }
             if draft.stale {
-                Button("Review current key") { Task { await draft.act(.review, current, using: store.client) } }
+                Button("Review current key") { Task { await draft.act(.review, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-review")
             }
@@ -103,12 +104,12 @@ struct ConversationCredentialCard: View {
                 Text("Current key · updated just now").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
             }
             HStack(spacing: PanelsTheme.Space.sm) {
-                Button("Decline") { Task { await draft.act(.reject, current, using: store.client) } }
+                Button("Decline") { Task { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
                 if !draft.stale {
                     Button(draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key") {
-                        Task { await draft.submit(current, using: store.client) }
+                        Task { await draft.submit(current, row: request, using: store.client) }
                     }
                     .buttonStyle(ReviewButtonStyle(primary: true))
                     .disabled(draft.busy || !CredentialRequestEntry.canSave(current, draft: draft))
@@ -119,10 +120,9 @@ struct ConversationCredentialCard: View {
         .padding(PanelsTheme.Space.lg)
         .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
         .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg).stroke(PanelsTheme.border))
-        .fileImporter(isPresented: Binding(get: { importingField != nil }, set: { if !$0 { importingField = nil } }),
-                      allowedContentTypes: [.item]) { result in
-            guard let name = importingField else { return }
-            importingField = nil
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
+            guard let name = importTarget else { return }
+            importTarget = nil
             choose(result, field: name, body: current, draft: draft)
         }
     }
@@ -152,7 +152,7 @@ struct ConversationCredentialCard: View {
 
     private func fileChooser(_ name: String, draft: CredentialRequestDraft) -> some View {
         HStack(spacing: PanelsTheme.Space.sm) {
-            Button(draft.files[name] == nil ? "Choose file" : "Choose another file") { importingField = name }
+            Button(draft.files[name] == nil ? "Choose file" : "Choose another file") { importTarget = name; importing = true }
                 .disabled(draft.busy).frame(minHeight: 44)
                 .accessibilityLabel("Choose a file for \(name)")
                 .accessibilityIdentifier("credential-file-" + name)

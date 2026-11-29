@@ -19,6 +19,8 @@ import Observation
     var helpOpen = false
     /// The server's answer to this phone's own action, shown until the conversation row has it.
     var local: ConversationBody?
+    /// The conversation row as it stood when that action went; any newer row replaces `local`.
+    var localRow: ConversationBody?
     init(name: String) { self.name = name }
     func clearSecret() { secret = ""; fields = [:]; files = [:] }
 }
@@ -36,6 +38,14 @@ import Observation
     /// Leaving the conversation or the app forgets every value the owner entered.
     func clearSecrets() { for draft in drafts.values { draft.clearSecret() } }
     func removeAll() { clearSecrets(); drafts = [:] }
+    /// A request settled anywhere, on screen or not, forgets what was typed for it.
+    func settle(_ items: [ConversationItem]) {
+        for item in items {
+            guard let body = item.body?.value, body.kind == "credential_request", body.state != "pending",
+                  let draft = drafts[body.requestId ?? ""] else { continue }
+            draft.clearSecret(); draft.local = nil; draft.localRow = nil
+        }
+    }
 }
 
 enum CredentialRequestAction: String, Sendable { case save, reject, review }
@@ -71,7 +81,7 @@ protocol CredentialRequestServing: Sendable {
 enum CredentialRequestEntry {
     /// The row while it waits, or this phone's own newer answer to it.
     @MainActor static func current(_ body: ConversationBody, draft: CredentialRequestDraft) -> ConversationBody {
-        guard body.state == "pending", let local = draft.local, local.requestId == body.requestId else { return body }
+        guard body.state == "pending", let local = draft.local, draft.localRow == body else { return body }
         return local
     }
     static func isReplacement(_ body: ConversationBody) -> Bool { body.replacement != nil }
@@ -145,7 +155,8 @@ enum CredentialRequestEntry {
 
 extension CredentialRequestDraft {
     /// Save the entered key. A stale replacement asks for Review; any end clears the value.
-    func submit(_ body: ConversationBody, using service: any CredentialRequestServing) async {
+    /// `row` is the conversation row; `body` is what the card shows, which can be this phone's newer copy.
+    func submit(_ body: ConversationBody, row: ConversationBody, using service: any CredentialRequestServing) async {
         guard !busy, !stale, body.state == "pending" else { return }
         if !CredentialRequestEntry.isReplacement(body), name.trimmingCharacters(in: .whitespaces).isEmpty {
             error = "Enter a key name."; return
@@ -157,7 +168,7 @@ extension CredentialRequestDraft {
         busy = true; error = nil; saveFailed = false
         defer { busy = false }
         do {
-            local = try await service.credentialRequest(requestID, .save, save: save)
+            local = try await service.credentialRequest(requestID, .save, save: save); localRow = row
             clearSecret(); helpOpen = false
         } catch let failure as CredentialRequestFailure where failure.stale {
             clearSecret(); stale = true
@@ -167,12 +178,12 @@ extension CredentialRequestDraft {
         }
     }
     /// Decline the request, or read the current key again after a stale replacement.
-    func act(_ action: CredentialRequestAction, _ body: ConversationBody, using service: any CredentialRequestServing) async {
+    func act(_ action: CredentialRequestAction, _ body: ConversationBody, row: ConversationBody, using service: any CredentialRequestServing) async {
         guard !busy, action != .save, let requestID = body.requestId else { return }
         busy = true; error = nil
         defer { busy = false }
         do {
-            local = try await service.credentialRequest(requestID, action, save: nil)
+            local = try await service.credentialRequest(requestID, action, save: nil); localRow = row
             clearSecret()
             if action == .review { stale = false; saveFailed = false; reviewed = true } else { helpOpen = false }
         } catch {

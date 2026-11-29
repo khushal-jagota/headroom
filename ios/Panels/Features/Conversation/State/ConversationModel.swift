@@ -331,7 +331,7 @@ import UniformTypeIdentifiers
         rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
     }
     var lens: ConversationLens = .focus { didSet { if oldValue != lens { projectionRevision += 1; invalidateReader() } } }
-    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1 } } }
+    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
     var status: ConversationStatus?
