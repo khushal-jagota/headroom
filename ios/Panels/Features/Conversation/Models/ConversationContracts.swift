@@ -125,8 +125,22 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var helpUrl: String? = nil
     var requestId: String? = nil
     var delivery: RequestDelivery? = nil
+    // A credential request's public metadata (CredentialRequestRowBody). It never holds a secret.
+    var authKind: String? = nil
+    var headerName: String? = nil
+    var fields: [RequestField]? = nil
+    var replacement: RequestReplacement? = nil
+    var credential: RequestCredential? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
-    struct RequestDelivery: Equatable, Codable, Sendable { let status: String; let refusalReason: String? }
+    struct RequestDelivery: Equatable, Codable, Sendable { var attemptId: String? = nil; let status: String; let refusalReason: String? }
+    struct RequestField: Equatable, Codable, Sendable { let name: String; let file: Bool }
+    struct RequestReplacement: Equatable, Codable, Sendable { let credentialId: String; let name: String; let revision: Int }
+    struct RequestCredential: Equatable, Codable, Sendable {
+        let id: String
+        let reference: Reference
+        let revision: Int
+        struct Reference: Equatable, Codable, Sendable { let name: String }
+    }
     var answerSentence: String? { answerSentence(machineName: nil) }
     func answerSentence(machineName: String?) -> String? {
         switch answerFate {
@@ -389,7 +403,7 @@ struct ConversationRow: Identifiable, Equatable {
     var previewText: String { (own ? "You: " : senderLabel.map { $0 + ": " } ?? "") + (text.isEmpty ? (pieces.compactMap(\.fileName) + attachments.compactMap(\.fileName)).joined(separator: ", ") : text) }
     var retryID: String? = nil
     var item: ConversationItem? = nil
-    enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system }
+    enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential }
     var body: ConversationBody? = nil
     var pieces: [ConversationBody.Piece] = []
     var presentation: Presentation = .message

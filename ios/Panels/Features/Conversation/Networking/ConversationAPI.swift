@@ -154,3 +154,36 @@ extension APIClient {
         return receipt.fate
     }
 }
+
+extension APIClient: CredentialRequestServing {
+    /// The owner's private path for one request (server/credentials/requests/routes.ts).
+    /// Only a save carries a body, and no error text repeats it.
+    func credentialRequest(_ requestID: String, _ action: CredentialRequestAction, save: CredentialSave?) async throws -> ConversationBody {
+        let id = requestID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(.init(charactersIn: "/"))) ?? requestID
+        var request = try self.request(try url("/api/credentials/requests/\(id)/\(action.rawValue)"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 25
+        if let save {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try save.json()
+        }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await self.data(for: request) }
+        catch let error as URLError where error.code == .timedOut {
+            // No answer is not a refusal: the server can still save the value.
+            throw CredentialRequestFailure(message: "The server did not answer in time. Check the conversation before another attempt.", stale: false)
+        } catch {
+            throw CredentialRequestFailure(message: "The server could not be reached.", stale: false)
+        }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            if (response as? HTTPURLResponse)?.statusCode == 426 { try Self.validate(response, data: data) }
+            struct Envelope: Decodable { struct Detail: Decodable { let code: String? }; let error: Detail }
+            let code = (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code
+            throw CredentialRequestFailure(
+                message: action == .save ? "Could not save. Try again." : "The request could not be completed. Try again.",
+                stale: (response as? HTTPURLResponse)?.statusCode == 409 && code == "stale_claim")
+        }
+        do { return try Self.decoder().decode(ConversationBody.self, from: data) }
+        catch { throw CredentialRequestFailure(message: "The result could not be read. Check the conversation before another attempt.", stale: false) }
+    }
+}

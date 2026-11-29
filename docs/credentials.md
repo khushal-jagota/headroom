@@ -37,7 +37,7 @@ The agent then learns the outcome through an ordinary prompt that names the requ
 - A secret never appears in a prompt, a chat row, browser storage, or any public read. Agents see names and metadata only.
 - A request lives in the requester's own conversation, because that is the only place an agent can be told the result. See [Conversations](conversations.md).
 - A request does not stop the agent, as a question or a permission ask does. So it never takes over the composer: the owner can still write to the agent while a key waits. The conversation still counts as needing the owner's answer until the request is settled.
-- The iPhone answers a request as the web does. It draws the same card in Chat, with the same fields, Save and Decline, through the same owner-only path and save rule. Until a build does this, the iPhone shows each request as a note that says "Respond on the web".
+- The iPhone answers a request as the web does. It draws the same card in Chat, with the same fields, Save and Decline, through the same owner-only path and save rule. A typed value stays in the card's memory only. It never goes through the phone's offline outbox, its saved conversation or its drafts. It survives a visit to another app, so a key can be copied from a browser, and leaving the conversation forgets it. Retry of a refused delivery stays on the web.
 - Replacement and rename name the revision they started from, so a stale edit fails instead of overwriting newer work.
 - The database and its key file belong together. A missing or wrong key is a real failure. Headroom does not reset encrypted records to recover.
 - Names hide the secret from scripts' source, not from the running script. Resolution is key indirection, not a sandbox. See [Project measures](measures.md).
@@ -47,6 +47,7 @@ The agent then learns the outcome through an ordinary prompt that names the requ
 
 - `server/credentials/`: the store, cipher, resolver, public metadata routes, and the CLI.
 - `server/credentials/requests/`: requests, owner answers, and result delivery.
-- `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the card.
+- `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the web card.
+- `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `Logic/CredentialRequestEntry.swift`: the iPhone card.
 
 _Last verified: 2026-11-29._

@@ -8,6 +8,7 @@ struct ConversationTranscriptRow: View {
     @Bindable var model: ConversationModel
     let activityUnknown: Bool
     var answerNote: String? = nil
+    var readOnly = false
     private var displayedNote: String? { answerNote ?? row.note }
     @Environment(AppStore.self) private var store
     @State private var toolExpanded = false
@@ -28,6 +29,8 @@ struct ConversationTranscriptRow: View {
             case .workGroup: workGroup
             case .tool: tool
             case .system: system
+            case .credential:
+                if let body = row.body { ConversationCredentialCard(request: body, model: model, readOnly: readOnly) }
             case .message, .narration: message
             }
         }

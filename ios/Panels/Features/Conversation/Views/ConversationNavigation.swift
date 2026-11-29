@@ -440,7 +440,7 @@ struct ConversationThread: View {
                         HStack {
                             if row.own { Spacer(minLength: 28) }
                             if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row))
+                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row), readOnly: readOnly)
                                 .layoutPriority(1)
                             if !row.own { Spacer(minLength: 0) }
                         }
@@ -480,7 +480,7 @@ struct ConversationThread: View {
                 Button("Cancel", role: .cancel) { refusedNote = nil }
             }
             .onAppear { appeared = true }
-            .onDisappear { appeared = false; visibleRowIDs = []; model.setVisibleRows([]) }
+            .onDisappear { appeared = false; visibleRowIDs = []; model.setVisibleRows([]); model.credentialDrafts.clearSecrets() }
             .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
             .onChange(of: model.conversationID) { _, _ in visibleRowIDs = [] }
             .onChange(of: model.lens) { _, _ in visibleRowIDs = [] }
