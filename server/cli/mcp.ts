@@ -167,6 +167,16 @@ async function handle(inv: Invocation, message: any): Promise<unknown> {
 }
 
 export async function run_mcp_command(inv: Invocation): Promise<CommandResult> {
+  // Every Claude launch starts this server. With no Google account it has nothing to offer,
+  // so it exits at once: the agent then has no Panels tools and no idle process.
+  let accounts: unknown[] = [];
+  try {
+    accounts = (await send(inv, 'GET', '/api/google-accounts')).accounts ?? [];
+  } catch (error) {
+    if (!(error instanceof CliFailure)) throw error;
+  }
+  if (accounts.length === 0)
+    return { exit_code: 0, stdout: '', stderr: 'No Google account is connected in Panels.\n' };
   const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + '\n');
   const running = new Set<Promise<void>>();
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
