@@ -476,10 +476,19 @@
    * ends too soon. This adds no wait: the slide still starts when the dock ends.
    */
   function holdTheDockedSend(thread: HTMLDivElement): void {
-    if (dockHold === null || !dockIsOpening(thread)) return;
-    const message = threadGeometry(thread, reservedSpaceElement).sentMessage(dockHold.messageId);
+    if (!dockIsOpening(thread)) return;
+    const waiting = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
+      .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
+    if (waiting === undefined) return;
+    // The first frame that the thread draws the send is where it first shows.
+    const hold = dockHold;
+    if (hold === null || hold.messageId !== waiting.dataset.conversationOutgoing) {
+      dockHold = { messageId: waiting.dataset.conversationOutgoing!, top: waiting.getBoundingClientRect().top };
+      return;
+    }
+    const message = threadGeometry(thread, reservedSpaceElement).sentMessage(hold.messageId);
     if (message === null) return;
-    const drift = message.getBoundingClientRect().top - dockHold.top;
+    const drift = message.getBoundingClientRect().top - hold.top;
     if (drift < .5) return;
     const wanted = thread.scrollTop + drift;
     const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);
@@ -871,12 +880,7 @@
         } else if (waitingForTheDock) {
           // The earlier send's room is not this send's room. Drop it now, so the thread ends at
           // this message while the pane grows. The room for this send is built at the dock's end.
-          // Where the message stands now is where it first shows. Note it before the old room goes.
-          const waitingId = accepted!.dataset.conversationOutgoing!;
-          if (dockHold?.messageId !== waitingId) {
-            dockHold = { messageId: waitingId, top: accepted!.getBoundingClientRect().top };
-            reservedSpacePixels = 0;
-          }
+          if (dockHold?.messageId !== accepted!.dataset.conversationOutgoing) reservedSpacePixels = 0;
           heldSent = null;
           answerRoomMessageId = null;
           retainedTopInset = null;
