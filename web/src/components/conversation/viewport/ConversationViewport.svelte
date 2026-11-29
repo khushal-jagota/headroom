@@ -467,6 +467,8 @@
     return completed;
   }
 
+  /** Where the slide of a docked send starts on the page: where the hold left it. */
+  let slideStartTop: number | null = null;
   /** Where a docked send first showed, on the page. The thread holds it there while the dock opens. */
   let dockHold: { messageId: string; top: number } | null = null;
   /** Notes where a send that waits for the dock shows when its bubble is first drawn. False until it is noted. */
@@ -509,7 +511,11 @@
    */
   async function slideTheSent(thread: HTMLDivElement, sent: Element): Promise<boolean> {
     const first = threadGeometry(thread, reservedSpaceElement);
-    const remaining = thread.scrollTop - first.sentMessageScrollTop(sent);
+    // The room and top inset of the placement can move the message a few pixels before the first
+    // frame. The slide starts from where the hold left it, so it never moves down.
+    const held = slideStartTop === null ? 0 : Math.max(0, sent.getBoundingClientRect().top - slideStartTop);
+    slideStartTop = null;
+    const remaining = thread.scrollTop + held - first.sentMessageScrollTop(sent);
     replyLineDue = -Infinity;
     if (Math.abs(remaining) < .5) return true;
     return conversationMotion(thread).move(positionMotion, fraction => {
@@ -869,6 +875,7 @@
             placement = threadPlacement(reader, 'sent', id);
           }
           sentMessageToPlace = id;
+          slideStartTop = dockHold?.messageId === id ? dockHold.top : null;
           dockHold = null;
           recoveryToPlace = null;
           newestPlacementMessageId = id;
