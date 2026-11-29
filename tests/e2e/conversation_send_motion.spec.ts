@@ -180,8 +180,8 @@ function expectOneSlideUp(frames: DockedFrame[]): void {
 }
 
 for (const mode of ['idle', 'steer'] as const) {
-  test(`a send from the docked composer slides up once (${mode})`, async (fixtures, testInfo) => {
-    expectOneSlideUp(await sendAndReadFrames(fixtures, testInfo, { name: `docked-${mode}`, pane: 'docked', steer: mode === 'steer', lines: 1 }));
+  test(`a send from the docked composer slides up once (${mode})`, async ({ signalServer, newContext }, testInfo) => {
+    expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: `docked-${mode}`, pane: 'docked', steer: mode === 'steer', lines: 1 }));
   });
 }
 
@@ -191,7 +191,7 @@ for (const mode of ['idle', 'steer'] as const) {
  * small. Only a draft of several lines does this, so the one-line cases above cannot show it.
  */
 for (const [name, pane, steer] of [['open pane', 'open', false], ['open pane, steer', 'open', true], ['docked composer', 'docked', false]] as const) {
-  test(`an 8-line send slides up once (${name})`, async (fixtures, testInfo) => {
-    expectOneSlideUp(await sendAndReadFrames(fixtures, testInfo, { name: `lines-${pane}-${steer}`, pane, steer, lines: 8 }));
+  test(`an 8-line send slides up once (${name})`, async ({ signalServer, newContext }, testInfo) => {
+    expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: `lines-${pane}-${steer}`, pane, steer, lines: 8 }));
   });
 }
