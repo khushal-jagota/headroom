@@ -363,9 +363,10 @@
     } else if (heldSent !== null) {
       const sent = heldSentElement(thread);
       if (sent) moveTheThread(thread, geometry.sentMessageScrollTop(sent));
-    } else if (withTheNewestLineBeforeTheWrite && streamWrites.size === 0 && liveArrivalPixels === 0 && pendingFullMessageKey === null && arrivingMessages.size === 0 && !dockIsOpening(thread)) {
+    } else if (withTheNewestLineBeforeTheWrite && streamWrites.size === 0 && liveArrivalPixels === 0 && pendingFullMessageKey === null && arrivingMessages.size === 0 && !dockIsOpening(thread) && dockHold === null) {
       // While the dock opens, the following callback holds the card bottom. Pinning to the
-      // newest line here would follow the padding that changes during the open.
+      // newest line here would follow the padding that changes during the open. A docked send
+      // that waits for its placement stays where it was held until the slide starts.
       moveTheThread(thread, geometry.newestLineScrollTop(newestLineBottomPixels));
     }
     noteFollowShape(thread);
@@ -847,7 +848,8 @@
         }
         const accepted = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
           .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
-        if (accepted !== undefined) supersedeRestorationWithAcceptedSend();
+        if (accepted === undefined) dockHold = null;
+        else supersedeRestorationWithAcceptedSend();
         const waitingForTheDock = accepted !== undefined && dockIsOpening(thread);
         if (accepted !== undefined && presentationReady(accepted) && !waitingForTheDock) {
           const id = accepted.dataset.conversationOutgoing!;
