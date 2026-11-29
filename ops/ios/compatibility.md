@@ -51,4 +51,7 @@ The minimum iPhone build is **16**, the first build that uses the socket. Builds
 
 The minimum desktop bridge version is **3**, the first bridge that gives the page the server address and the app's identity for its socket. Bridge 2 keeps screens that follow the removed streams. Its API reads and actions receive HTTP 426 `desktop_update_required`.
 
-Raise both floors only after the owner's own iPhone and Mac run the socket builds. Publish iPhone build 16 and the desktop app with bridge 3 with this server release.
+Publish iPhone build 16 and the desktop app with bridge 3 with this server release. The two clients need a different order at Update:
+
+- The desktop app with bridge 3 works with the previous server too. It reached that server's `/api/changes` and the new server's socket in the 29 Nov release check. Install it before Update. It is published as a GitHub Release when the release merges to main.
+- iPhone build 16 needs the new server. On the previous server it reads, but `/api/live` gets no answer: it receives no live updates, a sent message does not appear in the thread, and it shows no error. Do not install build 16 before Update. After Update, build 15 asks for the TestFlight update and keeps its drafts. Install build 16 then.
