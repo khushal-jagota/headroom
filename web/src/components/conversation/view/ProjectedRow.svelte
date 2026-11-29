@@ -7,7 +7,6 @@
   import { rowForBody } from '../../../lib/conversation/view/presentation';
   import ConversationTranscript from '../ConversationTranscript.svelte';
   import ConversationCredentialRequestCard from '../ConversationCredentialRequestCard.svelte';
-  import ConversationMailApprovalCard from '../ConversationMailApprovalCard.svelte';
   import ToolCallRow from '../ToolCallRow.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import { turnEndingStatus, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
@@ -92,8 +91,6 @@
   <TranscriptStatusRow status={endingStatus} role={endingStatus.tone === 'error' ? 'alert' : 'status'} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
   <ConversationCredentialRequestCard request={row.request}/>
-{:else if row?.kind==='mail_approval'}
-  <ConversationMailApprovalCard approval={row.approval}/>
 {:else if row!==null}
   {#key presentationAttempt}
   <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>

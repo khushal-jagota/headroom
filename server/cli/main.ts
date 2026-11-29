@@ -36,8 +36,6 @@ export async function run(
       }
       case 'api':
         return await (await import('./api.ts')).run_api_command(invocation);
-      case 'mcp':
-        return await (await import('./mcp.ts')).run_mcp_command(invocation);
       case 'executor':
         return await (await import('../executor/mac/cli.ts')).run_executor_command(invocation);
       case 'environment':

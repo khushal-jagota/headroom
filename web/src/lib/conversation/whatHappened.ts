@@ -50,8 +50,6 @@ export function lastTurnFailedFrom(rows: readonly TranscriptRow[]): boolean {
  */
 export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Happened | null {
   switch (row.kind) {
-    case 'mail_approval':
-      return { who: null, text: row.approval.state === 'pending' ? `Mail for approval: ${row.approval.subject}` : `Mail · ${row.approval.subject} · ${row.approval.state}` };
     case 'credential_request':
       return { who: null, text: row.request.state === 'pending' ? `${row.request.provider} API key requested` : `${row.request.name} · ${row.request.state === 'reused' ? 'saved' : row.request.state}` };
     case "agent_turn_started":

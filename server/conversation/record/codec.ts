@@ -8,10 +8,7 @@ import {
   DeploymentRecoveryReference,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type {
-  CredentialRequestRowBody,
-  MailApprovalRowBody,
-} from '../../../web/src/lib/conversation/view/contracts.ts';
+import type { CredentialRequestRowBody } from '../../../web/src/lib/conversation/view/contracts.ts';
 import {
   message_content_from_stored,
   message_content_json_entries,
@@ -226,50 +223,6 @@ export function credentialSnapshot(value: unknown): CredentialRequestRowBody {
   }
 }
 
-/** Decodes a mail approval card. */
-export function mailApprovalSnapshot(value: unknown): MailApprovalRowBody {
-  try {
-    const row = record(value);
-    const requester = record(required(row, 'requester'));
-    return {
-      kind: choice(required(row, 'kind'), { mail_approval: 'mail_approval' } as const, 'kind'),
-      approval_id: text(row, 'approval_id'),
-      title: text(row, 'title'),
-      account: text(row, 'account'),
-      to: sequence(row, 'to').map((entry) => {
-        if (typeof entry !== 'string') throw new Error('to');
-        return entry;
-      }),
-      subject: text(row, 'subject'),
-      body: text(row, 'body'),
-      reason: text(row, 'reason'),
-      requester: {
-        kind: choice(
-          required(requester, 'kind'),
-          { chief: 'chief', manager: 'manager', ticket: 'ticket' } as const,
-          'requester kind',
-        ),
-        id: text(requester, 'id'),
-      },
-      state: choice(
-        required(row, 'state'),
-        {
-          pending: 'pending',
-          sending: 'sending',
-          sent: 'sent',
-          declined: 'declined',
-          failed: 'failed',
-          uncertain: 'uncertain',
-        } as const,
-        'state',
-      ),
-      detail: optionalText(row, 'detail'),
-    };
-  } catch (error) {
-    throw new Error('invalid mail approval snapshot', { cause: error });
-  }
-}
-
 export function conversation_event_payload_from_canonical_json(
   kind: E.ConversationEventKind,
   payload_json: string,
@@ -441,10 +394,6 @@ export function conversation_event_payload_from_canonical_json(
       return new E.CredentialRequestEventPayload({
         request: credentialSnapshot(required(stored, 'request')),
       });
-    case 'mail_approval':
-      return new E.MailApprovalEventPayload({
-        approval: mailApprovalSnapshot(required(stored, 'approval')),
-      });
     case 'user_input_failed':
       return new E.UserInputFailedEventPayload({
         request_id: text(stored, 'request_id'),
@@ -525,8 +474,6 @@ export function conversation_event_payload_json_object(
       };
     case 'credential_request':
       return { request: payload.request };
-    case 'mail_approval':
-      return { approval: payload.approval };
     case 'prompt':
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':

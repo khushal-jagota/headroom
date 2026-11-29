@@ -4,7 +4,7 @@ export const VIEW_PROJECTION_VERSION = 6;
 
 export type ConversationViewLens = "focus" | "full";
 
-export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "mail_approval" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "command_reply" | "turn_ended" | "turn_stopped";
+export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "command_reply" | "turn_ended" | "turn_stopped";
 
 export type AskDeadReason = "turn_ended" | "no_ending_recorded";
 
@@ -234,27 +234,7 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
-export type MailApprovalState = "pending" | "sending" | "sent" | "declined" | "failed" | "uncertain";
-
-/** A mail that an agent proposed and the owner approves or declines. The home sends it. */
-export interface MailApprovalRowBody {
-  kind: "mail_approval";
-  approval_id: string;
-  /** One line for clients that do not draw the card, such as the iPhone. */
-  title: string;
-  account: string;
-  to: string[];
-  subject: string;
-  body: string;
-  /** The agent's reason for the mail. */
-  reason: string;
-  requester: { kind: "chief" | "manager" | "ticket"; id: string };
-  state: MailApprovalState;
-  /** Gmail's message id once sent, or what went wrong. */
-  detail: string | null;
-}
-
-export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | MailApprovalRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody;
+export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody;
 
 export interface ViewBodyReference {
   body_id: string;

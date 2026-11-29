@@ -350,7 +350,6 @@ export type ConversationEvent =
     >
   | Row<"user_input_failed", { request_id: string; detail: string }>
   | Row<'credential_request', { request: import('./view/contracts').CredentialRequestRowBody }>
-  | Row<'mail_approval', { approval: import('./view/contracts').MailApprovalRowBody }>
   | Row<"model_changed", { model: string | null; reasoning_effort: string | null }>
   /** What a turn has cost, as its backend counts it. Every field is absent when the
    *  backend did not say — never zero, because a backend silent about cached tokens has
@@ -646,25 +645,6 @@ export async function mutateCredentialRequest(
   }
   try { return await response.json(); }
   catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
-}
-
-/** The owner sends or declines a proposed mail. The home does the send. */
-export async function decideMailApproval(
-  approvalId: string,
-  approve: boolean,
-): Promise<import('./view/contracts').MailApprovalRowBody> {
-  let response: Response;
-  try {
-    response = await clientFetch(`/api/mail-approvals/${encodeURIComponent(approvalId)}/${approve ? 'approve' : 'decline'}`, { method: 'POST' });
-  } catch (error) {
-    // No answer is not a refusal: the home can still send the mail.
-    if (error instanceof RequestLimitError) throw new Error('The server did not answer in time. Check the card before another attempt.');
-    throw new Error('The server could not be reached.');
-  }
-  let body: any = null;
-  try { body = await response.json(); } catch { /* Answered below. */ }
-  if (!response.ok) throw new Error(body?.error?.message ?? 'The decision could not be saved.');
-  return body;
 }
 
 async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {

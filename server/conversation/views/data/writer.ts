@@ -264,9 +264,7 @@ function append(
     );
     if (
       effect.lookup_kind !== null &&
-      (!effect.settlement ||
-        effect.lookup_kind === 'credential_request' ||
-        effect.lookup_kind === 'mail_approval')
+      (!effect.settlement || effect.lookup_kind === 'credential_request')
     ) {
       lookup(tx, conversation_id, effect.lookup_kind, effect.lookup_id, sequence, turn_key);
     }

@@ -34,7 +34,6 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
     const base = { key: item.key, sequence: item.source_sequence, createdAt: item.created_at };
     switch (body.kind) {
         case 'credential_request': return { ...base, kind: body.kind, request: body };
-        case 'mail_approval': return { ...base, kind: body.kind, approval: body };
         case 'agent_turn_started': return { ...base, kind: body.kind, reason: body.reason };
         case 'background_task_started': return { ...base, kind: body.kind, taskDescription: body.task_description };
         case 'background_task_ended': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status };

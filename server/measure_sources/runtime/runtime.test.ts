@@ -276,25 +276,9 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
     const completed = db.write((sql) =>
       complete_run(sql, queued.id, executed, { now: settings.now }),
     );
-    return { executed, completed, resolver };
+    return { executed, completed };
   };
   const collected = await collect('');
-  // Risk: a source script that its agent rewrites reads the owner's Google login. Only the
-  // home's own Gmail calls may resolve it.
-  db.write((sql) =>
-    create_credential_in_transaction(
-      sql,
-      {
-        reference: { scheme: 'local', name: 'google_login_owner@example.com' },
-        auth_kind: 'fields',
-        secret: { kind: 'fields', fields: { refresh_token: 'synthetic-google-login' } },
-      },
-      settings,
-    ),
-  );
-  expect(() =>
-    collected.resolver.resolve({ scheme: 'local', name: 'google_login_owner@example.com' }),
-  ).toThrow('this credential is not available to scripts');
   expect(collected.executed.failure).toBeNull();
   expect(collected.completed.run.status).toBe('succeeded');
   expect(collected.completed.run.observation_count).toBe(1);

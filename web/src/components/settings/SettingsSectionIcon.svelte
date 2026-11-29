@@ -10,6 +10,5 @@
   {:else if section === "workers"}<rect x="4" y="4.75" width="16" height="14.5" rx="2.75" /><path d="M8 10h8M8 14h5" />
   {:else if section === "machines"}<rect x="3.75" y="5" width="16.5" height="11" rx="2" /><path d="M9 19.75h6" />
   {:else if section === "backends"}<path d="m5 7.5 4.5 4.5L5 16.5M12 17h7" />
-  {:else if section === "connections"}<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" /><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
   {:else}<path d="M3.75 13h3.5l2.25-6 4.5 11 2.25-5h4" />{/if}
 </svg>

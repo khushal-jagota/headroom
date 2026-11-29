@@ -106,8 +106,6 @@ export function buildSettingsSearchEntries(facts: SettingsSearchFacts): Settings
       where: where(["Backends"], backend.status), keywords: "backend version update sign in" });
   }
 
-  page("connections", "Connections");
-
   page("diagnostics", "Diagnostics");
   for (const panel of facts.diagnostics) {
     entries.push({ rowId: `diagnostics:${panel.key}`, href: "#/settings/diagnostics", label: panel.label,
