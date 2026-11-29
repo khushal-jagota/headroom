@@ -637,7 +637,8 @@ is one quiet line with the result's delivery; Retry of a refused delivery stays 
 Typed values live only in the open conversation's memory and clear on save, decline, leaving
 the conversation, or the app leaving the screen. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
-walks both kinds of request against the stub.
+saves a pasted key, saves named fields with a key file, and declines a third request
+against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
 Opening finds the first unread owner
 message, loading earlier pages if necessary, or returns to the latest line.
