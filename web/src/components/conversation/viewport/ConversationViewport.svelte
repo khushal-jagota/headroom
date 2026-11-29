@@ -484,8 +484,8 @@
   /**
    * While the dock opens, the thread keeps content fixed to the card bottom. A draft of several
    * lines clears on send, the composer shrinks, and the card bottom moves down with it, so the
-   * message would ride down. Put it back where it first showed, with room under it if the thread
-   * ends too soon. This adds no wait: the slide still starts when the dock ends.
+   * message would ride down, and a thread that starts small can hold it too high. Put it back where
+   * it first showed, with room under it if the thread ends too soon. This adds no wait: the slide still starts when the dock ends.
    */
   function holdTheDockedSend(thread: HTMLDivElement): void {
     if (!noteTheDockedSend(thread)) return;
@@ -493,7 +493,7 @@
     const message = threadGeometry(thread, reservedSpaceElement).sentMessage(hold.messageId);
     if (message === null) return;
     const drift = message.getBoundingClientRect().top - hold.top;
-    if (drift < .5) return;
+    if (Math.abs(drift) < .5) return;
     const wanted = thread.scrollTop + drift;
     const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);
     if (shortBy > 0) {
