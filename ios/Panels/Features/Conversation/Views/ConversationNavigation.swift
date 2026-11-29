@@ -249,7 +249,7 @@ private struct ConversationSurface: View {
             // A saved message can be held by the server; its queue lives in the configuration.
             if active, scenePhase == .active, model.outgoing != before { Task { await readConfiguration() } }
         }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true); model.credentialDrafts.clearSecrets() } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel() }
     }
 

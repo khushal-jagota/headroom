@@ -634,8 +634,9 @@ Files and keeps only its text. Under each typed key it shows the length that the
 save rule keeps. Save and Decline call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
 is one quiet line with the result's delivery; Retry of a refused delivery stays on the web.
-Typed values live only in the open conversation's memory and clear on save, decline, leaving
-the conversation, or the app leaving the screen. `--review` with
+Typed values live only in the open conversation's memory. They clear on save, on decline,
+when the request settles elsewhere, and when the owner leaves the conversation. They survive
+a visit to another app, so a key can be copied from Safari. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.

@@ -35,7 +35,7 @@ import Observation
         drafts[id] = draft
         return draft
     }
-    /// Leaving the conversation or the app forgets every value the owner entered.
+    /// Leaving the conversation forgets every value the owner entered. A visit to another app does not.
     func clearSecrets() { for draft in drafts.values { draft.clearSecret() } }
     func removeAll() { clearSecrets(); drafts = [:] }
     /// A request settled anywhere, on screen or not, forgets what was typed for it.
