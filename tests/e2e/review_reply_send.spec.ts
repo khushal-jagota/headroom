@@ -105,6 +105,55 @@ test('test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_tu
   expect(modes).toEqual(['steer']);
 });
 
+// A reply that waits behind a busy agent is done at acceptance, not at delivery. The tick and the card's
+// exit are a matter of real frames and the deck's timing, so only a real browser on a real server shows them.
+// The mode is rewritten to `queue`, which holds the reply behind the running turn (the live build sends it).
+const sendAsQueue = async (route: import('@playwright/test').Route) =>
+  route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), mode: 'queue' }) });
+
+test('test_review_reply_that_queues_behind_a_busy_agent_shows_its_tick_before_the_card_leaves', async ({ signalServer, newContext }) => {
+  const server = signalServer;
+  await ticketMessage(server, false);
+  const context = await newContext();
+  await context.addInitScript(() => {
+    const seen = { ticked: 0, leaving: 0 };
+    (window as unknown as { __tick: typeof seen }).__tick = seen;
+    const frame = (now: number) => {
+      if (!seen.ticked && document.querySelector('[data-review-send].sent')) seen.ticked = now;
+      if (!seen.leaving && document.querySelector('[data-review-card][data-review-leaving="true"]')) seen.leaving = now;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await context.route(/\/conversation\/send$/, sendAsQueue);
+  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  await page.locator('[data-review-reply]').fill('Use Postgres, please.');
+  await page.locator('[data-review-send]').click();
+  await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
+  const seen = await page.evaluate(() => (window as unknown as { __tick: { ticked: number; leaving: number } }).__tick);
+  expect(seen.ticked, 'the tick showed on the card').toBeGreaterThan(0);
+  expect(seen.leaving - seen.ticked, 'the tick stayed on the card before it left').toBeGreaterThanOrEqual(500);
+  // The reply is still held: the turn has not ended, and the card left anyway.
+  const events: { kind: string }[] = (await api.get(server, '/api/conversation/conversations/reply-proof/events')).events;
+  expect(events.some((event) => event.kind === 'turn_ended')).toBe(false);
+});
+
+test('test_review_chief_box_shows_its_tick_at_acceptance_and_then_that_the_reply_is_queued', async ({ signalServer, newContext }) => {
+  const chiefConversation = 'review-queued-chief';
+  await post(signalServer, `/api/test/signals/${chiefConversation}/start`);
+  await bindConversation(signalServer, 'agent', 'chief_of_staff', chiefConversation);
+  const context = await newContext();
+  await context.route(/\/conversation\/send$/, sendAsQueue);
+  const page = await openPage(context, signalServer, '#/review', '[data-review-chief-composer]');
+  page.setDefaultTimeout(WAIT_MS);
+  const chief = page.locator('[data-review-chief-composer]');
+  await chief.locator('[data-review-reply]').fill('Use Postgres, please.');
+  await chief.locator('[data-review-send]').click();
+  await expect(chief.locator('[data-review-send]')).toHaveClass(/sent/);
+  await expect(chief.locator('[data-review-reply-note]')).toHaveText('Queued. It goes when Chief finishes its turn.');
+});
+
 test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_cross', async ({ signalServer, newContext }) => {
   const server = signalServer;
   await ticketMessage(server);
