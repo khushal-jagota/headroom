@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getContext, onMount, tick, untrack } from 'svelte';
   import type { CredentialRequestRowBody } from '../../lib/conversation/view/contracts';
-  import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, CredentialRequestDraft, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
+  import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, CredentialRequestDraft, pastedKeyNote, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { CredentialRequestWireError, mutateCredentialRequest } from '../../lib/conversation/wire';
   import AskShell from './AskShell.svelte';
   import SystemLine from './SystemLine.svelte';
@@ -155,6 +155,10 @@
   }
 </script>
 
+{#snippet keyNote(note: { text: string; removes: boolean } | null)}
+  {#if note}<p class="state-note" class:is-caution={note.removes} data-credential-key-note>{note.text}</p>{/if}
+{/snippet}
+
 {#snippet answers()}
   <button type="button" class="cv-button cv-button--outline reject" data-credential-decline disabled={draft.busy} onclick={() => void action('reject')}>Decline</button>
   {#if !draft.stale}<button type="button" class="cv-button cv-button--primary" data-credential-save disabled={draft.busy || !canSave} onclick={() => void submit()}>{draft.busy ? 'Saving…' : draft.saveFailed ? 'Retry' : replacement ? 'Replace key' : 'Save key'}</button>{/if}
@@ -212,6 +216,7 @@
                 </div>
               {:else}
                 <div class="private-input"><input type="password" value={draft.fields[field.name] ?? ''} data-credential-field={field.name} aria-label={field.name} autocomplete="off" spellcheck="false" disabled={draft.busy} aria-invalid={draft.invalid === 'secret' && !draft.fields[field.name]?.trim() ? 'true' : undefined} aria-describedby={draft.invalid === 'secret' ? `${uid}-error` : undefined} onkeydown={inputKey} oninput={(event) => enterField(field.name, event.currentTarget.value)} /></div>
+                {@render keyNote(pastedKeyNote(draft.fields[field.name] ?? '', false))}
               {/if}
             </div>
           {/each}
@@ -221,6 +226,7 @@
             <div class="private-input"><input bind:this={secretInput} bind:value={draft.secret} type={draft.revealed ? 'text' : 'password'} aria-label={replacement ? 'New API key' : 'API key'} placeholder={replacement ? 'Paste the new key' : 'Paste the key'} autocomplete="off" spellcheck="false" disabled={draft.busy} aria-invalid={draft.invalid === 'secret' ? 'true' : undefined} aria-describedby={draft.invalid === 'secret' ? `${uid}-error` : undefined} onkeydown={inputKey} oninput={(event) => corrected('secret', event.currentTarget.value)} />
               {#if draft.secret}<button type="button" class="cv-icon-button cv-icon-button--small reveal-button" aria-label={draft.revealed ? 'Hide API key' : 'Show API key'} aria-pressed={draft.revealed} disabled={draft.busy} onclick={() => draft.revealed = !draft.revealed}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{#if draft.revealed}<path d="m3 3 18 18"/>{/if}</svg></button>{/if}
             </div>
+            {@render keyNote(pastedKeyNote(draft.secret, current.auth_kind === 'bearer'))}
           </div>
         {/if}
       </div>

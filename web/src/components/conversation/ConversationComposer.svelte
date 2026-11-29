@@ -40,8 +40,6 @@
   import ComposerRunControls from "./composer/ComposerRunControls.svelte";
   import PermissionAskCard from "./PermissionAskCard.svelte";
   import UserInputQuestionPanel from "./UserInputQuestionPanel.svelte";
-  import ConversationCredentialRequestCard from "./ConversationCredentialRequestCard.svelte";
-  import type { CredentialRequestRowBody } from "../../lib/conversation/view/contracts";
   import {
     beginComposerSend,
     restoreRefusedComposerSend,
@@ -109,7 +107,6 @@
     animateAskEntrance = false,
     ask = null,
     userInput = null,
-    credentialRequest = null,
     askNote = null,
     userInputNote = null,
     permissionAvailable = true,
@@ -173,9 +170,6 @@
       requestId: string;
       questions: readonly UserInputQuestion[];
     } | null;
-    /** A key the agent asked for and the person has not yet given or refused. It is asked
-     *  where the other asks are, in the composer's place, and the box gives way to it. */
-    credentialRequest?: CredentialRequestRowBody | null;
     askNote?: string | null;
     userInputNote?: string | null;
     permissionAvailable?: boolean;
@@ -372,13 +366,10 @@
   let voiceState = $state<VoiceCaptureState>({ phase: "idle" });
   let voice: VoiceCapture | null = null;
 
-  let takenOver = $derived(ask !== null || userInput !== null || credentialRequest !== null);
-  /** A pending key request is drawn in the box only when no question or permission ask
-   *  outranks it; those are answered first, and the request waits its turn. */
-  let credentialInTheBox = $derived(userInput === null && ask === null && credentialRequest !== null);
+  let takenOver = $derived(ask !== null || userInput !== null);
   /** The asks that bring their own actions, so the box draws none of its own under them. */
   // Every ask draws its own answers in its shell's footer, so the box's own foot gives way to it.
-  let panelTakesTheBox = $derived(userInput !== null || ask !== null || credentialInTheBox);
+  let panelTakesTheBox = $derived(userInput !== null || ask !== null);
   // v6: no waiting line above an ask: the ask card's own label is the one waiting label.
   /** The question on screen, when it takes an own answer: the composer is then the one place
    *  to write it, right under the question, and its send answers. */
@@ -1052,7 +1043,7 @@
     );
   }
   $effect.pre(() => {
-    compact; panelTakesTheBox; userInput; ask; credentialInTheBox;
+    compact; panelTakesTheBox; userInput; ask;
     untrack(() => {
       const box = boxElement?.isConnected ? boxElement : null;
       morphFrom = box?.getBoundingClientRect().height ?? null;
@@ -1060,7 +1051,7 @@
     });
   });
   $effect(() => {
-    compact; panelTakesTheBox; userInput; ask; credentialInTheBox;
+    compact; panelTakesTheBox; userInput; ask;
     untrack(() => {
       const box = boxElement;
       const from = morphFrom;
@@ -1227,7 +1218,6 @@
   $effect(() => {
     text;
     userInput;
-    credentialRequest;
     voiceState.phase;
     attachments.length;
     resizeWritingArea();
@@ -1334,7 +1324,6 @@
       class:is-compact={compact}
       class:has-ask={panelTakesTheBox}
       class:question-forbids-attachments={questionForbidsAttachments}
-      class:has-key-request={credentialInTheBox}
       data-conversation-box
       data-conversation-box-shape={compact ? "line" : "grown"}
       role="group"
@@ -1379,12 +1368,9 @@
             onStop={undefined}
             onAnswer={(optionId) => onAnswer?.(optionId)}
           />
-        {:else if credentialInTheBox && credentialRequest}
-          <ConversationCredentialRequestCard request={credentialRequest} framed={false} onStop={undefined} />
         {/if}
       </div>
       {/if}
-      {#if !credentialInTheBox}
       <ComposerAttachments {attachments} {inputDisabled} {videoProgress}
         onChooseAgain={() => fileInput?.click()}
         onRetry={(video) => void transfers.start(video)}
@@ -1527,7 +1513,6 @@
           {/if}
         {/if}
       </div>
-      {/if}
       <!-- While something is dragged over it, the whole box becomes the place to drop: one
            opaque face over everything in it, so no word of the draft or the controls shows
            through the instruction, and the box keeps its size. -->
@@ -1729,8 +1714,6 @@
      stands on the tiles' edges (8px further in than the box's own padding) and as far off the
      box's foot as the tiles are off its sides. */
   .chat-box.has-ask.is-compact { column-gap: 0; padding-block-end: var(--cv-s4); }
-  .chat-box.has-key-request, .chat-box.has-key-request.is-compact { padding-block-end: var(--cv-s4); }
-  .chat-box.has-key-request > .chat-ask { margin-block-end: 0; }
   .chat-box.has-ask.is-compact > .chat-foot > :global(.chat-submit) { display: contents; }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > *) { order: 2; }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send) { order: 3; }

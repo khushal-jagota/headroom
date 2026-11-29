@@ -1241,7 +1241,6 @@
   startsOnReasoningEffort={startValues?.reasoning_effort ?? null}
   bind:conversationState
   {waitingOnPage}
-  recordedCredentialRequest={view?.pending_credential_request ?? null}
   fateNote={visibleFateNote}
   errorNote={errorNote ?? pickerReadError}
   {connectionTrouble}

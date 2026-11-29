@@ -81,7 +81,7 @@ export type ConversationStateFacts = {
   waitingForYou: boolean;
   /** What the person is asked for, in the ask's own words ("Needs your approval"). One
    *  wording per state: the ask card, the dock's line and the sidebar all say it this way. */
-  waitingFor?: 'approval' | 'answer' | 'key' | null;
+  waitingFor?: 'approval' | 'answer' | null;
   running: boolean;
   backgroundWorking: boolean;
   /** "Setting up" while the Worker is prepared, or null. No step and no clock. */
@@ -111,10 +111,9 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
 }
 
 /** The words for a conversation waiting on the person, the same words its ask card leads with. */
-export function waitingWords(kind: 'approval' | 'answer' | 'key' | null): string {
+export function waitingWords(kind: 'approval' | 'answer' | null): string {
   return kind === 'approval' ? 'Needs your approval'
     : kind === 'answer' ? 'Needs your answer'
-    : kind === 'key' ? 'Needs a key'
     : 'Needs you';
 }
 
@@ -139,7 +138,7 @@ export type DockStatus =
   | { kind: 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
   conversation: ConversationStateFacts;
-  /** A question, permission ask or key request waits in the conversation. */
+  /** A question or permission ask waits in the conversation. */
   askWaiting: boolean;
   offline: boolean;
   turnClock: string | null;

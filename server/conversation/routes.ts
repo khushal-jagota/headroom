@@ -51,7 +51,6 @@ import type { ConversationViewRuntime } from './views/routes.ts';
 import { VideoUploadService } from './video_uploads/service.ts';
 import { VideoUploadError } from './video_uploads/contracts.ts';
 import { video_send_admission } from './video_send_admission.ts';
-import { pendingCredentialRequestBody } from './publication/coordinator.ts';
 
 export interface ConversationHttpRuntime {
   readonly core: SqliteProcessConversationSystem;
@@ -185,9 +184,6 @@ async function state_json(
       event.payload instanceof UserInputRequestedEventPayload &&
       inputs.has(event.payload.request_id),
   )?.payload;
-  const credential_request = runtime.record.database.read((sql) =>
-    pendingCredentialRequestBody(sql, conversation_id),
-  );
   return {
     conversation_id: record.conversation_id,
     machine_id: runtime.record.database.read(
@@ -260,7 +256,6 @@ async function state_json(
             })),
           }
         : null,
-    pending_credential_request: credential_request,
   };
 }
 function direct_send_body(body: unknown, reply: FastifyReply) {

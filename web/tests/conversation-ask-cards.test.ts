@@ -6,6 +6,7 @@ import PermissionAskCard from "../src/components/conversation/PermissionAskCard.
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
+import { pastedKeyNote } from "../src/lib/conversation/credentialRequest.svelte";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 
 const command = "xcrun altool --upload-app -f build/Wren-41.ipa -t ios --apiKey $ASC_KEY_ID";
@@ -193,6 +194,16 @@ describe("the credential request", () => {
     credential: null,
     delivery: null
   };
+
+  // Risk: the field hides a paste, so the owner cannot see spaces or a "Bearer " prefix that
+  // break the key. The note says what the save keeps, without the key.
+  it("says the length a save keeps and what it removes, never the key", () => {
+    expect(pastedKeyNote("", true)).toBeNull();
+    expect(pastedKeyNote("phx_abc", true)).toEqual({ text: "7 characters", removes: false });
+    expect(pastedKeyNote("phx_abc  ", true)).toEqual({ text: "7 characters · Removes spaces at the ends", removes: true });
+    expect(pastedKeyNote(" Bearer sk_1 ", true)).toEqual({ text: '4 characters · Removes spaces at the ends and the "Bearer " prefix', removes: true });
+    expect(pastedKeyNote("Bearer sk_1", false)).toEqual({ text: "11 characters", removes: false });
+  });
 
   it("has a title saying what the key is for, labelled fields and a worded help toggle", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });

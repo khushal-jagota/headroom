@@ -21,7 +21,6 @@ describe("the opened pane's top bar", () => {
     expect(conversationState({ ...quiet, running: true, elapsed: "2m 14s" })).toMatchObject({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(conversationState({ ...quiet, running: true, waitingForYou: true, waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your approval", mark: "dot" });
     expect(conversationState({ ...quiet, waitingForYou: true, waitingFor: "answer" }).text).toBe("Needs your answer");
-    expect(conversationState({ ...quiet, waitingForYou: true, waitingFor: "key" }).text).toBe("Needs a key");
     expect(paneHeadStatus({ ...quiet, settingUp: "Setting up" }))
       .toMatchObject({ state: "setting-up", text: "Setting up", mark: "spinner" });
     // A machine Panels cannot read says the dock's words, with a still dot and no clock,

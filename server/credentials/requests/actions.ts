@@ -172,7 +172,8 @@ export function create(
   const delivery = credential !== null ? attempt(tx, body, options.now) : null;
   return { value: [body, delivery], payloads: [data.update(tx, body, options.now)] };
 }
-/** A fields save supplies exactly the requested names. Errors never echo a value. */
+/** A fields save supplies exactly the requested names. Errors never echo a value. A typed
+ *  field loses the spaces a paste brings, as a single key does. A file field keeps its bytes. */
 function requested_secret(body: CredentialRequestRowBody, value: unknown): CredentialSecret {
   if (body.auth_kind === 'bearer') return { kind: 'bearer', token: text(value) };
   if (body.auth_kind === 'header')
@@ -188,7 +189,10 @@ function requested_secret(body: CredentialRequestRowBody, value: unknown): Crede
   return {
     kind: 'fields',
     fields: Object.fromEntries(
-      names.map((name) => [name, (value as Record<string, unknown>)[name]]),
+      (body.fields ?? []).map(({ name, file }) => {
+        const entered = (value as Record<string, unknown>)[name];
+        return [name, !file && typeof entered === 'string' ? entered.trim() : entered];
+      }),
     ),
   } as CredentialSecret;
 }

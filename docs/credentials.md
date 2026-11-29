@@ -7,7 +7,7 @@ A credential is a named API key that Headroom keeps for scripts that call outsid
 - **The store.** Encrypted values in the database, sealed with a separate local key file. A key can be a bearer token, a named header, basic authentication, or named fields. Named fields are several values under one name, such as an App Store Connect key ID, issuer ID and .p8 private key.
 - **The name.** Each credential has a descriptive, reusable name such as `Panels_posthog_production`. The name says what the key is for. It is not owned by a Project, and a matching name can serve any source.
 - **The resolver.** The host-only lookup that turns a name into a secret at the moment a script asks for it. There is no environment-variable fallback.
-- **Requests.** An agent's ask, inside its own conversation, for a key it needs. The ask appears as an inline card in that conversation.
+- **Requests.** An agent's ask, inside its own conversation, for a key it needs. The ask appears as a card in Chat, at its place in the conversation, and nowhere else.
 - **The command.** `panels credential` lists names and metadata, files a request, and lets the owner rename a key. It never carries a secret.
 
 ```
@@ -28,12 +28,16 @@ An agent requests a key by name, provider, and purpose, with optional help for f
 
 Otherwise the owner answers on the card. Saving a new key, replacing an existing one, and rejecting are owner-only. The secret goes through a private owner path, never through a question answer or the conversation. The save, the request's outcome, and the intent to tell the agent commit together.
 
+A save keeps the key that was meant, not the paste around it. Spaces at either end of a typed value go, and a bearer token also loses a pasted `Bearer ` prefix, because the script sends that word itself. A value read from a file is kept exactly. Every save goes through the same store writer, so the card, the settings screen and the command all follow this rule. The card shows the length that will be saved and what the save removes, never the key.
+
 The agent then learns the outcome through an ordinary prompt that names the request and the credential's name. The card shows that delivery's fate separately from the save. A delivery that may have reached the agent is not resent automatically. The owner can retry only a delivery that provably did not happen, and a retry never repeats the save.
 
 ## Decisions that shape it
 
 - A secret never appears in a prompt, a chat row, browser storage, or any public read. Agents see names and metadata only.
 - A request lives in the requester's own conversation, because that is the only place an agent can be told the result. See [Conversations](conversations.md).
+- A request does not stop the agent, as a question or a permission ask does. So it never takes over the composer: the owner can still write to the agent while a key waits. The conversation still counts as needing the owner's answer until the request is settled.
+- The iPhone answers a request as the web does. It draws the same card in Chat, with the same fields, Save and Decline, through the same owner-only path and save rule. Until a build does this, the iPhone shows each request as a note that says "Respond on the web".
 - Replacement and rename name the revision they started from, so a stale edit fails instead of overwriting newer work.
 - The database and its key file belong together. A missing or wrong key is a real failure. Headroom does not reset encrypted records to recover.
 - Names hide the secret from scripts' source, not from the running script. Resolution is key indirection, not a sandbox. See [Project measures](measures.md).
@@ -45,4 +49,4 @@ The agent then learns the outcome through an ordinary prompt that names the requ
 - `server/credentials/requests/`: requests, owner answers, and result delivery.
 - `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the card.
 
-_Last verified: 2026-11-28._
+_Last verified: 2026-11-29._
