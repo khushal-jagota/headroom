@@ -276,17 +276,20 @@ export async function check_large_conversation(
   let streamed: number | undefined;
   try {
     await session.send('Network.enable');
-    session.on('Network.eventSourceMessageReceived', (event) => {
-      if (event.eventName !== 'snapshot' && event.eventName !== 'changes') return;
-      const value = JSON.parse(event.data);
+    // The browser follows the conversation over /api/live. Each socket frame is one LiveEnvelope.
+    session.on('Network.webSocketFrameReceived', (event) => {
+      const frame = JSON.parse(event.response.payloadData);
+      if (frame.kind !== 'snapshot' && frame.kind !== 'changes') return;
+      const value = frame.data;
+      const stream = event.requestId + ':' + frame.sub;
       if (
         value.page?.conversation_id === id &&
         value.coverage.through_sequence >= seeded &&
         value.page.items.length
       )
-        snapshots.add(event.requestId);
+        snapshots.add(stream);
       if (
-        snapshots.has(event.requestId) &&
+        snapshots.has(stream) &&
         value.conversation_id === id &&
         JSON.stringify(value.upserts).includes(liveMarker)
       )
