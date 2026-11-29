@@ -466,6 +466,29 @@
     return completed;
   }
 
+  /** Where a docked send first showed, on the page. The thread holds it there while the dock opens. */
+  let dockHold: { messageId: string; top: number } | null = null;
+  /**
+   * While the dock opens, the thread keeps content fixed to the card bottom. A draft of several
+   * lines clears on send, the composer shrinks, and the card bottom moves down with it, so the
+   * message would ride down. Put it back where it first showed, with room under it if the thread
+   * ends too soon. This adds no wait: the slide still starts when the dock ends.
+   */
+  function holdTheDockedSend(thread: HTMLDivElement): void {
+    if (dockHold === null || !dockIsOpening(thread)) return;
+    const message = threadGeometry(thread, reservedSpaceElement).sentMessage(dockHold.messageId);
+    if (message === null) return;
+    const drift = message.getBoundingClientRect().top - dockHold.top;
+    if (drift < .5) return;
+    const wanted = thread.scrollTop + drift;
+    const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);
+    if (shortBy > 0) {
+      reservedSpacePixels += Math.ceil(shortBy);
+      flushSync();
+    }
+    moveTheThread(thread, wanted);
+  }
+
   /**
    * The sent message rises to the top. Every frame sizes the answer room for the thread's
    * height now and takes the end from the message's place now, so a thread that grows
@@ -833,6 +856,7 @@
             placement = threadPlacement(reader, 'sent', id);
           }
           sentMessageToPlace = id;
+          dockHold = null;
           recoveryToPlace = null;
           newestPlacementMessageId = id;
           answerRoomMessageId = id;
@@ -847,7 +871,7 @@
           // this message while the pane grows. The room for this send is built at the dock's end.
           heldSent = null;
           answerRoomMessageId = null;
-          reservedSpacePixels = 0;
+          if (dockHold?.messageId !== accepted!.dataset.conversationOutgoing) reservedSpacePixels = 0;
           retainedTopInset = null;
           liveArrivalPixels = 0;
           withTheNewestLineBeforeTheWrite = true;
@@ -926,6 +950,9 @@
         } else if (!settledOnOpening || pendingOpen) {
           landTheOpen(thread);
         } else if (waitingForTheDock) {
+          const waitingId = accepted!.dataset.conversationOutgoing!;
+          const shown = geometry.sentMessage(waitingId);
+          if (dockHold?.messageId !== waitingId && shown !== null) dockHold = { messageId: waitingId, top: shown.getBoundingClientRect().top };
           // The send is placed when the dock ends. Until then the thread keeps the newest
           // line at the card bottom as the pane grows (see the following callback), and the
           // old answer room must not move it.
@@ -1258,6 +1285,7 @@
         const clamped = now - lastFollowedAt < 100 && thread.scrollTop >= thread.scrollHeight - height - 1 && thread.scrollTop < lastFollowedScrollTop;
         moveTheThread(thread, (clamped ? lastFollowedScrollTop : thread.scrollTop) + difference);
       }
+      holdTheDockedSend(thread);
       repairLayout(thread);
       lastFollowedScrollTop = thread.scrollTop;
       lastFollowedAt = performance.now();
