@@ -86,7 +86,7 @@ The server keeps its own update attempt. Each registered machine keeps a separat
 
 The machine channel retains targets for absent machines. Changed machines activate only after the server succeeds. A machine failure leaves its previous runtime available. Linux archive readiness survives a server restart through validation of the retained archive.
 
-The server builds the card's words in one place, `server/environments/updates/logic/card.ts`, and sends them as `card` in the update status. Web, the iPhone and the desktop update page draw that card. Web adds only what the browser alone knows: no network, a lost connection, an old page, and the moment after a press. The desktop page keeps three plain lines for a server older than the card.
+The server builds the card's words in one place, `server/environments/updates/logic/card.ts`, and sends them as `card` in the update status. Web, the iPhone and the desktop update page draw that card. Web adds only what the browser alone knows: no network, a lost connection, an old page, and the moment after a press. For a server older than the card, web asks for a reload and the desktop page keeps three plain lines.
 
 The card names the agents that the pending release stops, or says that agents keep running. The server computes this effect again at the press. Until the server and its own machine run separately, the report also includes home work that the server restart stops.
 

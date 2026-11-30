@@ -56,7 +56,8 @@ describe("the update card resolver", () => {
   it("shows the saved install independently of whether the latest release can be checked", () => {
     const saved = at("check_unavailable", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
     expect(updatePresentation({ ...base, status: saved }).state).toBe("machines");
-    expect(updateCard("machines", saved)).toMatchObject({ word: "Update installed", detail: "Couldn’t confirm the latest version." });
+    // A failed check stays a problem after an install. The words come from the server's card.
+    expect(updateCard("machines", saved)).toMatchObject({ word: "Couldn’t check for updates", tone: "wrong" });
     expect(updatePresentation({ ...base, status: { ...saved, app_sha: "different" } }).state).toBe("check_unavailable");
     const unknown = { ...saved, app_sha: "", attempt: { ...attempt, state: "done" as const, to_sha: "" } };
     expect(updatePresentation({ ...base, status: unknown }).state).toBe("check_unavailable");
@@ -147,12 +148,17 @@ describe("the update card", () => {
     expect(updateCard("updating", status)).toMatchObject({ word: "Updating…", track: true });
   });
 
+  it("asks for a reload when an older server sends no card", () => {
+    const { card: _card, ...older } = status;
+    expect(updateCard("available", older)).toMatchObject({ word: "Refresh to load this version", action: { does: "refresh" } });
+  });
+
   it("draws each machine row with the server's words and offers Try again where allowed", () => {
     const rows = [machine("desk", "failed"), machine("server", "updating"), machine("away", "waiting"),
       { ...machine("done", "current"), detail: "Allow Panels to access Files and Folders." }, machine("unsupported", "unavailable")];
     const mixed = at("up_to_date", { available: null, machines: rows });
     expect(updatePresentation({ ...base, status: mixed }).state).toBe("machines");
-    const body = render(MachineRows, { props: { machines: mixed.card.machines, retry: () => {} } }).body;
+    const body = render(MachineRows, { props: { machines: mixed.card!.machines, retry: () => {} } }).body;
     for (const word of ["Update failed", "Updating…", "Updates when it is back", "Done", "Needs an update to continue"])
       expect(body).toContain(word);
     expect(body).toContain('aria-label="Try again for desk"');

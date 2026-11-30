@@ -76,7 +76,7 @@ Timers cannot interrupt a blocked APP loop or synchronous native call. Packaged 
 ## Composed local-only Ticket execution — accepted and temporary
 
 The Manager requires a temporary refusal while the production composition has no executor router.
-A Ticket whose locale differs from the current local execution locale keeps its existing conversation, claims, queue, and recovery state.
+A Ticket whose machine differs from the local machine keeps its existing conversation, claims, queue, and recovery state.
 The composed policy refuses explicit work before effects and skips unavailable background work before claims or wake batches.
 Persisted compatible Mac presence is not authority to launch a VPS-local adapter for a Mac Ticket.
 This policy does not claim that a composed release has an executor ready.

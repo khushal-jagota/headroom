@@ -76,7 +76,9 @@ export function updateCard(state: UpdateCardState, status: UpdateStatus | undefi
   // A press, or a restart inside its deadline, is updating before the server can say so.
   if (!status || (state === "updating" && status.state !== "updating"))
     return { word: "Updating…", tone: "changing", track: true };
+  // A server older than this page has no card. A reload loads its own words.
   const card = status.card;
+  if (!card) return updateCard("refresh_needed", status);
   return { word: card.title, tone: card.tone, track: card.track || undefined,
     detail: card.detail ?? undefined, action: card.action ?? undefined };
 }

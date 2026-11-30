@@ -234,9 +234,9 @@
             {/if}
           </span>
           {#if status && presentation !== "unreachable" && presentation !== "offline"}
-            {#if status.card.impact}<span class="status-detail" data-update-impact>{status.card.impact.sentence}{#if status.card.impact.agents.length}: {status.card.impact.agents.join(", ")}{/if}</span>{/if}
-            {#each status.card.warnings as warning (warning)}<span class="status-detail">{warning}</span>{/each}
-            <MachineRows machines={status.card.machines} retry={connectionState === "connected" && !$releaseState.pageBehindServer ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
+            {#if status.card?.impact}<span class="status-detail" data-update-impact>{status.card.impact.sentence}{#if status.card.impact.agents.length}: {status.card.impact.agents.join(", ")}{/if}</span>{/if}
+            {#each status.card?.warnings ?? [] as warning (warning)}<span class="status-detail">{warning}</span>{/each}
+            <MachineRows machines={status.card?.machines ?? []} retry={connectionState === "connected" && !$releaseState.pageBehindServer ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
             {#if actionError}<span role="alert">{actionError}</span>{/if}
           {/if}
           {#if card.track}<span class="status-track" aria-hidden="true"><i></i></span>{/if}

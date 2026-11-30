@@ -63,11 +63,12 @@ function settled(facts: UpdateCardFacts): Pick<UpdateCardView, 'title' | 'tone' 
     return { title: 'Updating machines…', tone: 'changing', detail };
   if (rows.some((row) => row.state === 'waiting'))
     return { title: 'Machine updates', tone: 'done', detail };
-  if (unchecked && !installed)
+  // A failed check is a problem even after an install. The install shows only while unchecked.
+  if (unchecked)
     return { title: 'Couldn’t check for updates', tone: 'wrong', detail: facts.detail };
-  if (facts.state === 'up_to_date') return { title: 'Up to date', tone: 'done', detail };
-  if (installed) return { title: 'Update installed', tone: 'done', detail };
-  return { title: 'Not checked for updates', tone: 'done', detail };
+  if (facts.state === 'up_to_date') return { title: 'Up to date', tone: 'done', detail: null };
+  if (installed) return { title: 'Update installed', tone: 'done', detail: null };
+  return { title: 'Not checked for updates', tone: 'done', detail: null };
 }
 
 /** An offer, a running update, or a failed one that offers Try again, which stops agents again. */

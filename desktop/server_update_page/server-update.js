@@ -65,7 +65,7 @@ async function refresh() {
   // The server builds the card's words. A server older than the card gets the three lines below.
   const card = answer.card;
   if (card) {
-    const note = card.impact?.sentence ?? card.detail ?? '';
+    const note = card.detail ?? card.impact?.sentence ?? '';
     const action = card.action ? { label: card.action.label, press: true } : { label: 'Check again' };
     render(card.title, { note, error: card.tone === 'wrong', quiet: card.tone === 'done', action, updating: card.track });
   } else if (answer.attempt && answer.allowed_actions?.includes('retry')) {

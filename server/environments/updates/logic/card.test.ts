@@ -75,13 +75,7 @@ test('each server state has its words, and only an allowed press', () => {
     installed: ['Update installed', 'done', null, null, false],
     not_checked: ['Not checked for updates', 'done', null, null, false],
     unchecked: ['Couldn’t check for updates', 'wrong', null, 'GitHub did not answer.', false],
-    unchecked_installed: [
-      'Update installed',
-      'done',
-      null,
-      'Couldn’t confirm the latest version.',
-      false,
-    ],
+    unchecked_installed: ['Couldn’t check for updates', 'wrong', null, null, false],
   });
   expect(at('available', { allowed_actions: [] }).action).toBeNull();
   expect(at('failed', { ...failed, allowed_actions: [] }).action).toBeNull();
