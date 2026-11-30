@@ -1169,15 +1169,13 @@ select {
   color: var(--text-muted);
 }
 
-/* The chamber: one centered ~680px column, the single decision at a time. It
- * fills the viewport as a flex column so the key hints anchor to the bottom. */
+/* The chamber: one box for every view, filling the scroll area as a flex column. The card's
+ * centred column is the card's own (ReviewDeck), so a change of view changes nothing here. */
 .review-screen {
   flex: 1;
   display: flex;
   flex-direction: column;
-  width: min(var(--page-measure), calc(100% - 2 * var(--space-5)));
-  margin: 0 auto;
-  padding: 0 0 var(--space-7);
+  width: 100%;
 }
 
 /* Skip / Open ticket sit top-right as quiet text with chevrons — the whole

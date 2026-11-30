@@ -590,8 +590,8 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- The card stays drawn under an artifact, so the artifact can drop onto it. It takes no input meanwhile. -->
-    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown)} bind:this={screenElement} onclick={artifact.claimPress}>
-      <ResourceState shape="block" layout={showFinal ? "fill" : "flow"} loading={!opened} hasData={opened} loadingText="Loading review...">
+    <section class="review-screen" data-screen="review" inert={Boolean(artifact.shown)} bind:this={screenElement} onclick={artifact.claimPress}>
+      <ResourceState shape="block" loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
           {#key coverEpoch}
@@ -660,7 +660,9 @@
      scrolling, so it covers what is on screen however far the card is scrolled. */
   .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
-  .review-scroll:has(.review-screen--final) { container-type:size; }
-  .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
+  /* The screen is one box for every view, so a change of view changes nothing outside the deck
+     item, and a leaving item resolves against the same page it stood in. The card column is the
+     card's own: see ReviewDeck. The loading placeholder takes the same column. */
+  .review-screen > :global(.skeleton-region[data-active]) { width:min(var(--page-measure), calc(100% - 2 * var(--space-5))); margin-inline:auto; }
   .review-layer { position:absolute; inset:0; z-index:1; }
 </style>

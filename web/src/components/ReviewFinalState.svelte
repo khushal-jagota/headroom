@@ -56,9 +56,12 @@
   .review-final-band > div { margin-right:calc(var(--space-3) * -1); }
   .review-final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
   .review-final-hero { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; }
-  .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top) - var(--page-band-height))); }
+  /* The headline starts 30% down the scroll area, less what stands above the hero. The container
+     is the final screen itself, which is the scroll area less --page-top above it, so 30% of the
+     scroll area is 30cqh + 0.3 x --page-top. */
+  .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - 0.7 * var(--page-top) - var(--page-band-height))); }
   /* The desktop window lifts the action band out of the page flow. */
-  :global(:root[data-desktop-window]) .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); }
+  :global(:root[data-desktop-window]) .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - 0.7 * var(--page-top))); }
   h2 { margin:0; font-size:var(--type-review-hero); line-height:1.1; letter-spacing:var(--tracking-review-hero); font-variant-numeric:tabular-nums; }
   h2 span { display:block; }
   .lead { color:var(--tone-strong); font-weight:700; }

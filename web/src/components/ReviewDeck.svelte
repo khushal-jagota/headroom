@@ -33,6 +33,9 @@
 {/key}
 
 <style>
-  /* The final screen is a narrower column than a card. */
-  .deck-item--final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width:calc(var(--measure-index) + var(--page-gutter)*2); margin-inline:auto; }
+  /* A card is a centred column with room under it. */
+  .deck-item:not(.deck-item--final) { width:min(var(--page-measure), calc(100% - 2 * var(--space-5))); margin-inline:auto; padding-bottom:var(--space-7); }
+  /* The final screen fills the page down to its bottom, and is its own size container: what
+     it lays out against travels with it, so it holds still while it leaves. */
+  .deck-item--final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width:calc(var(--measure-index) + var(--page-gutter)*2); margin-inline:auto; container-type:size; }
 </style>

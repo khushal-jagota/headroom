@@ -205,3 +205,90 @@ test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load',
   await page.locator(`${FRONT} button`, { hasText: /^Skip$/ }).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
 });
+
+/** Where the parts that a reader sees stand, inside a deck item. */
+interface Held {
+  top: number;
+  left: number;
+  parts: number[];
+}
+interface HeldFrame {
+  leaving: Held | null;
+  arriving: Held | null;
+}
+
+// The final page's headline and its composer, and a card's frame and reply box.
+const PARTS = '[data-review-final-status], [data-review-chief-composer], [data-review-card], [data-review-reply]';
+
+for (const layout of [
+  { name: 'phone', width: 390, height: 844, desktopWindow: false },
+  { name: 'desktop', width: 1280, height: 800, desktopWindow: false },
+  { name: 'desktop_window', width: 1280, height: 800, desktopWindow: true },
+]) {
+  test(`test_review_final_page_and_card_hold_their_layout_on_${layout.name}`, async ({ signalServer, newContext }) => {
+    // The page around the deck once changed with the view, so the leaving final page laid out
+    // again inside its pinned box. Only real layout over a live queue shows that.
+    test.setTimeout(120_000);
+    const server = signalServer;
+    await waitingMessages(server, 1);
+    const context = await newContext({ viewport: { width: layout.width, height: layout.height } });
+    if (layout.desktopWindow)
+      // What the desktop app's preload does on macOS (desktop/src/preload.ts).
+      await context.addInitScript(() => {
+        const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
+        if (document.documentElement) mark();
+        else document.addEventListener('readystatechange', mark, { once: true });
+      });
+    const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    page.setDefaultTimeout(WAIT_MS);
+    await page.waitForTimeout(800);
+
+    const watch = async (label: string, act: () => Promise<void>, settled: string) => {
+      await page.evaluate((parts) => {
+        const w = window as unknown as { __held: HeldFrame[]; __stop: boolean };
+        const read = (node: Element | null): Held | null => {
+          if (!node || Number(getComputedStyle(node).opacity) === 0) return null;
+          const box = node.getBoundingClientRect();
+          return { top: box.top, left: box.left, parts: [...node.querySelectorAll(parts)].map((part) => part.getBoundingClientRect().top - box.top) };
+        };
+        w.__held = [];
+        w.__stop = false;
+        const tick = () => {
+          w.__held.push({
+            leaving: read(document.querySelector('[data-deck-item][data-deck-leaving]')),
+            arriving: read(document.querySelector('[data-deck-item]:not([data-deck-leaving])')),
+          });
+          if (!w.__stop) requestAnimationFrame(tick);
+        };
+        tick();
+      }, PARTS);
+      await act();
+      await page.locator(`${FRONT} ${settled}`).first().waitFor();
+      await page.waitForTimeout(900);
+      const frames = await page.evaluate(() => {
+        const w = window as unknown as { __held: HeldFrame[]; __stop: boolean };
+        w.__stop = true;
+        return w.__held;
+      });
+      const before = frames[0].arriving!;
+      const after = frames.at(-1)!.arriving!;
+      const leaving = frames.flatMap((frame) => (frame.leaving ? [frame.leaving] : []));
+      const arriving = frames.filter((frame) => frame.leaving).flatMap((frame) => (frame.arriving ? [frame.arriving] : []));
+      expect(leaving.length, `${label}: the old view leaves over several frames`).toBeGreaterThan(3);
+      expect(arriving.length, `${label}: the new view arrives while the old one leaves`).toBeGreaterThan(0);
+      // Each view only slides sideways, by at most the deck's travel. What is inside it never moves.
+      for (const [name, held, rest] of [['leaving', leaving, before], ['arriving', arriving, after]] as const) {
+        for (const frame of held) {
+          expect(Math.abs(frame.top - rest.top), `${label}: the ${name} view stays at its height`).toBeLessThan(1);
+          expect(Math.abs(frame.left - rest.left), `${label}: the ${name} view only slides`).toBeLessThanOrEqual(33);
+          expect(frame.parts.length, `${label}: the ${name} view keeps its parts`).toBe(rest.parts.length);
+          frame.parts.forEach((part, index) =>
+            expect(Math.abs(part - rest.parts[index]), `${label}: part ${index} of the ${name} view stays in place`).toBeLessThan(1));
+        }
+      }
+    };
+
+    await watch('card to final page', () => page.locator(`${FRONT} button`, { hasText: /^Skip$/ }).first().click(), '[data-review-return]');
+    await watch('final page to card', () => page.locator('[data-review-return]').first().click(), '[data-review-card][data-review-loaded="true"]');
+  });
+}
