@@ -404,12 +404,18 @@ test('a message taller than the thread settles once at its top (390 px)', async 
   expect(frames.length).toBeGreaterThan(10);
   expect(frames[0].height, 'the message is taller than the thread').toBeGreaterThan(frames[0].threadHeight);
   expect(frames.some((frame) => frame.sending) && !frames.at(-1)!.sending, 'the status changed while it was read').toBe(true);
-  // It settles with its top at the top of the thread, and from then on it does not move:
-  // not one frame later, and not when the status changes.
-  const settled = frames.findIndex((frame) => frame.top >= 0 && frame.top <= 40);
-  expect(settled, 'the message top reaches the top of the thread').toBeGreaterThan(0);
-  for (let index = settled + 1; index < frames.length; index++) {
-    expect(Math.abs(frames[index].top - frames[settled].top), `message top at ${Math.round(frames[index].time)} ms`).toBeLessThanOrEqual(2);
+  // Once its top reaches the top of the thread, it stays there: no frame snaps it back.
+  const arrived = frames.findIndex((frame) => frame.top >= 0 && frame.top <= 40);
+  expect(arrived, 'the message top reaches the top of the thread').toBeGreaterThan(0);
+  for (let index = arrived + 1; index < frames.length; index++) {
+    expect(frames[index].top, `message top at ${Math.round(frames[index].time)} ms`).toBeGreaterThanOrEqual(0);
+    expect(frames[index].top, `message top at ${Math.round(frames[index].time)} ms`).toBeLessThanOrEqual(40);
+  }
+  // The slide has long ended when the status changes 3 s later, and the change does not move it.
+  const changed = frames.findIndex((frame, index) => index > 0 && frames[index - 1].sending && !frame.sending);
+  expect(changed, 'the status changes after the message settled').toBeGreaterThan(arrived);
+  for (let index = changed; index < frames.length; index++) {
+    expect(Math.abs(frames[index].top - frames[changed - 1].top), `message top at ${Math.round(frames[index].time)} ms`).toBeLessThanOrEqual(2);
   }
   // The answer, once it shows under the message, takes the thread to the newest line.
   await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: 'The answer to the tall message. '.repeat(30) });

@@ -943,7 +943,7 @@
           tailGap = geometry.gap();
           reservedSpacePixels = geometry.answerRoomPixels(accepted);
           const wrapper = accepted.closest<HTMLElement>('[data-conversation-view-key]');
-          heldSent = { messageId: id, displayKey: wrapper?.dataset.conversationDisplayKey ?? null, rowKey: wrapper?.dataset.conversationViewKey ?? null, roomed: reservedSpacePixels > 0 };
+          heldSent = { messageId: id, displayKey: wrapper?.dataset.conversationDisplayKey ?? null, rowKey: wrapper?.dataset.conversationViewKey ?? null, roomed: heldSent?.messageId === id && heldSent.roomed || reservedSpacePixels > 0 };
           liveArrivalPixels = 0;
         } else if (waitingForTheDock) {
           // The earlier send's room is not this send's room. Drop it now, so the thread ends at
@@ -960,9 +960,10 @@
             reservedSpacePixels = geometry.answerRoomPixels(asking);
             if (reservedSpacePixels > 0 && heldSent !== null) { heldSent.roomed = true; liveArrivalPixels = 0; pendingFullMessageKey = null; arrivingMessages.clear(); }
             // The send lets go when its answer has filled the room. A message that never had room
-            // stays at the top, through its status change, until the answer itself shows under it.
+            // stays at the top, through its status change, until what came after it has drawn.
+            const after = heldSent !== null && !heldSent.roomed ? geometry.rowAfter(asking) : null;
             if (reservedSpacePixels === 0 && heldSent !== null && sentMessageToPlace === null
-              && (heldSent.roomed || geometry.answerFollows(asking))) {
+              && (heldSent.roomed || after !== null && presentationReady(after))) {
               answerBelowTheView = !heldSent.roomed;
               heldSent = null;
               answerRoomMessageId = null;
@@ -1092,6 +1093,9 @@
           const sent = heldSentElement(thread);
           if (sent) place(thread, { kind: 'sent', message: sent });
         } else if (answerBelowTheView && !latestPending) {
+          // This move is the answer's arrival, so the arrival does not move the thread again.
+          arrivingMessages.clear();
+          pendingFullMessageKey = null;
           await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
         } else if (pendingFullMessageKey !== null && withTheNewestLineBeforeTheWrite && !latestPending) {
           const key = pendingFullMessageKey;
