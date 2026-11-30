@@ -92,10 +92,13 @@ export function updateCard(state: UpdateCardState, status: UpdateStatus | undefi
   }
 }
 
-/** Keep current targets visible while a newer release is offered. */
+/**
+ * While a newer release is offered, each machine describes that offer. Only a target that the
+ * last update left unfinished stays visible, so the owner can still see and retry it.
+ */
 export function cardMachines(status: UpdateStatus, presentation: UpdateCardState | UpdateStatus["state"] = status.state): readonly MachineUpdateState[] {
   if (presentation !== "available" || !status.available) return status.machines;
-  return status.machines.map(machine => machine.attempt_id !== null ? machine
+  return status.machines.map(machine => machine.attempt_id !== null && machine.state !== "current" ? machine
     : status.available_machines.find(offered => offered.machine_id === machine.machine_id) ?? machine);
 }
 

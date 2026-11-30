@@ -153,7 +153,9 @@ describe("the update card", () => {
     expect(body).toContain('aria-label="Try again for desk"');
     expect(body).toContain("Allow Panels to access Files and Folders.");
     const offered = rows.map(row => ({ ...row, attempt_id: null, state: "available" as const, can_retry: false }));
-    expect(cardMachines({ ...mixed, available: status.available, available_machines: offered })).toEqual(rows);
+    // An unfinished target stays for retry. A machine the last update finished describes the offer.
+    expect(cardMachines({ ...mixed, available: status.available, available_machines: offered }, "available"))
+      .toEqual(rows.map(row => row.state === "current" ? offered.find(o => o.machine_id === row.machine_id) : row));
     expect(machineUpdateLabel({ ...offered[0], present: false })).toBe("Updates when it is back");
   });
 

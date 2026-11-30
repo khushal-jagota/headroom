@@ -37,6 +37,8 @@ import XCTest
         let offer = try status()
         XCTAssertEqual(offer.cardMachines.first?.attemptId, "old-attempt")
         XCTAssertTrue(offer.cardMachines.first?.canRetry == true)
+        let finishedEarlier = try status(["machines": [["machine_id": "machine-uuid", "name": "Studio", "state": "current", "present": true, "attempt_id": "old-attempt", "can_retry": false]]])
+        XCTAssertEqual(finishedEarlier.cardMachines.first?.state, "available", "A machine the last update finished describes the offer")
         XCTAssertEqual(offer.cardInterruption?.sentence, "Your agents keep running")
         let progress = try status(["state": "updating"])
         XCTAssertEqual(progress.cardInterruption?.sentence, "This update stops your agents")

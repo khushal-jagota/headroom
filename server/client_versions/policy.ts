@@ -50,3 +50,19 @@ export function client_update_required(client: ClientIdentity): boolean {
     (client.kind === 'ios' && !supported_ios_build(client.build))
   );
 }
+
+/**
+ * Whether this release serves the client now. A record that already falls below the floor
+ * describes a device that this update cannot affect, so the update offer leaves it out.
+ */
+export function client_supported_now(client: ClientIdentity): boolean {
+  if (client.kind === 'machine')
+    return (
+      (client.protocol_version === undefined ||
+        (client.protocol_version >= CLIENT_COMPATIBILITY.machine.minimum_protocol_version &&
+          client.protocol_version <= CLIENT_COMPATIBILITY.machine.maximum_protocol_version)) &&
+      (client.outbox_format === undefined ||
+        client.outbox_format === CLIENT_COMPATIBILITY.outbox_format)
+    );
+  return !client_update_required(client);
+}

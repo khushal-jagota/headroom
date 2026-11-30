@@ -80,10 +80,12 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         default: return nil
         }
     }
+    /// While a newer release is offered, each machine describes that offer. Only a target that
+    /// the last update left unfinished stays, so the owner can still see and retry it.
     var cardMachines: [Machine] {
         guard state == "available", available != nil else { return machines }
         return machines.map { row in
-            row.attemptId != nil ? row : availableMachines.first { $0.machineId == row.machineId } ?? row
+            row.attemptId != nil && row.state != "current" ? row : availableMachines.first { $0.machineId == row.machineId } ?? row
         }
     }
     var warnings: [String] {

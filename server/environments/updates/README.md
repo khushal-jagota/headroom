@@ -4,7 +4,7 @@ The owner API separates the server attempt from each machine update. All routes 
 
 An offered release can include `available.compatibility`, with the same shape as `/api/meta` compatibility. These limits belong to the offered release. Older publications omit them, so clients must not substitute the running server's limits for a warning about the offer. The publication receipt writes the limits from the exact published source, beside `parts`.
 
-`client_versions` contains the last retained identity from each device. The card compares those declarations with the offered release's compatibility limits before Update. The ordinary update-status read reconciles new declarations.
+`client_versions` contains the last retained identity from each device that the running release still supports. A device already below the running limits cannot be affected by an update, so the status leaves it out. The card compares those declarations with the offered release's compatibility limits before Update. The ordinary update-status read reconciles new declarations.
 
 `GET /api/updates` retains the server's `state`, `allowed_actions`, `available`, and `attempt`. The installer persists the home outcome. Reading status cannot complete the attempt. A home with no provider or a first check still in flight reports `not_checked`. A failed check reports `check_unavailable`. A fresh machine report is separate evidence of the running machine version. Executor connection details come from `/api/executor/health`.
 
