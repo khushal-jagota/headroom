@@ -22,8 +22,12 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
         .filter((machine) => mac_is_present(sql, now_ms(), machine.machine_id))
         .map((machine) => machine.machine_id),
     );
+    // Both counts concern live work, so done and backlogged Tickets are left out and their cost
+    // does not grow with finished work. `stage<'done' OR stage>'done'` lets SQLite use the stage
+    // index and skip the done rows, and CROSS JOIN keeps the Tickets as the outer loop.
     const tickets = sql.all<Record<string, unknown>>(
-      "SELECT t.id,t.machine_id,json_extract(n.value,'$.ticket_status') AS ticket_status FROM tickets t JOIN navigation_records n ON n.kind='ticket' AND n.id=t.id",
+      "SELECT t.id,t.machine_id,json_extract(n.value,'$.ticket_status') AS ticket_status FROM tickets t CROSS JOIN navigation_records n ON n.kind='ticket' AND n.id=t.id " +
+        "WHERE (t.stage<'done' OR t.stage>'done') AND t.is_backlogged=0",
     );
     return { records, present, tickets };
   });
