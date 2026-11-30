@@ -41,7 +41,10 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import {
+  continue_or_stop_idle_step,
   start_ready_worker_step,
+  step_continue_message_id,
+  ticket_ids_idle_mid_step,
   WorkerStepReadinessLoop,
 } from '../runtime/worker_step_readiness_loop.ts';
 import { prepare_background_loops } from '../core/loops.ts';
@@ -1216,3 +1219,56 @@ test.each(['cleaned', 'failed', 'active'] as const)(
     }
   },
 );
+
+// Gap: nothing noticed a Worker whose turn ended mid-step without a proposal (two live Tickets
+// sat idle for a day). The run's published activity says when it is idle; this case writes that
+// value directly, because the in-memory conversation system publishes none.
+test('an idle run mid-step gets one continue prompt, then the step stops with a notice', async () => {
+  const { db, system, options } = setup();
+  const ticket = create(db);
+  await start_ready_worker_step(ticket.id, options);
+  const taken = read(db, ticket.id);
+  const conversation = taken.conversation_id!;
+  const publish = (activity: string) =>
+    db.write((tx) =>
+      tx.run('INSERT OR REPLACE INTO signal_publication_values VALUES(?,0,?)', [
+        conversation,
+        JSON.stringify({
+          conversation_id: conversation,
+          attention: {
+            activity,
+            signal: { working: activity === 'working', message_for_owner: false },
+            awaiting_answer: false,
+            last_turn_failed: false,
+          },
+        }),
+      ]),
+    );
+  publish('working');
+  expect(db.read(ticket_ids_idle_mid_step)).toEqual([]);
+  system.complete_running_turn(conversation);
+  publish('background');
+  expect(db.read(ticket_ids_idle_mid_step)).toEqual([]);
+  publish('idle');
+  expect(db.read(ticket_ids_idle_mid_step)).toEqual([ticket.id]);
+  expect(await continue_or_stop_idle_step(ticket.id, options)).toBe(true);
+  expect(system.backend_prompt_writes(conversation).at(-1)!.text).toContain(
+    'Your turn ended without a',
+  );
+  expect(read(db, ticket.id).worker_step_claim).toBe('out');
+  // The continue prompt's own turn ends, and still no proposal: the step stops.
+  system.complete_running_turn(conversation);
+  db.write((tx) =>
+    tx.run(
+      "INSERT OR IGNORE INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','delivered','attempt')",
+      [
+        `${conversation}:${step_continue_message_id(ticket.id, taken.worker_step_claim_revision)}`,
+        ticket.id,
+        conversation,
+      ],
+    ),
+  );
+  expect(await continue_or_stop_idle_step(ticket.id, options)).toBe(true);
+  expect(read(db, ticket.id).worker_step_claim).toBe('errored');
+  expect(system.backend_prompt_writes(conversation)).toHaveLength(2);
+});

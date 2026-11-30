@@ -101,16 +101,22 @@ import UniformTypeIdentifiers
         XCTAssertEqual(restored.attachments.first?.localVideo, video)
     }
 
-    func testPreviewStatusDecodesPendingRequestsElapsedStartAndBackgroundWork() throws {
+    func testPreviewStatusDecodesPendingRequestsElapsedStartAndActivity() throws {
         let json = #"{"authority":"current","turn_running":false,"rest":{"plan_progress":{},"latest_turn":{"started_at_unix_milliseconds":1234}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"u","row_key":"input","source_sequence":2},"background_tasks":[{"task_id":"task","task_description":"Build"}]}"#
-        let status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(json.utf8))
+        func decode(_ text: String) throws -> ConversationStatus { try APIClient.decoder().decode(ConversationStatus.self, from: Data(text.utf8)) }
+        let status = try decode(json)
         XCTAssertEqual(status.pendingPermission?.requestId, "p")
         XCTAssertEqual(status.pendingUserInput?.requestId, "u")
         XCTAssertEqual(status.rest.latestTurn?.startedAtUnixMilliseconds, 1234)
-        XCTAssertTrue(status.hasBackgroundTaskAfterTheTurn)
+        // An older server sends no activity: the turn, its asks and background tasks decide.
+        XCTAssertEqual(status.activity, .background)
         let runningJSON = json.replacingOccurrences(of: #""turn_running":false"#, with: #""turn_running":true"#)
-        let running = try APIClient.decoder().decode(ConversationStatus.self, from: Data(runningJSON.utf8))
-        XCTAssertFalse(running.hasBackgroundTaskAfterTheTurn, "A task during its live turn does not count as work after the turn")
+        XCTAssertEqual(try decode(runningJSON).activity, .waitingForYou, "A running turn with an open ask waits for the owner")
+        // The server's activity is drawn as sent, and is unknown without current authority.
+        let sent = runningJSON.replacingOccurrences(of: #""authority":"current","#, with: #""authority":"current","activity":"working","#)
+        XCTAssertEqual(try decode(sent).activity, .working)
+        let unknown = json.replacingOccurrences(of: #""authority":"current","#, with: #""authority":"unknown","activity":null,"#)
+        XCTAssertNil(try decode(unknown).activity)
     }
 
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {

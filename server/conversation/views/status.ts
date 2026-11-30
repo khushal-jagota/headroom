@@ -15,6 +15,7 @@ import type {
   ViewRestTool,
 } from './contracts.ts';
 import { excerpt } from './logic/rest.ts';
+import { conversation_activity } from '../activity.ts';
 import {
   _body,
   _body_reference,
@@ -282,6 +283,21 @@ export function read_status(
       plan_progress: progress,
     },
     authority: running === null ? 'unknown' : 'current',
+    // Null when home has no live authority for this conversation.
+    activity:
+      running === null
+        ? null
+        : conversation_activity({
+            turn_running: running,
+            open_ask: permission !== null || user_input !== null,
+            turn_starting:
+              sql.get(
+                "SELECT 1 FROM conversation_lifecycle_facts WHERE conversation_id=? AND kind='turn' AND status='intent' LIMIT 1",
+                [conversation_id],
+              ) !== undefined,
+            live_background_task: background_tasks.length > 0,
+            last_turn_failed: failed,
+          }),
     diagnostics_expired: Boolean(state?.diagnostics_expired),
     turn_key,
     turn_running: running,

@@ -8,6 +8,7 @@ interface DurableRow {
   latest_owner_message: number | null;
   latest_turn_ending: string | null;
   has_live_background_task: number;
+  turn_starting: number;
 }
 
 /**
@@ -15,7 +16,7 @@ interface DurableRow {
  * only when the conversation has an owner message to compare it with.
  */
 const durable_facts_sql = (conversations: string) =>
-  'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,' +
+  'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,' +
   'CASE WHEN f.latest_owner_message IS NULL THEN NULL ELSE (SELECT o.owner_read_through_sequence ' +
   'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence ' +
   'FROM (SELECT c.conversation_id,' +
@@ -27,7 +28,9 @@ const durable_facts_sql = (conversations: string) =>
   '(SELECT through_sequence FROM conversation_error_acknowledgements a WHERE ' +
   'a.conversation_id=c.conversation_id),0) ORDER BY e.sequence DESC LIMIT 1) AS latest_turn_ending,' +
   'EXISTS(SELECT 1 FROM conversation_background_tasks b ' +
-  'WHERE b.conversation_id=c.conversation_id) AS has_live_background_task ' +
+  'WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
+  'EXISTS(SELECT 1 FROM conversation_lifecycle_facts l WHERE l.conversation_id=c.conversation_id ' +
+  "AND l.kind='turn' AND l.status='intent') AS turn_starting " +
   `FROM conversations c${conversations}) f ORDER BY f.conversation_id`;
 
 function durable_facts(
@@ -41,6 +44,7 @@ function durable_facts(
         row.latest_owner_message > row.owner_read_through_sequence!,
       last_turn_failed: row.latest_turn_ending === 'failed',
       has_live_background_task: !!row.has_live_background_task,
+      turn_starting: !!row.turn_starting,
     },
   }));
 }

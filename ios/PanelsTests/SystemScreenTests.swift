@@ -107,7 +107,7 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(usage.reporting.map(\.backendKey), ["second", "first"])
     }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
-        let signal = ConversationSignal(working: true, messageForOwner: true)
+        let signal = ConversationSignal(activity: .working, messageForOwner: true)
         let ready = ExecutorHealth(mode: "remote", identity: .init(executorIncarnation: "current", connectionGeneration: 2), connectionState: "ready", lastContactAtMs: 1000)
         let disconnected = ExecutorHealth(mode: "remote", identity: ready.identity, connectionState: "disconnected", lastContactAtMs: 1000)
         let reconciling = ExecutorHealth(mode: "remote", identity: ready.identity, connectionState: "reconciling", lastContactAtMs: 1000)

@@ -25,7 +25,7 @@ function seed(database: Database, state: string): void {
 
 async function attention(database: Database) {
   const rows: Record<string, unknown>[] = [{ id: 't-key' }];
-  await add_work_attention(database, undefined, rows);
+  await add_work_attention(database, rows);
   return rows[0]!;
 }
 

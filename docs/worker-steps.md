@@ -69,13 +69,13 @@ Every Ticket receives its complete workflow guide at kickoff, from its own copy,
 
 ## Where it shows up
 
-A running turn or a running background task shows a working mark, and that mark comes from the conversation, not the claim. An idle Ticket with its claim out can look quiet while it waits for a proposal. An errored claim shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)" or "delivery uncertain". A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself.
+The working mark comes from the conversation's one activity value, not the claim. See [Conversations](conversations.md#what-comes-back-out). When a Worker's run goes idle with its step out and no proposal, Panels sends it one prompt to continue the Stage or say what blocks it. A live background task or a waiting message is not idle. If the run goes idle again without a proposal, the claim becomes errored with "stopped without a proposal". An errored claim shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)" or "delivery uncertain". A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself.
 
 ## Decisions that shape it
 
 Database work runs on worker threads, so a database wait does not stop the server. Related start facts share a transaction when no file or process operation separates them. Custody, dispatch, and acceptance retain their separate recovery boundaries. Restart preserves ownership if the old Worker cannot stop. After a proven stop, a configuration failure clears the old link and leaves an errored claim until explicit restart. Automatic work cannot resume with the old settings.
 
-- Start work, then stop watching. Nothing listens for a turn to end.
+- Start work, then watch only the run's activity. An idle run with an open step is noticed once, then reported.
 - Readiness is computed from the record, never stored as its own state.
 - A send that may have reached the Worker is never repeated automatically.
 - The loop wakes on the [change signal](live-updates.md) and on a timer. The database is the answer, so a missed signal only delays a check.

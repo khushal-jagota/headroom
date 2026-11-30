@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { DockStatus } from "../../lib/conversation/dockPresentation";
+  import { waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
   import SystemLine from "./SystemLine.svelte";
   /** The dock's status line, at rest on a work page: what the conversation is doing, the way
-   * to open it, and the latest unread message under them. It always says one of four states
-   * (dockStatusFrom), also while an ask or a proposal waits. */
+   * to open it, and the latest unread message under them. It says one of the dock's states
+   * (dockStatusFrom), also while a proposal waits. */
   let { preview = null, status, askBelow = false, onOpen }: {
     preview?: string | null;
     status: DockStatus;
@@ -15,6 +15,7 @@
 
   const LABELS = { "setting-up": "Setting up", working: "Working", idle: "Idle", offline: "Machine offline" } as const;
   let live = $derived(status.kind === "setting-up" || status.kind === "working");
+  let words = $derived(status.kind === "waiting" ? waitingWords(status.waitingFor) : LABELS[status.kind]);
 </script>
 
 <!-- One row: the state on the left and the way to open the conversation on the right, both
@@ -24,7 +25,7 @@
   aria-label="Open the conversation full height" title="Open the conversation full height" onclick={onOpen}>
   <span class="c2-rest-status">
     <!-- The shared system line, unchanged: the mark and words start at the column's edge, exactly as the working line does in the opened conversation. -->
-    <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{LABELS[status.kind]}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
+    <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
     <span class="c2-rest-control" aria-hidden="true">
       <span class="c2-rest-control-label">Open</span>
       <!-- The one exception to the no-chevron rule: a 12px up arrow after the label says the

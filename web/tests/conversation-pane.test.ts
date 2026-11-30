@@ -176,7 +176,7 @@ describe("queued messages in the pane", () => {
       id: "c-1", lens: "focus", coverage: 5, entryPhase: "ready",
       pages: [{ conversation_id: "c-1", protocol_version: 1, projection_version: 1, lens: "focus", scope: { kind: "timeline", key: null }, items: [header, turn], older: null, newer: null, body_bytes: 0 }],
       status: {
-        turn_key: "turn:e1", turn_running: true, pending_permission: null, pending_user_input: null, stopped_without_ending: false, background_tasks: [],
+        turn_key: "turn:e1", activity: "working", turn_running: true, pending_permission: null, pending_user_input: null, stopped_without_ending: false, background_tasks: [],
         rest: { latest_happened: null, latest_turn: null, latest_tool: null, permission_title_excerpt: null, latest_owner_message_preview: null, latest_owner_message_sequence: 0, last_boundary_failed: false,
           plan_progress: { total_count: 0, completed_count: 0, current_position: null, current_text_excerpt: null, has_unfinished_entry: false } }
       },

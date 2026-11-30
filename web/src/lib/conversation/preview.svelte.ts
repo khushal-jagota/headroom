@@ -5,7 +5,7 @@ import { macActivityKnown, type TicketLocale } from "../ticketMachines";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
 import { resolveModelPicker } from "./modelPicker";
-import { hasBackgroundTaskAfterTheTurn } from "./transcript";
+import { askWaitingFor, waitingWords } from "./dockPresentation";
 import { preselectedValue } from "./composer";
 
 export type ConversationPreviewSource = {
@@ -75,7 +75,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
 
   const status = $derived(reader?.status ?? null);
   const unknownMac = $derived(source().locale === "macos" && (health.isError || !macActivityKnown(health.data)));
-  const running = $derived(!unknownMac && status?.authority === "current" && status.turn_running === true);
+  const running = $derived(!unknownMac && (status?.activity === "working" || status?.activity === "waiting_for_you"));
   const modelLabel = $derived.by(() => {
     const values = source().conversationId === null ? start.data : record.data;
     if (!values) return "";
@@ -88,9 +88,10 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     if (unknownMac) return "Activity unknown on Mac";
     if (source().conversationId === null) return "Idle";
     if (!status) return reader?.trouble ? "Activity unknown" : null;
-    if (status.authority !== "current") return "Activity unknown";
-    if (status.pending_permission || status.pending_user_input) return "Waiting for you";
-    if (running || hasBackgroundTaskAfterTheTurn(status)) return "Working";
+    if (status.activity === null) return "Activity unknown";
+    if (status.activity === "waiting_for_you") return waitingWords(askWaitingFor(status));
+    if (status.activity === "working" || status.activity === "background") return "Working";
+    if (status.activity === "starting") return "Setting up";
     return "Idle";
   });
   return {

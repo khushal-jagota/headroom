@@ -48,6 +48,7 @@ describe('conversation contract boundaries outside the comparison host', () => {
     idle_publication((actual, id, attention) => {
       expect(actual).toBe(tx);
       expect(attention).toEqual({
+        activity: 'idle',
         signal: { working: false, message_for_owner: false },
         awaiting_answer: false,
         last_turn_failed: false,
