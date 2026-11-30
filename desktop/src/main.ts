@@ -326,6 +326,11 @@ function applicationMenu(): Menu {
     label: 'Change Server…',
     click: () => openWindow(ADDRESS_PAGE_URL),
   };
+  const restartToUpdate: MenuItemConstructorOptions = {
+    label: 'Restart to Update',
+    visible: shellUpdates?.readyToInstall() ?? false,
+    click: () => shellUpdates?.restartToUpdate(),
+  };
   const retryScreens: MenuItemConstructorOptions = {
     label: 'Try Screens Again',
     click: () => { void screens.retry(); },
@@ -346,6 +351,7 @@ function applicationMenu(): Menu {
             label: app.name,
             submenu: [
               { role: 'about' },
+              restartToUpdate,
               { type: 'separator' },
               changeServer,
               retryScreens,
@@ -366,7 +372,7 @@ function applicationMenu(): Menu {
           { role: 'windowMenu' },
         ]
       : [
-          { label: 'File', submenu: [changeServer, retryScreens, netLogSwitch, { type: 'separator' }, { role: 'quit' }] },
+          { label: 'File', submenu: [restartToUpdate, changeServer, retryScreens, netLogSwitch, { type: 'separator' }, { role: 'quit' }] },
           { role: 'editMenu' },
           { role: 'viewMenu' },
           { role: 'windowMenu' },
@@ -379,7 +385,7 @@ void app.whenReady().then(async () => {
   handleAppScheme();
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
-  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress);
+  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, () => Menu.setApplicationMenu(applicationMenu()));
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
     canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),

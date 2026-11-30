@@ -17,3 +17,8 @@ export const macUpdateLabel = (update: Update, name = "Mac"): string => `${name}
 export function macUpdateNeedsAttention(update: MacStatus["update"]): boolean {
   return Boolean(update && ["failed", "reverted", "unavailable"].includes(update.phase));
 }
+
+/** A Mac update reports these phases without announcing a change, so its readers poll while one runs. */
+export function macUpdateInProgress(update: MacStatus["update"]): boolean {
+  return Boolean(update && ["waiting", "downloading", "ready_to_restart"].includes(update.phase));
+}

@@ -8,6 +8,8 @@
  * drawing are a matter of the real queue count, layout and animation timing, so only a real
  * browser on a real server can show them. The test reads the page on every frame.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   api,
   bindConversation,
@@ -21,7 +23,7 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-async function ticketMessage(server: ServerHandle, finishTurn = true): Promise<void> {
+async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false): Promise<void> {
   const project = await api.post(server, '/api/projects', { name: 'Reply proof' });
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Reply proof ticket', worker_type: 'coding', brief: 'Agreed brief.',
@@ -33,7 +35,13 @@ async function ticketMessage(server: ServerHandle, finishTurn = true): Promise<v
   await post(server, '/api/test/signals/reply-proof/start');
   if (finishTurn) await post(server, '/api/test/signals/reply-proof/finish');
   await bindConversation(server, 'ticket', String(ticket.id), 'reply-proof');
-  await connectedMessage(server, 'reply-proof', ticketPrincipal(String(ticket.id)), 'Which database should the migration use?');
+  if (artifact) {
+    const folder = join(server.environment.PLAN_TICKET_FILES_DIR, 'tickets', String(ticket.id), 'artifacts');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'reply.md'), '# Reply artifact');
+  }
+  const message = artifact ? `Read [the artifact](/files/tickets/${ticket.id}/artifacts/reply.md).` : 'Which database should the migration use?';
+  await connectedMessage(server, 'reply-proof', ticketPrincipal(String(ticket.id)), message);
 }
 
 /** Every frame, from the page's start: what the card and the page after it hold. */
@@ -204,4 +212,37 @@ test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sen
   await expect(input).toHaveValue('');
   await expect.poll(height, { message: 'a sent message lets the box shrink back' }).toBeLessThan(oneLine + 2);
   if (evidence) await chief.screenshot({ path: `${evidence}/after-send.png` });
+});
+
+// A reply under an artifact uses the same animated field in a separate footer.
+test('a pasted artifact reply stays anchored', async ({ signalServer, newContext }) => {
+  await ticketMessage(signalServer, true, true);
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await openPage(context, signalServer, '#/review', '[data-review-reply]');
+    await page.locator('a[href*="reply.md"]').first().click();
+    const input = page.locator('[data-artifact-bar] [data-review-reply]');
+    await input.waitFor();
+    await page.waitForTimeout(500);
+    await input.click();
+    await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in a reply.`).join('\n')));
+    const button = page.locator('[data-artifact-bar] [data-review-mark-read]');
+    const initial = await button.evaluate(el => el.getBoundingClientRect().bottom);
+    await page.evaluate(() => {
+      const state = window as unknown as { replyBottoms: number[] };
+      state.replyBottoms = [];
+      const start = performance.now();
+      const frame = () => {
+        state.replyBottoms.push(document.querySelector('[data-artifact-bar] [data-review-mark-read]')!.getBoundingClientRect().bottom);
+        if (performance.now() - start < 350) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    await page.keyboard.press('Control+V');
+    await page.waitForTimeout(400);
+    expect((await input.inputValue()).length).toBeGreaterThan(1000);
+    const bottoms = await page.evaluate(() => (window as unknown as { replyBottoms: number[] }).replyBottoms);
+    expect(bottoms.length).toBeGreaterThan(3);
+    expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
+  }
 });

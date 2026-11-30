@@ -182,7 +182,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     config.trusted_ingress_canonical_origin = 'https://panels.example';
     const unidentified = { kind: 'unidentified' as const, id: 'unidentified' };
     const context = { principal: unidentified, conversationId: null };
-    expect(sender_label(context)).toBe('Unidentified caller');
+    expect(sender_label(context)).toBe('External sender');
     const conversations = {} as ConversationSystem;
     await expect(
       send_message(
@@ -277,6 +277,20 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       principal: { kind: 'owner', id: 'owner' },
       conversationId: null,
     });
+    // The CLI on the owner's device is an external sender, not the owner.
+    const cli_headers = {
+      'tailscale-user-login': 'owner@example.test',
+      'x-panels-client': JSON.stringify({ kind: 'cli', device_id: 'mac', version: 'development' }),
+    };
+    const cli = await app.inject({ url: '/api/identity-proof', headers: cli_headers });
+    expect(cli.json()).toEqual({ principal: unidentified, conversationId: null });
+    const cli_write = await app.inject({
+      method: 'PATCH',
+      url: '/api/tickets/t',
+      headers: cli_headers,
+      payload: {},
+    });
+    expect(cli_write.json().error.code).toBe('agent_forbidden');
     // Owner ingress wins legacy role claims on update routes too.
     const update = await app.inject({ url: '/api/updates/identity-proof', headers: owner_headers });
     expect(update.json()).toEqual({

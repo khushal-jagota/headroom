@@ -19,8 +19,11 @@ import {
 import { parse_formula } from '../measures/logic/formulas.ts';
 import * as limits from './configuration.ts';
 import type {
+  CategoryChartProjection,
+  Block,
   ChartBlock,
   ChartProjection,
+  DatasetResult,
   Goal,
   GoalResponse,
   GoalsResponse,
@@ -31,7 +34,12 @@ import type {
 import { list_goals, read_goal } from './data.ts';
 import { calendar_parts, with_calendar_iso } from './calendar.ts';
 export { calendar_now } from './calendar.ts';
-import { category_projections, category_read_ranges } from './category_reads.ts';
+import {
+  category_projections,
+  category_read_ranges,
+  type ChartRange,
+  type ChartSelection,
+} from './category_reads.ts';
 import { effective_completion, goal_completed } from './logic/completion.ts';
 import { charts, dataset_ids, expectation_measure_ids, measure_ids } from './logic/documents.ts';
 import { goal_outcome, outcome_summary } from './logic/outcomes.ts';
@@ -282,16 +290,23 @@ export function document_readings_json(
   sql: ReadSql,
   subject: ReadingSubject,
   now: Date,
-  options: { first_date?: string | null; last_date?: string | null; calendar_iso?: string } = {},
+  options: {
+    first_date?: string | null;
+    last_date?: string | null;
+    calendar_iso?: string;
+    part?: PagePart;
+  } = {},
 ): Record<string, unknown> {
   now = with_calendar_iso(now, options.calendar_iso);
+  const part = options.part && part_selection(subject.page, options.part),
+    shown = part ? shown_subject(subject, part.show) : subject;
   const first = options.first_date ?? null,
     last = options.last_date ?? null,
     [today] = calendar_parts(now),
     [, midnight] = reading_calendar(sql, subject, now),
     identifiers = [
       ...new Set(
-        charts(subject.primary_chart ?? null, subject.page)
+        charts(shown.primary_chart ?? null, shown.page)
           .filter((c) => c.measure_id !== undefined)
           .map((c) => c.measure_id!),
       ),
@@ -304,8 +319,8 @@ export function document_readings_json(
       a = first ?? (earliest !== null ? (earliest < b ? earliest : b) : b);
     retained.push([id, a, b]);
   }
-  const category_options = { first_date: first, last_date: last },
-    [category_ranges, category_dates] = category_read_ranges(sql, subject, now, category_options),
+  const category_options = { first_date: first, last_date: last, show: part?.show },
+    [category_ranges, category_dates] = category_read_ranges(sql, shown, now, category_options),
     budget = new Map<string, [string, string]>();
   for (const [id, a, b] of [...retained, ...category_ranges]) {
     const old = budget.get(id) ?? [a, b];
@@ -313,14 +328,14 @@ export function document_readings_json(
   }
   const [formulas, sources] = formula_projections(
       sql,
-      subject,
+      shown,
       now,
       first,
       last,
       [...budget].map(([id, [a, b]]) => [id, a, b]),
       category_dates,
     ),
-    [categories, category_health] = category_projections(sql, subject, now, category_options);
+    [categories, category_health] = category_projections(sql, shown, now, category_options);
   for (const h of category_health) sources.set(h.source_id, h);
   const projections: Record<string, ChartProjection> = { ...formulas, ...categories },
     values: MeasureValue[] = [];
@@ -336,7 +351,7 @@ export function document_readings_json(
     if (subject.primary_chart?.measure_id === id) primary = reading.values;
   }
   const known = new Set(values.map(pair_key));
-  for (const chart of charts(subject.primary_chart ?? null, subject.page)) {
+  for (const chart of charts(shown.primary_chart ?? null, shown.page)) {
     if (!Object.hasOwn(categories, chart.id)) continue;
     for (const value of categories[chart.id]!.measure_values)
       if (!known.has(pair_key(value))) {
@@ -377,5 +392,108 @@ export function document_readings_json(
     values,
     sources: [...sources.values()],
     charts: projections,
+    ...(part
+      ? {
+          dataset_results: hoist_dataset_results(categories, projections),
+          parts: part.parts,
+          chart_ids: [...part.show.keys()].sort(),
+        }
+      : {}),
   };
+}
+/** The subject with only the charts of one part. Other blocks are not read. */
+function shown_subject(subject: ReadingSubject, show: ChartSelection): ReadingSubject {
+  return {
+    ...subject,
+    page: {
+      ...subject.page,
+      blocks: charts(null, subject.page).filter((chart) => show.has(chart.id)),
+    },
+  };
+}
+/**
+ * Charts that cut one data set carry the same raw results. A selected read sends each
+ * result once, beside the charts, and each chart's own list stays empty.
+ */
+function hoist_dataset_results(
+  categories: Record<string, CategoryChartProjection>,
+  projections: Record<string, ChartProjection>,
+): DatasetResult[] {
+  const found = new Map<string, DatasetResult>();
+  for (const [id, projection] of Object.entries(categories)) {
+    for (const result of projection.dataset_results)
+      found.set(JSON.stringify([result.dataset_id, result.date]), result);
+    projections[id] = { ...projection, dataset_results: [] };
+  }
+  return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, result]) => result);
+}
+const RANGES: readonly ChartRange[] = ['week', 'month', 'all'];
+/**
+ * One part of a page's charts read. Part 0 is what the page shows when it opens: the
+ * charts outside tabs and in each first tab, each in its chosen range. Part 1 is the
+ * other ranges of those charts. Each later part is one other tab, in every range.
+ * `ranges` holds the ranges a viewer chose. A chart not named there opens on Month.
+ */
+export interface PagePart {
+  part: number;
+  ranges: Readonly<Record<string, string>>;
+}
+export function page_part_query(
+  part: string | undefined,
+  ranges: string | undefined,
+): PagePart | undefined {
+  if (part === undefined) {
+    if (ranges !== undefined) throw invalid('ranges needs part');
+    return undefined;
+  }
+  if (!/^(0|[1-9][0-9]{0,3})$/.test(part)) throw invalid('part must be a whole number');
+  let chosen: unknown = {};
+  try {
+    if (ranges !== undefined) chosen = JSON.parse(ranges);
+  } catch {
+    throw invalid('ranges must be a JSON object of chart ids to ranges');
+  }
+  if (
+    typeof chosen !== 'object' ||
+    chosen === null ||
+    Array.isArray(chosen) ||
+    Object.values(chosen).some((range) => !RANGES.includes(range as ChartRange))
+  )
+    throw invalid('ranges must be a JSON object of chart ids to ranges');
+  return { part: Number(part), ranges: chosen as Record<string, string> };
+}
+/** The charts of each tab group: group 0 shows on open, each later group is one tab. */
+function chart_groups(page: ReadingSubject['page']): ChartBlock[][] {
+  const groups: ChartBlock[][] = [[]];
+  const visit = (items: Block[], group: number): void => {
+    for (const block of items) {
+      if (block.type === 'chart') groups[group]!.push(block as ChartBlock);
+      const body = block as unknown as { blocks?: Block[]; views?: { blocks: Block[] }[] };
+      if (body.views?.length)
+        body.views.forEach((view, index) => {
+          if (index === 0) visit(view.blocks, group);
+          else visit(view.blocks, groups.push([]) - 1);
+        });
+      else if (body.blocks) visit(body.blocks, group);
+    }
+  };
+  visit(page.blocks, 0);
+  return groups;
+}
+export function part_selection(
+  page: ReadingSubject['page'],
+  { part, ranges }: PagePart,
+): { show: ChartSelection; parts: number } {
+  const groups = chart_groups(page),
+    show = new Map<string, ReadonlySet<ChartRange>>();
+  const chosen = (chart: ChartBlock): ChartRange =>
+    (Object.hasOwn(ranges, chart.id) ? ranges[chart.id] : 'month') as ChartRange;
+  if (part === 0) for (const chart of groups[0]!) show.set(chart.id, new Set([chosen(chart)]));
+  else if (part === 1) {
+    // Only a bound chart has ranges on the server. Others came whole in part 0.
+    for (const chart of groups[0]!)
+      if (chart.binding)
+        show.set(chart.id, new Set(RANGES.filter((range) => range !== chosen(chart))));
+  } else for (const chart of groups[part - 1] ?? []) show.set(chart.id, new Set(RANGES));
+  return { show, parts: groups.length + 1 };
 }

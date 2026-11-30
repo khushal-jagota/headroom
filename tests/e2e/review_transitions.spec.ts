@@ -145,7 +145,7 @@ test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load',
   page.setDefaultTimeout(WAIT_MS);
   await page.waitForTimeout(800);
   await context.route(/\/api\/navigation/, (route) => route.abort());
-  // The navigation feed is a subscription on the page's socket, so refuse the next one as well.
+  // The navigation feed is a subscription on the page's socket. Refuse its next subscribe or scope change as well.
   refusing = true;
   await page.locator(`${FRONT} button`, { hasText: /^Skip$/ }).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });

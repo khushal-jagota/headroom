@@ -88,12 +88,24 @@ export function save(
     ],
   );
 }
+/**
+ * A decision message still pending when its Ticket reaches done is never delivered: a done
+ * Ticket takes no worker step, and done is final. It is closed, so that no scan visits it again.
+ */
+export function close_for_done_ticket(sql: TransactionSql, ticket_id: string): void {
+  sql.run(
+    "UPDATE ticket_decision_messages SET delivery_status='closed' WHERE ticket_id=? AND delivery_status='pending'",
+    [ticket_id],
+  );
+}
 export function pending_ticket_ids(sql: ReadSql): string[] {
   return sql
     .all<{ ticket_id: string }>(
+      // Each status test is written out so that the partial index of undelivered messages serves it.
       'SELECT DISTINCT ticket_id FROM ticket_decision_messages m ' +
-        'WHERE m.rowid=(SELECT first.rowid FROM ticket_decision_messages first ' +
-        "WHERE first.ticket_id=m.ticket_id AND first.delivery_status!='delivered' " +
+        "WHERE m.delivery_status!='delivered' AND m.delivery_status!='closed' AND " +
+        'm.rowid=(SELECT first.rowid FROM ticket_decision_messages first ' +
+        "WHERE first.ticket_id=m.ticket_id AND first.delivery_status!='delivered' AND first.delivery_status!='closed' " +
         'ORDER BY first.created_at,first.rowid LIMIT 1) AND ' +
         "((delivery_status='pending' AND NOT EXISTS (SELECT 1 FROM tickets t, json_each(t.workflow_json, '$.stages') stage WHERE t.id=m.ticket_id AND json_extract(stage.value, '$.id')=t.stage AND json_extract(stage.value, '$.is_terminal'))) OR delivery_status IN ('sending','queued') OR " +
         "(delivery_status IN ('uncertain','refused','discarded') AND " +
@@ -132,7 +144,7 @@ export function rearm_after_restart(sql: TransactionSql, ticket_id: string): voi
     conversation_id: string | null;
     sender_message_id: string;
   }>(
-    "SELECT decision_id,conversation_id,sender_message_id FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status!='delivered'",
+    "SELECT decision_id,conversation_id,sender_message_id FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('delivered','closed')",
     [ticket_id],
   );
   for (const row of rows) {
@@ -151,7 +163,7 @@ export function rearm_after_restart(sql: TransactionSql, ticket_id: string): voi
 export function has_undelivered(sql: ReadSql, ticket_id: string): boolean {
   return (
     sql.get(
-      "SELECT 1 FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status!='delivered' LIMIT 1",
+      "SELECT 1 FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('delivered','closed') LIMIT 1",
       [ticket_id],
     ) !== undefined
   );

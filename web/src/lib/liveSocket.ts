@@ -86,7 +86,7 @@ export function retryLiveSocket(): void {
 export function subscribeLive(
   feed: { kind: LiveSubscriptionKind; conversationId?: string; params?: Record<string, string> },
   subscriber: LiveSubscriber,
-): () => void {
+): (() => void) & { update(params: Record<string, string>): boolean } {
   const subscription: Subscription = {
     id: `s${++nextSubscriptionId}`,
     kind: feed.kind,
@@ -98,11 +98,19 @@ export function subscribeLive(
   subscriptions.set(subscription.id, subscription);
   if (ready) sendSubscribe(subscription);
   else ensureSocket();
-  return () => {
+  const stop = () => {
     if (subscriptions.get(subscription.id) !== subscription) return;
     subscriptions.delete(subscription.id);
     if (subscription.sent) send({ op: "unsubscribe", id: subscription.id });
   };
+  // New parameters on the open subscription. False when it is not open on a ready socket.
+  const update = (params: Record<string, string>): boolean => {
+    if (subscriptions.get(subscription.id) !== subscription || !subscription.sent || !ready) return false;
+    subscription.params = params;
+    send({ op: "rescope", id: subscription.id, params });
+    return true;
+  };
+  return Object.assign(stop, { update });
 }
 
 function send(frame: LiveClientFrame): void {

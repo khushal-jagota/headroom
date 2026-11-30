@@ -203,9 +203,14 @@
       [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy], true), staleTime: 0});
   }
 
+  // The record says why messages wait for the machine, so it is read again when the
+  // machine's presence moves. The first presence seen is the one the open already read.
+  let presenceSeen: string | null = null;
   $effect(() => {
-    healthQuery.dataUpdatedAt;
-    if (remote && openedId) untrack(() => void refreshView());
+    const presence = remote && healthQuery.data ? `${healthQuery.data.mode}:${healthQuery.data.presence}` : null;
+    const previous = presenceSeen;
+    presenceSeen = presence;
+    if (presence !== null && previous !== null && presence !== previous && openedId) untrack(() => void refreshView());
   });
   let reader = $state<ConversationViewReader | null>(null);
   let viewAnchor=$state<ViewReaderAnchor|null>(null);
@@ -617,27 +622,36 @@
     void reconcileReceipts(local).then(()=>{if(reader===local)theRecordHasBeenRead();}).catch(()=>undefined);
   }
   /** One cancellable reader per selected lens and visible transcript demand. */
-  function attachReader(id:string,transcript=documentIsVisible&&conversationState!=="rest"):ConversationViewReader{
+  function attachReader(id:string,transcript=documentIsVisible&&conversationState!=="rest",useKept=true):ConversationViewReader{
     // Read before closing: a closed reader forgets its status.
     replacedReader=reader===null?null:{id:reader.id,status:statusForAsks(reader,replacedReader)};
     closeStream();
     let lastCoverage=-1;
     const local=new ConversationViewReader(id,lens,transcript,()=>{
       if(reader!==local)return;
+      // The kept window could not be brought up to date: read it again from nothing.
+      if(local.keptWindowRefused){const next=attachReader(id,local.transcript);void next.connect().catch(()=>{if(reader===next)connectionTrouble=true;});return;}
       connectionTrouble=local.trouble;
       if(!local.trouble&&failedOpen?.id===id)finishFailedOpen(local);
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
-        void refreshView(id);
+        // The record is read again only when the tail passes what it already holds. A new
+        // reader for the same conversation, as on a lens change, starts where the record is.
+        if(view?.conversation_id!==id||local.coverage>view.latest_sequence)void refreshView(id);
         void reconcileReceipts(local).catch(()=>undefined);
       }
-    },viewAnchor,viewFolds,openTools);
+    },viewAnchor,viewFolds,openTools,useKept);
     reader=local;
     return local;
   }
+  // A tab that comes back reconnects its socket before the tail can say what changed while
+  // it was away, so a kept window would appear stale and then grow. It reads afresh.
+  let lastVisible=false;
   $effect(()=>{
     const selectedLens=lens;
     const visible=documentIsVisible;
+    const returning=visible&&!lastVisible;
+    lastVisible=visible;
     const opened=conversationState!=="rest";
     const currentReader=untrack(()=>reader);
     if(currentReader===null)return;
@@ -646,7 +660,7 @@
     // and places it when the conversation opens; owner reads still wait for the open state.
     const transcript=visible&&(opened||currentReader.transcript);
     if(currentReader.lens===selectedLens&&currentReader.transcript===transcript)return;
-    const next=untrack(()=>attachReader(currentReader.id,transcript));
+    const next=untrack(()=>attachReader(currentReader.id,transcript,!returning));
     void next.connect().catch(()=>{if(reader===next)connectionTrouble=true;});
   });
   async function openConversation(id: string): Promise<void> {

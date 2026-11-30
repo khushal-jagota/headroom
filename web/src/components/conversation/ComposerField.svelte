@@ -54,6 +54,7 @@
     record,
     send,
     voice,
+    clipResize = false,
     variant = "field"
   }: {
     value?: string;
@@ -70,6 +71,8 @@
      *  so the words area stays exactly where it was. */
     held?: { box: number; input: number } | null;
     inputAttributes?: Attributes;
+    /** Keep a bottom-anchored decision row in place while the field grows. */
+    clipResize?: boolean;
     onkeydown?: (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void;
     /** Opt in to "Enter sends": plain Enter and Cmd/Ctrl+Enter call this, Shift+Enter adds a
      *  line, and Enter while an input method is composing, or held down, does nothing. */
@@ -254,6 +257,7 @@
         element !== null && element.getClientRects().length > 0
     );
     moving = moveBetweenDraftRows(field, movers, moving, change, {
+      clipResize,
       duration: DRAFT_ROWS_MOTION_MS,
       easing: style.getPropertyValue("--motion-ease").trim() || "ease-out"
     });

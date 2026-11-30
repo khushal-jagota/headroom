@@ -243,3 +243,27 @@ it('evicts inactive decoded bodies by both count and bytes without evicting acti
   active(); expect(qc.getQueryData(['active'])).toBeUndefined();
   expect(qc.getQueryData(['draft'])).toBe('unsent'); unsubscribe();
 });
+
+describe('one read per click', () => {
+  // Distinct risk: the shared mount rule either sends a read again for each part of a screen
+  // that shows it, or stops a screen that opens from reading at all.
+  it('reads on the first mount and not again when a second part of the screen mounts it', async () => {
+    const { queryClient } = await import('../src/lib/queryClient');
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => { calls.push(new URL(input, 'http://panels').pathname); return response({ n: calls.length }); }));
+    const first = new QueryObserver(queryClient, resourceQuery(['mount-rule'], '/api/mount-rule'));
+    const stopFirst = first.subscribe(() => {});
+    await vi.waitFor(() => expect(first.getCurrentResult().data).toEqual({ n: 1 }));
+    const second = new QueryObserver(queryClient, resourceQuery(['mount-rule'], '/api/mount-rule'));
+    const stopSecond = second.subscribe(() => {});
+    await Promise.resolve();
+    expect(calls).toEqual(['/api/mount-rule']);
+    stopFirst(); stopSecond();
+    // Nothing shows it now, so the next screen that opens it reads it again.
+    const third = new QueryObserver(queryClient, resourceQuery(['mount-rule'], '/api/mount-rule'));
+    const stopThird = third.subscribe(() => {});
+    await vi.waitFor(() => expect(third.getCurrentResult().data).toEqual({ n: 2 }));
+    expect(calls).toEqual(['/api/mount-rule', '/api/mount-rule']);
+    stopThird(); queryClient.clear();
+  });
+});

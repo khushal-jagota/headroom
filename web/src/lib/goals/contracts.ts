@@ -601,6 +601,8 @@ export interface GoalReadingsResponse {
   values: Array<MeasureValue>;
   sources: Array<SourceHealthSummary>;
   charts: Record<string, ChartProjection>;
+  /** Present when the read named the charts it shows. Each chart's own list is then empty. */
+  dataset_results?: Array<DatasetResult>;
 }
 
 export interface SourceHealthSummary {
