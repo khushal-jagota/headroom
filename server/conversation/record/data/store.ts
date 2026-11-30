@@ -17,10 +17,10 @@ import { read_unresolved_turns } from '../../deploy_interruptions/capture.ts';
 import * as custody from './child_custody.ts';
 import { SUPERVISED_CHILD_GENERATION_PREFIX } from '../../child_custody.ts';
 import {
-  release_worker_step_claim,
   read_ticket,
   automated_maintenance_suppression_reason,
 } from '../../../tickets/data/index.ts';
+import { apply_worker_step_event } from '../../../tickets/data/worker_step.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
@@ -1633,11 +1633,12 @@ export class ConversationStore
     for (const pending of tx.all<{ ticket_id: string; claim_revision: number }>(
       "SELECT d.ticket_id,d.claim_revision FROM worker_step_dispatch_intents d JOIN tickets t ON t.id=d.ticket_id WHERE d.state='prepared' AND t.worker_step_claim='out' AND t.worker_step_claim_revision=d.claim_revision",
     )) {
-      release_worker_step_claim(tx, pending.ticket_id, {
-        expected_claim: 'out',
-        expected_claim_revision: pending.claim_revision,
-        now: this.integer_now(),
-      });
+      apply_worker_step_event(
+        tx,
+        pending.ticket_id,
+        { kind: 'opener_not_sent', claim_revision: pending.claim_revision },
+        this.integer_now(),
+      );
     }
     const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
       (turn) =>

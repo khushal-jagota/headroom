@@ -3,6 +3,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
+import * as decision_messages from './decision_messages.ts';
 
 export class TicketWorkspaceResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
@@ -44,13 +45,7 @@ export class TicketWorkspaceResources implements ResourceProvider {
           )?.revision ?? 0,
         ),
       ]),
-      sql
-        .all<{ decision_id: string; delivery_status: string }>(
-          'SELECT decision_id,delivery_status FROM ticket_decision_messages WHERE ticket_id=? ' +
-            "AND delivery_status IN ('uncertain','refused','discarded') ORDER BY created_at,rowid",
-          [ticket_id],
-        )
-        .map((row) => [row.decision_id, row.delivery_status]),
+      decision_messages.uncertain_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
     ]);
     return { revision, read: () => workspace_ticket(sql, ticket_id) };
   }

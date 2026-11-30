@@ -2,7 +2,11 @@ import { setup as core_setup } from './conversation_core_fixture.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
 import { MessageRecordedToOwner } from '../message_delivery/contracts.ts';
-import { delivery_outcome_kind } from '../manager_wakes/data.ts';
+import {
+  recipient_outcome,
+  settle_recipient_event,
+} from '../message_delivery/data/recipient_deliveries.ts';
+import { PromptDiscardedEventPayload } from '../conversation/events.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
  */
@@ -10,6 +14,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   fixture,
   fixture_path,
+  release_claim,
+  error_claim,
   create as create_ticket,
   edit,
   read,
@@ -22,7 +28,6 @@ import * as data from '../tickets/data/index.ts';
 import * as decisions from '../tickets/decision_messages.ts';
 import { apply as apply_decision } from '../tickets/decision_operations.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { deliver_ticket_decision_messages } from '../runtime/decision_message_delivery.ts';
 import { conversation_holds_an_unanswered_memory_loss } from '../runtime/worker_memory.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
@@ -58,7 +63,7 @@ afterEach(() => vi.restoreAllMocks());
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
-    sql.run("UPDATE ticket_decision_messages SET delivery_status='delivered' WHERE ticket_id=?", [
+    sql.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
       ticket.id,
     ]),
   );
@@ -134,27 +139,12 @@ test('restart releases the current errored claim generation after kill', async (
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const claimed = read(db, ticket.id);
-  db.write((tx) =>
-    data.mark_worker_step_claim_errored(tx, ticket.id, {
-      expected_claim: claimed.worker_step_claim,
-      expected_claim_revision: claimed.worker_step_claim_revision,
-      now,
-      error_reason: 'delivery uncertain',
-    }),
-  );
+  error_claim(db, ticket.id, 'delivery uncertain');
   const admitted = read(db, ticket.id);
   const kill = system.kill.bind(system);
   vi.spyOn(system, 'kill').mockImplementation(async (id) => {
-    db.write((tx) => {
-      expect(
-        data.release_worker_step_claim(tx, ticket.id, {
-          expected_claim: admitted.worker_step_claim,
-          expected_claim_revision: admitted.worker_step_claim_revision,
-          now,
-        }),
-      ).toBe(true);
-      data.mark_ticket_errored(tx, ticket.id, { now, error_reason: 'delivery uncertain' });
-    });
+    expect(release_claim(db, ticket.id, admitted)).toBe(true);
+    error_claim(db, ticket.id, 'delivery uncertain');
     await kill(id);
   });
   const result = await restart_worker(system, db, OWNER, ticket.id, {
@@ -358,39 +348,21 @@ test.each([
   expect(read(db, ticket.id).worker_step_claim).toBe(expected_claim);
   if (_name === 'backend_did_not_start') expect(read(db, ticket.id).conversation_id).not.toBeNull();
 });
-test('an occupied conversation queues one claimed step without a preparation permit', async () => {
+// The 30 Nov Vibestack case: an opener queued behind a running turn arrived after the Worker
+// had moved on. A busy conversation now gets no opener and keeps the claim at rest.
+test('an occupied conversation gets no step opener until its turn ends', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const taken = read(db, ticket.id);
-  db.write((tx) =>
-    data.release_worker_step_claim(tx, ticket.id, {
-      expected_claim: taken.worker_step_claim,
-      expected_claim_revision: taken.worker_step_claim_revision,
-      now,
-    }),
-  );
+  release_claim(db, ticket.id, taken);
   expect(await system.is_running(taken.conversation_id!)).toBe(true);
-  const starts = new AutomaticStartAdmission({ clock: () => 0 });
-  Object.assign(system, { start_admission: starts });
-  starts.try_start({
-    identity: `worker-preparation:${ticket.id}`,
-    work_class: 'worker',
-    destination: HOME_MACHINE_ID,
-  });
-  const prepare = vi.spyOn(starts, 'try_start');
-  expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('queued');
-  expect(prepare).not.toHaveBeenCalled();
-  expect(starts.snapshots()).toEqual([
-    expect.objectContaining({ state: 'queued', permit_identity: null }),
-  ]);
-  expect(read(db, ticket.id).worker_step_claim).toBe('out');
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(1);
-  expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(1);
-  system.complete_running_turn(taken.conversation_id!);
-  expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2);
+  expect(read(db, ticket.id).worker_step_claim).toBe('none');
   expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(0);
+  system.complete_running_turn(taken.conversation_id!);
+  expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('started');
+  expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2);
   expect(read(db, ticket.id).worker_step_claim).toBe('out');
 });
 test('start refusal releases a new link and the claim', async () => {
@@ -405,13 +377,7 @@ test('late uncertainty cannot overwrite a newer claim', async () => {
   const ticket = create(db);
   vi.spyOn(system, 'send').mockImplementation(async () => {
     const taken = read(db, ticket.id);
-    db.write((tx) =>
-      data.release_worker_step_claim(tx, ticket.id, {
-        expected_claim: taken.worker_step_claim,
-        expected_claim_revision: taken.worker_step_claim_revision,
-        now,
-      }),
-    );
+    release_claim(db, ticket.id, taken);
     claim(db, ticket.id);
     return new PromptDeliveryUncertain();
   });
@@ -432,7 +398,7 @@ test('a refused user-stage opener forgets its opener and permits a retry', async
     ),
   ).toBeUndefined();
 });
-test('decisions reach the actual prompt and queue ownership prevents replay', async () => {
+test('a decision reaches the next opener after the turn, and restart resends an uncertain one', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
@@ -454,53 +420,48 @@ test('decisions reach the actual prompt and queue ownership prevents replay', as
       now,
     }),
   );
-  await start_ready_worker_step(ticket.id, options);
-  await start_ready_worker_step(ticket.id, options);
-  expect(await system.held_prompts(id)).toHaveLength(1);
-  expect((await system.held_prompts(id))[0]!.content).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        text: expect.stringContaining(
-          'User sent back the What Changes proposal with this note:\nKeep the note.',
-        ),
-      }),
-    ]),
-  );
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(true);
-  // A dequeued prompt remains owned until its canonical ownership contract releases it.
-  vi.spyOn(system, 'held_prompts').mockResolvedValueOnce([]);
+  system.complete_running_turn(id);
+  // The opener is admitted and written, but its outcome is not known.
+  const send = system.send.bind(system);
+  vi.spyOn(system, 'send').mockImplementationOnce(async (...args) => {
+    await send(...args);
+    return new PromptDeliveryUncertain();
+  });
   await start_ready_worker_step(ticket.id, options);
-  expect(
-    db.read((sql) =>
-      sql.get<{ delivery_status: string }>(
-        "SELECT delivery_status FROM ticket_decision_messages WHERE decision_id='test-reject'",
-      ),
-    )!.delivery_status,
-  ).toBe('queued');
-  // Once ownership and durable outcome are both absent, explicit restart authorizes retry.
-  vi.spyOn(system, 'sender_message_ids_awaiting_outcome').mockResolvedValueOnce(new Set());
-  await start_ready_worker_step(ticket.id, options);
-  const status = () =>
-    db.read((sql) =>
-      sql.get<{ delivery_status: string }>(
-        "SELECT delivery_status FROM ticket_decision_messages WHERE decision_id='test-reject'",
-      ),
-    )!.delivery_status;
-  expect(status()).toBe('uncertain');
   expect(read(db, ticket.id).worker_step_claim).toBe('errored');
-  await start_ready_worker_step(ticket.id, options);
-  expect(status()).toBe('uncertain');
+  const note = () =>
+    db.read((sql) =>
+      sql.get<{ travel_state: string; sender_message_id: string; conversation_id: string }>(
+        "SELECT travel_state,sender_message_id,conversation_id FROM ticket_decision_messages WHERE decision_id='test-reject'",
+      ),
+    )!;
+  expect(note().travel_state).toBe('sent');
+  // The ledger holds the opener's outcome. Uncertain is never resent automatically.
+  db.write((tx) =>
+    tx.run(
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
+      [
+        `${note().conversation_id}:${decisions.receipt_sender_message_id(note().sender_message_id)}`,
+        ticket.id,
+        note().conversation_id,
+      ],
+    ),
+  );
+  expect(db.read((sql) => decisions.uncertain_notes(sql, ticket.id))).toHaveLength(1);
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   const result = await restart_worker(system, db, OWNER, ticket.id, {
     now: options.now,
     start_worker_step: () => start_ready_worker_step(ticket.id, options),
   });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
-  expect(status()).toBe('delivered');
   const fresh = read(db, ticket.id).conversation_id!;
   expect(fresh).not.toBe(id);
   expect(system.backend_prompt_writes(fresh)[0]!.text).toContain(
     'User sent back the What Changes proposal with this note:\nKeep the note.',
   );
+  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
 });
 // Gap: decision tests prove note text reaches the prompt, and nothing proves a picture sent
 // with a decision does. This crosses the decision command, its saved operation, and the file store.
@@ -531,8 +492,9 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
       now,
     ),
   );
+  system.complete_running_turn(id);
   await start_ready_worker_step(ticket.id, files);
-  const held = (await system.held_prompts(id))[0]!.content;
+  const held = system.backend_prompt_writes(id).at(-1)!.content;
   expect(held).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ text: expect.stringContaining('See the screenshot.') }),
@@ -554,7 +516,7 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   );
   const pending = db.read((sql) =>
     sql.all<{ model_text: string }>(
-      "SELECT model_text FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status='pending' ORDER BY created_at,rowid",
+      "SELECT model_text FROM ticket_decision_messages WHERE ticket_id=? AND travel_state='waiting' ORDER BY created_at,rowid",
       [ticket.id],
     ),
   );
@@ -569,16 +531,15 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   advance(db, read(db, ticket.id));
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(1);
-  expect(db.read(decisions.pending_ticket_ids)).not.toContain(ticket.id);
   // The notes of the approvals that reached done were never sent, and they are closed.
   const undelivered = db.read((sql) =>
-    sql.all<{ delivery_status: string }>(
-      "SELECT delivery_status FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status!='delivered'",
+    sql.all<{ travel_state: string }>(
+      "SELECT travel_state FROM ticket_decision_messages WHERE ticket_id=? AND travel_state!='sent'",
       [ticket.id],
     ),
   );
   expect(undelivered.length).toBeGreaterThan(0);
-  expect(undelivered.every((row) => row.delivery_status === 'closed')).toBe(true);
+  expect(undelivered.every((row) => row.travel_state === 'closed')).toBe(true);
   expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
 });
 test('successful user-stage opener releases its claim and cannot run twice', async () => {
@@ -644,13 +605,7 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
     await start_ready_worker_step(ticket.id, options);
     const taken = read(db, ticket.id);
     system.complete_running_turn(taken.conversation_id!);
-    db.write((tx) =>
-      data.release_worker_step_claim(tx, ticket.id, {
-        expected_claim: taken.worker_step_claim,
-        expected_claim_revision: taken.worker_step_claim_revision,
-        now,
-      }),
-    );
+    release_claim(db, ticket.id, taken);
   }
   db.write((tx) => {
     for (const [index, ticket] of tickets.entries())
@@ -884,65 +839,56 @@ test('loop stop aborts its observer immediately and retains raw start ownership 
   }
 });
 
-// Gap: queue removal and durable receipt publication can race; the first lookup
-// can miss the receipt even though releasing ownership has already published it.
-// Reuse setup's in-memory backend and SQLite, with no new host/provider.
-test('dequeued feedback rereads its receipt and late delivery unblocks the first failed decision', async () => {
+// The 30 Nov Vibestack case. An approval with the ceiling at Done travelled in an opener that
+// waited behind the Worker's turn. In that turn the Worker reached Done, and the conversation
+// then dropped the opener because the Ticket was finished. That drop is the end of the run.
+test('a dropped opener after Done leaves the claim at rest with no error or notice', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   await start_ready_worker_step(ticket.id, options);
-  const current = read(db, ticket.id);
-  const proposed = propose(db, current, 'Proposal');
+  const opened = read(db, ticket.id);
+  const opener = db.read((sql) =>
+    sql.get<{ sender_message_id: string }>(
+      'SELECT sender_message_id FROM worker_step_dispatch_intents WHERE ticket_id=? AND claim_revision=?',
+      [ticket.id, opened.worker_step_claim_revision],
+    ),
+  )!.sender_message_id;
+  advance(db, opened);
+  expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>
-    data.reject_proposal(tx, ticket.id, {
-      principal: OWNER,
-      now,
-      message: 'Revise.',
-      decision_id: 'receipt-race',
-      expected_proposal_revision: proposed.pending_proposal_revision,
-    }),
-  );
-  db.write((tx) =>
-    tx.run(
-      "UPDATE ticket_decision_messages SET delivery_status='queued',conversation_id=? WHERE decision_id='receipt-race'",
-      [current.conversation_id],
+    settle_recipient_event(
+      tx,
+      opened.conversation_id!,
+      new PromptDiscardedEventPayload({
+        content: [],
+        sender_label: 'loop',
+        sender_message_id: opener,
+        sent_at_unix_milliseconds: null,
+        sender: null,
+        recipient: null,
+        recovery_references: [],
+        suppression_reason: 'ticket_stage_is_terminal',
+        withdrawn_for_edit: false,
+      }),
     ),
   );
-  const receipt = db.read((sql) =>
-    sql.get<{ sender_message_id: string; conversation_id: string }>(
-      "SELECT sender_message_id,conversation_id FROM ticket_decision_messages WHERE decision_id='receipt-race'",
-    ),
-  )!;
-  vi.spyOn(system, 'sender_message_ids_awaiting_outcome').mockImplementationOnce(async () => {
-    db.write((tx) =>
-      tx.run(
-        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) SELECT ?,COALESCE(MAX(sequence),0)+1,'prompt',?,? FROM conversation_events WHERE conversation_id=?",
-        [
-          receipt.conversation_id,
-          JSON.stringify({ sender_message_id: receipt.sender_message_id }),
-          now,
-          receipt.conversation_id,
-        ],
-      ),
-    );
-    return new Set();
-  });
-  await deliver_ticket_decision_messages(ticket.id, options);
+  expect(read(db, ticket.id).worker_step_claim).toBe('none');
   expect(
     db.read((sql) =>
-      sql.get<{ delivery_status: string }>(
-        "SELECT delivery_status FROM ticket_decision_messages WHERE decision_id='receipt-race'",
+      sql.all(
+        "SELECT travel_state FROM ticket_decision_messages WHERE ticket_id=? AND travel_state!='closed'",
+        [ticket.id],
       ),
-    )!.delivery_status,
-  ).toBe('delivered');
-  db.write((tx) =>
-    tx.run(
-      "UPDATE ticket_decision_messages SET delivery_status='uncertain' WHERE decision_id='receipt-race'",
     ),
-  );
-  expect(db.read(decisions.pending_ticket_ids)).toContain(ticket.id);
-  await deliver_ticket_decision_messages(ticket.id, options);
-  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
+  ).toEqual([]);
+  expect(
+    db.read((sql) =>
+      sql.all("SELECT 1 FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'", [
+        ticket.id,
+      ]),
+    ),
+  ).toEqual([]);
+  void system;
 });
 
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,
@@ -1223,7 +1169,7 @@ test.each(['cleaned', 'failed', 'active'] as const)(
       expect(fresh).not.toBe(old_id);
       expect(custody).toEqual([{ conversation_id: fresh, delivery_order: expect.any(Number) }]);
       // Readers that follow the fresh id, such as Manager wakes, see the refusal too.
-      const outcome = () => db.read((sql) => delivery_outcome_kind(sql, fresh, 'correction'));
+      const outcome = () => db.read((sql) => recipient_outcome(sql, fresh, 'correction'));
       const held = (state: string) => [
         { delivery_order: custody[0].delivery_order, conversation_id: fresh, state },
       ];
@@ -1232,7 +1178,7 @@ test.each(['cleaned', 'failed', 'active'] as const)(
         await vi.waitFor(() => expect(refusals()).toHaveLength(1));
         expect(killed).not.toHaveBeenCalledWith(old_id);
         expect(journal()).toEqual(held('refused'));
-        expect(outcome()).toBe('prompt_delivery_refused');
+        expect(outcome()).toBe('refused');
         expect(lifecycle()).toBe(0);
         expect(read(db, ended.id).conversation_id).toBe(old_id);
         return;
@@ -1253,7 +1199,7 @@ test.each(['cleaned', 'failed', 'active'] as const)(
       if (cleanup === 'failed') {
         await vi.waitFor(() => expect(refusals()).toHaveLength(1));
         expect(journal()).toEqual(held('refused'));
-        expect(outcome()).toBe('prompt_delivery_refused');
+        expect(outcome()).toBe('refused');
         expect(lifecycle()).toBe(1);
         expect(read(db, ended.id).conversation_id).toBe(old_id);
         return;
