@@ -9,6 +9,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import type { Page, Route, WebSocketRoute } from 'playwright-core';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
@@ -241,7 +242,7 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
       invocation,
       `This installation has no built web app at ${join(root, 'web/dist')}.`,
     );
-  const out = resolve(values.out ?? (invocation.environment.TMPDIR?.trim() || '/tmp'));
+  const out = resolve(values.out ?? (invocation.environment.TMPDIR?.trim() || tmpdir()));
   await mkdir(out, { recursive: true });
   const { chromium } = await import('playwright-core');
   let browser;
