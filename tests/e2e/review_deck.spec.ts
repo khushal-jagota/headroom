@@ -276,7 +276,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await openPage(context, railServer, '#/review', '[data-review-ticket-card]');
     await page.locator('a[href*="proof.md"]').first().click();
-    const input = page.locator('[data-artifact-bar] textarea');
+    const input = page.locator('[data-artifact-bar] [data-review-revision-input]');
     await input.waitFor();
     await page.waitForTimeout(500);
     await input.click();
