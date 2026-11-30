@@ -17,7 +17,7 @@ import type {
 } from '../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
 import type { UndeliveredTurnPrompt } from '../conversation/record/contracts.ts';
-import { close_mac_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
+import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
 import { admit_remote_integer, admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -48,11 +48,11 @@ import {
   DRAIN_RETRY_MAX_SECONDS,
 } from './configuration.ts';
 import { worker_ticket_id } from '../worker_supervision/logic/worker_launch.ts';
-import type { MacRunConversations } from './run_contracts.ts';
+import type { MachineRunConversations } from './run_contracts.ts';
 import { read_canonical_skill_snapshot } from './data/skills.ts';
 import { SqliteCommandMailbox } from './vps_mailbox.ts';
-import { MacPresenceService } from './vps_presence.ts';
-import { LateSteer, MacRemoteChild } from './vps_remote_child.ts';
+import { MachinePresenceService } from './vps_presence.ts';
+import { LateSteer, MachineRemoteChild } from './vps_remote_child.ts';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;
@@ -86,13 +86,13 @@ function undelivered(
     automatic_compaction: prompt.automatic_compaction ?? false,
   };
 }
-export class MacRuns {
+export class MachineRuns {
   readonly machine_id: string;
   readonly store: ExecutorStore;
-  readonly presence: MacPresenceService;
+  readonly presence: MachinePresenceService;
   readonly mailbox: SqliteCommandMailbox;
-  conversations: MacRunConversations | null = null;
-  readonly children = new Map<string, MacRemoteChild>();
+  conversations: MachineRunConversations | null = null;
+  readonly children = new Map<string, MachineRemoteChild>();
   private readonly database: Database;
   private readonly drains = new Map<string, Drain>();
   private readonly tasks = new Set<Promise<unknown>>();
@@ -103,7 +103,7 @@ export class MacRuns {
   private readonly actual_settlement: Promise<void>;
   private resolve_settlement!: () => void;
   private reject_settlement!: (error: unknown) => void;
-  constructor(database: Database, presence: MacPresenceService, mailbox: SqliteCommandMailbox) {
+  constructor(database: Database, presence: MachinePresenceService, mailbox: SqliteCommandMailbox) {
     this.database = database;
     this.presence = presence;
     this.mailbox = mailbox;
@@ -143,12 +143,12 @@ export class MacRuns {
     }
     return task;
   }
-  require_conversations(): MacRunConversations {
+  require_conversations(): MachineRunConversations {
     if (this.conversations === null)
       throw new ServerLifecycleError('Executor runs require attached conversations.');
     return this.conversations;
   }
-  create(options: Parameters<BackendChildFactory>[0]): MacRemoteChild {
+  create(options: Parameters<BackendChildFactory>[0]): MachineRemoteChild {
     this.admit();
     const reference = this.assign_child(options.resolved_start);
     const child = this.make_child(reference, {
@@ -171,7 +171,7 @@ export class MacRuns {
   recover(
     reference: ChildReference,
     options: { event_sink?: BackendEventSink | null } = {},
-  ): MacRemoteChild | null {
+  ): MachineRemoteChild | null {
     this.admit();
     if (this.store.child_assignment(reference) === null) return null;
     const child = this.make_child(reference, {
@@ -261,9 +261,9 @@ export class MacRuns {
   }
   private make_child(
     reference: ChildReference,
-    options: ConstructorParameters<typeof MacRemoteChild>[3] = {},
-  ): MacRemoteChild {
-    return new MacRemoteChild(reference, this, this.read_skill_snapshot, {
+    options: ConstructorParameters<typeof MachineRemoteChild>[3] = {},
+  ): MachineRemoteChild {
+    return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
       ...options,
@@ -274,7 +274,7 @@ export class MacRuns {
     if (proxy !== undefined && same_reference(proxy.reference, reference))
       this.children.delete(reference.child_id);
   }
-  mac_is_present(): boolean {
+  machine_is_present(): boolean {
     return this.presence.is_present();
   }
   recheck_cleanup(source: ChildReference, ticket_id: string): Promise<CleanupResult> {
@@ -539,7 +539,7 @@ export class MacRuns {
   };
   private async retire_after_failed_cancel(reference: ChildReference): Promise<void> {
     const conversations = this.require_conversations();
-    const wait = WAITS.track('mac_cancel_retirement', reference.child_id, {
+    const wait = WAITS.track('machine_cancel_retirement', reference.child_id, {
       detail: 'Retiring an agent whose cancel failed',
       conversation_id: reference.conversation_id,
     });
@@ -676,7 +676,7 @@ export class MacRuns {
     for (const [child, turn_number, _prompt, written] of this.mailbox.prompts_written_again()) {
       if (written && (conversation_id === null || conversation_id === child.conversation_id))
         this.database.write((tx) =>
-          close_mac_interruption_of_turn(
+          close_machine_interruption_of_turn(
             tx,
             child.conversation_id,
             turn_number,
@@ -826,11 +826,11 @@ export class ReplacementStallSource implements StallSource {
   ): ReturnType<StallSource['tracked_waits']> {
     return sql
       .all<{ conversation_id: string; replaced_at_ms: number }>(
-        "SELECT r.conversation_id,COALESCE(i.replaced_at_ms,i.first_leased_at_ms,?) AS replaced_at_ms FROM mac_runs AS r LEFT JOIN executor_incarnations AS i ON i.executor_incarnation=r.executor_incarnation LEFT JOIN mac_executor_presence AS p ON p.machine_id=i.machine_id WHERE r.machine_id=? AND r.stop_state<>'closed' AND r.executor_incarnation IS NOT p.executor_incarnation ORDER BY r.rowid",
+        "SELECT r.conversation_id,COALESCE(i.replaced_at_ms,i.first_leased_at_ms,?) AS replaced_at_ms FROM machine_runs AS r LEFT JOIN executor_incarnations AS i ON i.executor_incarnation=r.executor_incarnation LEFT JOIN machine_presence AS p ON p.machine_id=i.machine_id WHERE r.machine_id=? AND r.stop_state<>'closed' AND r.executor_incarnation IS NOT p.executor_incarnation ORDER BY r.rowid",
         [now, this.machine_id],
       )
       .map((row) => ({
-        kind: 'mac_replacement_pending',
+        kind: 'machine_replacement_pending',
         wait_key: row.conversation_id,
         conversation_id: row.conversation_id,
         machine_id: null,

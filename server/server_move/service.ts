@@ -19,7 +19,7 @@ import { read_server_location } from '../server_link/data.ts';
 import { parse_server_location, validate_server_address } from '../server_link/logic.ts';
 import type { ServerLocation } from '../server_link/contracts.ts';
 import { SERVER_LOCATION_PATH } from '../server_link/contracts.ts';
-import { mac_is_present } from '../tickets/locale_configuration.ts';
+import { machine_is_present } from '../tickets/locale_configuration.ts';
 import type {
   ServerMoveAttempt,
   ServerMoveFiles,
@@ -195,7 +195,7 @@ export class ServerMoveCoordinator {
         location: read_server_location(sql),
         machine,
         platform: platform?.platform ?? null,
-        present: machine ? mac_is_present(sql, this.now(), target_machine_id) : false,
+        present: machine ? machine_is_present(sql, this.now(), target_machine_id) : false,
         target_revision: presence?.identity?.application_revision ?? null,
       };
     });

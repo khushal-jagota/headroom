@@ -3,8 +3,8 @@ import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
 import { VpsExecutorRegistry } from '../executor/registry.ts';
 import { now_ms } from '../executor/clock.ts';
-import { close_run_and_record_mac_process_interruption } from '../executor/interruption_coordinator.ts';
-import { close_mac_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
+import { close_run_and_record_machine_process_interruption } from '../executor/interruption_coordinator.ts';
+import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { PromptDeliveryMode } from '../conversation/contracts.ts';
@@ -152,12 +152,18 @@ export function executor_remote_recovery(
 ): NonNullable<ConversationCoreOptions['remote_recovery']> {
   return {
     retire_replaced: (reference, replaced_by, undelivered_message) =>
-      close_run_and_record_mac_process_interruption(database, reference, replaced_by, now_ms(), {
-        undelivered_message,
-      }),
+      close_run_and_record_machine_process_interruption(
+        database,
+        reference,
+        replaced_by,
+        now_ms(),
+        {
+          undelivered_message,
+        },
+      ),
     close_rewritten: (conversation_id, turn_number, note) =>
       database.write((tx) =>
-        close_mac_interruption_of_turn(
+        close_machine_interruption_of_turn(
           tx,
           conversation_id,
           turn_number,

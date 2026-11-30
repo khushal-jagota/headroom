@@ -44,7 +44,7 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
       stage: ticket.stage,
     });
   }
-  if (!locale_configuration.mac_is_present(sql, now_ms(), ticket.machine_id)) {
+  if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     const destination = read_machine(sql, ticket.machine_id);
     throw new PlannerError(
       'validation',

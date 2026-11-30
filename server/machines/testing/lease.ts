@@ -32,7 +32,7 @@ export function seed_machine_lease(tx: TransactionSql, machine_id: string): void
   const identity = lease.identity;
   // A lease time beyond any test clock keeps the machine present for the whole test.
   tx.run(
-    'INSERT INTO mac_executor_presence(machine_id,executor_incarnation,identity_json,lease_json,last_lease_at_ms) VALUES(?,?,?,?,?) ON CONFLICT(machine_id) DO NOTHING',
+    'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,lease_json,last_lease_at_ms) VALUES(?,?,?,?,?) ON CONFLICT(machine_id) DO NOTHING',
     [
       machine_id,
       identity.executor_incarnation,

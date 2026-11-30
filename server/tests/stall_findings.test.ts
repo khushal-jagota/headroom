@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import * as configuration from '../stalls/configuration.ts';
-import { PAUSED_WHILE_MAC_AWAY, TRACKED_WAIT_KINDS, finding_key } from '../stalls/contracts.ts';
+import { PAUSED_WHILE_MACHINE_AWAY, TRACKED_WAIT_KINDS, finding_key } from '../stalls/contracts.ts';
 import type { TrackedWaitKind, TrackedWait } from '../stalls/contracts.ts';
 import type { StallLease, StallPresenceRecord } from '../executor/contracts.ts';
 import {
@@ -84,22 +84,23 @@ function present_for(first_ms: number, last_ms: number): PresenceObservation {
 test('production limits with leases checker and watchdog stay within five minutes', () => {
   const watchdog = configuration.WATCHDOG_INTERVAL_SECONDS + WATCHDOG_TIMER_ACCURACY_SECONDS;
   const first_sighting: Partial<Record<TrackedWaitKind, number>> = {
-    mac_items_not_moving: LEASE_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
-    mac_turn_silent: LEASE_INTERVAL_SECONDS,
-    mac_lease_failing: CONTACT_FLUSH_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
+    machine_items_not_moving: LEASE_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
+    machine_turn_silent: LEASE_INTERVAL_SECONDS,
+    machine_lease_failing:
+      CONTACT_FLUSH_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
   };
   const worst = new Map(
     TRACKED_WAIT_KINDS.map((kind) => [
       kind,
       (first_sighting[kind] ?? 0) +
         configuration.stall_limit_seconds(kind) +
-        (PAUSED_WHILE_MAC_AWAY.has(kind) ? LEASE_INTERVAL_SECONDS : 0) +
+        (PAUSED_WHILE_MACHINE_AWAY.has(kind) ? LEASE_INTERVAL_SECONDS : 0) +
         configuration.STALL_CHECK_INTERVAL_SECONDS +
         watchdog,
     ]),
   );
   expect(Math.max(...worst.values())).toBe(265);
-  expect(worst.get('mac_items_not_moving')).toBe(265);
+  expect(worst.get('machine_items_not_moving')).toBe(265);
   expect([...worst.values()].every((seconds) => seconds <= 300)).toBe(true);
   expect(configuration.CHECKER_HEARTBEAT_STALE_SECONDS + watchdog).toBeLessThanOrEqual(300);
 });
@@ -116,7 +117,9 @@ test.each(TRACKED_WAIT_KINDS)('each kind alarms at its limit and not before: %s'
 test('Mac kinds count only present time and VPS kinds do not pause', () => {
   const long_ago = -3600 * S;
   const waits = TRACKED_WAIT_KINDS.map((kind) => wait(kind, long_ago, kind));
-  const vps_only = new Set(TRACKED_WAIT_KINDS.filter((kind) => !PAUSED_WHILE_MAC_AWAY.has(kind)));
+  const vps_only = new Set(
+    TRACKED_WAIT_KINDS.filter((kind) => !PAUSED_WHILE_MACHINE_AWAY.has(kind)),
+  );
   const asleep = { ...present(long_ago, 0), going_to_sleep_at_ms: 0 };
   expect(
     new Set(
@@ -130,7 +133,7 @@ test('Mac kinds count only present time and VPS kinds do not pause', () => {
       overdue_waits(waits, returned, 60 * S, present_for(0, 60 * S)).map((item) => item.wait.kind),
     ),
   ).toEqual(vps_only);
-  const command = wait('mac_command_unfetched', long_ago);
+  const command = wait('machine_command_unfetched', long_ago);
   const at_limit = configuration.COMMAND_UNFETCHED_LIMIT_SECONDS * S;
   expect(overdue_waits([command], returned, at_limit, present_for(0, at_limit))).toEqual([
     { wait: command, stalled_since_ms: long_ago },
@@ -138,7 +141,7 @@ test('Mac kinds count only present time and VPS kinds do not pause', () => {
 });
 test('the VPS retire step replaces its drained runs pending wait', () => {
   const pending: TrackedWait = {
-    kind: 'mac_replacement_pending',
+    kind: 'machine_replacement_pending',
     wait_key: 'c1',
     conversation_id: 'c1',
     detail: 'rows',
@@ -228,7 +231,7 @@ function leasing_mac(
 }
 function command_from(started_at_ms: number): Waits {
   const command: TrackedWait = {
-    kind: 'mac_command_unfetched',
+    kind: 'machine_command_unfetched',
     wait_key: 'cmd',
     conversation_id: 'c1',
     detail: 'x',
@@ -236,8 +239,8 @@ function command_from(started_at_ms: number): Waits {
   };
   return (now_ms) => (now_ms >= started_at_ms ? [command] : []);
 }
-const ITEM = 'mac_items_not_moving:c1:7';
-const COMMAND = 'mac_command_unfetched:cmd';
+const ITEM = 'machine_items_not_moving:c1:7';
+const COMMAND = 'machine_command_unfetched:cmd';
 test('a night of dark wakes raises nothing', () => {
   const mac = leasing_mac(
     (t) => t % (120 * S) < 15 * S,
@@ -259,7 +262,7 @@ test('a draining backlog raises nothing and a stuck one alarms', () => {
   expect(episodes).toHaveLength(1);
   const episode = episodes[0];
   expect([episode.finding_key, episode.cleared_at_ms]).toEqual([ITEM, null]);
-  const limit_ms = configuration.MAC_ITEM_NO_PROGRESS_LIMIT_SECONDS * S;
+  const limit_ms = configuration.MACHINE_ITEM_NO_PROGRESS_LIMIT_SECONDS * S;
   expect(episode.opened_at_ms).toBeGreaterThanOrEqual(limit_ms);
   expect(episode.opened_at_ms).toBeLessThanOrEqual(limit_ms + LEASE_MS + CHECK_MS);
 });
@@ -373,9 +376,9 @@ test.each([LEASE_MS, 30 * S])(
       const mac = failing_mac({ last_accepted_ms: 0, contact_from_ms: 10 * S, every_ms, refusal });
       const episodes = simulate(mac, 10 * 60 * S);
       expect(episodes).toHaveLength(1);
-      expect(episodes[0].finding_key).toBe('mac_lease_failing:mac');
+      expect(episodes[0].finding_key).toBe('machine_lease_failing:machine');
       expect(episodes[0].opened_at_ms).toBeLessThanOrEqual(
-        configuration.MAC_LEASE_FAILING_LIMIT_SECONDS * S + CHECK_MS,
+        configuration.MACHINE_LEASE_FAILING_LIMIT_SECONDS * S + CHECK_MS,
       );
     }
   },
@@ -391,15 +394,15 @@ test('leases accepted only minutes apart alarm as failing', () => {
     return { ...record, last_contact_at_ms: Math.max(attempt, record.last_lease_at_ms ?? 0) };
   };
   const failing = simulate(mac, 30 * 60 * S).filter(
-    (episode) => episode.finding_key === 'mac_lease_failing:mac',
+    (episode) => episode.finding_key === 'machine_lease_failing:machine',
   );
   expect(failing).toHaveLength(1);
   const episode = failing[0];
   expect(episode.stalled_since_ms).toBeLessThanOrEqual(
-    600 * S + configuration.MAC_PRESENT_GAP_SECONDS * S,
+    600 * S + configuration.MACHINE_PRESENT_GAP_SECONDS * S,
   );
   expect(episode.opened_at_ms).toBeLessThanOrEqual(
-    episode.stalled_since_ms + configuration.MAC_LEASE_FAILING_LIMIT_SECONDS * S + CHECK_MS,
+    episode.stalled_since_ms + configuration.MACHINE_LEASE_FAILING_LIMIT_SECONDS * S + CHECK_MS,
   );
 });
 function napping_mac(cycle_ms: number, leases_per_wake: number): Mac {
@@ -424,7 +427,7 @@ test('one refused lease after a long sleep does not alarm at once', () => {
   const episodes = simulate(mac, wake + 10 * 60 * S);
   expect(episodes).toHaveLength(1);
   expect(episodes[0].opened_at_ms).toBeGreaterThanOrEqual(
-    wake + configuration.MAC_LEASE_FAILING_LIMIT_SECONDS * S,
+    wake + configuration.MACHINE_LEASE_FAILING_LIMIT_SECONDS * S,
   );
 });
 test('an alarmed lease failure stays one finding across a sleep', () => {
@@ -436,14 +439,14 @@ test('an alarmed lease failure stays one finding across a sleep', () => {
   const episodes = simulate(mac, 80 * 60 * S);
   expect(episodes).toHaveLength(1);
   expect([episodes[0].finding_key, episodes[0].cleared_at_ms]).toEqual([
-    'mac_lease_failing:mac',
+    'machine_lease_failing:machine',
     null,
   ]);
 });
 test('a silent turn alarms unless its tool is running', () => {
   const turn = { child: { conversation_id: 'c1' }, tool_running: false };
-  const silent = wait('mac_turn_silent', 0);
-  const now_ms = configuration.MAC_TURN_SILENT_LIMIT_SECONDS * S;
+  const silent = wait('machine_turn_silent', 0);
+  const now_ms = configuration.MACHINE_TURN_SILENT_LIMIT_SECONDS * S;
   const observation = present_for(0, now_ms);
   const thinking = present(0, now_ms, lease([], [turn]));
   expect(overdue_waits([silent], thinking, now_ms, observation).map((item) => item.wait)).toEqual([

@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Database } from '../core/database/contracts.ts';
-import { plist } from '../executor/mac/platform.ts';
+import { plist } from '../executor/machine/platform.ts';
 import { ensure_home_login_link } from '../environments/updates/darwin/jobs.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import {

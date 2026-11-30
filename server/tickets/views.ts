@@ -11,6 +11,7 @@ import type {
 } from './contracts.ts';
 import { ticket_need, ticketIsTerminal } from '../navigation/views/logic.ts';
 import * as data from './data/index.ts';
+import { ticket_locale_answer } from './logic/locale.ts';
 import { blocker_summary } from '../core/ticket_blocks.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
@@ -78,7 +79,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
       ticket.worker_type,
       ticket.workflow.specialist_skill,
     ),
-    locale: ticket.locale,
+    locale: ticket_locale_answer(ticket.locale),
     machine_id: ticket.machine_id,
     employee_backend: ticket.employee_backend,
     employee_launch_model: ticket.employee_launch_model,

@@ -15,7 +15,7 @@ import { machine_can_run, machine_driver_kinds } from '../executor/machine_drive
 import { read_presence } from '../executor/vps_presence_store.ts';
 import {
   can_execute_machine,
-  mac_is_present,
+  machine_is_present,
   machine_unavailable_reason,
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
@@ -65,7 +65,10 @@ export async function move_work(
           read_machine(sql, machine_id);
           if (work.machine_id === machine_id) return work;
           for (const selected of [machine_id, work.machine_id])
-            if (!can_execute_machine(selected, sql) || !mac_is_present(sql, Date.now(), selected))
+            if (
+              !can_execute_machine(selected, sql) ||
+              !machine_is_present(sql, Date.now(), selected)
+            )
               throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
           for (const selected of [machine_id, work.machine_id])
             if (read_presence(sql, selected)?.identity?.supports_work_moves !== true)

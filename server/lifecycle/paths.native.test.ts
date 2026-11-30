@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { run_server_supervisor } from './supervisor.ts';
 import { request_control } from './control.ts';
 import { darwin_control_socket_path } from './logic/paths.ts';
-import { darwin_worker_process_info } from '../executor/mac/platform.ts';
+import { darwin_worker_process_info } from '../executor/machine/platform.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 
 test.skipIf(process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'darwin')(

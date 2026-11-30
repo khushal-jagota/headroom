@@ -6,7 +6,7 @@ import type {
 } from '../conversation/backends/contracts.ts';
 import type { UndeliveredTurnPrompt } from '../conversation/record/contracts.ts';
 import type { WireValue } from './contracts.ts';
-export interface MacRunConversations {
+export interface MachineRunConversations {
   emit_answer(turn: TurnToken, emit: () => Promise<unknown>): Promise<void>;
   retire_replaced_remote_child(
     reference: ChildReference,

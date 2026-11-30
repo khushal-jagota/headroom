@@ -13,7 +13,7 @@ import { assert_release_execution, run_release_command } from '../release/proces
 import { probe_environment } from '../release/admission_process.ts';
 import { APP_FORMAT } from '../release/configuration.ts';
 import { replace_existing_json } from '../updates/attempts.ts';
-import { MAC_RUNTIME_MANIFEST_NAME } from '../updates/mac/configuration.ts';
+import { MAC_RUNTIME_MANIFEST_NAME } from '../updates/machine/configuration.ts';
 import { extract_runtime, read_runtime_revision } from './archive.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from './configuration.ts';
 import type { LinuxExecutorBuildOptions, LinuxExecutorPublication } from './contracts.ts';

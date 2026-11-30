@@ -63,7 +63,7 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
   const save = (value: unknown) =>
     f.database.write((tx) =>
       tx.run(
-        'INSERT INTO mac_executor_presence(machine_id,executor_incarnation,lease_json,last_lease_at_ms) VALUES(?,?,?,100000) ON CONFLICT(machine_id) DO UPDATE SET lease_json=excluded.lease_json',
+        'INSERT INTO machine_presence(machine_id,executor_incarnation,lease_json,last_lease_at_ms) VALUES(?,?,?,100000) ON CONFLICT(machine_id) DO UPDATE SET lease_json=excluded.lease_json',
         [ORIGINAL_MAC_MACHINE_ID, lease.identity.executor_incarnation, JSON.stringify(value)],
       ),
     );

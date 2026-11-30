@@ -12,7 +12,7 @@ import {
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { randomUUID } from 'node:crypto';
-import { decode_native_path, native_path_bytes } from '../executor/mac/platform.ts';
+import { decode_native_path, native_path_bytes } from '../executor/machine/platform.ts';
 export const RETIRED_PANELS_SKILL_NAMES = new Set([
   'panels-rollover',
   'panels-sprint-planning',

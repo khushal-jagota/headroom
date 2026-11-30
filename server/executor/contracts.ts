@@ -43,7 +43,7 @@ export type StallLease = WireTypes['LeaseRequest'];
 export type StallPresenceRecord = PresenceRecord;
 export type UpdateCheck = () => WireTypes['MacUpdateCheck'] | Promise<WireTypes['MacUpdateCheck']>;
 export type IncarnationReplaced = (replaced: string, current: string) => Promise<void>;
-export interface MacPresenceOptions {
+export interface MachinePresenceOptions {
   changes: ChangeSignal;
   machine_id?: string;
   application_revision?: string;

@@ -7,7 +7,7 @@ import { copy_environment } from '../../core/environment.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { is_record } from '../../core/records.ts';
 import { valid_uuid } from '../../execution_identity.ts';
-import { validate_server_url } from '../../executor/mac/configuration.ts';
+import { validate_server_url } from '../../executor/machine/configuration.ts';
 import { write_credential } from '../../executor/credential_file.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';
 import { validate_app_sha } from '../release/logic/manifest.ts';

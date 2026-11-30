@@ -4,7 +4,7 @@ import net from 'node:net';
 import { Duplex, PassThrough } from 'node:stream';
 import { realpath } from 'node:fs/promises';
 import { Deferred } from '../core/deferred.ts';
-import type { MacHttpClient } from '../executor/mac/transport/http.ts';
+import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import type { ProcessIdentity, ProcessInspector } from './contracts.ts';
 import type { PreviewRelay } from './relay.ts';
 import { MachinePreviews } from './machine.ts';
@@ -26,7 +26,7 @@ interface Access {
 
 test('a browser close during admission retires only its connection and permits the next connection', async () => {
   const began = performance.now();
-  const owner = new MachinePreviews({} as MacHttpClient, process.cwd());
+  const owner = new MachinePreviews({} as MachineHttpClient, process.cwd());
   const access = owner as unknown as Access;
   const worktree = await realpath(process.cwd());
   const close_preview = vi.fn();

@@ -17,8 +17,8 @@ import type { WorkerProcess } from '../worker_supervision/contracts.ts';
 import { inspect_record, stop_record } from '../worker_supervision/inspection.ts';
 import * as records from '../worker_supervision/records.ts';
 import type { WorkerSupervisionRuntime } from '../worker_supervision/runtime.ts';
-import { ORPHAN_AGENT_TERMINATION_GRACE_SECONDS } from '../executor/mac/configuration.ts';
-import { legacy_custody_process_inspector } from '../executor/mac/platform.ts';
+import { ORPHAN_AGENT_TERMINATION_GRACE_SECONDS } from '../executor/machine/configuration.ts';
+import { legacy_custody_process_inspector } from '../executor/machine/platform.ts';
 import type { LocalChildIdentity, LocalHostBootIdentity } from './local_child_contracts.ts';
 import type {
   LocalChildCustodyInspection,

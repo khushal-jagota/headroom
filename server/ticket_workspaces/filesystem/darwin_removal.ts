@@ -10,7 +10,7 @@ import {
   rmdir_relative,
   stat_darwin_entry,
   unlink_relative,
-} from '../../executor/mac/platform.ts';
+} from '../../executor/machine/platform.ts';
 
 type Identity = { dev: number; ino: number };
 

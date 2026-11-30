@@ -23,8 +23,8 @@ import type { MachineUpdateState } from '../../updates/view_contracts.ts';
 import { smoke_file_turn, verify_smoke_history } from '../../../tools/smoke/steps.ts';
 import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
-import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/mac/configuration.ts';
-import { mac_installation_paths } from '../../../executor/mac/platform.ts';
+import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
+import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 
