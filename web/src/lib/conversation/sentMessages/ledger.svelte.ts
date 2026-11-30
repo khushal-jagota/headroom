@@ -120,7 +120,8 @@ export class SentMessageLedger {
 
   /** Take a new message, saved before it goes. Hands back why it could not be taken, or null. */
   async add(message: SentMessage, { pump = true } = {}): Promise<string | null> {
-    await this.load();
+    // A loaded ledger draws the message in the same task as the send, before the screen moves.
+    if (!this.ready) await this.load();
     const limit = reserveBytes(message);
     if (limit) return BYTE_LIMIT_NOTES[limit];
     // A message goes only once its saved copy holds, so a refused save never sends it.

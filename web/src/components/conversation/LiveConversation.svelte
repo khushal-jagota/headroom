@@ -715,7 +715,10 @@
     errorNote = null;
     fateNote = null;
     const target = ledger;
-    await target.load();
+    // A loaded ledger takes the message in this same task, so it is drawn before the dock opens
+    // and finds its place at the end of the thread. A send while saved messages still load waits
+    // only for that read, and is never dropped.
+    if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
     const messageId = sendContext?.messageId ?? mintSentMessageId(sentAtUnixMilliseconds);
     const conversationTarget = sendContext ? sendContext.expectedConversationId
