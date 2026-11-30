@@ -225,7 +225,7 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertFalse(app.buttons["Cancel"].isEnabled, "Cancel waits for the answer")
         capture(app, "settings-backlog-waiting")
         XCTAssertTrue(backlog.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.readableText("Backlogged. Automatic work is paused.").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("Backlogged.").waitForExistence(timeout: 8))
         capture(app, "settings-backlogged")
 
         // Ask for a recap succeeds and closes the sheet.

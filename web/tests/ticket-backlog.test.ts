@@ -24,12 +24,12 @@ describe("explicit ticket lifecycle controls", () => {
     expect(markup).not.toContain("Resume ticket");
   });
 
-  it("offers resume and preserves the contact and approval explanation", () => {
+  it("offers resume without a paused line", () => {
     const markup = controls(ticket({ is_backlogged: true, }));
     expect(markup).toContain("Resume ticket");
     expect(markup).not.toContain("Retire ticket");
     expect(markup).not.toContain("Ticket actions");
-    expect(markup).toContain("Automatic work is paused. Messages and approvals remain available.");
+    expect(markup).not.toContain("Automatic work is paused");
   });
 
   it("keeps resume available alongside owner and manager proposal facts", () => {
