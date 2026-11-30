@@ -8,6 +8,10 @@ import { dirname, join, resolve } from 'node:path';
 export function executor_link_socket_path(db_path: string): string {
   return join(dirname(resolve(db_path)), 'executor-link', 'server.sock');
 }
+/** The server's data folder, which holds its socket's folder. */
+export function executor_link_data_folder(socket_path: string): string {
+  return dirname(dirname(socket_path));
+}
 
 const executor_link_connections = new WeakSet<Socket>();
 

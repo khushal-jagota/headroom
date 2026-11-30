@@ -78,7 +78,7 @@ test('managed Mac starts deliver a shared cache through the backend without shar
             const configuration = environment.get('XCODE_XCCONFIG_FILE');
             if (mode.startsWith('mac-')) {
               expect(configuration).toBe(
-                join(paths.artifacts, mode, 'xcode-compilation-cache.xcconfig'),
+                join(paths.ticket_folders, mode, 'xcode-compilation-cache.xcconfig'),
               );
               configurations.push(configuration!);
             } else expect(configuration).toBeUndefined();
@@ -116,7 +116,7 @@ test('managed Mac starts deliver a shared cache through the backend without shar
     expect(texts[0]).toContain(`COMPILATION_CACHE_CAS_PATH = ${join(root, 'cache', 'xcode')}`);
     expect(texts[1]).toContain(`COMPILATION_CACHE_CAS_PATH = ${join(root, 'cache', 'xcode')}`);
     expect(texts[0]).not.toMatch(/DERIVED_DATA|SYMROOT|OBJROOT|MODULE_CACHE/);
-    await rm(join(paths.artifacts, 'mac-one'), { recursive: true });
+    await rm(join(paths.ticket_folders, 'mac-one'), { recursive: true });
     expect(await readFile(configurations[1]!, 'utf8')).toBe(texts[1]);
   } finally {
     vi.unstubAllEnvs();

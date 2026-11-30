@@ -129,7 +129,6 @@ jobs:
             PLAN_LOGS_DIR="$FIRST_INSTALL_ROOT/build-home/logs" \
             PLAN_BACKUP_DIR="$FIRST_INSTALL_ROOT/build-home/backups" \
             PLAN_WORKSPACE_ROOT="$FIRST_INSTALL_ROOT/build-home/workspaces" \
-            PLAN_TICKET_FILES_DIR="$FIRST_INSTALL_ROOT/build-home/files" \
             PLAN_TICKET_SCRATCH_ROOT="$FIRST_INSTALL_ROOT/build-home/tickets" \
             PLAN_DISPATCHER_LOCK_PATH="$FIRST_INSTALL_ROOT/build-home/dispatcher.lock" \
             PLAN_SERVER_CONTROL_SOCKET="$FIRST_INSTALL_ROOT/build-home/control.sock" \

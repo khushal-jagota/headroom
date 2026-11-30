@@ -105,7 +105,7 @@ jobs:
             PLAN_TEST_MODE=1 PLAN_DISPATCH_ENABLED=false PLAN_PORT=0 PLAN_SERVER_URL=http://127.0.0.1:0 \
             PLAN_CONFIG_PATH="$native_root/config/config.yaml" PLAN_DB_PATH="$native_root/data/planner.sqlite" \
             PLAN_DATA_DIR="$native_root/data" PLAN_LOGS_DIR="$native_root/logs" PLAN_BACKUP_DIR="$native_root/backups" \
-            PLAN_WORKSPACE_ROOT="$native_root/workspace" PLAN_TICKET_FILES_DIR="$native_root/files" \
+            PLAN_WORKSPACE_ROOT="$native_root/workspace" \
             PLAN_TICKET_SCRATCH_ROOT="$native_root/scratch" PLAN_TICKET_SCRATCH_DATABASE="$native_root/data/planner.sqlite" \
             PLAN_CREDENTIAL_KEY_PATH="$native_root/data/key" PLAN_APP_ROOT="$GITHUB_WORKSPACE" \
             PLAN_DISPATCHER_LOCK_PATH="$native_root/run/dispatcher.lock" \

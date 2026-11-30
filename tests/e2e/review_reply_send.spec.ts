@@ -38,7 +38,7 @@ async function ticketMessage(server: ServerHandle, finishTurn = true, artifact =
   if (finishTurn) await post(server, '/api/test/signals/reply-proof/finish');
   await bindConversation(server, 'ticket', String(ticket.id), 'reply-proof');
   if (artifact) {
-    const folder = join(server.environment.PLAN_TICKET_FILES_DIR, 'tickets', String(ticket.id), 'artifacts');
+    const folder = join(server.root, 'files', 'tickets', String(ticket.id), 'artifacts');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'reply.md'), '# Reply artifact');
   }

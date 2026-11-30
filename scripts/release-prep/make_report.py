@@ -1,5 +1,5 @@
 import json, html, os, sys
-A = os.environ["PLAN_TICKET_FILES_DIR"] + "/artifacts"
+A = os.environ["PLAN_TICKET_ARTIFACTS_DIR"]
 titles = {r["id"]: r["title"] for r in json.load(open(sys.argv[1]))}
 J = lambda p: json.load(open(f"{A}/{p}"))
 prep, adm, rd, sch, snap = J("preparation.json"), J("package-admission.json"), J("readiness.json"), J("schema-timing.json"), J("snapshot-flow.json")
