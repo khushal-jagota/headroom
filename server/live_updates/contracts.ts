@@ -38,7 +38,9 @@ export type LiveClientFrame =
       conversation_id?: string;
       params?: Record<string, string>;
     }
-  | { op: 'unsubscribe'; id: string };
+  | { op: 'unsubscribe'; id: string }
+  /** Changes the parameters of an open subscription. Only a navigation view accepts it. */
+  | { op: 'rescope'; id: string; params: Record<string, string> };
 
 /**
  * Server to client. `seq` starts at 1 on each socket and grows by one for each frame, so a
@@ -74,6 +76,8 @@ export interface LiveSubscribeRequest {
 }
 export interface LiveSubscriptionHandle {
   close(): void;
+  /** Takes new parameters on the open subscription. Throws as a subscribe would. */
+  rescope?(params: Record<string, string>): void;
 }
 /** Throws `HttpError` or `PlannerError` when the subscribe fails, as the old route answered. */
 export type LiveOpener = (
