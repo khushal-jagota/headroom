@@ -20,13 +20,21 @@ Browser scripts use Playwright's headless shell only. They open no window and ne
 
 **The guard.** `lib.cjs` blocks every request that is not a GET and counts it (`blocked` in the output). Opening a conversation sends a "mark as read" write. Without the guard, a run against live marks real messages as read. The guard is on unless the two settings above allow writes on a local server. All other scripts send GET only.
 
-**A scratch server** serves a checkout's code on a read-only copy of the live database, on VPS 1:
+**A scratch server** serves a checkout's code on a copy of the live database, on VPS 1:
 
 ```bash
 scripts/measure/scratch_server.sh start $TMPDIR/scratch 8811 [checkout]   # prints the PID. Startup takes about a minute.
 PANELS_URL=http://127.0.0.1:8811 node scripts/measure/probe.cjs
 scripts/measure/scratch_server.sh stop $TMPDIR/scratch                    # stops the recorded PID only
+rm -rf $TMPDIR/scratch                                                    # delete the copy
 ```
+
+What `start` does, in order:
+
+1. Refuses port 8767 and any port that is already listening. It refuses a root that exists.
+2. Copies live read-only (SQLite online backup, conversation files), then removes credentials, tokens and delivery rows from the copy.
+3. Runs the checkout's schema steps on the copy (`schema_step_main.ts ... backup`). A copy that is behind the branch moves to the branch's schema before the server starts. The result is in `<root>/schema-steps.json`.
+4. Starts the server under `env -i`. It gets only `PATH`, a scratch `HOME` and `TMPDIR`, and the `PLAN_*` paths and port inside the scratch root. Nothing from your shell passes through. This holds in a Worker or agent shell that has `PLAN_APP_ROOT`, `PLAN_SERVER_URL`, `PLAN_EXECUTOR_*` or `PLAN_LAUNCH_TOKEN` set. The server then serves the checkout, not the released bundle, and `/api/meta` shows `app_sha: null`.
 
 Never use port 8767 (live). A scratch server on a copy has the same data size as live, but not the same load, so compare before and after on the same server, not scratch against live.
 
