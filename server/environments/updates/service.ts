@@ -224,9 +224,7 @@ export class UpdateService {
       this.attempts.change(attempt_id, states(current.state), (record) => ({
         ...record,
         state: 'failed',
-        detail: record.state === 'preparing'
-          ? RESTARTED_DETAIL
-          : recovery_detail,
+        detail: record.state === 'preparing' ? RESTARTED_DETAIL : recovery_detail,
       }));
     }
     return admission.reopen_if_current(generation);
