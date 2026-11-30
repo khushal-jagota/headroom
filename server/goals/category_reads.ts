@@ -85,9 +85,7 @@ function plans(
         options.first_date ?? null,
         options.last_date ?? null,
         reports_every,
-      ).filter(([id]) =>
-        (range ?? built_ranges(range_choices(chart, reports_every))).has(id),
-      );
+      ).filter(([id]) => (range ?? built_ranges(range_choices(chart, reports_every))).has(id));
     const first = bounds.map((item) => item[1]).sort()[0]!,
       last = bounds
         .map((item) => item[2])

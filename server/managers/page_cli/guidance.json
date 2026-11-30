@@ -1493,6 +1493,7 @@
     "The page value replaces the entire document. Preserve unrelated blocks, item states, and existing IDs. Send {page: null} to clear the holder document. Examples are fictional; never replace real content with an example.",
     "Managers with exactly one held goal display that goal's page instead of their holder document. Read panels manager show MANAGER_ID for the visible source. Use panels goal show GOAL_ID, panels goal schema edit, and panels goal edit GOAL_ID to change a goal document. Chief always shows its holder document and goal cards.",
     "The Tickets box appears below the header on Manager and Chief pages. Artifacts are supporting files, not the document.",
-    "Block and checklist-item IDs can be omitted and are generated. Keep saved IDs on later edits. Segmented view IDs are required. Sections use exactly one of blocks or views. Measure and dataset bindings must name existing records."
+    "Block and checklist-item IDs can be omitted and are generated. Keep saved IDs on later edits. Segmented view IDs are required. Sections use exactly one of blocks or views. Measure and dataset bindings must name existing records.",
+    "A bound line or stacked bar chart offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per month. One chart of a daily dataset covers all three, so do not add a separate per-week chart. A dataset that reports once a week sets reports_every to week with panels dataset edit, and its charts then offer only Weekly and Monthly. Grouped bars and single readings keep Week, Month and All time."
   ]
 }

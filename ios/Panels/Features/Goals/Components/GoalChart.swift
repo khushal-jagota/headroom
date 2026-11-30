@@ -19,19 +19,18 @@ struct GoalChart: View {
         guard let readings = session.readings else { return false }
         return readings.chartIds?.contains(block.id) ?? true
     }
+    /// The viewer's choice where this chart offers it, else Month or its smallest unit.
+    private var wanted: String { choices.isEmpty ? preference.range : GoalChartPresentation.chosenRange(preference.range, choices.map(\.0)) }
     /// A range still on its way keeps the last drawn one on screen. Nothing empty shows.
     private var range: String {
         let ids = projection["ranges"].array.map(\.id)
-        guard projection.kind == "category", !ids.contains(preference.range) else { return preference.range }
-        return drawnRange.flatMap { ids.contains($0) ? $0 : nil } ?? preference.range
+        guard projection.kind == "category", !ids.contains(wanted) else { return wanted }
+        return drawnRange.flatMap { ids.contains($0) ? $0 : nil } ?? wanted
     }
     private var data: [GoalChartDatum] { GoalChartPresentation.data(block, values: session.readings?.values ?? [], range: range, projection: projection) }
     private var headline: GoalChartHeadline { GoalChartPresentation.headline(block, data: data, active: supporting && !preference.expanded ? nil : active, projection: projection, range: range) }
-    private var choices: [(String, String)] {
-        // A bound chart always offers all three. A selected read sends only the one on screen.
-        let ranges = !block["binding"].isNull ? [] : block["ranges"].array
-        return ranges.isEmpty ? [("week", "Week"), ("month", "Month"), ("all", "All time")] : ranges.map { ($0.id, $0["label"].text) }
-    }
+    /// Each chart offers its own choices. A bound chart's come with its readings.
+    private var choices: [(String, String)] { GoalChartPresentation.rangeChoices(block, projection: projection) }
     /// A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
     /// No readings is missing data; all zeros is a real reading.
     private var quiet: String? {
@@ -40,7 +39,14 @@ struct GoalChart: View {
         guard readings.allSatisfy({ $0 == 0 }) else { return nil }
         return readings.isEmpty ? "No data yet" : "0 in this range"
     }
-    private var hasRange: Bool { !block["binding"].isNull || !block["ranges"].array.isEmpty || ["line", "bar"].contains(block.kind) && block["stacked"].bool != true }
+    private var hasRange: Bool { choices.count > 1 }
+    /// The switch has one place on every chart: under the title. A folded supporting chart's
+    /// title row is its disclosure button, so its switch heads the chart's open body.
+    @ViewBuilder private var rangeSwitch: some View {
+        if hasRange {
+            GoalRangeSwitch(choices: choices, selection: Binding(get: { range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
+        }
+    }
     private var color: Color {
         if block.kind == "progress", block["binding"].isNull, let value = headline.value, let target = headline.target, value < target { return PanelsTheme.accent }
         return PanelsTheme.Goal.tone(GoalChartPresentation.tone(block, headline: headline))
@@ -86,6 +92,7 @@ struct GoalChart: View {
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + GoalChartPresentation.format(block, headline.value)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
             } else {
                 title
+                rangeSwitch
                 if let quiet {
                     Text(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.Goal.faint)
                 } else if !["gauge", "time-budget", "allocation"].contains(block.kind) {
@@ -101,10 +108,8 @@ struct GoalChart: View {
             }
             if !supporting || preference.expanded {
                 VStack(alignment: .leading, spacing: 20) {
+                    if supporting { rangeSwitch }
                     if quiet == nil { plot }
-                    if hasRange {
-                        GoalRangeSwitch(choices: choices, selection: Binding(get: { range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
-                    }
                     if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.Goal.faint) }
                 }.opacity(!supporting || bodyVisible || reduceMotion ? 1 : 0)
                     .transition(supporting && !reduceMotion ? .goalDisclosure : .opacity)
@@ -113,9 +118,6 @@ struct GoalChart: View {
         .modifier(GoalChartContainer(framed: !integrated || supporting))
         .onAppear {
             bodyVisible = preference.expanded
-            if !choices.contains(where: { $0.0 == preference.range }), let first = choices.first {
-                var next = preference; next.range = first.0; session.remember(block.id, next)
-            }
         }
         .task(id: preference.expanded) {
             let open = preference.expanded

@@ -685,11 +685,11 @@ test('weekly and monthly bars combine the days of each calendar period', () => {
   ]);
   expect(selected(latest, 'weekly').point_summaries[1]!.summary.date).toBe('2026-10-07');
 
-  const weekly = project(
-    stacked('sum'),
-    [results[0]!, results[2]!, results[3]!],
-    { definition: { ...dataset(), reports_every: 'week' }, first: '2026-09-28', last: '2026-10-29' },
-  );
+  const weekly = project(stacked('sum'), [results[0]!, results[2]!, results[3]!], {
+    definition: { ...dataset(), reports_every: 'week' },
+    first: '2026-09-28',
+    last: '2026-10-29',
+  });
   expect(weekly.range_choices).toEqual(['weekly', 'monthly']);
   expect(weekly.ranges.map((item) => item.id)).not.toContain('daily');
   expect(bars(weekly, 'weekly')).toEqual([

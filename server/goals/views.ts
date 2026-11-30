@@ -462,7 +462,11 @@ export interface PagePart {
   /** True when the client reads each chart's own range choices. */
   range_choices: boolean;
 }
-function chosen_map(text: string, allowed: readonly string[], name: string): Record<string, string> {
+function chosen_map(
+  text: string,
+  allowed: readonly string[],
+  name: string,
+): Record<string, string> {
   let chosen: unknown = null;
   try {
     chosen = JSON.parse(text);

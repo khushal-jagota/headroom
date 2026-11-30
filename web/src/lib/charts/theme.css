@@ -24,9 +24,11 @@
   .hero-card { padding:var(--space-5); }
   .metric-top { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; min-height:40px; }
   .metric-top h2 { flex:1 1 170px; }
-  /* One period switch everywhere: the shared segmented control (app.css, .segmented); only its
-     width changes with placement. */
+  /* One period switch everywhere: the shared segmented control (app.css, .segmented), at the
+     right of the title row. Where the title leaves no room, it wraps under the title. */
   .ranges { display:flex; }
+  /* A folded supporting chart's title row is its button: the switch heads its open body. */
+  .support-ranges { justify-content:flex-end; min-height:0; margin-bottom:var(--space-4); }
   /* A snapshot's key: above the plot, a swatch per series and its name in the legend tone. */
   .metric-card .snapshot-legend { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); list-style:none; margin:var(--space-2) 0 var(--space-3); padding:0; color:var(--chart-legend); font-size:var(--type-small); }
   .metric-card .snapshot-legend li { display:inline-flex; align-items:center; gap:var(--space-2); margin:0; padding:0; min-width:0; overflow-wrap:anywhere; }
@@ -41,17 +43,12 @@
   .caption { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; margin:0 0 12px; font-variant-numeric:tabular-nums; min-height:18px; }
   .compact { padding:var(--page-card-pad); --text-3xl:var(--page-reading); }
   .compact .metric-top { min-height:0; }
-  .compact .metric-top h2 { font-size:var(--type-page-section); flex-basis:100%; }
+  .compact .metric-top h2 { font-size:var(--type-page-section); }
   .compact .headline { margin:20px 0 24px; }
   .compact .metric-value { height:28px; }
   .compact .comparison { font-size:var(--type-small); }
   .compact .missing-value { font-size:var(--type-page-title); }
   .compact .caption { font-size:var(--type-small); }
-  /* Under a card's plot the switch is the same compact segmented control as on the goal page,
-     at the right, not a row stretched across the card. */
-  .chart-range-footer { display:flex; justify-content:flex-end; margin-top:var(--space-4); }
-  .chart-range-footer .ranges { display:flex; width:auto; }
-  .chart-range-footer .ranges button { flex:none; }
   /* A chart the page already framed: the page owns the card, the chart owns its content. */
   .integrated-card { border:0; background:transparent; border-radius:0; padding:0; }
   .integrated-card.compact { padding:0; --text-3xl:var(--page-reading); }
@@ -59,7 +56,6 @@
   .integrated-card .metric-top { min-height:18px; }
   .integrated-card .metric-top h2 { font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; letter-spacing:0; color:var(--tone-tertiary); }
   .integrated-card .headline { margin:var(--space-1) 0 var(--space-4); min-height:0; }
-  .integrated-card .chart-range-footer { margin-top:var(--space-4); }
   /* The page card already reserves the room a standalone completion card holds. */
   .integrated-card.completion-card { min-height:0; }
   /* On a card the reading is staging's (the glyph, the word, the context line under them)
@@ -110,8 +106,8 @@
     /* The page's own card already holds this inset. Two would stack. */
     .integrated-card:not(.compact) { padding:0; border-radius:0; }
     .metric-card:not(.compact):not(.gauge-card) .metric-top h2 { flex-basis:100%; }
-    .metric-card:not(.compact) .ranges { width:100%; }
-    .metric-card:not(.compact) .ranges button { flex:1; }
+    .metric-card .ranges { width:100%; }
+    .metric-card .ranges button { flex:1; }
 
     .metric-card:not(.compact) .metric-value { height:28px; }
     .completion-word { font-size:var(--type-chart-completion); }

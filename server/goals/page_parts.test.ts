@@ -44,7 +44,11 @@ test('the parts of a page hold each chart and range once', () => {
     expect(held.filter((item) => !whole.includes(item)).sort()).toEqual(bound.sort());
     expect(new Set(held).size).toBe(held.length);
   }
-  const first = part_selection(page, { part: 0, ranges: { top: 'week' }, range_choices: false }).show;
+  const first = part_selection(page, {
+    part: 0,
+    ranges: { top: 'week' },
+    range_choices: false,
+  }).show;
   expect([...first.keys()].sort()).toEqual(['a1', 'plain', 'top']);
   expect([...first.get('top')!]).toEqual(['week']);
 });
@@ -52,7 +56,11 @@ test('the parts of a page hold each chart and range once', () => {
 // A current client names its choices with chart_ranges. Each chart offers its own: a weekly
 // dataset's stacked bars offer Weekly and Monthly, and open on Weekly.
 test('parts in range choices hold each chart once in each of its own ranges', () => {
-  const stacked = (id: string, dataset: string) => ({ ...chart(id), stacked: true, binding: { kind: 'dataset', dataset_id: dataset } });
+  const stacked = (id: string, dataset: string) => ({
+    ...chart(id),
+    stacked: true,
+    binding: { kind: 'dataset', dataset_id: dataset },
+  });
   const own = {
     kind: 'headroom.page',
     version: 1,
