@@ -10,6 +10,7 @@ import { create, fixture } from './ticket_fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { RemotePreviews, type PreviewMachine } from '../previews/remote.ts';
 import { PreviewError, type PreviewRecord } from '../previews/contracts.ts';
+import { PreviewService } from '../previews/service.ts';
 
 function expired(previews: RemotePreviews, record: PreviewRecord): void {
   expect(previews.has(record.generation)).toBe(false);
@@ -137,5 +138,36 @@ test('a delayed upgrade callback cannot restore a replaced preview or replace it
   } finally {
     previews.close();
     upgrade.mockRestore();
+  }
+});
+
+// A machine that cannot answer in time can still open its relay later. The Chief was told
+// registration failed, so that generation must end instead of going live afterwards.
+test('a registration the machine cannot answer ends its generation', async () => {
+  const database = fixture();
+  const ticket = create(database, { machine_id: HOME_MACHINE_ID });
+  const machine: PreviewMachine = {
+    machine_id: HOME_MACHINE_ID,
+    incarnation: 'machine-process',
+    protocol: '28',
+    require_current() {},
+  };
+  const register_preview = vi
+    .fn()
+    .mockRejectedValueOnce(new PreviewError('Listener ownership is missing or shared.'))
+    .mockRejectedValueOnce(new PreviewError("The Ticket's machine did not answer.", 503));
+  const service = new PreviewService(database, 'https://preview.test', {
+    preview_machine: () => machine,
+    register_preview,
+  });
+  try {
+    const record = service.prepare(ticket.id) as PreviewRecord;
+    // A refusal from the machine keeps the address, so the Worker can fix its app and retry.
+    await expect(service.register(ticket.id, 5173)).rejects.toThrow('missing or shared');
+    expect(service.remote.has(record.generation)).toBe(true);
+    await expect(service.register(ticket.id, 5173)).rejects.toThrow('did not answer');
+    expired(service.remote, record);
+  } finally {
+    service.seal();
   }
 });

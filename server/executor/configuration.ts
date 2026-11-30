@@ -31,8 +31,9 @@ export const DRAIN_RETRY_INITIAL_SECONDS = 1;
 export const DRAIN_RETRY_MAX_SECONDS = 60;
 export const MODEL_LIST_LIMIT_SECONDS = 35;
 export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
-/** The Ticket's machine fetches the request, finds the listener and opens the relay. */
-export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 60;
+/** The Ticket's machine fetches the request, finds the listener and opens the relay. This
+ * stays under the CLI's 30-second limits, so the Chief hears the outcome. */
+export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
 /** A machine's first transcript scan builds its cache. It stays within the browser's 120 s scan limit. */
 export const USAGE_SUMMARY_LIMIT_SECONDS = 110;
 export const CATALOG_CLEANUP_SECONDS = 2;

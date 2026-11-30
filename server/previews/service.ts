@@ -39,7 +39,15 @@ export class PreviewService {
     require_port(port, RESERVED_PANELS_PORT);
     const machine_id = this.ticket_machine(ticket_id);
     const { generation } = this.remote.prepared(ticket_id);
-    await this.machines!.register_preview(machine_id, { ticket_id, generation, port });
+    try {
+      await this.machines!.register_preview(machine_id, { ticket_id, generation, port });
+    } catch (error) {
+      // An unavailable machine can still answer late. End the generation, so a late
+      // relay cannot make live a preview that the Chief was told had failed.
+      if (error instanceof PreviewError && error.status_code === 503)
+        this.remote.withdraw(generation, "The Ticket's machine did not register the preview.");
+      throw error;
+    }
     return this.remote.result(this.remote.check(ticket_id, generation));
   }
   show(ticket_id: string): object {

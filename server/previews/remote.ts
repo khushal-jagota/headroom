@@ -107,6 +107,11 @@ export class RemotePreviews {
     }
     return this.result(entry.record);
   }
+  /** End one generation if it is still current, leaving any newer one alone. */
+  withdraw(generation: string, reason: string): void {
+    const entry = this.entries.get(generation);
+    if (entry) this.end(entry, reason);
+  }
   stop(ticket_id: string): PreviewRecord | null {
     const entry = this.latest(ticket_id);
     if (!entry) return null;
