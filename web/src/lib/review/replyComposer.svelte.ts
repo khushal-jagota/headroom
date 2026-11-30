@@ -473,14 +473,17 @@ export class ReviewReplyComposer {
       this.#files = files;
       this.#nextAttachmentId = restoredFiles.nextId;
       const attemptDestination: UploadDestination = { ...this.#options.owner, expected_conversation_id: reply.request?.conversation_id ?? reply.conversationId };
+      // The reply's own files come back, renumbered for this box. One still on its way starts
+      // again here, which stops the ledger's transfer of it.
+      const firstId = Math.max(0, ...this.uploads.map(item => item.id)) + 1;
+      reply.uploads?.forEach((upload, index) => { upload.id = firstId + index; });
       const uploads = reply.uploads
-        ? [...this.uploads, ...reply.uploads.map((upload, index) => ({
-            ...upload, id: Math.max(0, ...this.uploads.map(item => item.id)) + index + 1
-          }))]
+        ? [...this.uploads, ...reply.uploads]
         : restoredPendingUploads(pieces, attemptDestination, this.uploads);
       this.#setUploads(uploads);
       if (!await this.#saveAttachments()) return false;
       await this.#ledger.apply({ kind: 'remove', messageId: reply.messageId });
+      for (const upload of reply.uploads ?? []) if (upload.phase !== 'ready' && upload.file) void this.#transfers.start(upload);
       return true;
     } finally {
       this.#editing = false;

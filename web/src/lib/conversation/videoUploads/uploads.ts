@@ -16,6 +16,11 @@ const handedOver = new WeakMap<PendingAttachment, () => void>();
 export function handOverAttachment(attachment: PendingAttachment, changed: () => void): void {
   handedOver.set(attachment, changed);
 }
+/** A file whose message left the ledger, such as one taken back to Edit, belongs to whoever
+ *  starts it next, or to the owner that started it. */
+export function releaseAttachment(attachment: PendingAttachment): void {
+  handedOver.delete(attachment);
+}
 export function attachmentIsTransferring(attachment: PendingAttachment): boolean {
   return running.has(attachment);
 }

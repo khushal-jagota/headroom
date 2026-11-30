@@ -750,11 +750,13 @@
     }
     const restored = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, nextImageId, nextFileId, attachmentIntakesInFlight);
     if (!restored.restored) return false;
+    // The files come back to this box: a ready one is checked, one still on its way starts
+    // again here, so this box hears its progress.
     for (const video of restored.draft.pendingVideos ?? []) {
       if (video.uploadId && video.phase === "ready") {
         video.phase = "validating";
         void transfers.validate(video);
-      }
+      } else if (video.phase !== "ready" && video.file) void transfers.start(video);
     }
     // Edit starts a new send and keeps the original destination for the retained upload tokens.
     const messageId = mintSentMessageId();

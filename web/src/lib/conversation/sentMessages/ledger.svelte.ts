@@ -9,7 +9,7 @@
 import { ownerSendPath, postOwnerSend, readOwnerSend, type SendOwner } from "../ownerSend";
 import { theMachineIsOfflineRefusal, theServerRefusedTheSend } from "../outgoing";
 import { uploadPiece } from "../videoUploads/pieces";
-import { AttachmentTransfers, attachmentIsTransferring, handOverAttachment } from "../videoUploads/uploads";
+import { AttachmentTransfers, attachmentIsTransferring, handOverAttachment, releaseAttachment } from "../videoUploads/uploads";
 import { videoUploadAdapter } from "../videoUploads/adapter";
 import type { AttachmentUploadAdapter, PendingAttachment } from "../videoUploads/contracts";
 import type { DeliveredMessage, OwnerSendBody } from "../wire";
@@ -48,6 +48,7 @@ export const NOT_SAVED_NOTE = "The file could not be saved in this browser. It w
 /** How long the ledger waits before each new try of a dropped upload. Once these are used up,
  *  the message steps out of the line. */
 export const UPLOAD_RETRY_WAITS_MILLISECONDS = [2_000, 5_000, 10_000, 20_000] as const;
+const ASK_AFTER_NO_ANSWER_MILLISECONDS = 5_000;
 export const FILE_GONE_NOTE = "The file was not kept after the page closed. Edit the message to attach it again.";
 
 export class SentMessageLedger {
@@ -116,7 +117,11 @@ export class SentMessageLedger {
     const kept = new Set(next.messages.map(message => message.messageId));
     for (const message of this.#state.messages) if (!kept.has(message.messageId)) {
       releaseBytes(message.messageId);
-      for (const upload of message.uploads ?? []) { clearTimeout(this.#uploadWaits.get(upload)); this.#uploadWaits.delete(upload); }
+      for (const upload of message.uploads ?? []) {
+        clearTimeout(this.#uploadWaits.get(upload));
+        this.#uploadWaits.delete(upload);
+        releaseAttachment(upload);
+      }
     }
     const before = new Map(this.#state.messages.map(message => [message.messageId, message.fate.kind]));
     this.#state = next;
@@ -204,9 +209,10 @@ export class SentMessageLedger {
         await this.apply({ kind: "refused", messageId, reason: offline?.reason ?? (error as Error).message,
           ...(offline ? { detail: offline.detail, machineOffline: true } : {}) });
       } else {
-        // No answer came back, so the message may or may not be there. Home is asked.
+        // No answer came back, so the message may or may not be there. Home is asked, after a
+        // moment, so a request the server is still taking is not counted as lost.
         await this.apply({ kind: "no_answer", messageId });
-        void this.check([messageId]);
+        setTimeout(() => void this.check([messageId]), ASK_AFTER_NO_ANSWER_MILLISECONDS);
       }
     } finally {
       this.#posting.delete(messageId);
@@ -224,7 +230,7 @@ export class SentMessageLedger {
       for (;;) {
         this.#tendUploads();
         const head = [...this.#state.messages].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds)
-          .find(message => holdsTheLine(message) && !this.#saving.has(message.messageId));
+          .find(message => this.#inLine(message) && !this.#saving.has(message.messageId));
         if (!head || head.fate.kind !== "waiting" || this.#transports.length === 0) return;
         if (!(head.uploads ?? []).every(upload => upload.phase === "ready" && upload.uploadId)) return;
         const fate = await this.post(head.messageId);
@@ -266,7 +272,13 @@ export class SentMessageLedger {
   }
 
   #holds(upload: PendingAttachment): boolean {
-    return this.#state.messages.some(message => message.fate.kind === "waiting" && message.uploads?.includes(upload));
+    return this.#state.messages.some(message => message.fate.kind === "waiting" && !message.fate.paused && message.uploads?.includes(upload));
+  }
+
+  /** In the line, as `holdsTheLine` says. A ledger with no owner cannot ask home about a send
+   *  without an answer, so such a send does not hold its line. */
+  #inLine(message: SentMessage): boolean {
+    return holdsTheLine(message) && (this.owner !== null || message.fate.kind !== "no_answer");
   }
 
   #stepOut(message: SentMessage, reason: string): void {
@@ -300,7 +312,7 @@ export class SentMessageLedger {
 
   /** Whether a new send has to wait behind one already in the line. */
   get lineIsBusy(): boolean {
-    return this.#state.messages.some(holdsTheLine);
+    return this.#state.messages.some(message => this.#inLine(message));
   }
 
   /** Upload handles moved. Their messages are saved and sent if they can go. Plain handles

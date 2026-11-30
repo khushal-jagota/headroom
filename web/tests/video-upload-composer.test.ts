@@ -150,14 +150,27 @@ describe("video attachment send intent", () => {
 
   it("an ambiguous dispatch failure retains its original identity and holds the line until it is known", async () => {
     tabStorage();
-    const {ledger, ids} = ledgerSending("ambiguous", async () => { throw new Error("connection lost"); });
-    await ledger.add(entry(undefined));
-    await vi.waitFor(() => expect(ledger.find("first")?.fate.kind).toBe("no_answer"));
-    await ledger.add(entry(undefined, "later", 2)); await ledger.pump();
-    expect(ids()).toEqual(["first"]);
-    // Home says it holds the first one: the line moves on.
-    await ledger.apply({kind: "owner_send", messageId: "first", outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
-    await vi.waitFor(() => expect(ids()).toEqual(["first", "later"]));
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    try {
+      // A ledger with an owner can ask home, so the send with no answer holds the line until then.
+      const ledger = new SentMessageLedger("ambiguous", {kind: "chief", id: "chief"});
+      const sent: string[] = [];
+      ledger.useTransport(async body => { sent.push(body.sender_message_id!); if (body.sender_message_id === "first") throw new Error("connection lost"); return {fate: "accepted", conversation_id: "c"} as never; });
+      await ledger.add(entry(undefined));
+      await vi.waitFor(() => expect(ledger.find("first")?.fate.kind).toBe("no_answer"));
+      await ledger.add(entry(undefined, "later", 2));
+      await new Promise(done => setTimeout(done, 50));
+      expect(sent).toEqual(["first"]);
+      // Home says it holds the first one: the line moves on.
+      await ledger.apply({kind: "owner_send", messageId: "first", outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
+      await vi.waitFor(() => expect(sent).toEqual(["first", "later"]));
+      // A ledger with no owner cannot ask, so such a send never holds its line.
+      const {ledger: ownerless, ids} = ledgerSending("ownerless", async body => { if (body.sender_message_id === "first") throw new Error("connection lost"); return {fate: "accepted", conversation_id: "c"}; });
+      await ownerless.add(entry(undefined));
+      await vi.waitFor(() => expect(ownerless.find("first")?.fate.kind).toBe("no_answer"));
+      await ownerless.add(entry(undefined, "later", 2));
+      await vi.waitFor(() => expect(ids()).toEqual(["first", "later"]));
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("a removed message releases its image reservation", async () => {
