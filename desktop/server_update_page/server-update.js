@@ -62,7 +62,13 @@ async function refresh() {
     render('No answer from the server.', { error: true, action: { label: 'Check again' } });
     return;
   }
-  if (answer.attempt && answer.allowed_actions?.includes('retry')) {
+  // The server builds the card's words. A server older than the card gets the three lines below.
+  const card = answer.card;
+  if (card) {
+    const note = card.impact?.sentence ?? card.detail ?? '';
+    const action = card.action ? { label: card.action.label, press: true } : { label: 'Check again' };
+    render(card.title, { note, error: card.tone === 'wrong', quiet: card.tone === 'done', action, updating: card.track });
+  } else if (answer.attempt && answer.allowed_actions?.includes('retry')) {
     render("The last update didn't install", { error: true, note: 'The server went back to its earlier version.', action: { label: 'Try again', press: true } });
   } else if (answer.available && answer.allowed_actions?.includes('update')) {
     render('An update is ready', { note: answer.interruption?.stops_agents ? 'This update stops your agents.' : 'Your agents keep running.', action: { label: 'Update server', press: true } });

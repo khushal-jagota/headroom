@@ -182,6 +182,7 @@ test('environment providers and poll hooks share the server, and both producer g
     expect(await updates.json()).toMatchObject({
       state: 'not_checked',
       client_versions: [client_identity],
+      card: { title: 'Not checked for updates', action: null },
     });
     const metrics = await fetch(server.address + '/api/vps-metrics/latest');
     expect(metrics.status).toBe(200);

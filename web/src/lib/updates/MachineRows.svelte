@@ -1,15 +1,14 @@
 <script lang="ts">
-  import type { MachineUpdateState } from "./contracts";
-  import { machineUpdateLabel } from "./logic/presentation";
+  import type { UpdateCardMachine } from "./contracts";
 
-  let { machines, retry }: { machines: readonly MachineUpdateState[]; retry?: (machine_id: string) => void } = $props();
+  let { machines, retry }: { machines: readonly UpdateCardMachine[]; retry?: (machine_id: string) => void } = $props();
 </script>
 
 <ul class="machines" aria-label="Machine updates">
   {#each machines as machine (machine.machine_id)}
     <li data-machine-update={machine.machine_id} data-state={machine.state}>
       <span class="name">{machine.name}</span>
-      <span class="state">{machineUpdateLabel(machine)}</span>
+      <span class="state">{machine.label}</span>
       {#if retry && machine.can_retry && machine.attempt_id}
         <button type="button" aria-label={`Try again for ${machine.name}`} onclick={() => retry?.(machine.machine_id)}>Try again</button>
       {/if}

@@ -86,6 +86,8 @@ The server keeps its own update attempt. Each registered machine keeps a separat
 
 The machine channel retains targets for absent machines. Changed machines activate only after the server succeeds. A machine failure leaves its previous runtime available. Linux archive readiness survives a server restart through validation of the retained archive.
 
+The server builds the card's words in one place, `server/environments/updates/logic/card.ts`, and sends them as `card` in the update status. Web, the iPhone and the desktop update page draw that card. Web adds only what the browser alone knows: no network, a lost connection, an old page, and the moment after a press. The desktop page keeps three plain lines for a server older than the card.
+
 The card names the agents that the pending release stops, or says that agents keep running. The server computes this effect again at the press. Until the server and its own machine run separately, the report also includes home work that the server restart stops.
 
 Each machine has a short row with its own progress and retry. The offer describes future changes separately from current targets, so a new offer does not hide a failed machine. Before Update, the card warns when an offered release requires a newer device version. The publication supplies its own compatibility limits. Older publications without those limits supply no device warning. The card uses the [update API](../server/environments/updates/README.md). See [Extra-machine updates](executor.md#updates-and-health).
@@ -123,10 +125,10 @@ The archive digest detects damage after a write. If a write reaches the installe
 - `.github/workflows/publish-typescript-release.yml`: publication. `recover-private-route.yml`: route repair.
 - `.github/workflows/desktop.yml`, `desktop/`: the desktop app, its checks and its signed build. `ops/desktop/signing.md`: its Apple secrets.
 - `server/environments/release/`: building, sealing, runtime admission, the boot proof, and the receipt.
-- `server/environments/updates/provider.ts`: reading publications and streaming downloads. `service.ts`, `routes.ts`: getting ready, the press, and the card's state. `failure_notice.ts`: the owner push for a failed update.
+- `server/environments/updates/provider.ts`: reading publications and streaming downloads. `service.ts`, `routes.ts`: getting ready, the press, and the update status. `logic/card.ts`: the card's words. `failure_notice.ts`: the owner push for a failed update.
 - `server/environments/updates/attempts.ts`: the attempt record. `installation.ts`: the installer's start. `server/environments/updates/installer/`: the standalone installer.
 - `server/environments/updates/mac/`: the Mac target and its progress. `updates/darwin/`: Mac home updates.
-- `web/src/components/UpdateActions.svelte`, `web/src/lib/updates/`: the card.
+- `web/src/components/ShellStatus.svelte`, `web/src/lib/updates/`, `ios/Panels/Features/More/Updates/` and `desktop/server_update_page/`: the clients that draw the card.
 - `scripts/dev`: the npm launcher for development.
 - `ops/panels-environments/`: user units.
 

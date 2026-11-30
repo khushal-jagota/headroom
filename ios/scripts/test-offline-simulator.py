@@ -432,6 +432,16 @@ def main() -> int:
     if UPDATES_SMOKE:
         state.update(slow=False, update_phase="offer", update_retry_count=0, update_reads=0)
 
+    def with_card(value: dict[str, Any]) -> dict[str, Any]:
+        # The server's own card builder supplies the words, as the real home does.
+        card = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "import { update_card } from " + json.dumps((ROOT / "server/environments/updates/logic/card.ts").as_uri()) + ";"
+             "let input = ''; process.stdin.on('data', (chunk) => { input += chunk; });"
+             "process.stdin.on('end', () => process.stdout.write(JSON.stringify(update_card(JSON.parse(input)))));"],
+            input=json.dumps(value), capture_output=True, text=True, check=True).stdout
+        return dict(value, card=json.loads(card))
+
     def update_status() -> dict[str, Any]:
         # One-off native review data only. These are the existing update API fields.
         phase = state.get("update_phase", "offer")
@@ -464,14 +474,14 @@ def main() -> int:
             row.update(attempt_id=None, request_id=None, can_retry=False)
             if row["machine_id"] == "machine-active": row["state"] = "available"
         attempt = dict(attempt_id="server-attempt", from_sha="running-release", to_sha="offered-release",
-                       mode="now", state="installing" if updating else "failed" if failed else "done",
+                       state="installing" if updating else "failed" if failed else "done",
                        detail="The server kept its previous version." if failed else None,
                        deadline_at=state.get("update_deadline", "2099-01-01T00:00:00Z") if updating else None,
                        interruption=snapshot)
-        return dict(
+        return with_card(dict(
             state="available" if offer else "updating" if updating else "failed" if failed else "up_to_date",
             allowed_actions=["update"] if offer else ["retry"] if failed else [],
-            activity="busy", available=dict(app_sha="offered-release", compatibility=dict(
+            available=dict(app_sha="offered-release", compatibility=dict(
                 ios=dict(minimum_build=10), desktop_shell=dict(minimum_bridge_version=3),
                 machine=dict(minimum_protocol_version=3, maximum_protocol_version=5), outbox_format=2
             )) if offer else None,
@@ -483,7 +493,7 @@ def main() -> int:
             client_versions=[dict(kind="ios", device_id="review-phone", version="0.1", build=9),
                 dict(kind="desktop", device_id="review-desktop", version="1", bridge_version=2),
                 dict(kind="machine", device_id="machine-unavailable", version="1", protocol_version=2, outbox_format=1)]
-        )
+        ))
 
     if REVIEW_QUEUE:
         state["asks"] = {
