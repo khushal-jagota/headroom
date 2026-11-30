@@ -909,7 +909,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     poll_loop = run_poll_loop();
     const ticket = create(f.database, { now: 100 });
     f.database.write((tx) => {
-      tx.run("UPDATE tickets SET locale='macos',machine_id=? WHERE id=?", [
+      tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
         ORIGINAL_MAC_MACHINE_ID,
         ticket.id,
       ]);

@@ -34,12 +34,12 @@ describe("Mac presence", () => {
     expect(macActivityKnown({ mode: "remote", last_contact_at_ms: 1 })).toBe(false);
   });
   it("says what a Mac Ticket is doing while the Mac is away", () => {
-    const working = { locale: "macos" as const, group: "agent" as const, conversation_signal: { working: true } };
-    const held = { locale: "macos" as const, group: "agent" as const, conversation_signal: { working: false } };
+    const working = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
+    const held = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: false } };
     expect(macTicketActivityLabel(away("asleep"), working)).toBe("Paused: the machine is away");
     expect(macTicketActivityLabel(away("not_heard_from"), held, "Build host")).toBe("Waiting for Build host");
-    expect(macTicketActivityLabel(away("never"), { locale: "macos", group: "agent" })).toBe("Waiting for the machine");
-    expect(macTicketActivityLabel(away("asleep"), { locale: "macos", group: "awaiting_approval" })).toBeNull();
+    expect(macTicketActivityLabel(away("never"), { locale: "external", group: "agent" })).toBe("Waiting for the machine");
+    expect(macTicketActivityLabel(away("asleep"), { locale: "external", group: "awaiting_approval" })).toBeNull();
     expect(macTicketActivityLabel(away("asleep"), { ...working, locale: "vps" })).toBeNull();
     expect(macTicketActivityLabel(present, working)).toBeNull();
     expect(macTicketActivityLabel(refused, working, "Build host")).toBe("Build host needs an update");
@@ -65,7 +65,7 @@ describe("Mac version evidence", () => {
     expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
   });
   it("shows a Mac Ticket paused while the Mac sleeps, not as an update refusal", () => {
-    const ticket = { locale: "macos" as const, group: "agent" as const, conversation_signal: { working: true } };
+    const ticket = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
     const html = render(MacStatus, { props: { health: { ...away("asleep"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
     expect(html).toContain("Paused: Remote machine is away");
     expect(html).toMatch(/Asleep since \d{2}:\d{2}</);
@@ -121,23 +121,23 @@ it("resolves only the recorded machine and follows its current stored name", () 
   const machines = [{ machine_id: "mac", name: "Mac 1", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: null, waiting_tickets: 0 },
     { machine_id: "home", name: "VPS 1", icon: "server" as const, color: "jade" as const, is_home: true, available: true, running_workers: 0, waiting_tickets: 0 }];
   const identity = (rows = machines, machineId: string | undefined = "mac") => render(MachineIdentityWithQueryClient, {
-    props: { machines: rows, locale: "macos", machineId }
+    props: { machines: rows, locale: "external", machineId }
   }).body;
   const html = identity();
   expect(html).toContain('aria-label="Runs on Mac 1"');
   expect(html).toContain('title="Runs on Mac 1"');
   expect(html).toContain('>Mac 1</span>');
   expect(identity(machines, "missing")).toContain('aria-label="Runs on Remote machine"');
-  expect(machineName("macos", "mac", machines)).toBe("Mac 1");
+  expect(machineName("external", "mac", machines)).toBe("Mac 1");
   expect(machineName("vps", "home", machines)).toBe("VPS 1");
   expect(machineName("vps", "mac", machines)).toBe("Mac 1");
-  expect(machineName("macos", "missing", machines)).toBe("Remote machine");
+  expect(machineName("external", "missing", machines)).toBe("Remote machine");
   expect(machineName("vps", undefined, machines)).toBe("Home");
-  expect(machineName("macos", undefined, machines)).toBe("Remote machine");
+  expect(machineName("external", undefined, machines)).toBe("Remote machine");
   expect(machineName(undefined, "missing", machines)).toBe("Machine");
   const renamed = machines.map(machine => machine.machine_id === "mac" ? {...machine, name: "Studio"} : machine);
   expect(identity(renamed)).toContain('aria-label="Runs on Studio"');
-  expect(unknownActivityText(machineName("macos", "mac", renamed))).toBe("Current activity on Studio is unknown.");
+  expect(unknownActivityText(machineName("external", "mac", renamed))).toBe("Current activity on Studio is unknown.");
   expect(unknownActivityText()).toBe("Current activity is unknown.");
   expect(macUpdateLabel({request_id: "update", target_revision: "next", phase: "waiting", detail: null}, "Studio")).toBe("Studio waits to update");
   expect(unknownActivityText("Machine")).toBe("Current activity on Machine is unknown.");

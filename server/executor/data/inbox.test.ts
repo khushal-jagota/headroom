@@ -39,7 +39,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
     );
   });
@@ -88,7 +88,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
     ),
   ).toThrow('Database contention');
   expect(read(database, ticket.id)).toEqual(ticket);
-  expect(database.read((sql) => sql.get('SELECT 1 FROM mac_inbox_positions'))).toBeUndefined();
+  expect(database.read((sql) => sql.get('SELECT 1 FROM machine_inbox_positions'))).toBeUndefined();
   const receipt = inbox.accept(
     envelope,
     (tx) => write_ticket_mutation(tx, write, CHIEF, buildClock(config)),
@@ -136,7 +136,7 @@ test('a duplicate reads its committed receipt while new work still waits for the
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
     );
   });

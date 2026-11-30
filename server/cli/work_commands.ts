@@ -908,10 +908,6 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         if ('machine_id' in body) fail_validation(inv, 'machine_id accepts one input source');
         body.machine_id = v.machine_id;
       }
-      if (v.locale != null) {
-        if ('locale' in body) fail_validation(inv, 'locale accepts one input source');
-        body.locale = v.locale;
-      }
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,

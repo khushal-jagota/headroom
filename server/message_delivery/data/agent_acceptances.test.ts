@@ -50,7 +50,7 @@ function world() {
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
     );
     tx.run(
@@ -122,7 +122,7 @@ test('receipt loss and a later position preserve the original message across a d
   );
   expect(
     database.read(
-      (sql) => sql.get<{ sequence: number }>('SELECT sequence FROM mac_inbox_positions')!.sequence,
+      (sql) => sql.get<{ sequence: number }>('SELECT sequence FROM machine_inbox_positions')!.sequence,
     ),
   ).toBe(2);
   const path = fixture_path(database);
@@ -195,7 +195,7 @@ test('a storage failure rolls custody, file bytes and the sender position back t
   ).toThrow('disk full');
   expect(database.read((sql) => read_agent_message(sql, value.submission_id))).toBeNull();
   expect(database.read((sql) => sql.all('SELECT * FROM agent_message_files'))).toEqual([]);
-  expect(database.read((sql) => sql.all('SELECT * FROM mac_inbox_positions'))).toEqual([]);
+  expect(database.read((sql) => sql.all('SELECT * FROM machine_inbox_positions'))).toEqual([]);
 });
 test('pending capacity is isolated by recipient and refuses without a retry or partial acceptance', () => {
   const { database, message, accept } = world();
@@ -220,7 +220,7 @@ test('pending capacity is isolated by recipient and refuses without a retry or p
   expect(database.read((sql) => read_agent_message(sql, 'c'))).toBeNull();
   expect(
     database.read(
-      (sql) => sql.get<{ sequence: number }>('SELECT sequence FROM mac_inbox_positions')!.sequence,
+      (sql) => sql.get<{ sequence: number }>('SELECT sequence FROM machine_inbox_positions')!.sequence,
     ),
   ).toBe(2);
   const other = {

@@ -439,7 +439,7 @@ export function recovery_blocker(
     !(
       options.allow_restored &&
       !sql.get(
-        'SELECT 1 FROM mac_runs AS r LEFT JOIN mac_executor_presence AS p ON p.machine_id=r.machine_id ' +
+        'SELECT 1 FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id ' +
           "WHERE r.conversation_id=? AND r.stop_state!='closed' AND r.executor_incarnation " +
           'IS NOT p.executor_incarnation',
         [conversation_id],

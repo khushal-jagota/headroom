@@ -23,7 +23,7 @@ test('an empty model list answer is recorded', () => {
       [incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, incarnation],
     );
     return insert_model_list_request(tx, { backend_key: 'claude', refresh: false }, 1);
@@ -55,7 +55,7 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
       [incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, incarnation],
     );
     return insert_work_move_request(
@@ -115,7 +115,7 @@ test('machine fetch withdraws an obsolete recipient attempt before the machine c
       [incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, incarnation],
     );
     tx.run(

@@ -225,7 +225,7 @@ export function insert_child_command(
     if (bound !== undefined) turn_number = counter(bound.turn_number);
     else {
       const retained = tx.get<{ turn_number: string }>(
-        'SELECT CAST(turn_number AS TEXT) AS turn_number FROM mac_runs ' +
+        'SELECT CAST(turn_number AS TEXT) AS turn_number FROM machine_runs ' +
           'WHERE conversation_id=? AND executor_incarnation=? AND child_id=?',
         parameters,
       );
@@ -694,7 +694,7 @@ export function read_fetch_rows(
   require_current_incarnation_in_transaction(sql, incarnation, machine_id);
   const presence =
     sql.get<FetchPresence>(
-      'SELECT executor_incarnation,last_lease_at_ms,identity_json,refusal_json FROM mac_executor_presence WHERE machine_id=?',
+      'SELECT executor_incarnation,last_lease_at_ms,identity_json,refusal_json FROM machine_presence WHERE machine_id=?',
       [machine_id],
     ) ?? null;
   const replaced =
@@ -1166,8 +1166,8 @@ export function prompts_written_again(
     turn_number: string;
     command_json: string;
   }>(
-    'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,c.command_json FROM mac_runs AS r ' +
-      'JOIN mac_executor_presence AS p ON p.machine_id=? AND p.executor_incarnation=r.executor_incarnation ' +
+    'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,c.command_json FROM machine_runs AS r ' +
+      'JOIN machine_presence AS p ON p.machine_id=? AND p.executor_incarnation=r.executor_incarnation ' +
       "JOIN executor_commands AS c ON c.conversation_id=r.conversation_id AND c.turn_number=r.turn_number AND c.operation='write_prompt' " +
       "AND c.child_id<>r.child_id AND c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')=? WHERE r.machine_id=? AND r.stop_state='open'",
     [machine_id, 'executor_process_replaced', machine_id],
@@ -1294,8 +1294,8 @@ export function tracked_waits(
       });
   }
   for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms FROM executor_commands AS c JOIN mac_runs AS r ON r.conversation_id=c.conversation_id ' +
-      'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN mac_executor_presence AS p ON p.machine_id=? ' +
+    'SELECT c.command_id,c.conversation_id,c.created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+      'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
       "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping'",
     [machine_id, machine_id],
   ))

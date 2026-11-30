@@ -38,10 +38,10 @@
   let workerSetup = $derived(preview.activity === "Working" ? null : currentWorker?.worker_setup ?? null);
   let activity = $derived(preview.activity === "Working" ? elapsed.seconds !== null ? `Working · ${formatDuration(elapsed.seconds)}` : preview.activity
     : workerSetup ? "Setting up" : preview.activity);
-  const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === "macos"}));
+  const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === "external"}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
-  let unknownMac = $derived(worker?.locale === "macos" && (health.isError || !macActivityKnown(health.data)));
+  let unknownMac = $derived(worker?.locale === "external" && (health.isError || !macActivityKnown(health.data)));
   let macHealth = $derived(health.isError ? undefined : health.data);
   let stageSentence = $derived(unknownMac ? (worker ? macTicketActivityLabel(macHealth, worker, machineName) : null) ?? macPresenceLabel(macHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`
     : currentWorker ? workspaceWorkerStageSentence(currentWorker) : "");

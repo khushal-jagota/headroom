@@ -10,7 +10,7 @@
   let {locale,machineId,signal,conversationId=null,completed=false,working=true,agentHold}: {locale?:TicketLocale;machineId?:string;signal?:Partial<ConversationSignal>;conversationId?:string|null;completed?:boolean;working?:boolean;agentHold?:AgentHoldFacts}=$props();
   let savedSignal = $derived(signal ? {...signal, working: signal.working && !completed && working, setting_up: signal.setting_up && !completed && working} : undefined);
 </script>
-{#if locale === "macos"}
+{#if locale === "external"}
   <MacActivityMark {machineId} {locale} {signal} {conversationId} {completed} {working} {agentHold} />
 {:else}
   <span style="display:contents" data-machine-activity-unknown={completed ? "true" : undefined}><ConversationSignalMark signal={savedSignal} {conversationId} /></span>

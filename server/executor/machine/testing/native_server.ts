@@ -156,7 +156,7 @@ export async function start_native_server(
             [
               'executor_commands',
               'executor_child_assignments',
-              'mac_inbox_positions',
+              'machine_inbox_positions',
               'conversation_lifecycle_facts',
             ].map((table) => [table, sql.all(`SELECT * FROM ${table} LIMIT 100`)]),
           ),
@@ -167,7 +167,7 @@ export async function start_native_server(
       await wait_until(() => endpoint.presence.is_present(), Boolean);
       const identity = context.database.read((sql) =>
         sql.get<{ identity_json: string }>(
-          'SELECT identity_json FROM mac_executor_presence WHERE machine_id=?',
+          'SELECT identity_json FROM machine_presence WHERE machine_id=?',
           [ORIGINAL_MAC_MACHINE_ID],
         ),
       );

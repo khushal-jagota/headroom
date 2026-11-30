@@ -72,7 +72,7 @@ if (spec.mode === 'machines') {
   };
   const rows = () =>
     db.read((sql) => ({
-      runs: sql.all('SELECT * FROM mac_runs ORDER BY conversation_id'),
+      runs: sql.all('SELECT * FROM machine_runs ORDER BY conversation_id'),
       assignments: sql.all(
         'SELECT * FROM executor_child_assignments ORDER BY executor_incarnation,child_id',
       ),

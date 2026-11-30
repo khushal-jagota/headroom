@@ -213,7 +213,7 @@ test('an accepted native agent turn survives startup reconciliation with its rec
         'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
         [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
       );
-      tx.run('INSERT INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      tx.run('INSERT INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
         ORIGINAL_MAC_MACHINE_ID,
         identity.executor_incarnation,
       ]);

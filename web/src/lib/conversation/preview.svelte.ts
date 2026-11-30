@@ -38,12 +38,12 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     return { ...query, enabled: current.visible && target !== null && (current.conversationId === null
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
-  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === "macos" }));
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === "macos" }));
+  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === "external" }));
+  const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === "external" }));
   const backends = createQuery(() => {
     const current = source();
     // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
-    const unreachableMac = current.locale === "macos" && (health.isError || !macActivityKnown(health.data));
+    const unreachableMac = current.locale === "external" && (health.isError || !macActivityKnown(health.data));
     return {
       ...(current.target?.kind === "ticket" ? queries.ticketBackends(current.target.id) : queries.backends()),
       enabled: current.visible && current.target !== null && !unreachableMac
@@ -75,7 +75,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   });
 
   const status = $derived(reader?.status ?? null);
-  const unknownMac = $derived(source().locale === "macos" && (health.isError || !macActivityKnown(health.data)));
+  const unknownMac = $derived(source().locale === "external" && (health.isError || !macActivityKnown(health.data)));
   const running = $derived(!unknownMac && status?.authority === "current" && status.turn_running === true);
   const modelLabel = $derived.by(() => {
     const values = source().conversationId === null ? start.data : record.data;

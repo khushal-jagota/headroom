@@ -61,7 +61,7 @@ export function participate(
 }
 export function retained_run_is_unresolved(sql: ReadSql, conversation_id: string): boolean {
   return (
-    sql.get("SELECT 1 FROM mac_runs WHERE conversation_id=? AND stop_state!='closed'", [
+    sql.get("SELECT 1 FROM machine_runs WHERE conversation_id=? AND stop_state!='closed'", [
       conversation_id,
     ]) !== undefined
   );

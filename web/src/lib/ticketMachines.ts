@@ -2,7 +2,7 @@ import type { Machine } from "./machines/contracts";
 import type { ConversationSignal } from "./conversationSignal";
 import type { TicketGroup } from "../../../server/tickets/logic/status_presentation";
 
-export type TicketLocale = "vps" | "macos";
+export type TicketLocale = "vps" | "external";
 export type ExecutorIdentity = {
   protocol_version: number;
   application_revision: string;
@@ -41,7 +41,7 @@ export type ExecutorHealth = MacStatus & {
 };
 export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[]): string {
   const stored = machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined;
-  return stored || (locale === "macos" ? "Remote machine" : locale === "vps" ? "Home" : "Machine");
+  return stored || (locale === "external" ? "Remote machine" : locale === "vps" ? "Home" : "Machine");
 }
 export function unknownActivityText(name?: string): string {
   return name ? `Current activity on ${name} is unknown.` : "Current activity is unknown.";
@@ -82,7 +82,7 @@ export type MacTicketFacts = AgentHoldFacts & {
 };
 // The legacy locale marks Tickets that wait for a remote machine.
 export function macTicketActivityLabel(health: MacStatus | undefined, ticket: MacTicketFacts, name = "the machine"): string | null {
-  if (ticket.locale !== "macos") return null;
+  if (ticket.locale !== "external") return null;
   const presence = health?.presence;
   if (presence === "refused") return health?.refusal ? `${name} ${health.refusal.reason}` : null;
   if (presence !== "asleep" && presence !== "not_heard_from" && presence !== "never") return null;

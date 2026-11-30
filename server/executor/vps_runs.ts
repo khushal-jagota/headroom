@@ -826,7 +826,7 @@ export class ReplacementStallSource implements StallSource {
   ): ReturnType<StallSource['tracked_waits']> {
     return sql
       .all<{ conversation_id: string; replaced_at_ms: number }>(
-        "SELECT r.conversation_id,COALESCE(i.replaced_at_ms,i.first_leased_at_ms,?) AS replaced_at_ms FROM mac_runs AS r LEFT JOIN executor_incarnations AS i ON i.executor_incarnation=r.executor_incarnation LEFT JOIN mac_executor_presence AS p ON p.machine_id=i.machine_id WHERE r.machine_id=? AND r.stop_state<>'closed' AND r.executor_incarnation IS NOT p.executor_incarnation ORDER BY r.rowid",
+        "SELECT r.conversation_id,COALESCE(i.replaced_at_ms,i.first_leased_at_ms,?) AS replaced_at_ms FROM machine_runs AS r LEFT JOIN executor_incarnations AS i ON i.executor_incarnation=r.executor_incarnation LEFT JOIN machine_presence AS p ON p.machine_id=i.machine_id WHERE r.machine_id=? AND r.stop_state<>'closed' AND r.executor_incarnation IS NOT p.executor_incarnation ORDER BY r.rowid",
         [now, this.machine_id],
       )
       .map((row) => ({

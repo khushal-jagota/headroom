@@ -92,7 +92,7 @@ const rows = () =>
   database.read((sql) => ({
     positions: sql
       .all<{ result_json: string }>(
-        'SELECT sender_id,conversation_id,sequence,submission_id,disposition,result_json FROM mac_inbox_positions ORDER BY sender_id,conversation_id',
+        'SELECT sender_id,conversation_id,sequence,submission_id,disposition,result_json FROM machine_inbox_positions ORDER BY sender_id,conversation_id',
       )
       .map((row) => ({ ...row, result_json: JSON.parse(row.result_json) })),
     blockers: sql

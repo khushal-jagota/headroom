@@ -45,10 +45,13 @@ SANITIZE = [
     ("credential_requests", "DELETE FROM credential_requests"),
     ("agent_launch_tokens", "DELETE FROM agent_launch_tokens"),
     ("machine_executor_credentials", "DELETE FROM machine_executor_credentials"),
-    ("mac_executor_presence", "DELETE FROM mac_executor_presence"),
     ("deploy_interruption_deliveries", "DELETE FROM deploy_interruption_deliveries"),
     ("deploy_interruptions_closed", "UPDATE deploy_interruptions SET recovery_state='closed' WHERE recovery_state='awaiting_action'"),
 ]
+# Schema step ts_0023 renamed mac_executor_presence. The live copy has whichever name its release used.
+presence = "machine_presence" if dst.execute(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='machine_presence'").fetchone() else "mac_executor_presence"
+SANITIZE.append((presence, f"DELETE FROM {presence}"))
 removed = {}
 with dst:
     for name, sql in SANITIZE:

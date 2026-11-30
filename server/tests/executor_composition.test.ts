@@ -101,7 +101,7 @@ function retained_fixture() {
       now: 100,
     });
     tx.run(
-      'INSERT INTO mac_executor_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
+      'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
       [
         ORIGINAL_MAC_MACHINE_ID,
         incarnation,

@@ -55,7 +55,7 @@ async function server_folder() {
     const grant = register_machine(tx, 'Target', 'linux');
     seed_machine_lease(tx, grant.machine_id);
     tx.run(
-      "UPDATE mac_executor_presence SET identity_json=json_set(identity_json,'$.application_revision',?) WHERE machine_id=?",
+      "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.application_revision',?) WHERE machine_id=?",
       [revision, grant.machine_id],
     );
     return grant;

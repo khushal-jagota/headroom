@@ -57,7 +57,7 @@ try {
       'conversation_background_tasks',
       'deploy_interruptions',
       'deploy_interruption_deliveries',
-      'mac_runs',
+      'machine_runs',
     ])
       assert.equal(
         sql.get<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table}`)!.count,

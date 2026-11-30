@@ -92,7 +92,7 @@ export function write_work_destination(
       'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,updated_at=? WHERE id=?',
       [
         machine_id,
-        machine_id === HOME_MACHINE_ID ? 'vps' : 'macos',
+        machine_id === HOME_MACHINE_ID ? 'vps' : 'external',
         published.published_branch,
         published.published_revision,
         now,

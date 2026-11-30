@@ -301,7 +301,7 @@ export class MacPresenceService {
   ): WireValue<'LeaseRequest'> {
     const owner = (conversation_id: string): string | null => {
       const row =
-        sql.get<{ machine_id: string }>('SELECT machine_id FROM mac_runs WHERE conversation_id=?', [
+        sql.get<{ machine_id: string }>('SELECT machine_id FROM machine_runs WHERE conversation_id=?', [
           conversation_id,
         ]) ??
         sql.get<{ machine_id: string }>(
@@ -329,7 +329,7 @@ export class MacPresenceService {
         throw new PlannerError('agent_forbidden', 'lease child belongs to another machine');
       return (
         sql.get(
-          'SELECT 1 FROM mac_runs r JOIN executor_child_assignments a ' +
+          'SELECT 1 FROM machine_runs r JOIN executor_child_assignments a ' +
             'ON a.executor_incarnation=r.executor_incarnation AND a.child_id=r.child_id ' +
             'AND a.conversation_id=r.conversation_id WHERE r.machine_id=? ' +
             'AND r.executor_incarnation=? AND r.child_id=? AND r.conversation_id=? ' +

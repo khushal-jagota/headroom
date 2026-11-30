@@ -172,7 +172,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
     tx.run(
-      'INSERT OR REPLACE INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)',
+      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
       [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
     );
     tx.run(
@@ -209,7 +209,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     await expect(send()).rejects.toThrow('Disk full');
     expect(acceptance()).toBeNull();
     expect(f.store.read_events_after('core', 0)).toEqual([]);
-    expect(f.database.read((sql) => sql.get('SELECT * FROM mac_inbox_positions'))).toBeUndefined();
+    expect(f.database.read((sql) => sql.get('SELECT * FROM machine_inbox_positions'))).toBeUndefined();
     expect(published).toEqual([]);
     expect(
       f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.unread_message),

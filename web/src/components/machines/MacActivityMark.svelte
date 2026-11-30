@@ -6,10 +6,10 @@
   import type { AgentHoldFacts } from "../../lib/ticketMachines";
   import ConversationSignalMark from "../ConversationSignalMark.svelte";
   let {locale,machineId,signal,conversationId=null,completed=false,working=true,agentHold}: {locale?:TicketLocale;machineId?:string;signal?:Partial<ConversationSignal>;conversationId?:string|null;completed?:boolean;working?:boolean;agentHold?:AgentHoldFacts}=$props();
-  const health=createQuery(() => ({...queries.executorHealth(machineId),enabled:locale === "macos",refetchInterval:false}));
+  const health=createQuery(() => ({...queries.executorHealth(machineId),enabled:locale === "external",refetchInterval:false}));
   const machines=createQuery(() => queries.machines());
   const name=$derived(machineName(locale, machineId, machines.data?.machines));
-  let unknown=$derived(locale === "macos" && (health.isError || !macActivityKnown(health.data)));
+  let unknown=$derived(locale === "external" && (health.isError || !macActivityKnown(health.data)));
   let savedSignal=$derived(signal ? {...signal,working:signal.working && !unknown && !completed && working,setting_up:signal.setting_up && !unknown && !completed && working} : undefined);
   // The mark draws nothing new while the machine is away; the reason is read out. The Ticket
   // page and the rail hover show it as text.

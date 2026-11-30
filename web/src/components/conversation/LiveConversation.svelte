@@ -188,7 +188,7 @@
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
   const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
   const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines));
-  let remote = $derived(locale === "macos");
+  let remote = $derived(locale === "external");
   const healthQuery = createQuery(() => ({...queries.executorHealth(machineId), enabled:remote}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !macActivityKnown(healthQuery.data)));
   const pickerQuery = createQuery(() => ({

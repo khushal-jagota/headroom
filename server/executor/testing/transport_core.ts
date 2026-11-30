@@ -229,7 +229,7 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
     await until(() => commands('withdraw', 'stop').length === 1);
     await report((await poll()).commands);
     await submit([stopped(commands('withdraw', 'stop')[0]!)]);
-    assert.deepEqual(rows("SELECT stop_state FROM mac_runs WHERE conversation_id='withdraw'"), [
+    assert.deepEqual(rows("SELECT stop_state FROM machine_runs WHERE conversation_id='withdraw'"), [
       ['closed'],
     ]);
     assert.deepEqual(
@@ -350,7 +350,7 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
       await submit([stored(b, 'turn_ended', { ending: 'completed' })]);
       await until(() => commands('other', 'write_prompt').length === 2);
       assert.equal(
-        rows("SELECT 1 FROM mac_inbox_positions WHERE conversation_id='ordinary' AND sequence>2")
+        rows("SELECT 1 FROM machine_inbox_positions WHERE conversation_id='ordinary' AND sequence>2")
           .length,
         0,
       );

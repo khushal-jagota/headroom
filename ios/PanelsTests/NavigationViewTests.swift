@@ -115,11 +115,11 @@ final class NavigationViewTests: XCTestCase {
         // health still gates the Mac working mark; durable unread survives.
         let records = try snapshot([ticket(), conversation("a-conversation")]).content.records
         guard case .ticket(_, let decoded) = records[0] else { return XCTFail("Expected Ticket") }
-        XCTAssertEqual(decoded.locale, "macos")
+        XCTAssertEqual(decoded.locale, "external")
         let presented = try XCTUnwrap(NavigationPresentation(records).tickets.first)
-        XCTAssertEqual(presented.locale, "macos")
+        XCTAssertEqual(presented.locale, "external")
         let summary = presented.summary
-        XCTAssertEqual(summary.locale, "macos")
+        XCTAssertEqual(summary.locale, "external")
         XCTAssertEqual(summary.machineId, decoded.machineId, "The rail keeps the exact machine identity from its view record")
         // Risk: locale or a same-kind machine wins over exact identity, and a rename
         // leaves stale visible or VoiceOver text. Existing activity checks only gate marks.
@@ -130,7 +130,7 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(TicketMachine.unknownActivityText(summary.locale, machineId: summary.machineId, machines: machines), "Current activity on Mac 1 is unknown.")
         XCTAssertEqual(TicketMachine.accessibilityLabel("Worker", locale: summary.locale, machineId: summary.machineId, machines: machines, health: nil), "Worker, runs on Mac 1, current activity on Mac 1 is unknown")
         for id in [nil, "missing"] as [String?] {
-            XCTAssertEqual(TicketMachine.name("macos", machineId: id, machines: machines), "Remote machine")
+            XCTAssertEqual(TicketMachine.name("external", machineId: id, machines: machines), "Remote machine")
             XCTAssertEqual(TicketMachine.name("vps", machineId: id, machines: machines), "Home")
             XCTAssertEqual(TicketMachine.name(nil, machineId: id, machines: machines), "Machine")
             XCTAssertEqual(TicketMachine.unknownActivityText(nil, machineId: id, machines: machines), "Current activity is unknown.")
@@ -391,7 +391,7 @@ final class NavigationViewTests: XCTestCase {
             "ticket_status": "empty", "blocked": false, "created_at": 1, "updated_at": 1, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "p",
             "manager_kind": "manager", "manager_id": "parent", "conversation_id": "a-conversation", "is_backlogged": false, "ceiling": "needs_plan",
             "ceiling_holder": ["kind": "owner", "id": "owner"], "gating_field": "plan", "proposal_field": NSNull(), "proposal_revision": 0, "proposal_created_at": NSNull(),
-            "stage_ownership": "worker", "terminal": false, "locale": "macos", "recap_reference": NSNull()]
+            "stage_ownership": "worker", "terminal": false, "locale": "external", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": "a", "value": value.merging(changes) { $1 }]
     }
     private func parentManager(settled: Bool = false) -> [String: Any] {
