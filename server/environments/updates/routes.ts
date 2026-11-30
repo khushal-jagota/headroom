@@ -4,6 +4,7 @@ import type { AreaServices } from '../../core/authority/register.ts';
 import { requireOwner } from '../../core/authority/identity.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { list_client_versions } from '../../client_versions/data.ts';
+import { client_supported_now } from '../../client_versions/policy.ts';
 import { UpdateConflict } from './attempts.ts';
 import { is_object } from './codec.ts';
 import type { UpdateAttempt, UpdateAttemptView, UpdateInterruption } from './contracts.ts';
@@ -61,7 +62,7 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
       const result = service.status();
       return {
         ...result,
-        client_versions: services.database.read(list_client_versions),
+        client_versions: services.database.read(list_client_versions).filter(client_supported_now),
         allowed_actions: [...result.allowed_actions],
         available:
           result.available === null

@@ -10,7 +10,11 @@ import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { registerCoreRoutes } from '../core/routes.ts';
-import { CLIENT_COMPATIBILITY, supported_machine_versions } from './policy.ts';
+import {
+  CLIENT_COMPATIBILITY,
+  client_supported_now,
+  supported_machine_versions,
+} from './policy.ts';
 import { parse_client_identity } from './identity.ts';
 import { client_version_meta } from './meta.ts';
 import { list_client_versions } from './data.ts';
@@ -267,6 +271,16 @@ test('metadata describes optional installed release facts and the actual compati
     expect(supported_machine_versions(min - 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(max + 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(min, CLIENT_COMPATIBILITY.outbox_format + 1)).toBe(false);
+    // The update offer warns only about a device this release still serves.
+    const minimum_build = CLIENT_COMPATIBILITY.ios.minimum_build;
+    const device = { device_id: 'one', version: '1' };
+    expect(client_supported_now({ ...device, kind: 'ios', build: minimum_build })).toBe(true);
+    expect(client_supported_now({ ...device, kind: 'ios', build: minimum_build - 1 })).toBe(false);
+    expect(client_supported_now({ ...device, kind: 'machine', protocol_version: max })).toBe(true);
+    expect(client_supported_now({ ...device, kind: 'machine', protocol_version: max + 1 })).toBe(
+      false,
+    );
+    expect(client_supported_now({ ...device, kind: 'browser' })).toBe(true);
     expect(() =>
       parse_client_identity([
         JSON.stringify({ kind: 'desktop', device_id: 'one', version: '1', bridge_version: true }),

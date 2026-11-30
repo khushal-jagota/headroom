@@ -185,6 +185,17 @@ test('environment providers and poll hooks share the server, and both producer g
     });
     expect(declaration.status).toBe(200);
     await declaration.text();
+    // An iPhone below the running floor cannot be affected by an update, so the offer omits it.
+    const stale_declaration = await fetch(server.address + '/api/meta', {
+      headers: {
+        'X-Panels-Client': JSON.stringify({
+          ...client_identity,
+          device_id: 'old-iphone',
+          build: CLIENT_COMPATIBILITY.ios.minimum_build - 1,
+        }),
+      },
+    });
+    await stale_declaration.text();
     // This installation has no release provider. It still reports the registered device.
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
