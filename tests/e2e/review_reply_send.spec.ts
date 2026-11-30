@@ -23,7 +23,7 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false): Promise<void> {
+async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false): Promise<string> {
   const project = await api.post(server, '/api/projects', { name: 'Reply proof' });
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Reply proof ticket', worker_type: 'coding', brief: 'Agreed brief.',
@@ -42,6 +42,7 @@ async function ticketMessage(server: ServerHandle, finishTurn = true, artifact =
   }
   const message = artifact ? `Read [the artifact](/files/tickets/${ticket.id}/artifacts/reply.md).` : 'Which database should the migration use?';
   await connectedMessage(server, 'reply-proof', ticketPrincipal(String(ticket.id)), message);
+  return String(ticket.id);
 }
 
 /** Every frame, from the page's start: what the card and the page after it hold. */
@@ -245,4 +246,38 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
   }
+});
+
+// Only the owner's action moves Review. A reply used to bring its card back over the end screen when
+// the agent wrote again while the reply was on its way: a late read cleared the end screen. The race is
+// between the send, the agent's next message and the queue refresh, so only a real browser on a real
+// server orders them. The test reads the front of the deck on every frame.
+test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply', async ({ signalServer, newContext }) => {
+  const server = signalServer;
+  const ticket = await ticketMessage(server, false);
+  const context = await newContext();
+  await context.addInitScript(() => {
+    const shows: string[] = [];
+    (window as unknown as { __shows: string[] }).__shows = shows;
+    const frame = () => {
+      const front = document.querySelector('[data-screen="review"] [data-deck-item]:not([data-deck-leaving])');
+      const now = !front ? 'nothing' : front.querySelector('[data-review-final-status]') ? 'end' : 'card';
+      if (shows.at(-1) !== now) shows.push(now);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await context.route(/\/conversation\/send$/, async (route) => {
+    await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
+    await route.continue();
+  });
+  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  await page.locator('[data-review-reply]').fill('Go ahead.');
+  await page.locator('[data-review-send]').click();
+  // The newer message waits as new work: the end screen counts it and stays.
+  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await page.waitForTimeout(1500);
+  const shows = await page.evaluate(() => (window as unknown as { __shows: string[] }).__shows);
+  expect(shows.slice(shows.indexOf('end')), 'nothing moved Review off the end screen').toEqual(['end']);
 });

@@ -18,15 +18,14 @@
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
-  import { reviewMessageHref, unreadOwnerMessages } from "../lib/review/messages";
+  import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
-  import { readConversation, readEventsAfter } from "../lib/conversation/wire";
   import {reviewHistoryKey,currentReviewSummary,remainingReviewSummary,sameReviewHistory,NEW_RETURN_LABEL,SKIPPED_RETURN_LABEL,type ReviewSummaryState} from "../lib/review/return";
   import {applyingSkips,isSkipped,skipHistoryKeys,skipKey,unloadedSkipKeys} from "../lib/review/skips";
   import {reviewSkips} from "../lib/review/skipStore.svelte";
   import {REVIEW_PASS_CONTEXT,type ReviewPassAction} from "../lib/review/pass";
   import {createEntryCheck} from "../lib/review/entryCheck";
-  import {shownReviewItem} from "../lib/review/shown";
+  import {chooseShown,reconcileShown,sameShown,type ReviewShown} from "../lib/review/shown";
   import type {ReviewHistoryKey,ReviewSummary} from "../lib/navigation/contracts";
 
   const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review requires the application navigation owner"); return value; })();
@@ -48,7 +47,7 @@
     // A refused continuation cannot reach another card or the terminal window.
     // Keep the complete history and expose the existing final-screen refusal.
     returnError=error;
-    finalLatched=true;
+    shown={kind:'end'};
   }});
   onDestroy(()=>navigation.owner.setDemand('review',undefined));
   // Cards skipped on this visit. They stay hidden until the visit ends, even if the card changes.
@@ -117,10 +116,10 @@
   let decidedProposals=$state<Record<string,boolean>>({});
   // Asks answered on this screen: their conversation is hidden until the queue no longer holds it.
   let answeredAsks=$state<Record<string,boolean>>({});
-  // Conversations answered or marked read on this screen. Like a decided proposal, the message
-  // leaves at once. This holds only until the queue's refresh arrives: from then on the queue
-  // is the truth, and a newer message in the same conversation is shown.
-  let readMessages=$state<Record<string,boolean>>({});
+  // Conversations answered or marked read on this screen, with the newest message the answer
+  // covered. Like a decided proposal, the message leaves at once. A newer message in the same
+  // conversation is not covered: it waits in the queue as new work.
+  let readMessages=$state<Record<string,number>>({});
   // The route's own element. The approve shortcut's lookup is scoped to it, so a
   // card mounted by another screen at the same time can never be the one a Review
   // keystroke reaches.
@@ -157,8 +156,9 @@
   function hidden(item: ReviewItem): boolean {
     if(skipped[itemKey(item)])return true;
     if(pass==='skipped')return !passKeys.has(skipKey(reviewHistoryKey(item)));
-    // The card on screen stays, even when another tab skipped it: it leaves when this tab acts on it.
-    return itemKey(item)!==pinnedKey && isSkipped(skips,queueItem(item));
+    // Hidden cards are never chosen. The card on screen stays even when another tab skipped it:
+    // whether it stays depends only on whether the queue still holds it (see lib/review/shown).
+    return isSkipped(skips,queueItem(item));
   }
   /** One ask, not its conversation: a second ask in the same turn is a new card, not the answered one. */
   function askKey(ask: ReviewAskItem): string { return `${ask.conversation_id}:${ask.waiting_since}`; }
@@ -174,10 +174,14 @@
   }
   /** The item as this screen knows it: a proposal decided here is gone from its card, and a
    *  card with nothing left is gone from the queue. */
+  function answered(message: ReviewMessageItem): boolean {
+    const through=readMessages[message.conversation_id];
+    return through!==undefined && (message.latest_sequence ?? through)<=through;
+  }
   function undecided(item: ReviewItem): ReviewItem | null {
-    if (item.review_item_type === 'message') return readMessages[item.conversation_id] ? null : item;
+    if (item.review_item_type === 'message') return answered(item) ? null : item;
     if (item.review_item_type === 'ask') return answeredAsks[askKey(item)] ? null : item;
-    const messages=item.messages.filter(message=>!readMessages[message.conversation_id]);
+    const messages=item.messages.filter(message=>!answered(message));
     const proposal=item.proposal && !decidedProposals[reviewProposalIdentity(item.proposal)] ? item.proposal : null;
     const ask=item.ask && !answeredAsks[askKey(item.ask)] ? item.ask : null;
     if(!proposal && !messages.length && !ask)return null;
@@ -201,21 +205,15 @@
   // A summary from before the skip is wrong, so only a summary this page showed can stand in for a pending one.
   let shownSummary = $state.raw<ReviewSummary | null>(null);
   let finalSummary = $derived(finalSummaryState.kind==='known' ? finalSummaryState.summary : finalSummaryState.kind==='pending' ? shownSummary : null);
-  let finalLatched = $state(false);
   let returning = $state(false);
   let returnError = $state<unknown>(null);
   let busyConversations = $state<Record<string,boolean>>({});
   // Keep a painted conversation through delivery uncertainty and its exit. Owner
   // state and canonical address still govern admission, even for a retained draft.
   let heldCard = $state<NavigationReviewTicketItem|ReviewMessageItem|null>(null);
-  // The card on screen. Chosen when the previous card leaves, then kept by id.
-  // A refresh that inserts older work leaves this card in place.
-  let pinnedKey=$state<string|null>(null);
-  function advancePast(item:ReviewItem):void {
-    const key=itemKey(item);
-    const next=items.find(candidate=>itemKey(candidate)!==key && !hidden(candidate));
-    pinnedKey=next ? itemKey(next) : null;
-  }
+  // What Review shows: a card, or the end screen. Only the owner's actions choose it, through
+  // `chooseNext`. A queue change never does, except for a card that is gone (see lib/review/shown).
+  let shown=$state.raw<ReviewShown>({kind:'choosing'});
   function messageEligible(message:import('../lib/types').ReviewMessageItem):boolean {
     if(!displayed)return false;
     const presentation=navigation.presentationFor(displayed);
@@ -239,9 +237,10 @@
   // Not while the tail of the queue is on screen: it is read to check the skips, and no card of it is shown.
   let reviewReady = $derived(Boolean(review) && settled && queueWindow?.request.direction!=='before');
   let currentItem = $derived.by<ReviewItem | null>(() => {
-    if (!reviewReady) return null;
-    if(heldCard && !skipped[itemKey(heldCard)]) {
-      const current=items.find(item=>itemKey(item)===itemKey(heldCard!));
+    if (!reviewReady || shown.kind!=='card') return null;
+    const key=shown.key;
+    const current=items.find(item=>itemKey(item)===key) ?? null;
+    if(heldCard && itemKey(heldCard)===key && !skipped[key]) {
       if(heldCard.review_item_type==='message') {
         if(messageEligible(heldCard))return current ?? heldCard;
       } else {
@@ -253,35 +252,48 @@
         }
       }
     }
-    const waiting=items.filter(item=>!hidden(item));
-    return shownReviewItem(waiting,pinnedKey,itemKey).item;
+    return current;
   });
   let messageBusy = $derived(conversationsOf(currentItem).some(id=>busyConversations[id]));
-  // Only a completed last window is terminal. An exhausted intermediate window
+  // Only a completed last window can say that nothing waits. An exhausted intermediate window
   // keeps the existing pagination path, and loading never admits the final screen.
-  let terminalWindow = $derived(Boolean(reviewReady && displayed?.runtimeCurrent && queueWindow
-    && queueWindow.request.anchor === reviewAnchor && !queueWindow.next && !currentItem));
-  let showFinal = $derived(finalLatched || !returning && terminalWindow);
+  let lastWindow = $derived(Boolean(reviewReady && displayed?.runtimeCurrent && queueWindow
+    && queueWindow.request.anchor === reviewAnchor && !queueWindow.next));
+  function choiceQueue() {
+    return {waiting:items.filter(item=>!hidden(item)),keyOf:itemKey,lastWindow};
+  }
+  /** An action finished the card on screen, or started a pass: choose what shows next. */
+  function chooseNext(leaving:string|null):void {
+    shown=chooseShown(choiceQueue(),leaving);
+  }
+  let showFinal = $derived(shown.kind==='end');
+  // A queue change: it makes a pending choice, and replaces a card that is gone. It never moves
+  // the end screen or a card that is still in the queue. Only a current read of the window the
+  // page asked for can say that a card is gone.
   $effect(() => {
-    if (!returning && terminalWindow) finalLatched = true;
+    if (!reviewReady) return;
+    const current=Boolean(displayed?.runtimeCurrent && queueWindow?.request.anchor===reviewAnchor);
+    const now=shown;
+    if (now.kind==='card' && !current) return;
+    const next=reconcileShown(now,choiceQueue(),()=>currentItem!==null);
+    if (!sameShown(now,next)) untrack(()=>{ shown=next; });
   });
   $effect(() => {
     if (!showFinal) shownSummary = null;
     else if (finalSummaryState.kind==='known') shownSummary = finalSummaryState.summary;
   });
   $effect(()=>{
-    if (!reviewReady || finalLatched) return;
+    if (!reviewReady || shown.kind!=='card') return;
+    if(heldCard && itemKey(heldCard)!==shown.key)heldCard=null;
     if(!heldCard && currentItem && currentItem.review_item_type!=='ask' && (currentItem.review_item_type==='message' ? messageEligible(currentItem) : currentItem.messages.some(messageEligible)))heldCard=currentItem;
     else if(heldCard?.review_item_type==='ticket' && currentItem?.review_item_type==='ticket' && heldCard.ticket_id===currentItem.ticket_id
       && currentItem.messages.some(message=>!heldCard || heldCard.review_item_type!=='ticket' || !heldCard.messages.some(held=>held.conversation_id===message.conversation_id && held.address_id===message.address_id)))heldCard=currentItem;
     if(heldCard && !(heldCard.review_item_type==='message' ? messageEligible(heldCard) : heldCard.messages.some(messageEligible)))heldCard=null;
-    const shown=currentItem;
-    const key=shown ? itemKey(shown) : null;
-    if(key!==pinnedKey)pinnedKey=key;
   });
 
   $effect(()=>{
-    if(reviewReady && !showFinal && queueWindow?.next && items.length && items.every(hidden)) {
+    // While Review is choosing, a window that holds only hidden cards is passed over.
+    if(reviewReady && shown.kind==='choosing' && queueWindow?.next && items.length && items.every(hidden)) {
       reviewAnchor=queueWindow.next;
     }
   });
@@ -322,9 +334,10 @@
       reviewAnchor = null;
       skipped = {};
       heldCard = null;
-      pinnedKey = null;
+      // A pass started from a card leaves that card at once. A pass started from the end screen
+      // keeps the end screen until the fresh read succeeds, even for an empty result.
+      if (shown.kind !== 'end') chooseNext(null);
       // Let the reset window demand reach the owner before requesting a fresh view.
-      // Keep the composer mounted until that read succeeds, even for an empty result.
       await tick();
       updateReviewDemand();
       await navigation.owner.recover();
@@ -332,7 +345,7 @@
       const request=navigation.owner.getRequest();
       if (displayed?.runtimeCurrent && displayed.publication.view?.scopeGeneration===request.scope_generation
         && sameReviewHistory(request.review_priority_keys,returnCohort) && sameReviewHistory(request.review_skipped_keys,skippedHistory)
-        && queueWindow?.request.anchor === null && (currentItem || next==='skipped')) finalLatched = false;
+        && queueWindow?.request.anchor === null && shown.kind === 'end') chooseNext(null);
     } catch (error) {
       returnError = error;
     } finally {
@@ -344,10 +357,10 @@
     if(messageBusy)return;
     // A skip made under the artifact finishes the item: the artifact goes with it.
     if (heldFile) { deck.layerExit='left'; artifact.close(); }
-    advancePast(item);
     if(skipScope!==null)reviewSkips.skip(skipScope,queueItem(item));
     skipped = { ...skipped, [itemKey(item)]: true };
     heldCard=null;
+    chooseNext(itemKey(item));
   }
 
   function openTicket(item: ReviewItem): void {
@@ -356,17 +369,17 @@
       : item.review_item_type === "ask" ? reviewAskHref(item) : reviewMessageHref(item);
   }
 
-  // The card says a decision has left the queue — approved, sent back, or already
-  // gone by the time its Ticket was read. Re-read the queue so the next ask comes up.
-  function messageResolved(conversationId:string):void {
+  // The card says its message is answered or read, through `through`. Re-read the queue.
+  // A newer message in the conversation is not covered, and waits in the queue as new work.
+  function messageResolved(conversationId:string,through:number):void {
     const item=currentItem;
     const leaves=item?.review_item_type==='message' ? item.conversation_id===conversationId
       : item?.review_item_type==='ticket' && !item.proposal && !item.ask && item.messages.every(message=>message.conversation_id===conversationId);
     // While an artifact is open only its bar can resolve a message. If that finishes the item,
     // the artifact leaves with it. If part of the card remains, the artifact drops onto it.
     if (heldFile) { deck.layerExit=leaves ? 'left' : 'drop'; artifact.close(); }
-    readMessages={...readMessages,[conversationId]:true};
-    if(item && leaves)advancePast(item);
+    readMessages={...readMessages,[conversationId]:Math.max(through,readMessages[conversationId] ?? 0)};
+    if(item && leaves)chooseNext(itemKey(item));
     if(heldCard?.review_item_type==='message' && heldCard.conversation_id===conversationId)heldCard=null;
     else if(heldCard?.review_item_type==='ticket') {
       const messages=heldCard.messages.filter(message=>message.conversation_id!==conversationId);
@@ -374,23 +387,8 @@
     }
     busyConversations={...busyConversations,[conversationId]:false};
     void navigation.owner.recover().catch(()=>undefined);
-    void newerMessageWaits(conversationId).then(async waits=>{
-      if(!waits)return;
-      // A newer message arrived while the answer was on its way. It is new work for this
-      // conversation, so it is shown, and the final screen that took the card's place gives it back.
-      const {[conversationId]:_answered,...rest}=readMessages;
-      readMessages=rest;
-      await tick();
-      if(finalLatched && !returning)finalLatched=false;
-    }).catch(()=>undefined);
   }
-  /** Whether the conversation holds a message that the answer did not cover. */
-  async function newerMessageWaits(conversationId:string):Promise<boolean> {
-    const view=await readConversation(conversationId);
-    const rows=await readEventsAfter(conversationId,view.owner_read_through_sequence);
-    return unreadOwnerMessages(rows,view.owner_read_through_sequence).length>0;
-  }
-  // An answered message is hidden until the queue itself no longer holds its conversation.
+  // The record of an answer is dropped once the queue no longer holds its conversation.
   $effect(()=>{
     const held=new Set((review?.items ?? []).flatMap(item=>messagesOf(item).map(message=>message.conversation_id)));
     untrack(()=>{
@@ -412,8 +410,8 @@
     const leaves=item?.review_item_type==='ask' ? askKey(item)===askKey(ask)
       : item?.review_item_type==='ticket' && !item.proposal && item.messages.length===0 && item.ask!==null && askKey(item.ask)===askKey(ask);
     if (heldFile) { deck.layerExit=leaves ? 'left' : 'drop'; artifact.close(); }
-    if(item && leaves)advancePast(item);
     answeredAsks={...answeredAsks,[askKey(ask)]:true};
+    if(item && leaves)chooseNext(itemKey(item));
     busyConversations={...busyConversations,[ask.conversation_id]:false};
     void navigation.owner.recover().catch(()=>undefined);
   }
@@ -433,8 +431,8 @@
     // A decision made under the artifact ends it. If it finished the item, the artifact leaves
     // with it. If the card stays for its messages, the artifact drops onto what remains.
     if (heldFile) { deck.layerExit=item?.review_item_type==='ticket' && item.messages.length===0 && !item.ask ? 'left' : 'drop'; artifact.close(); }
-    if(item?.review_item_type==='ticket' && item.proposal && reviewProposalIdentity(item.proposal)===identity && item.messages.length===0 && !item.ask)advancePast(item);
     decidedProposals = { ...decidedProposals, [identity]: true };
+    if(item?.review_item_type==='ticket' && item.proposal && reviewProposalIdentity(item.proposal)===identity && item.messages.length===0 && !item.ask)chooseNext(itemKey(item));
     void navigation.owner.recover().catch(() => undefined);
   }
 
@@ -576,7 +574,7 @@
     {@const message = barMessage}
     {#key message.conversation_id}
       <ReviewMessageCard item={message} embedded replyOnly onSkip={() => { if (currentItem) skip(currentItem); }}
-        onResolved={()=>messageResolved(message.conversation_id)} onBusy={messageBusyChanged}/>
+        onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
     {/key}
   {:else if currentItem?.review_item_type === "ticket" && currentItem.proposal}
     {@render proposalCard(currentItem.proposal, true)}
@@ -601,7 +599,7 @@
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}
               {#key itemKey(message)}
-                <ReviewMessageCard item={message} onSkip={()=>skip(message)} onResolved={()=>messageResolved(message.conversation_id)}
+                <ReviewMessageCard item={message} onSkip={()=>skip(message)} onResolved={through=>messageResolved(message.conversation_id,through)}
                   onBusy={messageBusyChanged} footer={messageKeys}/>
               {/key}
             {:else if currentItem.review_item_type === "ask"}
@@ -629,7 +627,7 @@
                   {#each ticket.messages as message, index (message.conversation_id)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
                       <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)}
-                        onResolved={()=>messageResolved(message.conversation_id)} onBusy={messageBusyChanged}/>
+                        onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
                     </div>
                   {/each}
                   {#if ticket.proposal}{@render proposalKeys()}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
