@@ -50,7 +50,7 @@ function _latest_answering_prompt_sequence(sql: ReadSql, conversation_id: string
     sequence: number | null;
   }>(
     // The literal text matches the partial index conversation_events_answering_prompt (schema
-    // step ts_0021), so the newest prompt is read from one index row.
+    // step ts_0022), so the newest prompt is read from one index row.
     "SELECT MAX(sequence) sequence FROM conversation_events WHERE conversation_id=? AND kind='prompt' " +
       "AND substr(json_extract(payload,'$.sender_message_id'),1,12)='worker_step_'",
     [conversation_id],

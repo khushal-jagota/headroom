@@ -13,8 +13,8 @@
 import type { SchemaStep } from './contracts.ts';
 
 export const cheap_readiness_scan_step: SchemaStep = {
-  revision: 'ts_0021_cheap_readiness_scan',
-  previous_revision: 'ts_0020_credential_fields',
+  revision: 'ts_0022_cheap_readiness_scan',
+  previous_revision: 'ts_0021_fast_start',
   apply(tx) {
     tx.run(
       "UPDATE ticket_decision_messages SET delivery_status='closed' WHERE delivery_status='pending' AND ticket_id IN (SELECT id FROM tickets WHERE stage='done')",

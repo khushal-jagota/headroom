@@ -124,7 +124,9 @@ async function modern_sources(read_commands: ReadCleanupCommands): Promise<Child
   }
   return found;
 }
-async function stopped_sources(read_commands: ReadCleanupCommands): Promise<ChildReference[]> {
+export async function stopped_sources(
+  read_commands: ReadCleanupCommands,
+): Promise<ChildReference[]> {
   const found: ChildReference[] = [];
   for await (const row of read_commands()) {
     if (!row.command_json.length || row.result_json === null) continue;

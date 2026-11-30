@@ -125,14 +125,29 @@ export async function restart_worker(
         throw error;
       }
     };
-    if (killed_conversation_id !== null) {
-      revision_restarted_in_fresh_conversation = database.read((sql) =>
-        decision_messages.has_undelivered(sql, ticket_id),
-      );
-      killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
-      await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish);
-    } else {
-      await finish(null);
+    try {
+      if (killed_conversation_id !== null) {
+        revision_restarted_in_fresh_conversation = database.read((sql) =>
+          decision_messages.has_undelivered(sql, ticket_id),
+        );
+        killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
+        await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish);
+      } else {
+        await finish(null);
+      }
+    } catch (error) {
+      // A failed restart must not close message admission indefinitely. Keep the
+      // old source and an errored claim so cleanup still gates its replacement.
+      database.write((sql) => {
+        finish_recipient_lifecycle(sql, target, generation);
+        tickets_data.mark_worker_step_claim_errored(sql, ticket_id, {
+          expected_claim: ticket.worker_step_claim,
+          expected_claim_revision: ticket.worker_step_claim_revision,
+          now: options.now(),
+          error_reason: `Restart failed. Retry restart: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      });
+      throw error;
     }
   });
   // Starting obtains fresh ownership after the link mutation is complete.
