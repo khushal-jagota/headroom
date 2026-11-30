@@ -78,13 +78,56 @@ enum GoalChartPresentation {
         let format = (block["format"].isNull ? GoalJSON.object([:]) : block["format"]).setting("decimals", .number(Double(decimals)))
         return block.setting("format", format)
     }
-    /// The range a selected charts read builds for a chart. Other choices read as all time.
-    static func shownRange(_ range: String) -> String { ["week", "month"].contains(range) ? range : "all" }
-    /// A selected read sends each data set's raw results once. Give a chart its own again.
-    static func withDatasetResults(_ projection: GoalJSON, block: GoalJSON, results: [GoalJSON]?) -> GoalJSON {
-        let binding = block["binding"]
-        guard let results, projection.kind == "category", binding.kind == "dataset" else { return projection }
-        return projection.setting("dataset_results", .array(results.filter { $0["dataset_id"] == binding["dataset_id"] }))
+    /// The data set of each bound chart on a page.
+    static func chartDatasets(_ blocks: [GoalJSON]) -> [String: String] {
+        var found: [String: String] = [:]
+        for block in blocks {
+            if block["type"].text == "chart", block["binding"].kind == "dataset" { found[block.id] = block["binding"]["dataset_id"].text }
+            found.merge(chartDatasets(block["blocks"].array)) { first, _ in first }
+            for view in block["views"].array { found.merge(chartDatasets(view["blocks"].array)) { first, _ in first } }
+        }
+        return found
+    }
+    /// The parts of a holder page's charts read that have arrived, as one answer. A chart holds
+    /// every range its parts brought, and the raw results of its data set from those parts.
+    static func mergeParts(_ parts: [GoalReadings?], datasets: [String: String]) -> GoalReadings? {
+        guard let first = parts.first ?? nil else { return nil }
+        var inputs: [String: [(GoalJSON, [GoalJSON])]] = [:]
+        var values: [String: GoalJSON] = [:], valueOrder: [String] = []
+        var sources: [String: GoalJSON] = [:], sourceOrder: [String] = []
+        var covered: [String] = []
+        for case let part? in parts {
+            covered += part.chartIds ?? []
+            for value in part.values {
+                let key = value["measure_id"].text + "|" + value["date"].text
+                if values[key] == nil { valueOrder.append(key) }
+                values[key] = value
+            }
+            for source in part.sources {
+                let key = source["source_id"].text
+                if sources[key] == nil { sourceOrder.append(key) }
+                sources[key] = source
+            }
+            for (id, projection) in part.charts { inputs[id, default: []].append((projection, part.datasetResults ?? [])) }
+        }
+        let order = ["week", "month", "all"]
+        var charts: [String: GoalJSON] = [:]
+        for (id, list) in inputs {
+            var chart = list[0].0
+            if chart.kind == "category" {
+                var seen = Set<String>()
+                let ranges = list.flatMap { $0.0["ranges"].array }.filter { seen.insert($0.id).inserted }
+                    .sorted { (order.firstIndex(of: $0.id) ?? 3) < (order.firstIndex(of: $1.id) ?? 3) }
+                var byDate: [String: GoalJSON] = [:]
+                if let dataset = datasets[id] {
+                    for (_, results) in list { for result in results where result["dataset_id"].text == dataset { byDate[result["date"].text] = result } }
+                }
+                chart = chart.setting("ranges", .array(ranges)).setting("dataset_results", .array(byDate.keys.sorted().map { byDate[$0]! }))
+            }
+            charts[id] = chart
+        }
+        return GoalReadings(goalId: first.goalId, revision: first.revision, status: first.status, statusDate: first.statusDate, nextRefreshAt: first.nextRefreshAt,
+                            values: valueOrder.map { values[$0]! }, sources: sourceOrder.map { sources[$0]! }, charts: charts, parts: first.parts, chartIds: first.chartIds == nil ? nil : covered)
     }
     static func categoryRange(_ projection: GoalJSON, _ range: String) -> GoalJSON {
         let ranges = projection["ranges"].array

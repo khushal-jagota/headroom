@@ -102,7 +102,7 @@ function project(
     first?: string;
     last?: string;
     labels?: DatasetReading['labels'];
-    range?: 'week' | 'month' | 'all';
+    ranges?: ReadonlySet<'week' | 'month' | 'all'>;
   } = {},
 ): CategoryChartProjection {
   const reading: DatasetReading = {
@@ -122,7 +122,7 @@ function project(
     earliest_date: results.map((item) => item.date).sort()[0] ?? null,
     first_date: options.first ?? '2026-10-28',
     last_date: options.last ?? '2026-10-29',
-    range: options.range,
+    ranges: options.ranges,
   });
 }
 const selected = (projection: CategoryChartProjection, id = 'all') =>
@@ -258,7 +258,11 @@ test('one selected range equals that range of the full build', () => {
   ];
   const full = project(chart, results, { first: '2026-10-01', last: '2026-10-28' });
   for (const id of ['week', 'month', 'all'] as const) {
-    const one = project(chart, results, { first: '2026-10-01', last: '2026-10-28', range: id });
+    const one = project(chart, results, {
+      first: '2026-10-01',
+      last: '2026-10-28',
+      ranges: new Set([id]),
+    });
     expect(one.ranges).toEqual([selected(full, id)]);
   }
 });

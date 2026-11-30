@@ -5,7 +5,7 @@ import { document_edit } from '../goals/logic/revisions.ts';
 import { parse_numeric_json, stringify_numeric_json } from '../core/http/numeric_json.ts';
 import { newId } from '../core/ids.ts';
 import type { ManagerPageDocument as PageDocument } from './contracts.ts';
-import { manager_document_dependencies } from './document_dependencies.ts';
+import { manager_document_dependencies, type PageReadingsPart } from './document_dependencies.ts';
 import { prepare_plain_document, has_chart } from './logic/documents.ts';
 export function read_page(
   sql: ReadSql,
@@ -75,7 +75,7 @@ export function page_readings_snapshot(
   now: Date,
   calendar_iso: string | undefined,
   owner: object,
-  show?: string,
+  part: PageReadingsPart = {},
 ): { revision: string; read(): Record<string, unknown> } {
   const saved = read_page(sql, manager_id);
   if (!saved.page || !has_chart(saved.page)) {
@@ -96,11 +96,11 @@ export function page_readings_snapshot(
     read: () => {
       let pages = kept.get(owner);
       if (!pages) kept.set(owner, (pages = new Map()));
-      const key = JSON.stringify([manager_id, show ?? null]),
+      const key = JSON.stringify([manager_id, part.part ?? null, part.ranges ?? null]),
         known = pages.get(key);
       if (known?.revision === revision) return known.body;
-      const body = dependencies.document_readings(sql, subject, now, calendar_iso, show);
-      // Each tab and range mix is its own answer. Old ones go once there are many.
+      const body = dependencies.document_readings(sql, subject, now, calendar_iso, part);
+      // Each part and range choice is its own answer. Old ones go once there are many.
       if (!known && pages.size >= MAX_KEPT_READINGS) pages.clear();
       pages.set(key, { revision, body });
       return body;

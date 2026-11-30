@@ -1,4 +1,4 @@
-import type { ChartBlock, ChartSeries, MeasureValue, GoalResponse, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue, DatasetResult } from '../goals/contracts';
+import type { ChartBlock, ChartSeries, MeasureValue, GoalResponse, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../goals/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
 export type ChartRangeSelection = 'week' | 'month' | 'all' | string;
@@ -47,13 +47,6 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
 /** The range a selected charts read builds for a chart. Other choices read as all time. */
 export function shownRange(range: string): 'week' | 'month' | 'all' {
   return range === 'week' || range === 'month' ? range : 'all';
-}
-
-/** A selected read sends each data set's raw results once. Give a chart its own again. */
-export function withDatasetResults(projection: ChartProjection | undefined, block: ChartBlock, results: DatasetResult[] | undefined): ChartProjection | undefined {
-  if (projection?.kind !== 'category' || !results || block.binding?.kind !== 'dataset') return projection;
-  const dataset = block.binding.dataset_id;
-  return { ...projection, dataset_results: results.filter(item => item.dataset_id === dataset) };
 }
 
 export function categoryRange(projection: ChartProjection | undefined, range = 'all'): CategoryChartRange | undefined {

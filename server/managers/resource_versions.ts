@@ -28,17 +28,17 @@ export class ManagerDocumentResources implements ResourceProvider {
       if (!row) throw new Error('Chief page singleton is missing');
       return { revision: String(row.page_revision), read: () => read_page(sql, null) };
     }
-    // A selected read names the charts it shows in its one `show` query.
+    // A read in parts names its part, and the ranges its viewer chose.
     const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
       query = new URLSearchParams(readings?.[2] ?? '');
-    if (readings && [...query.keys()].every((name) => name === 'show'))
+    if (readings && [...query.keys()].every((name) => name === 'part' || name === 'ranges'))
       return page_readings_snapshot(
         sql,
         key.startsWith('/api/chief/') ? null : decodeURIComponent(readings[1]!),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,
-        query.get('show') ?? undefined,
+        { part: query.get('part') ?? undefined, ranges: query.get('ranges') ?? undefined },
       );
     const match = /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key);
     if (!match) return null;

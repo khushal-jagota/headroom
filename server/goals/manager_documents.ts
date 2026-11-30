@@ -8,7 +8,7 @@ import { read_definitions, read_measure } from '../measures/data.ts';
 import { validate_graph } from '../measures/logic/formulas.ts';
 import type { PageDocument } from './contracts.ts';
 import { list_goals } from './data.ts';
-import { goal_json, document_readings_json, reading_calendar, chart_selection } from './views.ts';
+import { goal_json, document_readings_json, reading_calendar, page_part_query } from './views.ts';
 import { with_calendar_iso } from './calendar.ts';
 import {
   prepare_document,
@@ -44,8 +44,11 @@ export function configure_goal_manager_documents(): void {
       })),
     prepare_rich_document: (document) => prepare_document(document, () => newId('block')),
     validate_page_bindings,
-    document_readings: (sql, subject, now, calendar_iso, show) =>
-      document_readings_json(sql, subject, now, { calendar_iso, show: chart_selection(show) }),
+    document_readings: (sql, subject, now, calendar_iso, part) =>
+      document_readings_json(sql, subject, now, {
+        calendar_iso,
+        part: page_part_query(part?.part, part?.ranges),
+      }),
     // As a goal's readings: measure and data set data, and the day in each zone read.
     document_readings_revision: (sql, subject, now, calendar_iso) => {
       const [dates, next] = reading_calendar(sql, subject, with_calendar_iso(now, calendar_iso)),

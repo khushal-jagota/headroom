@@ -457,19 +457,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ),
         );
       });
-      pageApp.get<{ Params: { item_id?: string }; Querystring: { show?: string } }>(
-        path + '/readings',
-        async (request) =>
-          database.read((sql) =>
-            page_readings_snapshot(
-              sql,
-              kind === 'chief' ? null : request.params.item_id!,
-              calendar_now(clock),
-              clock instanceof TestClock ? clock.isoformat() : undefined,
-              request.server.server,
-              scalarQueries(request.query).show,
-            ).read(),
-          ),
+      pageApp.get<{
+        Params: { item_id?: string };
+        Querystring: { part?: string; ranges?: string };
+      }>(path + '/readings', async (request) =>
+        database.read((sql) =>
+          page_readings_snapshot(
+            sql,
+            kind === 'chief' ? null : request.params.item_id!,
+            calendar_now(clock),
+            clock instanceof TestClock ? clock.isoformat() : undefined,
+            request.server.server,
+            scalarQueries(request.query),
+          ).read(),
+        ),
       );
     }
   });

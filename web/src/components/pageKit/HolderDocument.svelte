@@ -1,8 +1,6 @@
 <script lang="ts">
- import {setContext,tick} from 'svelte';
- import {SvelteMap} from 'svelte/reactivity';
- import {createQuery,keepPreviousData} from '@tanstack/svelte-query';
- import type {GoalReadingsResponse} from '../../lib/goals/contracts';
+ import {setContext} from 'svelte';
+ import {createQueries,createQuery} from '@tanstack/svelte-query';
  import type {ManagerPrincipal} from '../../lib/types';
  import {PAGE_CONTEXT,type PageContext} from '../../lib/pageKit/context';
  import {holderPageQuery,holderPagePath,createHolderEditor} from '../../lib/pageKit/holderEditing';
@@ -10,30 +8,26 @@
  import {createGoalRequestSessions} from '../../lib/goals/requestSessions';
  import {createGoalPageContext} from '../../lib/goals/pageContext';
  import {refreshAtBoundary} from '../../lib/goals/presentation';
- import {shownRange} from '../../lib/charts/presentation';
- import {chartsReadPath} from '../../lib/pageKit/shownCharts';
+ import {chartDatasets,chosenRanges,mergeParts,partPath,type ChartPart} from '../../lib/pageKit/chartParts';
  import PageDocument from './PageDocument.svelte';
  import ErrorLine from '../ErrorLine.svelte';
  let {holder}:{holder:ManagerPrincipal}=$props();
  let width=$state(0);
  let narrow=$derived(width<=640);
  const page=createQuery(()=>holderPageQuery(holder));
- // The charts on screen, each in its range. Charts in other tabs are not read.
- const shown=new SvelteMap<symbol,[string,'week'|'month'|'all']>();
- function showChart(blockId:string,range:string):()=>void{
-  const token=Symbol(blockId);
-  shown.set(token,[blockId,shownRange(range)]);
-  return()=>{shown.delete(token);};
- }
- // Ask once the page's charts have mounted and said what they show.
- let mounted=$state(false);
- $effect(()=>{if(page.data&&!mounted)void tick().then(()=>{mounted=true;});});
- let readingsPath=$derived(chartsReadPath(holderPagePath(holder),[...shown.values()]));
- const readings=createQuery(()=>({
-  ...versionedJsonQuery<GoalReadingsResponse>(['holder-readings',holder.kind,holder.id,readingsPath],readingsPath),
-  enabled:mounted,
-  placeholderData:keepPreviousData,
- }));
+ // The page opens on part 0: what it shows first, in the ranges this viewer chose. It
+ // starts with the page read. The other ranges and tabs follow, so a switch draws at once.
+ let ranges=$derived(chosenRanges(`goal-chart:holder:${holder.kind}:${holder.id}:`));
+ const base=$derived(holderPagePath(holder));
+ const first=createQuery(()=>versionedJsonQuery<ChartPart>(['holder-readings',holder.kind,holder.id,0,ranges],partPath(base,0,ranges)));
+ // The other parts wait until the first view is on screen, so they never slow it down.
+ let background=$state(false);
+ $effect(()=>{if(first.data&&page.data&&!background){const frame=requestAnimationFrame(()=>requestAnimationFrame(()=>{background=true;}));return()=>cancelAnimationFrame(frame);}});
+ const rest=createQueries(()=>({queries:Array.from({length:background?Math.max(0,(first.data?.parts??1)-1):0},(_,index)=>
+  versionedJsonQuery<ChartPart>(['holder-readings',holder.kind,holder.id,index+1,ranges],partPath(base,index+1,ranges))),
+  combine:results=>({data:results.map(result=>result.data),error:results.find(result=>result.error)?.error,refetch:()=>{for(const result of results)void result.refetch();}})}));
+ let datasets=$derived(chartDatasets(page.data?.page));
+ let readings=$derived({data:mergeParts([first.data,...rest.data],id=>datasets.get(id)),error:first.error??rest.error,refetch:()=>{void first.refetch();rest.refetch();}});
  let ownerId=$derived(`holder:${holder.kind}:${holder.id}`);
  let editor=$derived(createHolderEditor(holder));
  const sessions=createGoalRequestSessions();
@@ -43,7 +37,7 @@
   goal:()=>page.data?{revision:page.data.page_revision,completed:false,status:'neutral',status_date:readings.data?.status_date}:undefined,
   readings:()=>readings.data,narrow:()=>narrow,sessions:()=>sessions,
  },{
-  showChart,
+  hasChart:blockId=>readings.data?.covered.has(blockId)??false,
   subscribeWriting:listener=>editor.subscribeWriting(listener),
   updateBlock:(id,update,revision)=>editor.updateBlock(id,update,revision),
   manualSession:measureId=>sessions.manual(ownerId,measureId)

@@ -20,6 +20,7 @@ import { parse_formula } from '../measures/logic/formulas.ts';
 import * as limits from './configuration.ts';
 import type {
   CategoryChartProjection,
+  Block,
   ChartBlock,
   ChartProjection,
   DatasetResult,
@@ -293,11 +294,12 @@ export function document_readings_json(
     first_date?: string | null;
     last_date?: string | null;
     calendar_iso?: string;
-    show?: ChartSelection;
+    part?: PagePart;
   } = {},
 ): Record<string, unknown> {
   now = with_calendar_iso(now, options.calendar_iso);
-  const shown = options.show ? shown_subject(subject, options.show) : subject;
+  const part = options.part && part_selection(subject.page, options.part),
+    shown = part ? shown_subject(subject, part.show) : subject;
   const first = options.first_date ?? null,
     last = options.last_date ?? null,
     [today] = calendar_parts(now),
@@ -317,7 +319,7 @@ export function document_readings_json(
       a = first ?? (earliest !== null ? (earliest < b ? earliest : b) : b);
     retained.push([id, a, b]);
   }
-  const category_options = { first_date: first, last_date: last, show: options.show },
+  const category_options = { first_date: first, last_date: last, show: part?.show },
     [category_ranges, category_dates] = category_read_ranges(sql, shown, now, category_options),
     budget = new Map<string, [string, string]>();
   for (const [id, a, b] of [...retained, ...category_ranges]) {
@@ -390,10 +392,16 @@ export function document_readings_json(
     values,
     sources: [...sources.values()],
     charts: projections,
-    ...(options.show ? { dataset_results: hoist_dataset_results(categories, projections) } : {}),
+    ...(part
+      ? {
+          dataset_results: hoist_dataset_results(categories, projections),
+          parts: part.parts,
+          chart_ids: [...part.show.keys()].sort(),
+        }
+      : {}),
   };
 }
-/** The subject with only the charts that a client shows. Other blocks are not read. */
+/** The subject with only the charts of one part. Other blocks are not read. */
 function shown_subject(subject: ReadingSubject, show: ChartSelection): ReadingSubject {
   return {
     ...subject,
@@ -421,28 +429,71 @@ function hoist_dataset_results(
 }
 const RANGES: readonly ChartRange[] = ['week', 'month', 'all'];
 /**
- * The `show` query of a charts read: `{"week":[chart ids],"month":[...],"all":[...]}`.
- * Absent, the read builds every chart in every range, as old iPhone builds expect.
+ * One part of a page's charts read. Part 0 is what the page shows when it opens: the
+ * charts outside tabs and in each first tab, each in its chosen range. Part 1 is the
+ * other ranges of those charts. Each later part is one other tab, in every range.
+ * `ranges` holds the ranges a viewer chose. A chart not named there opens on Month.
  */
-export function chart_selection(raw: string | undefined): ChartSelection | undefined {
-  if (raw === undefined) return undefined;
-  let parsed: unknown;
+export interface PagePart {
+  part: number;
+  ranges: Readonly<Record<string, string>>;
+}
+export function page_part_query(
+  part: string | undefined,
+  ranges: string | undefined,
+): PagePart | undefined {
+  if (part === undefined) {
+    if (ranges !== undefined) throw invalid('ranges needs part');
+    return undefined;
+  }
+  if (!/^(0|[1-9][0-9]{0,3})$/.test(part)) throw invalid('part must be a whole number');
+  let chosen: unknown = {};
   try {
-    parsed = JSON.parse(raw);
+    if (ranges !== undefined) chosen = JSON.parse(ranges);
   } catch {
-    throw invalid('show must be a JSON object of chart ids by range');
+    throw invalid('ranges must be a JSON object of chart ids to ranges');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-    throw invalid('show must be a JSON object of chart ids by range');
-  const selection = new Map<string, ChartRange>();
-  for (const [range, ids] of Object.entries(parsed)) {
-    if (!RANGES.includes(range as ChartRange) || !Array.isArray(ids))
-      throw invalid('show must be a JSON object of chart ids by range');
-    for (const id of ids) {
-      if (typeof id !== 'string' || selection.has(id))
-        throw invalid('show must name each chart once, as text');
-      selection.set(id, range as ChartRange);
+  if (
+    typeof chosen !== 'object' ||
+    chosen === null ||
+    Array.isArray(chosen) ||
+    Object.values(chosen).some((range) => !RANGES.includes(range as ChartRange))
+  )
+    throw invalid('ranges must be a JSON object of chart ids to ranges');
+  return { part: Number(part), ranges: chosen as Record<string, string> };
+}
+/** The charts of each tab group: group 0 shows on open, each later group is one tab. */
+function chart_groups(page: ReadingSubject['page']): ChartBlock[][] {
+  const groups: ChartBlock[][] = [[]];
+  const visit = (items: Block[], group: number): void => {
+    for (const block of items) {
+      if (block.type === 'chart') groups[group]!.push(block as ChartBlock);
+      const body = block as unknown as { blocks?: Block[]; views?: { blocks: Block[] }[] };
+      if (body.views?.length)
+        body.views.forEach((view, index) => {
+          if (index === 0) visit(view.blocks, group);
+          else visit(view.blocks, groups.push([]) - 1);
+        });
+      else if (body.blocks) visit(body.blocks, group);
     }
-  }
-  return selection;
+  };
+  visit(page.blocks, 0);
+  return groups;
+}
+export function part_selection(
+  page: ReadingSubject['page'],
+  { part, ranges }: PagePart,
+): { show: ChartSelection; parts: number } {
+  const groups = chart_groups(page),
+    show = new Map<string, ReadonlySet<ChartRange>>();
+  const chosen = (chart: ChartBlock): ChartRange =>
+    (Object.hasOwn(ranges, chart.id) ? ranges[chart.id] : 'month') as ChartRange;
+  if (part === 0) for (const chart of groups[0]!) show.set(chart.id, new Set([chosen(chart)]));
+  else if (part === 1) {
+    // Only a bound chart has ranges on the server. Others came whole in part 0.
+    for (const chart of groups[0]!)
+      if (chart.binding)
+        show.set(chart.id, new Set(RANGES.filter((range) => range !== chosen(chart))));
+  } else for (const chart of groups[part - 1] ?? []) show.set(chart.id, new Set(RANGES));
+  return { show, parts: groups.length + 1 };
 }

@@ -18,8 +18,16 @@ import Observation
     var statusDate: String? { goal?.statusDate ?? readings?.statusDate }
     var hasContent: Bool { holder == nil ? goal != nil : holderPage != nil }
     var goal: GoalRecord? { goalHandle?.value }
-    /// While a new tab or range loads, the last answer stays on screen.
-    var readings: GoalReadings? { readingsHandle.value ?? previousReadings }
+    /// A holder page's parts, as one answer. Views read it often, so it is kept until a part changes.
+    var readings: GoalReadings? {
+        guard holder != nil else { return readingsHandle.value }
+        let handles = [readingsHandle] + partHandles
+        let key = handles.map { $0.entry.publication } + [page?["blocks"].array.count ?? -1, revision]
+        if let merged, merged.key == key { return merged.value }
+        let value = GoalChartPresentation.mergeParts(handles.map(\.value), datasets: GoalChartPresentation.chartDatasets(page?["blocks"].array ?? []))
+        merged = (key, value)
+        return value
+    }
     /// Retain the last accepted projection while its document advances or a refresh fails.
     var readingsAreStale: Bool {
         guard let readings else { return false }
@@ -38,11 +46,10 @@ import Observation
     let resources: ResourceOwner
     private let goalHandle: ResourceHandle<GoalRecord>?
     private let holderHandle: ResourceHandle<HolderPage>?
-    private var readingsHandle: ResourceHandle<GoalReadings>
-    private var previousReadings: GoalReadings?
-    /// The charts on screen of a holder page, each in its range. Charts in other tabs are not read.
-    @ObservationIgnored private var shown: [String: String] = [:]
-    @ObservationIgnored private var selectionScheduled = false
+    private let readingsHandle: ResourceHandle<GoalReadings>
+    /// The other parts of a holder page's charts read. They follow part 0, so a switch draws at once.
+    private var partHandles: [ResourceHandle<GoalReadings>] = []
+    @ObservationIgnored private var merged: (key: [Int], value: GoalReadings?)?
     private var mounted = 0
     var preferences: [String: GoalChartPreference] = [:]
     private var manualEditors: [String: GoalManualEditor] = [:]
@@ -51,16 +58,16 @@ import Observation
         let resources = resources ?? ResourceOwner(api: api); self.resources = resources
         goalHandle = holder == nil ? resources.handle(GoalResources.goal(id)) : nil
         holderHandle = holder.map { resources.handle(GoalResources.holder($0)) }
-        readingsHandle = resources.handle(holder.map { GoalResources.holderReadings($0, shown: [:]) } ?? GoalResources.readings(id))
+        readingsHandle = resources.handle(holder.map { GoalResources.holderReadings($0, part: 0) } ?? GoalResources.readings(id))
         if let goal, goalHandle?.value == nil { goalHandle?.accept(goal) }
     }
     func acquire() {
         mounted += 1
-        goalHandle?.acquire(); holderHandle?.acquire(); readingsHandle.acquire()
+        goalHandle?.acquire(); holderHandle?.acquire(); readingsHandle.acquire(); partHandles.forEach { $0.acquire() }
     }
     func release() {
         guard mounted > 0 else { return }; mounted -= 1
-        goalHandle?.release(); holderHandle?.release(); readingsHandle.release()
+        goalHandle?.release(); holderHandle?.release(); readingsHandle.release(); partHandles.forEach { $0.release() }
     }
     func follow() async {
         acquire(); defer { release() }
@@ -70,30 +77,6 @@ import Observation
     var baseURL: URL { api.baseURL }
     var nextRefreshAt: Double? { [goal?.nextRefreshAt, readings?.nextRefreshAt].compactMap { $0 }.min() }
     func preference(_ id: String) -> GoalChartPreference { preferences[id] ?? .init() }
-    func show(_ chart: String, range: String) {
-        guard holder != nil else { return }
-        shown[chart] = GoalChartPresentation.shownRange(range); scheduleSelection()
-    }
-    func hide(_ chart: String) {
-        guard holder != nil, shown.removeValue(forKey: chart) != nil else { return }
-        scheduleSelection()
-    }
-    /// Charts appear one by one. One read follows them all.
-    private func scheduleSelection() {
-        guard !selectionScheduled else { return }
-        selectionScheduled = true
-        Task { [weak self] in await Task.yield(); self?.applySelection() }
-    }
-    private func applySelection() {
-        selectionScheduled = false
-        guard let holder else { return }
-        let next = GoalResources.holderReadings(holder, shown: shown)
-        guard next.key != readingsHandle.key else { return }
-        let old = readingsHandle
-        previousReadings = old.value ?? previousReadings
-        readingsHandle = resources.handle(next)
-        if mounted > 0 { readingsHandle.acquire(); old.release() }
-    }
     func remember(_ id: String, _ preference: GoalChartPreference) { preferences[id] = preference }
     func manual(_ block: GoalJSON) -> GoalManualEditor {
         let key = block["measure_id"].text
@@ -107,6 +90,18 @@ import Observation
         async let detail: () = refreshDocument()
         async let observations: () = readingsHandle.refresh()
         _ = await (detail, observations)
+        // Let the first view draw, then read the rest of the page.
+        await Task.yield()
+        addParts()
+        for handle in partHandles { await handle.refresh() }
+    }
+    private func addParts() {
+        guard let holder, let count = readingsHandle.value?.parts, partHandles.count < count - 1 else { return }
+        for part in partHandles.count + 1 ..< count {
+            let handle = resources.handle(GoalResources.holderReadings(holder, part: part))
+            if mounted > 0 { handle.acquire() }
+            partHandles.append(handle)
+        }
     }
     private func refreshDocument() async {
         if let goalHandle { await goalHandle.refresh() }
@@ -155,7 +150,7 @@ import Observation
             if next.revision >= (goal?.revision ?? -1) { goalHandle?.accept(next) }
         }
         pendingPatch = nil; saveError = nil
-        resources.invalidate([GoalResources.list.key, goalHandle?.key, holderHandle?.key, readingsHandle.key].compactMap { $0 })
+        resources.invalidate([GoalResources.list.key, goalHandle?.key, holderHandle?.key, readingsHandle.key].compactMap { $0 } + partHandles.map(\.key))
         // Read failure after acceptance must never become Retry save.
         await refresh()
     }
