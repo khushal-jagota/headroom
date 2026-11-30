@@ -1488,6 +1488,9 @@
     }
   },
   "notes": [
+    "A page answers one question for the owner: where are we right now, as a whole. Choose the form that fits the work: progress on the task, how things are going, or the figures that matter. Start with where things stand.",
+    "The header already shows the title and the recap, and Manager and Chief pages show the Tickets box below it. Do not repeat them, and do not repeat one fact in two blocks. Show only charts that say something now. Write links as Markdown links, never as bare paths.",
+    "After every page edit, run panels page preview --manager ID, --chief, or --goal ID. Open both images, desktop and phone, and fix what looks wrong before you stop.",
     "Select exactly one holder: panels page show|edit --manager ID or --chief. The selector names the target, not your identity. Existing authority still applies.",
     "Read the saved document before an edit. Send the required object {page: DOCUMENT} to panels page edit on stdin. Include optional expected_revision from page_revision to refuse a stale edit. This schema describes CLI input. The existing HTTP page writer retains its own admission and document validation.",
     "The page value replaces the entire document. Preserve unrelated blocks, item states, and existing IDs. Send {page: null} to clear the holder document. Examples are fictional; never replace real content with an example.",
