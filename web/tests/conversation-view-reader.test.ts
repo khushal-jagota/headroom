@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ConversationViewReader } from '../src/lib/conversation/view/reader.svelte';
+import { forgetKeptConversations } from '../src/lib/conversation/view/keptConversations';
 import { viewSnapshot, viewChanges } from './support/conversation/view-fixture';
 import type { FixtureEvent } from './support/conversation/view-fixture';
 import type { ViewBodyReference } from '../src/lib/conversation/view/contracts';
@@ -29,7 +30,7 @@ vi.mock('../src/lib/liveSocket', () => ({
 const rows: FixtureEvent[] = [{ conversation_id: 'c', sequence: 1, kind: 'message_to_owner', created_at: 1, payload: { text: 'original' } }];
 const snapshot = () => viewSnapshot('c', 'focus', rows);
 const readers: ConversationViewReader[] = [];
-afterEach(() => { for (const reader of readers) reader.close(); readers.length = 0; Source.all = []; vi.useRealTimers(); });
+afterEach(() => { for (const reader of readers) reader.close(); readers.length = 0; forgetKeptConversations(); Source.all = []; vi.useRealTimers(); });
 async function start(initial = snapshot()) {
   vi.useFakeTimers();
   const reader = new ConversationViewReader('c', 'focus', true); readers.push(reader);
@@ -52,6 +53,28 @@ it('keeps a reader made at the bottom hidden until its snapshot is placed, witho
   expect(reader.entryPhase).toBe('complete');
   await vi.advanceTimersByTimeAsync(1000);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+// The next open of a conversation must draw what the screen already read, at once, and the
+// tail must resume after it instead of reading the newest page again.
+it('hands a closed reader\'s newest window to the next reader, which resumes after it', async () => {
+  const first = await start();
+  const held = first.pages;
+  first.close();
+  const next = new ConversationViewReader('c', 'focus', true); readers.push(next);
+  expect(next.entryPhase).toBe('placing');
+  expect(next.pages.flatMap(page => page.items.map(item => item.key))).toEqual(held.flatMap(page => page.items.map(item => item.key)));
+  const ready = next.connect();
+  const tail = Source.all.at(-1)!;
+  expect(new URLSearchParams(tail.url.split('?')[1]).get('after')).toBe('1');
+  const update = viewSnapshot('c', 'focus', [...rows, { conversation_id: 'c', sequence: 2, kind: 'message_to_owner', created_at: 2, payload: { text: 'newer' } }]);
+  tail.send('changes', viewChanges(update, 1));
+  await ready;
+  expect(next.pages[0].items.map(item => item.key)).toEqual(update.page.items.map(item => item.key));
+  // Another lens, or a reader that only shows status, starts from nothing.
+  const full = new ConversationViewReader('c', 'full', true); readers.push(full);
+  expect(full.pages).toEqual([]);
+  expect(full.entryPhase).toBe('loading');
 });
 
 it('does not replay existing live output when its first body read races a newer version', async () => {

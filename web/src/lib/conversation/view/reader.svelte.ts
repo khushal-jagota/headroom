@@ -6,6 +6,7 @@ import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry'
 import { SvelteSet } from 'svelte/reactivity';
 import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewBodyReference, ViewMessageReceipts } from './contracts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
+import { keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
@@ -209,6 +210,30 @@ export class ConversationViewReader {
         // Every new transcript reader stays hidden until it is placed, a reader made at the
         // bottom (a switch of lens, say) as much as a first open. Restoration has its own path.
         if (transcript && !this.restoring) this.entryPhase = 'loading';
+        // A conversation this screen read before draws at once from what it kept, and the
+        // tail asks only for what came after it, as a reconnect does.
+        const held = transcript && !this.restoring ? keptConversation(id, lens) : null;
+        if (held) {
+            this.pages = [held.timeline];
+            this.status = held.status;
+            this.coverage = held.coverage;
+            this.safeReadThroughSequence = held.safeReadThroughSequence;
+            this.newestReadWitness = held.newestReadWitness;
+            this.receivedSnapshot = true;
+            this.initialLiveOutput = held.status.live_output ? JSON.stringify(held.status.live_output.reference) : null;
+            this.initialLiveOutputTurn = held.status.live_output ? JSON.stringify([held.status.live_output.runtime_epoch, held.status.live_output.turn_key]) : null;
+            this.entryPhase = 'placing';
+        }
+    }
+    /** Hand what this reader holds at the newest line to the next reader of it. Only a
+     *  whole, current newest window is kept: not a scrolled-back window, not one that is
+     *  waiting to be read again, and not one still being restored. */
+    private keep(): void {
+        const timelinePage = this.pages.find(page => page.scope.kind === 'timeline');
+        if (!this.transcript || !this.receivedSnapshot || this.wholeHistoryIsSuspect || this.restoring || this.status === null
+            || this.coverage === 0 || !timelinePage || timelinePage.newer !== null) return;
+        keepConversation(this.id, this.lens, { timeline: timelinePage, status: this.status, coverage: this.coverage,
+            safeReadThroughSequence: this.safeReadThroughSequence, newestReadWitness: this.newestReadWitness });
     }
     /** Restore a bounded neighborhood, not a page that ends at the held line.
      * The newest snapshot already suffices when it still contains that line.
@@ -745,7 +770,7 @@ export class ConversationViewReader {
         }
     }
     async receipts(ids: readonly string[]): Promise<ViewMessageReceipts> { return this.get('/receipts', { message_ids: JSON.stringify(ids.slice(0, 64)) }); }
-    close(): void { this.restorationOperation++; this.disposed = true; this.generation++; this.releaseSource(); this.source = null; this.abort.abort(); this.cancelPages(); if (this.retry !== null)
+    close(): void { if (!this.disposed) this.keep(); this.restorationOperation++; this.disposed = true; this.generation++; this.releaseSource(); this.source = null; this.abort.abort(); this.cancelPages(); if (this.retry !== null)
         clearTimeout(this.retry); this.retry = null; this.pages = []; this.status = null; this.requests.clear(); if (this.rangeTimer !== null)
         clearTimeout(this.rangeTimer); this.rangeTimer = null; }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
+  import SkeletonRegion from "../SkeletonRegion.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
@@ -341,6 +342,7 @@
     belongsInHeldQueue(message) && !acknowledgedMessageIds.has(message.messageId)).sort((left, right) =>
     heldQueuePosition(left) - heldQueuePosition(right)));
   const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
+  const transcriptHidden = $derived(!hasNewOutgoing && (!placementReady || reader !== null && ['loading', 'placing', 'error'].includes(reader.entryPhase)));
   const sendActions: TranscriptSendActions = {
     running: () => running,
     canSteer: () => supportsSteer && ask === null && userInput === null,
@@ -658,9 +660,16 @@
       <button type="button" class="chat-qrow-act" onclick={() => { void reader?.connect().catch(() => undefined); }}>Retry conversation</button>
     </div>
   {/if}
+  <!-- A transcript that is still being read or placed is hidden, never removed. The shape
+       of a conversation stands in its place, so the pane is never empty while it waits. -->
+  {#if transcriptHidden && reader?.entryPhase !== 'error'}
+    <div class="conversation-transcript-placeholder" data-conversation-placeholder>
+      <SkeletonRegion shape="conversation" layout="fill" loadingText="Loading conversation…" />
+    </div>
+  {/if}
   <div class="conversation-transcript-region" data-conversation-entry={reader?.entryPhase ?? 'idle'}
     data-conversation-ask-open={!readOnly && (ask !== null || userInput !== null) ? true : undefined}
-    style:visibility={!hasNewOutgoing && (!placementReady || reader && ['loading', 'placing', 'error'].includes(reader.entryPhase)) ? 'hidden' : undefined}
+    style:visibility={transcriptHidden ? 'hidden' : undefined}
     aria-busy={reader?.entryPhase !== 'error' && (!placementReady || entryPresentationPending || transcriptLoading || reader?.entryPhase === 'loading' || reader?.entryPhase === 'placing')}>
   <ConversationViewport
     bind:placementReady
@@ -771,7 +780,8 @@
 </div>
 
 <style>
-  .conversation-reader { display:flex; flex-direction:column; flex:1; min-height:0; }
+  .conversation-reader { display:flex; flex-direction:column; flex:1; min-height:0; position:relative; }
+  .conversation-transcript-placeholder { position:absolute; inset:0; display:flex; pointer-events:none; }
   /* An empty conversation is the composer in its normal bottom place, as in every other
      state, and an empty canvas above it. */
   .conversation-reader[hidden] { display:none; }
