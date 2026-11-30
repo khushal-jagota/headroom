@@ -137,8 +137,10 @@ test('preview commands refuse Workers and Managers on any machine, and only them
     expect(failure(['preview', 'prepare'], { ...machine, PLAN_ACTOR: actor }).stderr).toBe(
       'error: Workers and Managers do not publish previews. Send the port to the Chief to publish it.\n',
     );
-  expect(parse(['preview', 'show'], create_commands, machine).command.path).toEqual([
-    'preview',
-    'show',
-  ]);
+  expect(
+    parse(['preview', 'show', '--ticket', 't_1'], create_commands, {
+      ...machine,
+      PLAN_ACTOR: 'chief',
+    }).command.path,
+  ).toEqual(['preview', 'show']);
 });

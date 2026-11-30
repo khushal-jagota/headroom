@@ -391,38 +391,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         });
       }),
     );
-    if (services.previews)
-      app.post(
-        '/api/executor/previews',
-        work(async (request, reply) => {
-          const { endpoint, identity } = await current_for(request);
-          const command = decode(
-            await body(request, MAX_ENVELOPE_BYTES),
-            'JsonObject',
-            MAX_ENVELOPE_BYTES,
-          );
-          const child = decode_bounded(
-            Buffer.from(JSON.stringify(command.child)),
-            'ChildReference',
-          );
-          const ticket_id = endpoint.preview_ticket(identity, child);
-          const machine: PreviewMachine = {
-            machine_id: endpoint.machine_id,
-            incarnation: identity.executor_incarnation,
-            protocol: String(identity.protocol_version),
-            require_current: () => endpoint.check_preview_current(identity),
-          };
-          try {
-            return reply.send(
-              services.previews!.remote.command(ticket_id, machine, command.operation),
-            );
-          } catch (error) {
-            if (error instanceof PreviewError)
-              throw new HttpError(error.status_code, error.message);
-            throw error;
-          }
-        }),
-      );
     app.post(
       '/api/executor/credential',
       work(async (request, reply) => {

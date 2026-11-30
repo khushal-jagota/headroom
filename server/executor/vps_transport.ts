@@ -559,21 +559,6 @@ export class VpsExecutor {
       ),
     );
   }
-  preview_ticket(identity: ExecutorIdentity, child: WireValue<'ChildReference'>): string {
-    this.admit();
-    this.database.read((sql) => {
-      require_current_incarnation_in_transaction(
-        sql,
-        identity.executor_incarnation,
-        this.machine_id,
-      );
-      require_incarnation_owner(sql, child.executor_incarnation, this.machine_id);
-    });
-    const principal = this.runs.authority(child);
-    if (principal.kind !== 'ticket')
-      throw new PlannerError('agent_forbidden', 'Previews require a Ticket');
-    return principal.id;
-  }
   async read(
     identity: ExecutorIdentity,
     read: WireValue<'LiveReadRequest'>,
