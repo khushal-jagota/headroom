@@ -14,14 +14,13 @@
   import ConversationRestBar from "./ConversationRestBar.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
-  import { belongsInHeldQueue, heldQueuePosition, transcriptOutgoing, TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/transcriptOutgoing";
-  import type { PendingComposerSend } from "../../lib/conversation/videoUploads/localSends";
+  import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
+  import { belongsInQueueTray, queuePosition, type SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
   import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
   import { askShape, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
-  import type { OutgoingMessage } from "../../lib/conversation/outgoing";
-  import type { HeldPromptRow } from "../../lib/conversation/heldPrompts";
   import {
     conversationThreadItemsForLens,
     keyTogglesConversationLens,
@@ -81,7 +80,7 @@
     composerCatalog = [],
     startsOnModel = null,
     startsOnReasoningEffort = null,
-    heldPromptRows = [],
+    sentMessages = null,
     supportsSteer = false,
     fateNote = null,
     errorNote = null,
@@ -102,12 +101,10 @@
     waitingOnPage = null,
     emptyState,
     reader = null,
-    acknowledgedMessageIds = new Set<string>(),
     viewAnchor = $bindable(null),
     transcriptVisible = true,
     draftKey,
     uploadDestination = null,
-    reconcileLocalSend,
     transcriptLoading = false,
     onSend,
     onStop,
@@ -123,12 +120,10 @@
     /** Which conversation is on the screen. A message's files are fetched under it, so a
      *  piece can only ever reach a file kept for the conversation it belongs to. */
     reader?: ConversationViewReader | null;
-    acknowledgedMessageIds?: ReadonlySet<string>;
     viewAnchor?: ViewReaderAnchor | null;
     transcriptVisible?: boolean;
     draftKey: string;
     uploadDestination?: UploadDestination | null;
-    reconcileLocalSend?: (messageId: string) => Promise<boolean>;
     transcriptLoading?: boolean;
     conversationId: string;
     /** Who this conversation is with, in the page's own words ("Vylo pricing and launch",
@@ -148,7 +143,7 @@
     /** Rows this lens draws. The complete rows still own turn structure. */
     visibleRows?: readonly TranscriptRow[] | null;
     /** Messages this browser has sent that the record does not have yet, oldest first. */
-    outgoingMessages?: readonly OutgoingMessage[];
+    outgoingMessages?: readonly SentMessage[];
     withdrawnDisplayIds?: ReadonlySet<string>;
     running?: boolean;
     ask?: {
@@ -184,7 +179,8 @@
      *  there is none. Its owner resolved them; nothing here reads them. */
     startsOnModel?: string | null;
     startsOnReasoningEffort?: string | null;
-    heldPromptRows?: readonly HeldPromptRow[];
+    /** The destination's sent-message ledger, for the composer's own sends. */
+    sentMessages?: SentMessageLedger | null;
     supportsSteer?: boolean;
     fateNote?: string | null;
     errorNote?: string | null;
@@ -333,15 +329,9 @@
   /** v11 (4): Edit on a queued message: it leaves the queue, and its words come back to the
    *  composer (after anything already written there). */
   let composerHandle = $state<ReturnType<typeof ConversationComposer> | null>(null);
-  let pendingSends = $state.raw<readonly PendingComposerSend[]>([]);
-  const outgoing = $derived(transcriptOutgoing(
-    outgoingMessages, readOnly ? [] : pendingSends, readOnly ? [] : heldPromptRows,
-    ownSenderLabel ?? "owner", acknowledgedMessageIds
-  ));
-  const transcriptMessages = $derived(outgoing.filter(message => !belongsInHeldQueue(message)));
-  const queuedMessages = $derived(outgoing.filter(message =>
-    belongsInHeldQueue(message) && !acknowledgedMessageIds.has(message.messageId)).sort((left, right) =>
-    heldQueuePosition(left) - heldQueuePosition(right)));
+  const outgoing = $derived([...outgoingMessages].sort((left, right) => left.sentAtUnixMilliseconds - right.sentAtUnixMilliseconds));
+  const transcriptMessages = $derived(outgoing.filter(message => !belongsInQueueTray(message)));
+  const queuedMessages = $derived(outgoing.filter(belongsInQueueTray).sort((left, right) => queuePosition(left) - queuePosition(right)));
   const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
   /** Whether the conversation is known to hold anything before the new sends. */
   const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
@@ -349,9 +339,9 @@
   const sendActions: TranscriptSendActions = {
     running: () => running,
     canSteer: () => supportsSteer && ask === null && userInput === null,
-    discard: row => row.heldPromptId ? onDiscardHeldPrompt?.(row.heldPromptId) : undefined,
-    promote: (row, mode) => row.heldPromptId ? onPromoteHeldPrompt?.(row.heldPromptId, mode) : undefined,
-    editHeld: (row, words) => row.heldPromptId ? editHeldPrompt(row.heldPromptId, words) : undefined,
+    discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
+    promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),
+    editHeld: (heldPromptId, words) => editHeldPrompt(heldPromptId, words),
     canEditHeld: () => !readOnly && !!onDiscardHeldPrompt,
     editUpload: id => composerHandle?.editPendingSend(id),
     retryUpload: id => composerHandle?.retryPendingSend(id)
@@ -680,7 +670,6 @@
     {ownerReadThroughSequence}
     bind:viewAnchor
     {reader}
-    {acknowledgedMessageIds}
     onStopDrawingMessage={onStopDrawingHeldPrompt}
     onSendAgain={onSendHeldPromptAgain}
     {conversationId}
@@ -734,7 +723,6 @@
       bind:this={composerHandle}
       {draftKey}
       {uploadDestination}
-      {reconcileLocalSend}
       conversationId={conversationExists ? conversationId : null}
       {backendKey}
       {conversationExists}
@@ -755,7 +743,7 @@
       {composerCatalog}
       {startsOnModel}
       {startsOnReasoningEffort}
-      {heldPromptRows}
+      {sentMessages}
       {supportsSteer}
       {fateNote}
       errorNote={composerErrorNote}
@@ -766,7 +754,6 @@
       {showRunPicker}
       {queue}
       {onSend}
-      onPendingSends={entries => { pendingSends = entries; }}
       onMessageComposed={() => { if (conversationState === "rest") conversationState = "opened"; }}
       {onStop}
       {onAnswer}

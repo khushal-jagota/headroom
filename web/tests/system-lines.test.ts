@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
@@ -135,8 +136,8 @@ describe("a message's system lines", () => {
   });
 
   it("a message the offline machine turned away is not delivered, in its bubble, with Try Again and the server's words", () => {
-    const local = { messageId: "m1", content: words, senderLabel: "owner", mode: "queue" as const, sentAtUnixMilliseconds: 1,
-      knownFate: "machine_offline" as const, refusal: { reason: "The machine is offline", detail: "Waiting for Build host" } };
+    const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
+      fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
     const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(html).toMatch(/class="c2-bubble[^"]*is-failed/);
     expect(html).toMatch(/Not delivered\. The machine is offline\./);
@@ -145,9 +146,8 @@ describe("a message's system lines", () => {
   });
 
   it("renders a saved refusal with one label and a plain reason", () => {
-    const local = { messageId: "m2", content: words, senderLabel: "owner", mode: "queue" as const,
-      sentAtUnixMilliseconds: 1, knownFate: "not_sent" as const,
-      failureNote: "Not delivered · Not delivered · the write to the backend did not succeed" };
+    const local: SentMessage = { messageId: "m2", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue",
+      sentAtUnixMilliseconds: 1, fate: { kind: "refused", reason: "Not delivered · Not delivered · the write to the backend did not succeed" } };
     const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner" } }).body;
     expect(html).toContain("Not delivered. The agent did not receive it.");
     expect(html.match(/Not delivered/g)).toHaveLength(1);

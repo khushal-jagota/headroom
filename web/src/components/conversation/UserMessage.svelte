@@ -6,11 +6,11 @@
   import BackendWords from './BackendWords.svelte';
   import DetailsChevron from './DetailsChevron.svelte';
   import QueuedMessageActions from './composer/QueuedMessageActions.svelte';
-  import { displayedOutgoingContent, editableHeldWords, TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from '../../lib/conversation/transcriptOutgoing';
-  import { promptLabelFor, promptOutcomeStatus, messageNotDelivered, type TranscriptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
+  import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
+  import { promptLabelFor, promptOutcomeStatus, messageNotDelivered, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
-  import { homeHasTheSend, outgoingMessageIsSending, outgoingMessageNote, type OutgoingMessage } from '../../lib/conversation/outgoing';
-  import { heldPromptRowActions, heldPromptRows, MACHINE_WAITING_REASON, type MachineWaitingReason } from '../../lib/conversation/heldPrompts';
+  import { editableWords, homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
+  import { MACHINE_WAITING_REASON, type MachineWaitingReason } from '../../lib/conversation/heldPrompts';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
   import { refusalOffersResend } from '../../lib/conversation/transcript';
   import { recordedContentCanBeResent, RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
@@ -18,8 +18,8 @@
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
   let { presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
     presentationRowKey?: string | null;
-    row?: Extract<TranscriptRow, {kind: 'prompt'|'prompt_refused'|'prompt_uncertain'|'prompt_discarded'}> | null;
-    local?: OutgoingMessage | null;
+    row?: PromptRow | null;
+    local?: SentMessage | null;
     conversationId: string;
     ownSenderLabel?: string | null;
     onStopDrawingMessage?: (id: string) => Promise<void> | void;
@@ -27,11 +27,11 @@
   } = $props();
   let busy = $state(false);
   const label = $derived(promptLabelFor(row?.senderLabel ?? local?.senderLabel ?? '', ownSenderLabel));
-  const content = $derived(row?.content ?? (local ? displayedOutgoingContent(local) : []));
+  const content = $derived(row?.content ?? local?.content ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
-  const held = $derived(!row && local?.presentation?.kind === "held" ? local.presentation : null);
-  const upload = $derived(!row && local?.presentation?.kind === "upload" ? local.presentation : null);
-  const queuedWords = $derived(held ? editableHeldWords(held.row) : null);
+  const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
+  const upload = $derived(!row && local ? uploadPresentation(local) : null);
+  const queuedWords = $derived(held?.heldPromptId && local ? editableWords(local) : null);
   // The pictures and videos this browser sent with the message, from its own files. While the
   // message is on its way they are drawn in place of their upload, at their final size, with
   // the upload's progress on them. Once Panels has stored them, the stored copies draw over them.
@@ -71,7 +71,7 @@
   let edited = $state(false);
   let editFailed = $state(false);
   const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason) && recordedContentCanBeResent(row.content));
-  const localFailed = $derived(!row && (local?.knownFate === 'not_sent' || local?.knownFate === 'machine_offline'));
+  const localFailed = $derived(!row && local?.fate.kind === 'refused');
   const localUpload = $derived(local?.content.some(piece => piece.piece === 'video_upload' || piece.piece === 'attachment_upload') ?? false);
   const offersEdit = $derived(!edited && !resent && resendRecorded?.available() && (
     row?.kind === 'prompt_refused' && resendRecorded.edit && row.content.length > 0
@@ -82,36 +82,36 @@
   const status = $derived.by((): TranscriptStatus | null => {
     if (row?.kind === 'prompt_refused' || row?.kind === 'prompt_uncertain' || row?.kind === 'prompt_discarded') return promptOutcomeStatus(row, offersResend);
     if (held) {
-      if (held.row.state === "unknown") return {tone: "warning", title: "The agent did not confirm receipt.", detail: null};
       const place = held.count > 1 ? ` · ${held.position} of ${held.count}` : "";
       // Nothing can run while the machine is away, so its name is the visible reason.
       if (waitingReason !== null) return {tone: "neutral", title: `Queued${place} · ${waitingReason}`, detail: null};
-      const reason = held.row.queueReason === "attachment" ? "Attachments cannot join the running turn."
-        : held.row.queueReason === "run_change" ? "The run settings will change when it starts."
-        : held.row.queueReason === "steer_refused" ? "The running turn could not take the message."
-        : held.row.queueReason === "command_needs_its_own_turn" ? "The command needs its own turn." : null;
+      const reason = held.queueReason === "attachment" ? "Attachments cannot join the running turn."
+        : held.queueReason === "run_change" ? "The run settings will change when it starts."
+        : held.queueReason === "steer_refused" ? "The running turn could not take the message."
+        : held.queueReason === "command_needs_its_own_turn" ? "The command needs its own turn." : null;
       return {tone: "neutral", title: `Queued${place}`, detail: reason};
     }
     if (upload) return {tone: upload.failed ? "error" : "neutral", title: upload.note, detail: null};
     // A send the server took says nothing: arriving is the normal case.
-    if (local && (local.accepted || row?.kind === "prompt") && label === null) return null;
+    if (local && (local.fate.kind === "delivered" || row?.kind === "prompt") && label === null) return null;
     if (row || !local) return null;
     // The machine was away: not delivered, said inside the bubble (B5), the server's words behind Details.
-    if (local.knownFate === 'machine_offline') return { tone: 'error', title: local.refusal?.reason ?? 'The machine is offline', detail: local.refusal?.detail || null };
-    if (local.knownFate === 'not_sent') return { tone: 'error', title: local.failureNote ?? 'The message did not reach Panels.', detail: null };
-    const note = outgoingMessageNote(local);
+    if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
+    const note = sentMessageNote(local);
     if (note === null) return null;
-    return { tone: (local.knownFate === 'answer_never_came_back' || local.knownFate === 'agent_unconfirmed') ? 'warning' : 'neutral', title: note.charAt(0).toUpperCase() + note.slice(1), detail: null };
+    return { tone: (local.fate.kind === 'no_answer' || local.fate.kind === 'uncertain') ? 'warning' : 'neutral', title: note, detail: null };
   });
   // A message the running turn took in as it went. It reads as the person's message, and
   // a quiet line under it says it joined the turn rather than starting one.
   const steered = $derived(row?.kind === 'prompt' && row.mode === 'steer');
   const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
   // A message the offline machine turned away can go again once the machine is back, or be let go.
-  const machineOffline = $derived(!row && local?.knownFate === 'machine_offline');
-  const heldActions = $derived(local && !row ? heldPromptRowActions(heldPromptRows([], [local])[0]!) : []);
-  const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.sendTarget);
-  const hasQueuedActions = $derived(held?.row.state === "held" && !!held.row.heldPromptId && !!actions);
+  const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
+  // A message whose answer never came can be sent again or let go. While it is on its way,
+  // there is nothing to decide.
+  const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' ? ['stop_drawing', 'send_again'] : []);
+  const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
+  const hasQueuedActions = $derived(!!held?.heldPromptId && !!actions);
   const hasHeldLineActions = $derived(hasQueuedActions || canRetryUnanswered || heldActions.includes('stop_drawing'));
   async function recoverUpload(editing: boolean) {
     if (!local || !actions || busy) return;
@@ -161,11 +161,11 @@
 <!-- Passed only when there is an action: an empty actions slot keeps its gap, and the
      caption would end short of the bubble's edge. -->
 {#snippet heldLineActions()}
-  {#if hasQueuedActions && held?.row.heldPromptId && actions}
-    {@const queuedRow = held.row}
-    <QueuedMessageActions heldPromptId={held.row.heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
-      onDiscard={() => actions.discard(queuedRow)} onPromote={mode => actions.promote(queuedRow, mode)}
-      onEdit={queuedWords !== null && actions.canEditHeld() ? () => actions.editHeld(queuedRow, queuedWords!) : undefined}/>
+  {#if hasQueuedActions && held?.heldPromptId && actions}
+    {@const heldPromptId = held.heldPromptId}
+    <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
+      onDiscard={() => actions.discard(heldPromptId)} onPromote={mode => actions.promote(heldPromptId, mode)}
+      onEdit={queuedWords !== null && actions.canEditHeld() ? () => actions.editHeld(heldPromptId, queuedWords!) : undefined}/>
   {/if}
   {#if canRetryUnanswered}<button type="button" data-conversation-held-send-again={local?.messageId} disabled={busy} onclick={()=>void resend()}>Try Again</button>{/if}
   {#if heldActions.includes('stop_drawing')}<button type="button" data-conversation-held-stop-drawing={local?.messageId} title="Stop showing this message" disabled={busy} onclick={()=>void stop()}>Dismiss</button>{/if}
@@ -208,8 +208,8 @@
   {#each pendingNames as name}<div class="c2-outgoing-attachment">{name}</div>{/each}
   {@render undeliveredFooter()}
 {/snippet}
-<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && outgoingMessageIsSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
-  data-conversation-held-row={held?.row.key} data-local-video-send={upload ? local?.messageId : undefined}>
+<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
+  data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if label !== null}
     <!-- Someone other than the person wrote this (Panels, another agent): one system line,
          "From Panels · " and the words, at most two lines, on the thread's left edge (B3). -->
