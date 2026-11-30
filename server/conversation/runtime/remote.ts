@@ -83,8 +83,12 @@ export function retained_factory(
     : null;
 }
 type AdoptedRun = Omit<RetainedBackendRun, 'turn'> & { readonly turn: TurnToken };
-function admitted_runs(factory: BackendChildFactory | undefined): readonly AdoptedRun[] {
-  return (retained_factory(factory)?.retained_runs() ?? []).flatMap((run) => {
+/** `runs` is the factory's run list when the caller already read it. */
+function admitted_runs(
+  factory: BackendChildFactory | undefined,
+  runs: readonly RetainedBackendRun[] = retained_factory(factory)?.retained_runs() ?? [],
+): readonly AdoptedRun[] {
+  return runs.flatMap((run) => {
     let turn: TurnToken;
     try {
       turn = admit_remote_turn(run.turn);
@@ -287,30 +291,42 @@ async function end_turn_after_no_turn_refusal(
     })(),
   );
 }
+/** `runs` is the run list of the conversation's factory when the caller already read it. */
 export function restore_retained_run(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  runs?: readonly RetainedBackendRun[],
 ): void {
-  const retained = retained_factory(child_factory_for(host, state.record.backend_key))
-    ?.retained_runs()
-    .find((run) => run.reference.conversation_id === state.record.conversation_id);
+  const factory = child_factory_for(host, state.record.backend_key);
+  const listed = runs ?? retained_factory(factory)?.retained_runs() ?? [];
+  const retained = listed.find(
+    (run) => run.reference.conversation_id === state.record.conversation_id,
+  );
   if (retained === undefined) return;
   state.delivery_uncertain = retained.delivery_uncertain;
   state.retained_child_reference = retained.retirement_confirmed ? null : retained.reference;
   state.has_delivered_prompt = true;
-  state.last_ended_turn_token = retained_run(host, state)?.turn ?? null;
+  state.last_ended_turn_token =
+    admitted_runs(factory, listed).find(
+      (run) => run.reference.conversation_id === state.record.conversation_id,
+    )?.turn ?? null;
   state.child_is_quarantined = !retained.retirement_confirmed;
 }
 export function initialize_retained_runs(
   host: SqliteProcessConversationSystem,
 ): ReadonlySet<string> {
-  const retained = [
-    ...new Set(
-      host.options.backend_registry
-        .list()
-        .flatMap((entry) => (entry.kind === 'live' ? [entry.instance.child_factory] : [])),
-    ),
-  ].flatMap(admitted_runs);
+  // Each factory's run list is read once. A read costs one query per run, so a read for
+  // each conversation made the start grow with the square of the open runs.
+  const listed = new Map(
+    [
+      ...new Set(
+        host.options.backend_registry
+          .list()
+          .flatMap((entry) => (entry.kind === 'live' ? [entry.instance.child_factory] : [])),
+      ),
+    ].map((factory) => [factory, retained_factory(factory)?.retained_runs() ?? []] as const),
+  );
+  const retained = [...listed].flatMap(([factory, runs]) => admitted_runs(factory, runs));
   const open = new Map(
     retained
       .filter((run) => !run.stop_requested && !run.retirement_confirmed)
@@ -328,7 +344,8 @@ export function initialize_retained_runs(
       host.options.store.start_admission_database.read((sql) =>
         host.start_admission.restore_bindings(sql, retained_run.turn),
       );
-    restore_retained_run(host, state);
+    const factory = child_factory_for(host, record.backend_key);
+    restore_retained_run(host, state, factory === undefined ? undefined : listed.get(factory));
     if (run !== undefined) {
       const facts = host.options.store.lifecycle_facts(record.conversation_id);
       const has_user_input = facts.some(

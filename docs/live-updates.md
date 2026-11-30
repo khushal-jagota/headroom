@@ -7,7 +7,7 @@ An open Headroom screen moves when the record moves, without a manual refresh. T
 Three channels bring data to the screen, and the live ones share one WebSocket. Each one fits a different shape of data.
 
 - **Ordinary reads.** Ticket pages, settings, goals and Manager pages. The app asks for a body and keeps it in a cache. A body and its revision enter the cache together, from one read.
-- **The navigation index.** The rail, Review membership and order, attention marks, and masthead signals are a derived index with its own feed. The app requests the scope that it shows and follows the snapshots and changes for it. The sidebar asks for Ticket rows from every Manager on the rail, so offscreen cards retain their rows. The sidebar briefly keeps an existing Ticket in its previous Agent or approval group during an Empty handoff.
+- **The navigation index.** The rail, Review membership and order, attention marks, and masthead signals are a derived index with its own feed. The index is stored and kept current by each write. A start updates only what changed while the server was down. It builds the index again from nothing only when the navigation code or the database schema changed. The app requests the scope that it shows and follows the snapshots and changes for it. The sidebar asks for Ticket rows from every Manager on the rail, so offscreen cards retain their rows. The sidebar briefly keeps an existing Ticket in its previous Agent or approval group during an Empty handoff.
 - **The conversation tail.** Each open conversation pane has its own feed of the running turn's text and new rows.
 
 Two things tell the ordinary reads that the record moved.
