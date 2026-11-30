@@ -328,7 +328,7 @@ it('step 1 brings a baseline database, with either trigger text and with or with
 
     assert.deepEqual(release_steps(path), {
       from_revision: BASELINE_SEED.alembicRevision,
-      to_revision: 'ts_0023_backend_card_reads',
+      to_revision: 'ts_0024_backend_card_reads',
       applied: [
         'ts_0001_open_backend_keys',
         'ts_0002_project_repository',
@@ -352,11 +352,12 @@ it('step 1 brings a baseline database, with either trigger text and with or with
         'ts_0020_credential_fields',
         'ts_0021_fast_start',
         'ts_0022_cheap_readiness_scan',
-        'ts_0023_backend_card_reads',
+        'ts_0023_worker_step_owner',
+        'ts_0024_backend_card_reads',
       ],
     });
     assert.deepEqual(state(path), {
-      revision: ['ts_0023_backend_card_reads'],
+      revision: ['ts_0024_backend_card_reads'],
       statements: application_schema_seed.statements,
     });
     const project_reader = createReadAccess(path);

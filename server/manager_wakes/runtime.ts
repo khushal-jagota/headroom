@@ -30,6 +30,7 @@ import { manager_lifecycle_lock } from '../managers/service.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import * as data from './data.ts';
+import { recipient_outcome } from '../message_delivery/data/recipient_deliveries.ts';
 import type { WakeBatch } from './contracts.ts';
 
 export const WAKE_SENDER_LABEL = 'Panels';
@@ -54,21 +55,21 @@ export function reconcile_batch_outcomes(database: Database, options: { now: num
   for (const batch of database.read(data.batches_waiting_for_outcome)) {
     if (batch.conversation_id === null) continue;
     const outcome = database.read((sql) =>
-      data.delivery_outcome_kind(sql, batch.conversation_id!, batch.sender_message_id),
+      recipient_outcome(sql, batch.conversation_id!, batch.sender_message_id),
     );
-    if (outcome === 'prompt') {
+    if (outcome === 'delivered') {
       database.write((sql) => data.close_delivered_batch(sql, batch.id, options));
       settled += 1;
-    } else if (outcome === 'prompt_delivery_refused' || outcome === 'prompt_discarded') {
+    } else if (outcome === 'refused' || outcome === 'discarded') {
       database.write((sql) =>
         data.record_batch_failure(sql, batch.id, {
-          status: outcome === 'prompt_delivery_refused' ? 'refused' : 'discarded',
+          status: outcome,
           conversation_id: batch.conversation_id,
           now: options.now,
         }),
       );
       settled += 1;
-    } else if (outcome === 'prompt_delivery_uncertain' && batch.status !== 'uncertain') {
+    } else if (outcome === 'uncertain' && batch.status !== 'uncertain') {
       database.write((sql) =>
         data.record_batch_uncertain(sql, batch.id, {
           conversation_id: batch.conversation_id,
@@ -389,8 +390,8 @@ async function admitted_deliver_batch(
         reconcile_batch_outcomes(database, { now: now() });
         return (
           database.read((sql) =>
-            data.delivery_outcome_kind(sql, delivered.conversation_id!, batch.sender_message_id),
-          ) === 'prompt'
+            recipient_outcome(sql, delivered.conversation_id!, batch.sender_message_id),
+          ) === 'delivered'
         );
       }, observer.signal),
     observer.signal,

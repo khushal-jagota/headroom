@@ -149,7 +149,6 @@ export async function take_backend_event_with_receipt(
           automatic_notice: false,
           memory_notice_only: false,
         });
-        state.last_touched_monotonic = host.monotonic_now();
         state.model_thinking_shown_at_monotonic = 0;
         set_phase(state, 'running');
         const last = result.written.at(-1);
@@ -189,7 +188,6 @@ export async function take_backend_event_with_receipt(
     const agent_acted = live && token !== null;
     if (agent_acted) {
       await host.accept_automatic_start(state, token!);
-      state.last_touched_monotonic = host.monotonic_now();
     }
     let interpreted: InterpretedBackendEvent =
       live || late
@@ -371,7 +369,6 @@ export async function take_backend_event_with_receipt(
       });
     } else if (live && background_task_news) {
       if (event instanceof BackgroundTaskEnded) {
-        state.last_touched_monotonic = host.monotonic_now();
         if (
           ended_task_description !== null &&
           BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status) &&
@@ -394,38 +391,9 @@ export async function take_backend_event_with_receipt(
       host.options.publish_status_changed?.(state.record.conversation_id);
     }
     if (result.written.length > 0) {
-      const last = result.written[result.written.length - 1];
-      if (running !== null && !turn_is_maintenance(running) && !interpreted.compacted) {
-        state.record = new ConversationRecord({
-          ...state.record,
-          latest_agent_activity_at: last.created_at,
-          latest_agent_activity_sequence: last.sequence,
-        });
-      }
-      if (working_turn_compaction_confirmed) {
-        state.record = new ConversationRecord({
-          ...state.record,
-          working_turn_compacted_through_sequence:
-            result.written.findLast((row) => row.payload.kind === 'context_compacted')?.sequence ??
-            state.record.working_turn_compacted_through_sequence,
-        });
-      }
-      if (interpreted.compacted) {
-        state.record = new ConversationRecord({
-          ...state.record,
-          automatically_compacted_through_sequence:
-            result.written.findLast((row) => row.payload.kind === 'context_compacted')?.sequence ??
-            state.record.automatically_compacted_through_sequence,
-          automatic_compaction_attempted_through_sequence:
-            state.record.latest_agent_activity_sequence,
-        });
-      } else if (interpreted.compaction_result !== null) {
-        state.record = new ConversationRecord({
-          ...state.record,
-          automatic_compaction_attempted_through_sequence:
-            state.record.latest_agent_activity_sequence,
-        });
-      }
+      // The saved record owns activity time and the compaction marks. Memory reads it back.
+      state.record =
+        host.options.store.read_conversation(state.record.conversation_id) ?? state.record;
     }
     if (predicted?.ended) {
       cancel_no_turn_fallback(state);

@@ -4,6 +4,7 @@ import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { RecipientDeliveryStale } from '../contracts.ts';
+import { settle_step_opener } from '../../tickets/data/worker_step.ts';
 /** A normalized recipient prompt and its exact native attempts. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -148,20 +149,34 @@ export function accepted_unplaced_messages(
     });
 }
 /**
- * A held message refused before its fresh conversation started has no event there.
- * Its journal row carries that outcome for status readers that follow the fresh id.
+ * The settled outcome of one prompt: the ledger's row, or after the ledger dropped a settled
+ * row, the conversation's own receipt event. Null while the prompt has no outcome yet.
  */
-export function lifecycle_held_outcome(
+export type RecipientOutcome = 'delivered' | 'refused' | 'discarded' | 'uncertain';
+const RECEIPT_OUTCOMES: Readonly<Record<string, RecipientOutcome>> = {
+  prompt: 'delivered',
+  prompt_delivery_refused: 'refused',
+  prompt_discarded: 'discarded',
+  prompt_delivery_uncertain: 'uncertain',
+};
+export function recipient_outcome(
   sql: ReadSql,
   conversation_id: string,
   sender_message_id: string,
-): { state: 'refused' | 'discarded'; outcome: string } | null {
-  return (
-    sql.get<{ state: 'refused' | 'discarded'; outcome: string }>(
-      "SELECT state,outcome FROM recipient_deliveries WHERE submission_id=? AND state IN ('refused','discarded') AND json_extract(generation,'$.retired_conversation_id') IS NOT NULL",
-      [`${conversation_id}:${sender_message_id}`],
-    ) ?? null
+): RecipientOutcome | null {
+  const row = sql.get<{ state: string }>(
+    'SELECT state FROM recipient_deliveries WHERE submission_id=?',
+    [`${conversation_id}:${sender_message_id}`],
   );
+  if (row !== undefined)
+    return ['delivered', 'refused', 'discarded', 'uncertain'].includes(row.state)
+      ? (row.state as RecipientOutcome)
+      : null;
+  const receipt = sql.get<{ kind: string }>(
+    "SELECT kind FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') ORDER BY sequence DESC LIMIT 1",
+    [sender_message_id, conversation_id],
+  );
+  return receipt === undefined ? null : RECEIPT_OUTCOMES[receipt.kind]!;
 }
 /**
  * Durable custody for a message that waits for workspace cleanup. The row names the fresh
@@ -247,8 +262,8 @@ export function finish_recipient_delivery(
           : outcome.fate === 'suppressed'
             ? 'discarded'
             : 'delivered';
-  database.write((tx) =>
-    tx.run(
+  database.write((tx) => {
+    const changed = tx.run(
       "UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=? WHERE submission_id=? AND attempt_id=? AND state NOT IN ('delivered','refused','discarded') AND (?!='held' OR state!='dispatching')",
       [
         state,
@@ -258,8 +273,23 @@ export function finish_recipient_delivery(
         attempt.attempt_id,
         state,
       ],
-    ),
-  );
+    ).changes;
+    if (changed > 0)
+      settled(tx, attempt.submission_id, state, outcome_reason(outcome as Record<string, unknown>));
+  });
+}
+/** The reason an outcome names, if any. */
+function outcome_reason(outcome: Record<string, unknown>): string | null {
+  const reason = outcome.refusal_reason ?? outcome.reason ?? null;
+  return typeof reason === 'string' ? reason : null;
+}
+/**
+ * The ledger's one settle point. Owners whose work is a prompt hear its outcome here, in the
+ * same write: the Worker step for its opener.
+ */
+function settled(tx: TransactionSql, submission_id: string, state: string, reason: string | null) {
+  const sender_message_id = submission_id.slice(submission_id.indexOf(':') + 1);
+  settle_step_opener(tx, sender_message_id, state, reason, Date.now());
 }
 export function decode_recipient_message(payload: string): Message {
   const stored = JSON.parse(payload);
@@ -296,16 +326,19 @@ export function settle_recipient_event(
     "UPDATE agent_message_acceptances SET pending=0,record_json=json_set(record_json,'$.pending',json('false')) WHERE submission_id=?",
     [payload.sender_message_id],
   );
+  const outcome = delivery_fate_json(outcome_fate(payload));
+  const submission_id = `${conversation_id}:${payload.sender_message_id}`;
   tx.run(
     'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=? WHERE submission_id=? AND conversation_id=?',
     [
       state,
-      JSON.stringify(delivery_fate_json(outcome_fate(payload))),
+      JSON.stringify(outcome),
       ['delivered', 'refused', 'discarded'].includes(state) ? Date.now() : null,
-      `${conversation_id}:${payload.sender_message_id}`,
+      submission_id,
       conversation_id,
     ],
   );
+  settled(tx, submission_id, state, outcome_reason(outcome as Record<string, unknown>));
 }
 
 export function recipient_attempts_for(

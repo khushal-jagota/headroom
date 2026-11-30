@@ -1,4 +1,5 @@
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import * as worker_step from '../tickets/data/worker_step.ts';
 import { mkdtempSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -177,4 +178,21 @@ export function claim(db: Database, id: string, time = now): Ticket | null {
         t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
     }),
   );
+}
+/** Return a held claim to rest, as a test setup step. False when the claim changed. */
+export function release_claim(db: Database, id: string, expected: Ticket, time = now): boolean {
+  return db.write((tx) => {
+    const current = data.read_ticket(tx, id);
+    if (
+      current.worker_step_claim !== expected.worker_step_claim ||
+      current.worker_step_claim_revision !== expected.worker_step_claim_revision
+    )
+      return false;
+    worker_step.write_claim(tx, id, 'none', time);
+    return true;
+  });
+}
+/** Put a claim into the error state, as a test setup step. */
+export function error_claim(db: Database, id: string, reason: string, time = now): void {
+  db.write((tx) => worker_step.write_claim(tx, id, 'errored', time, { error_reason: reason }));
 }

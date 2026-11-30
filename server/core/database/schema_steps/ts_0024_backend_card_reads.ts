@@ -8,8 +8,8 @@
 import type { SchemaStep } from './contracts.ts';
 
 export const backend_card_reads_step: SchemaStep = {
-  revision: 'ts_0023_backend_card_reads',
-  previous_revision: 'ts_0022_cheap_readiness_scan',
+  revision: 'ts_0024_backend_card_reads',
+  previous_revision: 'ts_0023_worker_step_owner',
   apply(tx) {
     tx.run('ALTER TABLE machine_backend_snapshots ADD COLUMN read_at TEXT');
     tx.run('ALTER TABLE machine_backend_snapshots ADD COLUMN refresh_failure_json TEXT');

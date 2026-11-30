@@ -3,24 +3,22 @@ import Foundation
 /// Conversation facts from one current view, as web/src/lib/navigation/knowledge.ts
 /// accepts them. `nil` is unknown: it never becomes an idle or read fact.
 struct ConversationKnowledge: Equatable, Sendable {
-    let working: Bool?
+    let activity: ConversationActivity?
     let awaitingAnswer: Bool?
     let messageForOwner: Bool?
-    let lastTurnFailed: Bool?
 
     init(_ value: ViewConversationValue) {
-        working = value.attention.current?.signal.working
+        activity = value.attention.current?.activity
         awaitingAnswer = value.attention.current?.awaitingAnswer
         messageForOwner = value.attention.durable.messageForOwner
-        lastTurnFailed = value.attention.durable.lastTurnFailed
     }
 }
 
 /// A partial conversation signal: only known facts are present.
 struct NavigationSignal: Equatable, Sendable {
-    var working: Bool?
+    var activity: ConversationActivity?
     var messageForOwner: Bool?
-    init(_ knowledge: ConversationKnowledge?) { working = knowledge?.working; messageForOwner = knowledge?.messageForOwner }
+    init(_ knowledge: ConversationKnowledge?) { activity = knowledge?.activity; messageForOwner = knowledge?.messageForOwner }
 }
 
 struct NavigationTicket: Sendable {
@@ -70,7 +68,6 @@ struct NavigationManager: Sendable {
     let signal: NavigationSignal
     let awaitingReply: Bool?
     let awaitingAnswer: Bool?
-    let agentState: String?
 }
 
 struct NavigationChief: Sendable {
@@ -220,7 +217,7 @@ struct NavigationPresentation: Sendable {
             return NavigationManager(id: id, title: row.title, createdAt: row.createdAt, updatedAt: row.updatedAt, settled: row.settled,
                 projectId: projectId, project: projects[projectId], recap: row.recap ?? "", recapPreview: row.recapPreview ?? "",
                 conversationId: row.conversationId, signal: NavigationSignal(facts), awaitingReply: facts?.messageForOwner,
-                awaitingAnswer: facts?.awaitingAnswer, agentState: Self.agentState(facts))
+                awaitingAnswer: facts?.awaitingAnswer)
         }
         let chief = chiefRecord.map { NavigationChief(label: $0.label, conversationId: $0.conversationId, signal: NavigationSignal(known($0.conversationId))) }
 
@@ -321,12 +318,4 @@ struct NavigationPresentation: Sendable {
         self.chief = chief
     }
 
-    /// A Manager's own conversation state. A Ticket's comes from the server.
-    /// Unknown runtime never becomes idle.
-    static func agentState(_ facts: ConversationKnowledge?) -> String? {
-        let working = facts?.working, failed = facts?.lastTurnFailed
-        if working == true { return "working" }
-        if failed == true { return "errored" }
-        return working == false && failed == false ? "idle" : nil
-    }
 }

@@ -120,7 +120,7 @@
     "CREATE TABLE ticket_artifact_links(ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,field_id TEXT NOT NULL,ordinal INTEGER NOT NULL,href TEXT NOT NULL,target TEXT NOT NULL,origin TEXT,stem TEXT NOT NULL,parent TEXT NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(ticket_id,field_id,ordinal))",
     "CREATE TABLE ticket_blocks (blocking_ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,blocked_ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,PRIMARY KEY(blocking_ticket_id,blocked_ticket_id),CHECK(blocking_ticket_id <> blocked_ticket_id))",
     "CREATE TABLE ticket_conversations (\n  conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id),\n  ticket_id       TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE\n)",
-    "CREATE TABLE ticket_decision_messages (decision_id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,action TEXT NOT NULL,field TEXT NOT NULL,proposal_revision INTEGER,sender_kind TEXT NOT NULL,sender_id TEXT NOT NULL,request_json TEXT NOT NULL,message TEXT,model_text TEXT NOT NULL,created_at INTEGER NOT NULL,conversation_id TEXT,delivery_status TEXT NOT NULL DEFAULT 'pending',sender_message_id TEXT NOT NULL UNIQUE)",
+    "CREATE TABLE \"ticket_decision_messages\" (decision_id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,action TEXT NOT NULL,field TEXT NOT NULL,proposal_revision INTEGER,sender_kind TEXT NOT NULL,sender_id TEXT NOT NULL,request_json TEXT NOT NULL,message TEXT,model_text TEXT NOT NULL,created_at INTEGER NOT NULL,conversation_id TEXT,travel_state TEXT NOT NULL DEFAULT 'waiting' CHECK(travel_state IN ('waiting','sent','closed')),sender_message_id TEXT NOT NULL UNIQUE)",
     "CREATE TABLE ticket_decision_operations (ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT NOT NULL, command_json TEXT NOT NULL, receipt_json TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(operation_id))",
     "CREATE TABLE ticket_paired_stage_openers (ticket_id TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,stage TEXT NOT NULL, opened_at INTEGER NOT NULL)",
     "CREATE TABLE ticket_worker_setups (ticket_id TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,conversation_id TEXT NOT NULL,machine_id TEXT NOT NULL,step TEXT NOT NULL CHECK(step IN ('preparing_workspace','starting_worker')),began_at INTEGER NOT NULL)",
@@ -222,7 +222,7 @@
     "CREATE INDEX recipient_delivery_attempt_commands ON recipient_delivery_commands(submission_id,attempt_id)",
     "CREATE INDEX recipient_delivery_pending ON recipient_deliveries(recipient_kind,recipient_id,state,delivery_order)",
     "CREATE INDEX recipient_delivery_retention ON recipient_deliveries(state,settled_at)",
-    "CREATE INDEX ticket_decision_messages_pending ON ticket_decision_messages(ticket_id,created_at) WHERE delivery_status != 'delivered'",
+    "CREATE INDEX ticket_decision_messages_open ON ticket_decision_messages(ticket_id,created_at) WHERE travel_state!='closed'",
     "CREATE INDEX ticket_decision_operations_ticket ON ticket_decision_operations(ticket_id)",
     "CREATE TRIGGER artifact_links_deleted_fields AFTER UPDATE OF field_values ON tickets BEGIN INSERT OR IGNORE INTO ticket_artifact_link_dirty SELECT NEW.id,j.key FROM json_each(OLD.field_values) j WHERE json_type(NEW.field_values,'$.' || json_quote(j.key)) IS NULL; END",
     "CREATE TRIGGER artifact_links_insert AFTER INSERT ON tickets BEGIN INSERT OR IGNORE INTO ticket_artifact_link_dirty SELECT NEW.id,j.key FROM json_each(NEW.field_values) j; INSERT OR IGNORE INTO ticket_artifact_link_dirty SELECT NEW.id,'@proposal' WHERE 1; END",
@@ -392,5 +392,5 @@
     "CREATE TRIGGER tickets_assignment_update BEFORE UPDATE ON tickets WHEN NOT ((NEW.manager_kind='chief' AND NEW.manager_id IS NULL) OR (NEW.manager_kind='manager' AND NEW.manager_id IS NOT NULL)) BEGIN SELECT RAISE(ABORT,'invalid manager assignment'); END",
     "CREATE TRIGGER tickets_legacy_machine AFTER INSERT ON tickets WHEN NEW.locale='macos' AND NEW.machine_id='75a49e78-97de-4e28-8dc5-79646761c46f' BEGIN UPDATE tickets SET machine_id='ee17b608-a449-4966-a808-a791ba7df1c7' WHERE id=NEW.id; END"
   ],
-  "alembicRevision": "ts_0023_backend_card_reads"
+  "alembicRevision": "ts_0024_backend_card_reads"
 }

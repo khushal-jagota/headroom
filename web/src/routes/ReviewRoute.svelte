@@ -589,7 +589,7 @@
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <div class="review-root" data-review-root bind:this={rootElement}>
-  <div class="review-scroll" data-deck-scroll>
+  <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- The card stays drawn under an artifact, so the artifact can drop onto it. It takes no input meanwhile. -->

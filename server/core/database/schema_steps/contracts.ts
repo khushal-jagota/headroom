@@ -5,7 +5,6 @@ import { ticket_worker_setups_step } from './ts_0003_ticket_worker_setups.ts';
 import { drop_ideas_step } from './ts_0004_drop_ideas.ts';
 import { client_versions_step } from './ts_0005_client_versions.ts';
 import { machine_backend_state_step } from './ts_0007_machine_backend_state.ts';
-import { backend_card_reads_step } from './ts_0023_backend_card_reads.ts';
 import { server_link_step } from './ts_0006_server_link.ts';
 import { conversation_machine_step } from './ts_0008_conversation_machine.ts';
 import { work_moves_step } from './ts_0009_work_moves.ts';
@@ -22,6 +21,8 @@ import { live_activities_step } from './ts_0019_live_activities.ts';
 import { credential_fields_step } from './ts_0020_credential_fields.ts';
 import { fast_start_step } from './ts_0021_fast_start.ts';
 import { cheap_readiness_scan_step } from './ts_0022_cheap_readiness_scan.ts';
+import { worker_step_owner_step } from './ts_0023_worker_step_owner.ts';
+import { backend_card_reads_step } from './ts_0024_backend_card_reads.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -67,6 +68,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
   credential_fields_step,
   fast_start_step,
   cheap_readiness_scan_step,
+  worker_step_owner_step,
   backend_card_reads_step,
 ];
 

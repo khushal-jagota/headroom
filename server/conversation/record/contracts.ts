@@ -420,6 +420,7 @@ export interface ConversationRecordStore {
   conversations_due_for_automatic_compaction(options: {
     due_at_or_before: number;
     activity_after: number;
+    conversation_id?: string;
   }): readonly string[];
   admit_sender_messages(
     conversation_id: string,

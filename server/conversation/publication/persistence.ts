@@ -1,6 +1,7 @@
 /** Producer-private state on the caller's ordinary source transaction. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type {
+  ConversationAttention,
   ConversationSignalPublicationV1,
   SignalAssociationEffect,
   SignalCursor,
@@ -54,4 +55,25 @@ export function associations(sql: ReadSql): readonly SignalAssociationEffect[] {
 
 export function mark_changed(tx: TransactionSql, conversation_id: string): void {
   tx.run('INSERT OR IGNORE INTO signal_publication_dirty VALUES(?)', [conversation_id]);
+}
+
+/**
+ * The published attention of each named conversation that has one. Every reader that needs
+ * "what is the agent doing" reads it here, so no reader decides it again.
+ */
+export function published_attention(
+  sql: ReadSql,
+  conversation_ids: Iterable<string>,
+): ReadonlyMap<string, ConversationAttention> {
+  return new Map(
+    sql
+      .all<{ conversation_id: string; value: string }>(
+        'SELECT conversation_id,value FROM signal_publication_values WHERE value IS NOT NULL AND conversation_id IN (SELECT value FROM json_each(?))',
+        [JSON.stringify([...conversation_ids])],
+      )
+      .map((row) => [
+        row.conversation_id,
+        (JSON.parse(row.value) as ConversationSignalPublicationV1).attention,
+      ]),
+  );
 }
