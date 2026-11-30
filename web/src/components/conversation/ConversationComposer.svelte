@@ -239,6 +239,8 @@
     if (key === untrack(() => draftKeyOnScreen)) return;
     draftKeyOnScreen = key;
     text = readComposerDraft(key);
+    // A send still on its way belongs to the conversation it was written in.
+    sentText = null;
   });
   $effect(() => { writeComposerDraft(draftKey, text); });
   let deliveryMode = $state<PromptDeliveryMode>("steer");
@@ -257,15 +259,13 @@
     runSelection = {pickedBackend: null, pickedModel: null, pickedReasoningEffort: null};
   });
   let inputElement = $state<HTMLTextAreaElement | null>(null);
-  // Counted rather than flagged: a message waiting for its video still leaves the box free,
-  // so a second message can be on its way before the first one has landed.
+  // Counted rather than flagged: a message waiting for its video leaves the box free (its
+  // own line in the queue tray shows it), so a second message can be on its way.
   let sendsInFlight = $state(0);
   /** The words on their way, shown greyed in a box that cannot be typed into until the send
    *  answers. A key pressed then can neither change nor hold the send. Null when no send holds the box. */
   let sentText = $state<string | null>(null);
   let sentAttachmentNames = $state<string[]>([]);
-  /** The queued send (one waiting for its video) that holds the box, by message ID. */
-  let lockedSendId = $state<string | null>(null);
   /** Where the cursor is in the box, read back from it after anything that can have moved
    *  it. Which command is being written is a question about where the cursor is, and the
    *  text alone cannot answer it. */
@@ -287,16 +287,12 @@
   const transfers = new AttachmentTransfers(videoUploadAdapter, videoChanged);
   const makeSendQueue = () => new LocalComposerSends(async (entry, content) => {
     if (destroyed) return false;
-    const outcome = await onSend(content, entry.mode, entry.attempt.carriedRunValues, {
+    // A refusal stays in the queue as failed, with its own way back to the box.
+    return await onSend(content, entry.mode, entry.attempt.carriedRunValues, {
       ...entry.context,
       sentAtUnixMilliseconds: entry.sentAtUnixMilliseconds ?? entry.context.sentAtUnixMilliseconds,
       attachmentNames: (entry.attempt.draftBeforeSend.pendingVideos ?? []).map(video => video.fileName)
-    });
-    // A refusal stays in the queue as failed, with its own way back to the box.
-    if (outcome === "uncertain" && !destroyed && lockedSendId === entry.context.messageId) {
-      await unlockAfterSend(entry.attempt, outcome);
-    }
-    return outcome !== "refused";
+    }) !== "refused";
   }, videoChanged);
   let sendQueue = makeSendQueue();
   function rememberCurrentUploadDraft(): void {
@@ -309,12 +305,6 @@
     resumeLocalSendsAfterUpdate(sendQueue.entries);
     pendingVideos = [...pendingVideos];
     localSends = [...sendQueue.entries];
-    if (lockedSendId) {
-      const locked = localSends.find(entry => entry.context.messageId === lockedSendId);
-      if (!locked || locked.phase === "failed" || locked.phase === "interrupted" || locked.attempt.draftBeforeSend.pendingVideos?.some(video => video.phase === "failed" || video.phase === "interrupted")) {
-        sentText = null; lockedSendId = null;
-      }
-    }
     rememberCurrentUploadDraft();
     rememberLocalSends(localStorageKey, localSends);
     releaseRemovedLocalSends(previousEntries, localSends);
@@ -677,8 +667,8 @@
       if (!reserveLocalSend(pending)) return;
       rememberSentAttachments(pending.context.messageId, attempt.draftBeforeSend.pendingVideos ?? []);
     }
-    sentText = text;
-    sentAttachmentNames = [...pendingImages, ...pendingFiles, ...pendingVideos].map(file => file.fileName);
+    const wordsOnTheWay = text;
+    const attachmentNamesOnTheWay = [...pendingImages, ...pendingFiles].map(file => file.fileName);
     restoredSendContext = null;
     applyComposerDraft(attempt.draftAfterSend);
     cursorAt = 0;
@@ -689,10 +679,15 @@
       if (!destroyed && !inputDisabled) returnFocusToTheField();
     });
     if (pending) {
-      lockedSendId = pending.context.messageId;
       sendQueue.enqueue(pending);
       return;
     }
+    sentText = wordsOnTheWay;
+    sentAttachmentNames = attachmentNamesOnTheWay;
+    // The field is about to be swapped for the greyed copy, which takes no focus.
+    theCursorIsInTheBox = false;
+    keyboardFocus = false;
+    const sentFromKey = draftKey;
     sendsInFlight += 1;
     let outcome: ConversationSendOutcome = "refused";
     try {
@@ -704,19 +699,33 @@
       );
     } finally {
       sendsInFlight -= 1;
-      await unlockAfterSend(attempt, outcome);
+      await unlockAfterSend(attempt, outcome, sentFromKey);
     }
   }
 
   /** The send answered: the box opens again. Accepted, it stays empty for the next message.
-   *  Refused or uncertain, the words that went come back to it as they were. */
-  async function unlockAfterSend(attempt: ComposerSendAttempt, outcome: ConversationSendOutcome): Promise<void> {
+   *  Refused or uncertain, the words that went come back to it as they were, or to the
+   *  stored draft of the conversation they were written in, if the box has moved on. */
+  async function unlockAfterSend(attempt: ComposerSendAttempt, outcome: ConversationSendOutcome, sentFromKey: string): Promise<void> {
     sentText = null;
-    lockedSendId = null;
+    const words = attempt.draftBeforeSend.text;
+    if (outcome !== "accepted" && (destroyed || draftKey !== sentFromKey)) {
+      const stored = readComposerDraft(sentFromKey);
+      writeComposerDraft(sentFromKey, stored.trim() === "" ? words : `${words}\n\n${stored}`);
+      return;
+    }
     if (destroyed) return;
-    if (outcome !== "accepted") { await restoreRefusedAttempt(attempt); return; }
+    if (outcome !== "accepted") {
+      // Words that came in behind the greyed box (a queued message taken back) stay after them.
+      if (!await restoreRefusedAttempt(attempt) && words.trim() !== "") {
+        text = text.trim() === "" ? words : `${words}\n\n${text}`;
+        recordDraftChange();
+      }
+      return;
+    }
     await tick();
-    if (!destroyed && !inputDisabled) returnFocusToTheField();
+    const active = document.activeElement;
+    if (!destroyed && !inputDisabled && (active === null || active === document.body)) returnFocusToTheField();
   }
 
   const runControlIntents: ComposerRunControlIntents = {
@@ -739,7 +748,7 @@
    * Everything that was about to go comes back together — the content and the change it
    * was carrying — because that is the state they were in when they pressed Enter.
    */
-  async function restoreRefusedAttempt(attempt: ComposerSendAttempt): Promise<void> {
+  async function restoreRefusedAttempt(attempt: ComposerSendAttempt): Promise<boolean> {
     const restoration = restoreRefusedComposerSend(
       currentComposerDraft(),
       attempt,
@@ -747,7 +756,7 @@
       nextFileId,
       attachmentIntakesInFlight
     );
-    if (!restoration.restored) return;
+    if (!restoration.restored) return false;
     applyComposerDraft(restoration.draft);
     nextImageId = restoration.nextImageId;
     nextFileId = restoration.nextFileId;
@@ -759,10 +768,11 @@
       input === null
       || text !== restoredText
       || compositionRevision !== restoredRevision
-    ) return;
+    ) return true;
     returnFocusToTheField();
     input.setSelectionRange(input.value.length, input.value.length);
     cursorAt = input.value.length;
+    return true;
   }
 
   function intakeFiles(
@@ -1183,7 +1193,7 @@
     });
   });
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
-    if (text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voiceState.phase !== "idle") return false;
+    if (sentText !== null || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voiceState.phase !== "idle") return false;
     if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
     const images = restoredPendingImages(content, nextImageId);
     const files = restoredPendingFiles(content, nextFileId);

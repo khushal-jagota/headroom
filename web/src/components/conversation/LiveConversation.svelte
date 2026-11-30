@@ -745,7 +745,9 @@
     picked: RunValues,
     displayMessageId?: string,
     sendContext?: ComposerSendContext,
-    reconcilesSequence?: number
+    reconcilesSequence?: number,
+    /** The composer waits on this answer and takes back a refused message's words. */
+    fromComposer = false
   ): Promise<ConversationSendOutcome> {
     if (readOnly || !outgoingReady) return "refused";
     if (sendContext?.destination && (sendContext.destination.kind !== uploadOwner?.kind || sendContext.destination.id !== uploadOwner?.id)) {
@@ -799,9 +801,9 @@
     activePersistenceId = persistenceConversationId;
     try {
       const delivered = await sendMessage(body);
-      return await applySendResult(message, delivered, true);
+      return await applySendResult(message, delivered, fromComposer);
     } catch (error) {
-      return await applySendError(message, error, true);
+      return await applySendError(message, error, fromComposer);
     }
   }
 
@@ -1272,7 +1274,7 @@
   composerPlaceholder={composerPlaceholder
     ?? (started ? `Message ${label}...` : "Send the first message to start it...")}
   sendAvailable={outgoingReady}
-  onSend={(content, mode, picked, context) => send(content, mode, picked, undefined, context)}
+  onSend={(content, mode, picked, context) => send(content, mode, picked, undefined, context, undefined, true)}
   onStop={() => void stop()}
   onAnswer={(optionId) => void answer(optionId)}
   onSubmitUserInput={submitUserInput}
