@@ -285,7 +285,7 @@ test('restart refuses a Mac ticket while the Mac is away without changing it', a
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   db.write((tx) => {
-    tx.run("UPDATE tickets SET locale='macos',machine_id=? WHERE id=?", [
+    tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
       ORIGINAL_MAC_MACHINE_ID,
       ticket.id,
     ]);
@@ -613,7 +613,7 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
   db.write((tx) => {
     for (const [index, ticket] of tickets.entries())
       tx.run('UPDATE tickets SET updated_at=? WHERE id=?', [now + index, ticket.id]);
-    tx.run("UPDATE tickets SET locale='macos',machine_id=? WHERE id=?", [
+    tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
       ORIGINAL_MAC_MACHINE_ID,
       tickets[3]!.id,
     ]);

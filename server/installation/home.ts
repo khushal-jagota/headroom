@@ -34,7 +34,7 @@ import {
   rmdir_relative,
   symlink_relative,
   unlink_relative,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import { home_install_request, validate_home_host } from './logic/home.ts';

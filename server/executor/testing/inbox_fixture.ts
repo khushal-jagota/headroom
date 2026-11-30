@@ -6,7 +6,7 @@ const schema = JSON.parse(
 ) as { statements: string[] };
 export function add_inbox_presence_table(database: Database): void {
   const statement = schema.statements.find((sql) =>
-    sql.startsWith('CREATE TABLE mac_executor_presence '),
+    sql.startsWith('CREATE TABLE machine_presence '),
   );
   if (statement === undefined) throw new Error('Presence schema is absent');
   database.write((tx) => tx.run(statement));

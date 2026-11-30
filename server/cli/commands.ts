@@ -909,9 +909,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('machine_id', '--machine-id <MACHINE_ID>', text, {
       description: 'Destination from panels machine list. Default: the home.',
     }),
-    option('locale', '--locale <CHOICE>', choice(['vps', 'macos']), {
-      description: 'Legacy name for the original home or the original external machine.',
-    }),
     json_output(),
   ]);
   command('ticket delete', 'Delete one Ticket permanently.', [

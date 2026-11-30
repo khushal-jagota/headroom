@@ -162,6 +162,9 @@
     "ts_0024_backend_card_reads": [
       "ts_0023_worker_step_owner"
     ],
+    "ts_0025_machine_names": [
+      "ts_0024_backend_card_reads"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

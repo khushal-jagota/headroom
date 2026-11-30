@@ -67,7 +67,7 @@ function principal_from_json(raw: string): Principal {
   return { kind, id } as Principal;
 }
 function stored_locale(raw: unknown): Ticket['locale'] {
-  if (raw === 'vps' || raw === 'macos') return raw;
+  if (raw === 'vps' || raw === 'external') return raw;
   throw new Error('invalid stored Ticket locale');
 }
 function stored_claim(raw: unknown): WorkerStepClaim {

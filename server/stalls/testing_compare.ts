@@ -51,7 +51,7 @@ try {
     database.write((sql) => {
       for (const record of step.presence ?? [])
         sql.run(
-          'UPDATE mac_executor_presence SET last_contact_at_ms=?,last_lease_at_ms=?,continuous_since_ms=? WHERE machine_id=?',
+          'UPDATE machine_presence SET last_contact_at_ms=?,last_lease_at_ms=?,continuous_since_ms=? WHERE machine_id=?',
           [
             record.last_contact_at_ms,
             record.last_lease_at_ms,

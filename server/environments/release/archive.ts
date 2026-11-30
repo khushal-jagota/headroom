@@ -40,8 +40,8 @@ import {
   MacArchiveInspectionUnsettled,
   MacArchiveJsonError,
 } from './contracts.ts';
-import { decode_mac_manifest } from '../updates/mac/manifest.ts';
-import { MAX_MAC_RUNTIME_MANIFEST_BYTES } from '../updates/mac/configuration.ts';
+import { decode_mac_manifest } from '../updates/machine/manifest.ts';
+import { MAX_MAC_RUNTIME_MANIFEST_BYTES } from '../updates/machine/configuration.ts';
 import {
   ARCHIVE_GZIP_LEVEL,
   FILE_CHUNK_BYTES,

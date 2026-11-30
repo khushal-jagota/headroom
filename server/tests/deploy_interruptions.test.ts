@@ -399,7 +399,7 @@ test('recovery releases its deferred reservation when execution becomes unavaila
         expect(f.core.start_admission.snapshots()).toHaveLength(1);
         f.database.write((tx) => {
           tx.run(
-            "UPDATE tickets SET conversation_id='core',locale='macos',machine_id=? WHERE id=?",
+            "UPDATE tickets SET conversation_id='core',locale='external',machine_id=? WHERE id=?",
             [ORIGINAL_MAC_MACHINE_ID, ticket.id],
           );
           tx.run("INSERT INTO ticket_conversations VALUES ('core',?)", [ticket.id]);
@@ -428,7 +428,7 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
       conversation_refusal: conversation_machine_refusal,
     });
     f.database.write((tx) => {
-      tx.run('DELETE FROM mac_executor_presence WHERE machine_id=?', [HOME_MACHINE_ID]);
+      tx.run('DELETE FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]);
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );

@@ -1,7 +1,7 @@
 /** Host-independent file composition. Native inspection starts after this phase. */
 import { cp, mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { MAC_STATIC_FILES } from '../../executor/mac/packaging/configuration.ts';
+import { MAC_STATIC_FILES } from '../../executor/machine/packaging/configuration.ts';
 import { is_record } from '../../core/records.ts';
 import type { ReleaseExecution } from './contracts.ts';
 import type { MacHomePayloadOptions } from './mac_home_contracts.ts';

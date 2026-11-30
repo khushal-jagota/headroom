@@ -8,7 +8,7 @@ import { ticket_folder, ticket_worktree } from '../files/logic/ticket_folder.ts'
 import net from 'node:net';
 import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
-import type { MacHttpClient } from '../executor/mac/transport/http.ts';
+import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import type { PreviewRequest, PreviewResult } from '../executor/wire.generated.ts';
 import { PreviewError, type ProcessIdentity } from './contracts.ts';
 import { process_inspector } from './platform.ts';
@@ -31,9 +31,9 @@ export class MachinePreviews {
   private timer: ReturnType<typeof setInterval>;
   private closed = false;
   private closing: Promise<void> | undefined;
-  readonly client: MacHttpClient;
+  readonly client: MachineHttpClient;
   readonly ticket_folders: string;
-  constructor(client: MacHttpClient, ticket_folders: string) {
+  constructor(client: MachineHttpClient, ticket_folders: string) {
     this.client = client;
     this.ticket_folders = ticket_folders;
     let checking = false;
@@ -89,7 +89,7 @@ export class MachinePreviews {
     if (previous) this.end(previous);
     const entry: Prepared = { ticket_id, ended: false, generation, worktree };
     this.prepared.set(ticket_id, entry);
-    let socket: Awaited<ReturnType<MacHttpClient['preview_channel']>>;
+    let socket: Awaited<ReturnType<MachineHttpClient['preview_channel']>>;
     try {
       entry.process = await this.inspector.discover(port, worktree);
       await this.check(entry);

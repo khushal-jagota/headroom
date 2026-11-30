@@ -19,7 +19,7 @@ import {
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
-} from '../updates/mac/configuration.ts';
+} from '../updates/machine/configuration.ts';
 import type {
   PublishedLinuxExecutorUpdate,
   PublishedMacUpdate,

@@ -9,11 +9,11 @@ import { AppValidationError, MacArchiveInspectionError, LINUX_EXECUTOR } from '.
 import type { MacArchiveInspection } from '../contracts.ts';
 import { manifest_identity, require_runtime_target } from './manifest.ts';
 import { parse_optional_runtime_contract } from '../../updates/logic/runtime_contract.ts';
-import { decode_mac_manifest } from '../../updates/mac/manifest.ts';
+import { decode_mac_manifest } from '../../updates/machine/manifest.ts';
 import {
   MAX_MAC_RUNTIME_EXPANDED_BYTES,
   MAX_MAC_RUNTIME_MANIFEST_BYTES,
-} from '../../updates/mac/configuration.ts';
+} from '../../updates/machine/configuration.ts';
 import {
   ARCHIVE_MAX_ENTRIES,
   ARCHIVE_MAX_METADATA_BYTES,

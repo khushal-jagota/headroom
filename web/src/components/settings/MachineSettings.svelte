@@ -4,7 +4,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import { MACHINE_ICONS, MACHINE_COLORS, type Machine, type MachineIcon, type MachineColor } from "../../lib/machines/contracts";
-  import MacStatus from "../machines/MacStatus.svelte";
+  import MachineStatus from "../machines/MachineStatus.svelte";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
   import WorkMoveDialog from "../machines/WorkMoveDialog.svelte";
   import ServerMoveDialog from "../machines/ServerMoveDialog.svelte";
@@ -173,7 +173,7 @@
                 <div class="machine-detail machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
-              {#if !machine.is_home}<div class="machine-detail"><MacStatus machineId={machine.machine_id} health={executorHealth.get(machine.machine_id)} /></div>{/if}
+              {#if !machine.is_home}<div class="machine-detail"><MachineStatus machineId={machine.machine_id} health={executorHealth.get(machine.machine_id)} /></div>{/if}
             {/if}
           {/snippet}
         </SettingsRow>

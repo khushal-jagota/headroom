@@ -144,7 +144,7 @@ A move of the server to another machine is one owner action ([Moving the server]
 - `server/ticket_workspaces/`: workspace records and shared machine-side filesystem operations.
 - `server/environments/registry/`: the registry, its rules, and launch environments. `server/environments/vps_status/`: status and cleanup.
 - `server/core/config.ts`: configuration and `PLAN_*` overrides. Machine workspace paths remain values until machine code uses them.
-- `server/lifecycle/`: server lifetime. `server/executor/mac/skills/`: machine-owned provider skill publication.
+- `server/lifecycle/`: server lifetime. `server/executor/machine/skills/`: machine-owned provider skill publication.
 - `server/installation/` and `server/environments/release/mac_home*.ts`: native first-home installation and sealed Mac home publication.
 - `ops/panels-environments/`: user units, timers, and the host wrapper.
 

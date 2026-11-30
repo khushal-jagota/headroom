@@ -1,6 +1,6 @@
 import type { Database } from '../core/database/contracts.ts';
 import { seed_machine_lease } from '../machines/testing/lease.ts';
-import { MacPresenceService } from '../executor/vps_presence.ts';
+import { MachinePresenceService } from '../executor/vps_presence.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
@@ -466,11 +466,11 @@ test('provider update crosses the backend relay and executes in the machine acco
   const peer_at_version = (protocol_version: number) => {
     database.write((tx) =>
       tx.run(
-        "UPDATE mac_executor_presence SET identity_json=json_set(identity_json,'$.protocol_version',?),lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.identity.protocol_version',?) WHERE machine_id=?",
+        "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.protocol_version',?),lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.identity.protocol_version',?) WHERE machine_id=?",
         [protocol_version, protocol_version, HOME_MACHINE_ID],
       ),
     );
-    return new MacPresenceService(database, {} as never, {
+    return new MachinePresenceService(database, {} as never, {
       machine_id: HOME_MACHINE_ID,
       changes: new ChangeSignal(),
     });
@@ -610,7 +610,7 @@ test('capability facts distinguish missing and false and reject stale machine re
   expect(state.capabilities_current(HOME_MACHINE_ID, key, provider)).toBe(false);
   expect(state.keep_machine_capabilities(HOME_MACHINE_ID, key, value, provider)).toBe(true);
   database.write((tx) =>
-    tx.run('UPDATE mac_executor_presence SET continuous_since_ms=123 WHERE machine_id=?', [
+    tx.run('UPDATE machine_presence SET continuous_since_ms=123 WHERE machine_id=?', [
       HOME_MACHINE_ID,
     ]),
   );
@@ -929,11 +929,11 @@ test('a joined machine answers its recorded usage summary through the backend re
   const advertise = (recorded_usage: boolean) => {
     database.write((tx) =>
       tx.run(
-        "UPDATE mac_executor_presence SET lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.recorded_usage',json(?)) WHERE machine_id=?",
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.recorded_usage',json(?)) WHERE machine_id=?",
         [String(recorded_usage), ORIGINAL_MAC_MACHINE_ID],
       ),
     );
-    return new MacPresenceService(database, {} as never, {
+    return new MachinePresenceService(database, {} as never, {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       changes: new ChangeSignal(),
     });

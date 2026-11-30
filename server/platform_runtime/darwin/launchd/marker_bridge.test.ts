@@ -5,7 +5,7 @@ const fake = vi.hoisted(() => ({
   errno: vi.fn(() => 0),
 }));
 vi.mock('koffi', () => ({ default: fake }));
-import { darwin_signal_marked_worker_process } from '../../../executor/mac/platform.ts';
+import { darwin_signal_marked_worker_process } from '../../../executor/machine/platform.ts';
 const original_platform = process.platform;
 afterEach(() => {
   Object.defineProperty(process, 'platform', { value: original_platform });

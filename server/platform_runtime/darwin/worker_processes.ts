@@ -13,8 +13,8 @@ import {
   darwin_worker_process_exists,
   darwin_worker_process_birth,
   darwin_prepare_worker_session,
-} from '../../executor/mac/platform.ts';
-import type { DarwinWorkerProcessInfo } from '../../executor/mac/platform.ts';
+} from '../../executor/machine/platform.ts';
+import type { DarwinWorkerProcessInfo } from '../../executor/machine/platform.ts';
 
 export interface DarwinWorkerKernel {
   info(pid: number): DarwinWorkerProcessInfo | null;

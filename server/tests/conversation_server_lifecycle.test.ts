@@ -1,6 +1,6 @@
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { VpsExecutorRegistry } from '../executor/registry.ts';
-import type { MacRemoteChild } from '../executor/vps_remote_child.ts';
+import type { MachineRemoteChild } from '../executor/vps_remote_child.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { SERVER_LOCATION_HEADER, SERVER_LOCATION_PATH } from '../server_link/contracts.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
@@ -25,7 +25,7 @@ import { write_manifest } from '../conversation/deploy_interruptions/files.ts';
 import { RECOVERY_PROMPT } from '../conversation/deploy_interruptions/coordinator.ts';
 import { WAITS } from '../stalls/registry.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
-import { create_mac_update_composition } from '../environments/updates/mac/composition.ts';
+import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type { ApplicationSchemaSeed, ReadSql } from '../core/database/contracts.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { create, fixture } from './ticket_fixture.ts';
@@ -272,7 +272,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     (options) =>
       registry.registry
         .require_live(options.resolved_start.backend_key)
-        .child_factory(options) as unknown as MacRemoteChild,
+        .child_factory(options) as unknown as MachineRemoteChild,
   );
   const broken = create(f.database, { title: 'Broken saved Ticket' });
   f.database.write((tx) =>
@@ -479,8 +479,8 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
             prepare: unavailable,
             launch: async () => unavailable(),
           },
-          create_mac: (mac_context) => ({
-            service: create_mac_update_composition(mac_context).service,
+          create_machine: (mac_context) => ({
+            service: create_machine_update_composition(mac_context).service,
             operations: {
               machine_states: () => [],
               retry_machine: unavailable,

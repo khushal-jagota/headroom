@@ -35,11 +35,11 @@ A moved server opens only an address responder, and every machine follows its ne
 
 The extra machine opens every request. A lost connection does not lose ownership or decide whether work ran. Catalogs, update progress, files, and workspace access follow the authenticated destination too. Display names, icons, and colors do not grant authority.
 
-An extra machine normally reaches the home at its trusted HTTPS origin, and the Tailscale login proves the request came through that ingress. Machine code can also run on the home's own machine and account. Then its home address is the local executor link: a socket file at `executor-link/server.sock` in the server's data folder, in a folder only that account can open. The link takes the place of the Tailscale login. It serves executor routes and the server identity check only, and it never grants owner authority. Machine code on the link keeps it while the server is active, and follows a new address only after a move. If the socket path is too long for the system, the server runs without the link and logs that. The machine credential still says which machine is asking. Before each connection, machine code checks that the folder and socket belong to its own account, so it knows the other side is the home (`server/core/http/executor_link.ts`, `server/executor/mac/transport/sessions.ts`).
+An extra machine normally reaches the home at its trusted HTTPS origin, and the Tailscale login proves the request came through that ingress. Machine code can also run on the home's own machine and account. Then its home address is the local executor link: a socket file at `executor-link/server.sock` in the server's data folder, in a folder only that account can open. The link takes the place of the Tailscale login. It serves executor routes and the server identity check only, and it never grants owner authority. Machine code on the link keeps it while the server is active, and follows a new address only after a move. If the socket path is too long for the system, the server runs without the link and logs that. The machine credential still says which machine is asking. Before each connection, machine code checks that the folder and socket belong to its own account, so it knows the other side is the home (`server/core/http/executor_link.ts`, `server/executor/machine/transport/sessions.ts`).
 
 An agent of machine code runs `panels` through its machine code. The home judges each request by the identity of that agent, with the same ordinary authority as for a local agent, so a Worker, a Manager and the Chief keep their commands on every machine. Ticket writes commit together with their receipt. For an agent message to the owner, home commits the visible message, retained files, and original receipt together. Receipt replay returns that same answer after later writes or a home restart. A message to an agent answers at acceptance too: home commits the full message, its files, its receipt, and the recipient's delivery obligation together, and the recipient delivers it afterwards. Neither kind waits for native conversation work. A dispatch reservation left from before delivery journals takes its answer from the recipient's conversation event with the same ID, and stays uncertain without one. Each other write gets one receipt too, and a lost reply leaves it uncertain: nothing repeats it. All machines belong to one owner. Machine isolation covers transport: commands, child authority, receipts, files, and workspaces. It does not change ordinary agent permissions.
 
-Settings → Machines shows availability, current Worker activity, and Tickets that wait while a destination is away. Unknown activity stays unknown. The old `vps` and `macos` names remain aliases for the original home and Mac destinations.
+Settings → Machines shows availability, current Worker activity, and Tickets that wait while a destination is away. Unknown activity stays unknown. A Ticket stores its destination as `machine_id`. Its `locale` is derived from it; see [Tickets](tickets.md).
 
 ## Credentials and the original Mac
 
@@ -169,14 +169,14 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 ## Code
 
 - `server/executor/`: shared protocol, registry, transport, journals, mailboxes, files, and replay.
-- `server/executor/mac/`: the TypeScript executor for every machine kind, and its packaging. The folder name is historical.
+- `server/executor/machine/`: the TypeScript executor for every machine kind, and its packaging. Installed machines start from `server/executor/mac/entrypoint.ts`, so that one file keeps its old path.
 - `server/machines/`: destinations and credentials.
 - `server/server_link/`: server identity, address checks, and the machine’s durable move floor.
-- `server/server_move/`: the move run on both servers. `server/executor/mac/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
+- `server/server_move/`: the move run on both servers. `server/executor/machine/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
 - `server/conversation/start_admission/`: automatic-start capacity and pacing.
 - `server/conversation/deploy_interruptions/`: retained adoption and interrupted-turn recovery.
 - `server/stalls/`: wait checks and watchdog.
 - `server/environments/linux_executor/`: Linux executor archive, installation, systemd user service, and private enrollment entry.
-- `server/environments/updates/mac/`: shared destination-specific executor offers and archive cache.
+- `server/environments/updates/machine/`: shared destination-specific executor offers and archive cache.
 
 _Last verified: 2026-11-24._

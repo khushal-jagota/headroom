@@ -125,7 +125,7 @@ The archive digest detects damage after a write. If a write reaches the installe
 - `server/environments/release/`: building, sealing, runtime admission, the boot proof, and the receipt.
 - `server/environments/updates/provider.ts`: reading publications and streaming downloads. `service.ts`, `routes.ts`: getting ready, the press, and the card's state. `failure_notice.ts`: the owner push for a failed update.
 - `server/environments/updates/attempts.ts`: the attempt record. `installation.ts`: the installer's start. `server/environments/updates/installer/`: the standalone installer.
-- `server/environments/updates/mac/`: the Mac target and its progress. `updates/darwin/`: Mac home updates.
+- `server/environments/updates/machine/`: updates for external machines, Linux and macOS, and their progress. `updates/darwin/`: Mac home updates.
 - `web/src/components/UpdateActions.svelte`, `web/src/lib/updates/`: the card.
 - `scripts/dev`: the npm launcher for development.
 - `ops/panels-environments/`: user units.

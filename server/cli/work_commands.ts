@@ -856,7 +856,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         `Machine ${scalar(data.machine_id)} registered. Its credential, shown once: ${scalar(data.credential)}`,
       );
     case 'machine join-command': {
-      const { validate_server_url } = await import('../executor/mac/configuration.ts');
+      const { validate_server_url } = await import('../executor/machine/configuration.ts');
       let home_url: string;
       try {
         home_url = validate_server_url(v.home_url);
@@ -907,10 +907,6 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (v.machine_id != null) {
         if ('machine_id' in body) fail_validation(inv, 'machine_id accepts one input source');
         body.machine_id = v.machine_id;
-      }
-      if (v.locale != null) {
-        if ('locale' in body) fail_validation(inv, 'locale accepts one input source');
-        body.locale = v.locale;
       }
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
