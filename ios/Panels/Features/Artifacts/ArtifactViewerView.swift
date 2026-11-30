@@ -10,7 +10,7 @@ struct ArtifactViewerView: View {
     let dock: ArtifactDock
     @State private var conversationID: String?
     @Environment(AppStore.self) private var store
-    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     @State private var document: ArtifactDocument?
     @State private var htmlURL: URL?
     @State private var currentHTMLURL: URL?
@@ -35,7 +35,18 @@ struct ArtifactViewerView: View {
     @State private var isFresh = false
     /// The server's page failed to load, so the next load builds it again.
     @State private var serverPageFailed = false
+    /// The HTML page's own history, which Back, Forward and the edge swipe step through.
+    @State private var browser = ArtifactBrowser()
     private var target: ArtifactTarget { .init(owner: owner, path: path, title: title) }
+    private var isPage: Bool { target.kind == .html }
+    /// The page on screen: the artifact, or where a link in it went, as a browser shows it.
+    private var pageURL: URL { currentHTMLURL ?? target.previewURL(baseURL: store.baseURL) }
+    private var pageName: String {
+        let name = (path as NSString).lastPathComponent
+        guard let currentHTMLURL, currentHTMLURL.path != htmlURL?.path else { return name }
+        let last = currentHTMLURL.lastPathComponent
+        return last.isEmpty || last == "/" ? currentHTMLURL.host ?? name : last
+    }
 
     /// The conversation whose composer sits below, when the dock is a conversation's.
     private var activeConversationOwner: ConversationOwner? {
@@ -80,20 +91,30 @@ struct ArtifactViewerView: View {
         }
         .modifier(ArtifactDockSurface(dock: dock, conversationID: conversationID, textEntry: textEntry))
         .panelsScreen()
-        .navigationTitle((path as NSString).lastPathComponent)
+        .navigationTitle(pageName)
         .navigationBarTitleDisplayMode(.inline)
+        // An HTML page has pages inside it, so Back steps through them before it closes the viewer.
+        .navigationBarBackButtonHidden(isPage)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                PanelsSelectableText((path as NSString).lastPathComponent, font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+            if isPage {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { back() } label: { Image(systemName: "chevron.backward") }
+                        .accessibilityLabel("Back")
+                }
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { Task { await share() } } label: { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("Share artifact").disabled((document == nil && htmlURL == nil) || isPreparingShare)
+            ToolbarItem(placement: .principal) {
+                PanelsSelectableText(pageName, font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Reload", systemImage: "arrow.clockwise") { reloadPreview() }.disabled(isLoading)
-                    Button("Copy link", systemImage: "link") {
-                        UIPasteboard.general.url = currentHTMLURL ?? target.previewURL(baseURL: store.baseURL); Haptics.success()
+                    if isPage {
+                        Button("Forward", systemImage: "chevron.forward") { browser.goForward() }.disabled(!browser.canGoForward)
                     }
+                    Button("Refresh", systemImage: "arrow.clockwise") { reloadPreview() }.disabled(isLoading)
+                    Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(pageURL) }
+                    Button("Copy link", systemImage: "link") { UIPasteboard.general.url = pageURL; Haptics.success() }
+                    Button("Share", systemImage: "square.and.arrow.up") { Task { await share() } }
+                        .disabled((document == nil && htmlURL == nil) || isPreparingShare)
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
             }
         }
@@ -146,7 +167,7 @@ struct ArtifactViewerView: View {
                 Text("Fit desktop").tag(true)
             }.pickerStyle(.segmented).padding(PanelsTheme.Space.md)
                 .accessibilityIdentifier("artifact-preview-width")
-            ArtifactWebView(url: pageSource?.pageURL ?? url, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { error = $0 }, ready: { webReady = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { openURL($0) },
+            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { error = $0 }, ready: { webReady = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: { back() },
                             pageFailed: { passing in serverPageFailed = true; if passing { Task { await openCopy() } } }, loaded: { saveCopy(page: $0, files: $1) })
                 .id(renderVersion)
                 .overlay { if !webReady && showLoading { RingSpinner("Opening preview…").padding().background(PanelsTheme.surface, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md)) } }
@@ -181,11 +202,31 @@ struct ArtifactViewerView: View {
             }
         }
     }
+    /// Back, and the swipe from the edge: a step back inside the page, or on its first page, close.
+    private func back() { if browser.canGoBack { browser.goBack() } else { dismiss() } }
+    /// A link in a Markdown or text artifact. A Panels screen opens in the app, on top of
+    /// the artifact, so Back returns to it. Review opens as its own destination.
     private func follow(_ url: URL, textEntry: ScreenTextEntryContext) {
-        if ArtifactTarget.isRetiredGoalURL(url, baseURL: store.baseURL) { return }
-        if let target = ArtifactTarget.from(url, baseURL: store.baseURL) {
+        let url = url.absoluteURL, baseURL = store.baseURL
+        if ArtifactTarget.isRetiredGoalURL(url, baseURL: baseURL) { return }
+        if let screen = ArtifactLink.screen(url, baseURL: baseURL) {
+            let route: AppRoute
+            switch screen {
+            case .ticket(let id), .review(ticketID: let id?): route = .ticket(id)
+            case .goal(let id): route = .goal(id)
+            case .orchestrator(let id): route = .orchestrator(id)
+            case .chief: route = .chief
+            case .review(ticketID: nil):
+                guard let server = NotificationRouting.origin(baseURL.absoluteString) else { UIApplication.shared.open(url); return }
+                textEntry.endEditingBeforeNavigation {
+                    NotificationController.shared.pendingOpen = NotificationOpen(id: UUID(), serverURL: server, destination: screen)
+                }
+                return
+            }
+            textEntry.endEditingBeforeNavigation { openRoute(route) }
+        } else if let target = ArtifactTarget.from(url, baseURL: baseURL) {
             if target.id != self.target.id { textEntry.endEditingBeforeNavigation { openRoute(.artifact(target, dock: dock)) } }
-        } else if ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") { openURL(url) }
+        } else if ArtifactLink.isWeb(url) || ArtifactLink.leavesViewer(url, baseURL: baseURL) { UIApplication.shared.open(url) }
     }
     private func share() async {
         isPreparingShare = true

@@ -65,6 +65,37 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
     var kind: ArtifactKind { ArtifactKind(path: path) }
 }
 
+/// Where a link from an artifact goes. Pages on the Panels server stay in the viewer, as in
+/// a browser. Outside web pages go to Safari; email, phone and app links go to the system.
+enum ArtifactLink {
+    /// Schemes a page uses for its own content, including its saved copy's `panels-artifact`.
+    private static let pageSchemes: Set<String> = ["about", "data", "blob", "javascript", "panels-artifact"]
+
+    /// True when the link leaves the viewer for Safari or another app.
+    static func leavesViewer(_ url: URL, baseURL: URL) -> Bool {
+        let scheme = url.scheme?.lowercased() ?? ""
+        if isWeb(url) { return !sameServer(url, baseURL) }
+        return !scheme.isEmpty && !pageSchemes.contains(scheme)
+    }
+
+    static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
+
+    /// The app screen that a link to a Panels page names, such as `/#/workspace/<ticket>`.
+    /// A link written `#/workspace/<ticket>` resolves against the artifact's own address,
+    /// so only the fragment counts.
+    static func screen(_ url: URL, baseURL: URL) -> NotificationDestination? {
+        guard sameServer(url, baseURL),
+              let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
+              fragment.hasPrefix("/") else { return nil }
+        return NotificationRouting.destination("#" + fragment)
+    }
+
+    private static func sameServer(_ url: URL, _ baseURL: URL) -> Bool {
+        url.scheme?.lowercased() == baseURL.scheme?.lowercased()
+            && url.host?.lowercased() == baseURL.host?.lowercased() && url.port == baseURL.port
+    }
+}
+
 enum ArtifactKind: Equatable, Sendable {
     case html, markdown, image, text, file
     init(path: String) {

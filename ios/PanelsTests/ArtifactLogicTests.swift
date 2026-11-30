@@ -20,6 +20,28 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertNil(ArtifactTarget.from(URL(string: "https://elsewhere.example/files/tickets/t_a/file.md")!, baseURL: base))
     }
 
+    /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
+    /// Panels screen opens in the app. `#/workspace/…` resolves against the artifact's own
+    /// address, where it read as the artifact itself and the tap did nothing.
+    func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
+        let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
+        for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
+                               ("https://panels.example/#/workspace", false),
+                               ("panels-artifact://copy/files/tickets/t_a/page.html", false),
+                               ("about:blank", false), ("data:text/plain,a", false),
+                               ("https://github.com/o/r/pull/1", true), ("https://panels.example:8443/x", true),
+                               ("mailto:a@b.example", true), ("tel:123", true), ("slack://open", true), ("vscode://file/a", true)] {
+            XCTAssertEqual(ArtifactLink.leavesViewer(URL(string: link)!, baseURL: base), leaves, link)
+        }
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "#/workspace/t_42", relativeTo: document)!.absoluteURL, baseURL: base), .ticket("t_42"))
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
+        XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
+        XCTAssertNil(ArtifactLink.screen(URL(string: "#section", relativeTo: document)!.absoluteURL, baseURL: base))
+        XCTAssertNil(ArtifactLink.screen(URL(string: "https://panels.example/#/preview?source=ticket&ticket=t_a&path=a.md")!, baseURL: base),
+                     "A preview link stays an artifact")
+    }
+
     func testUnsafeManagedPathsCannotBecomeFileRequests() {
         for path in ["../secret", "/absolute", "a//b", "a\\b", "a/%2e%2e/b", "a/%252f/b"] {
             let target = ArtifactTarget(owner: .init(kind: .ticket, id: "t_a"), path: path, title: "File")

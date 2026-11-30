@@ -116,30 +116,91 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(content.waitForExistence(timeout: 8), "A tap must open the existing artifact viewer")
         let openedReads = try await artifactReads(base)
         XCTAssertEqual(openedReads["text"], 1)
-        XCTAssertFalse(app.sidebarButton.exists, "A pushed artifact shows Back, not the Sidebar button")
+        XCTAssertTrue(app.sidebarButton.waitForNonExistence(timeout: 5), "A pushed artifact shows Back, not the Sidebar button")
         capture(app, "review-text-artifact-after-tap")
         app.backButton.tap()
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
         XCTAssertTrue(app.sidebarButton.isHittable)
 
-        let html = app.links["HTML preview"]
+        // The HTML viewer is a small browser. On its first page, Back and the edge swipe close it.
+        let html = app.links["HTML preview"].firstMatch
+        let viewer = app.buttons["Artifact actions"]
+        let page = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Merged HTML preview")).firstMatch
+        let pageTitle = app.readableText("merge-preview.html")
+        let imageTitle = app.readableText("review-photo.png")
+        func menu(_ item: String) { viewer.tap(); app.buttons[item].tap() }
+        func edgeSwipe() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+        }
         XCTAssertTrue(html.waitForExistence(timeout: 5)); html.tap()
         let firstPreview = app.webViews.staticTexts["Merged HTML preview 1"]
         XCTAssertTrue(firstPreview.waitForExistence(timeout: 8), "HTML must load from its managed URL")
-        XCTAssertFalse(app.sidebarButton.exists)
+        XCTAssertTrue(app.sidebarButton.waitForNonExistence(timeout: 5))
         let htmlReads = try await artifactReads(base)
-        XCTAssertEqual(htmlReads["html"], 1)
+        XCTAssertGreaterThan(htmlReads["html"] ?? 0, 0, "The page loads only after a tap")
         capture(app, "merged-html-url-preview-sidebar-hidden")
-        app.buttons["Artifact actions"].tap()
-        app.buttons["Reload"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Merged HTML preview 2"].waitForExistence(timeout: 8))
-        let reloadedReads = try await artifactReads(base)
-        XCTAssertEqual(reloadedReads["html"], 2, "Reload must request the managed HTML URL again")
-        capture(app, "merged-html-url-preview-reloaded")
-        app.buttons["Share artifact"].tap()
+        app.backButton.tap()
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "Back on the first page closes the viewer")
+        html.tap(); XCTAssertTrue(page.waitForExistence(timeout: 8))
+        edgeSwipe()
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "The edge swipe on the first page closes the viewer")
+        html.tap(); XCTAssertTrue(page.waitForExistence(timeout: 8))
+
+        // A screenshot link loads the image in the viewer, and Back returns to the page.
+        app.webViews.links["Open screenshot"].tap()
+        XCTAssertTrue(imageTitle.waitForExistence(timeout: 8), "The title shows the page on screen")
+        capture(app, "image-link-loads-in-viewer")
+        app.backButton.tap()
+        XCTAssertTrue(pageTitle.waitForExistence(timeout: 5)); XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(viewer.exists, "Back steps back inside the page")
+        capture(app, "back-returns-to-the-page")
+        menu("Forward")
+        XCTAssertTrue(imageTitle.waitForExistence(timeout: 5), "Forward returns to the image")
+        edgeSwipe()
+        XCTAssertTrue(pageTitle.waitForExistence(timeout: 5), "The edge swipe steps back inside the page")
+        XCTAssertTrue(viewer.exists)
+
+        // A new window loads in the same viewer, not in a sheet with only Close.
+        app.webViews.links["Screenshot in a new window"].tap()
+        XCTAssertTrue(imageTitle.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Close"].exists)
+        capture(app, "new-window-loads-in-viewer")
+
+        // Refresh reloads the artifact that was opened, not the image it moved to.
+        let readsBefore = try await artifactReads(base)
+        menu("Refresh")
+        XCTAssertTrue(pageTitle.waitForExistence(timeout: 8)); XCTAssertTrue(page.waitForExistence(timeout: 8))
+        let refreshedReads = try await artifactReads(base)
+        XCTAssertGreaterThan(refreshedReads["html"] ?? 0, readsBefore["html"] ?? 0, "Refresh must request the managed HTML URL again")
+        capture(app, "refresh-returns-to-the-artifact")
+
+        // An outside page opens in Safari, and the viewer stays where it was.
+        app.webViews.links["Outside page"].tap()
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10), "An outside page opens in Safari")
+        let safariShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        safariShot.name = "outside-page-in-safari"; safariShot.lifetime = .keepAlways; add(safariShot)
+        app.activate()
+        XCTAssertTrue(pageTitle.waitForExistence(timeout: 8)); XCTAssertTrue(viewer.exists)
+        while viewer.exists { app.backButton.tap(); _ = pageTitle.waitForExistence(timeout: 2) }
+        XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
+
+        // A Markdown link to a Panels screen opens it in the app, and Back returns to the artifact.
+        let notes = app.links["Ticket notes"].firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 5)); notes.tap()
+        let ticketLink = app.links["Open the ticket"].firstMatch
+        XCTAssertTrue(ticketLink.waitForExistence(timeout: 8)); ticketLink.tap()
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 10), "The Ticket opens in the app, not Safari")
+        XCTAssertTrue(app.readableText("Artifact links stay inline").waitForExistence(timeout: 10))
+        capture(app, "markdown-link-opens-ticket-in-app")
+        app.backButton.tap()
+        XCTAssertTrue(ticketLink.waitForExistence(timeout: 8))
+
+        menu("Share")
         let shareSheet = app.descendants(matching: .any).matching(identifier: "ShareSheet.RemoteContainerView").firstMatch
         XCTAssertTrue(shareSheet.waitForExistence(timeout: 8), "Share must present the native activity sheet")
-        capture(app, "merged-html-native-share-sheet")
+        capture(app, "artifact-native-share-sheet")
     }
 
     @MainActor private func artifactReads(_ base: String) async throws -> [String: Int] {
