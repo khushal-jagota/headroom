@@ -46,9 +46,16 @@ export interface MailboxClient {
   /** Refuse an oversized first report using byte_count. Never truncate it. */
   report_outcomes(body: CanonicalReader, signal: AbortSignal): Promise<CommandOutcomeReply>;
 }
+/** The machine's preview owner: checks a Ticket's listener and opens its relay. */
+export interface MailboxPreviews {
+  register(
+    request: import('../../wire.generated.ts').PreviewRequest,
+  ): Promise<import('../../wire.generated.ts').PreviewResult>;
+}
 export interface QueueDependencies {
   runner: MailboxRunner;
   catalog: MailboxCatalog;
+  previews?: MailboxPreviews;
   journal: AsyncCommandJournal;
   result_finished(): void;
   on_failure(error: Error): void;

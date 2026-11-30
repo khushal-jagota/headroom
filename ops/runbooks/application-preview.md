@@ -1,29 +1,34 @@
 # Share a running application through a preview
 
-Workers and Managers do not publish previews. `panels preview` refuses them on every machine.
-A Worker starts its application on `127.0.0.1` and sends the port to the Chief, who publishes it.
-The steps below describe the preview commands themselves. The design,
-the trust boundary, and the limits are in [docs/previews.md](../../docs/previews.md).
+Only the Chief publishes previews. `panels preview` refuses Workers and Managers on every
+machine, and the server admits only the Chief. Every command names the Ticket with
+`--ticket <ticket-id>`. The design, the trust boundary, and the limits are in
+[docs/previews.md](../../docs/previews.md).
 Only put code you trust behind a preview: it runs in Headroom's own browser origin.
 
-The commands use the Worker's own Ticket identity. They cannot aim at another Ticket
-or invent a hostname. Machine code checks the application locally and relays it through the server.
+The server reserves the address. The Ticket's machine code checks the application
+locally and relays it through the server. The Ticket can run on a different machine
+from the Chief.
 
 ## Steps
 
-1. Use the Ticket worktree that Panels supplies on the assigned machine.
-   For work that the server runs directly, the existing path remains
-   `<project.folder_path>/worktrees/<ticket-id>-preview` inside the project folder.
-2. Run `panels preview prepare`. It reserves the address and returns `base_path`,
-   `generation`, `public_origin`, and `worktree`.
-3. Start the application from that worktree, on `127.0.0.1`, on a free unprivileged
-   port, serving that exact `base_path` including the trailing slash.
-4. Run `panels preview register --port <port>`. It checks the listener and returns the
-   `url` to share. Share that URL, not the bare prefix.
-5. When finished, run `panels preview stop` to revoke the address, then stop the
-   application process yourself.
+1. The Worker asks the Chief for a preview of its Ticket.
+2. The Chief runs `panels preview prepare --ticket <ticket-id>`. It reserves the address
+   and returns `base_path`, `generation`, and `public_origin`. The Chief sends `base_path`
+   to the Worker.
+3. The Worker starts the application from its Ticket worktree, on `127.0.0.1`, on a free
+   unprivileged port, serving that exact `base_path` including the trailing slash. It
+   sends the port to the Chief.
+4. The Chief runs `panels preview register --ticket <ticket-id> --port <port>`. The Ticket's
+   machine checks that the listener belongs to the Ticket's worktree. The command returns
+   the `url` to share. Share that URL, not the bare prefix.
+5. When finished, the Chief runs `panels preview stop --ticket <ticket-id>`, and the Worker
+   stops the application process. A preview also ends when the Ticket is done.
 
-`panels preview show` prints the current generation and link.
+`panels preview show --ticket <ticket-id>` prints the current generation and link.
+
+If the Ticket's machine is away, or its machine code is too old for previews, `prepare` and
+`register` say so. Nothing waits for the machine.
 
 ## Making the app work under the prefix
 
@@ -36,7 +41,7 @@ Assets, API calls, redirects, cookies, and hot reload all use the generation pre
 - Relative redirects stay inside the generation. Cookies set an explicit Path inside it
   and no Domain.
 - Root-only apps, root auth callbacks, `__Host-` cookies, public hot-reload ports, and
-  applications outside the prepared worktree are unsupported. Adapt the app before sharing the link.
+  applications outside the Ticket worktree are unsupported. Adapt the app before sharing the link.
 
 ## Restarts
 

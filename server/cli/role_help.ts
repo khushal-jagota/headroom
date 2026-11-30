@@ -48,6 +48,10 @@ const CHIEF_CARD: Card = [
     ],
   ],
   ['Your own record', ['recap', 'page show', 'page edit']],
+  [
+    'Publish a Ticket preview',
+    ['preview prepare', 'preview register', 'preview show', 'preview stop'],
+  ],
   ['Talk', ['send-message']],
 ];
 export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
