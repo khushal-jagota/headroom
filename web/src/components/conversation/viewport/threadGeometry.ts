@@ -39,6 +39,8 @@ export type ThreadGeometry = {
   elementAtTheTopScrollTop(element: Element): number;
   answerRoomMessage(): Element | null;
   answerRoomPixels(message: Element): number;
+  /** The first row drawn after this message: the answer's words, a tool call, an ask, a turn's end. */
+  rowAfter(message: Element): Element | null;
   baseHeight(): number;
   gap(): number;
   sentMessageScrollTop(message: Element): number;
@@ -208,6 +210,11 @@ export function threadGeometry(
         )
       );
       return space > 0 ? space + gap : 0;
+    },
+
+    rowAfter(message: Element): Element | null {
+      return [...thread.querySelectorAll('[data-conversation-row]')]
+        .find((row) => !message.contains(row) && (message.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ?? null;
     },
 
     elementAtTheTopScrollTop,

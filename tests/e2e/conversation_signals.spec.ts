@@ -404,11 +404,15 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The agent is busy. A review reply steers into its running turn, so no queue holds it.
   await expect(card.locator('[data-review-outgoing]')).toHaveCount(0);
-  await expect(card.locator('[data-review-reply]')).toHaveValue('');
+  // The accepted reply finishes the card: it leaves with its box, and no draft holds it.
+  await expect(card.locator('[data-review-reply]')).toHaveCount(0);
   expect(snapshot.held_prompts).toEqual([]);
   await captureSuccess(page, 'review-reply-steered.png');
   await post(server, `/api/test/signals/${conversation}/finish`);
-  // The card can now advance to the newer message, which the original receipt did not read.
+  // The reply finished the card. The newer message, which the original receipt did not read, waits
+  // as new work: the final page counts it and does not move, and Review new opens it.
+  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await page.locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
@@ -468,6 +472,9 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(reads).toEqual([{ through_sequence: displayedBound }]);
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
+  // The message that arrived after the read boundary waits as new work in the same way.
+  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await page.locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText(

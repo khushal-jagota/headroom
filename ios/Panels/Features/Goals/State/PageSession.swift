@@ -29,9 +29,12 @@ import Observation
         return value
     }
     /// Retain the last accepted projection while its document advances or a refresh fails.
+    /// Holder readings are unversioned, and the resource owner marks every unversioned
+    /// read stale, so for them only a failed read counts.
     var readingsAreStale: Bool {
         guard let readings else { return false }
-        return readings.revision < revision || readingsHandle.isStale || readingsHandle.error != nil
+        let readFailed = readingsHandle.entry.versioned ? readingsHandle.isStale : readingsHandle.failure != nil
+        return readings.revision < revision || readFailed || readingsHandle.error != nil
     }
     private(set) var busy = false
     var readError: String? { goalHandle?.error ?? holderHandle?.error ?? readingsHandle.error }

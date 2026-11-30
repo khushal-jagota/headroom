@@ -12,7 +12,7 @@ Items about one Ticket share a card. A Manager's or Chief's ask is a card of its
 
 ## How it works
 
-Review reads other records. Membership and order come from the navigation index, which tracks attention without a read of every conversation. Actions use the ordinary writers: decisions use the proposal resolver, replies use Send Message, read marks update the conversation, and answers use the conversation's own answer routes. Each action clears only what that card showed. The card on screen stays that card until the person acts or it leaves. The next card is the oldest one still waiting at that moment, and that choice stays when the queue refreshes.
+Review reads other records. Membership and order come from the navigation index, which tracks attention without a read of every conversation. Actions use the ordinary writers: decisions use the proposal resolver, replies use Send Message, read marks update the conversation, and answers use the conversation's own answer routes. Each action clears only what that card showed. Only the owner's actions change what Review shows: Skip, a decision, reply or answer that finishes the card, Review new or Review skipped, and opening Review. The card on screen stays that card until the person acts or it leaves the queue. The next card is the oldest one still waiting at that moment, and that choice stays when the queue refreshes. The final page stays until the owner starts a pass: new work raises its count and offers Review new. A message that arrives while a reply to its conversation goes is new work, and it waits in the queue.
 
 The proposal on a card is the same approval surface as on the Ticket page. Both keep one note box beside Approve and Send it back. The note goes with either explicit decision. Under an open artifact, its box grows from the bottom without lifting the decision buttons. A reply under an artifact also stays anchored. Replies, notes and answers use the conversation's own composer (see [One composer](conversations.md#one-composer)), so a paste looks the same here as in a conversation. Replies, approval notes, and free-text question answers accept the same file types and sizes, including videos and controls beneath an open artifact. They go with the decision and reach the Worker with the note. Text entry never chooses a proposal decision. Both decisions use the displayed proposal revision, so a replacement proposal cannot receive the old decision. Skipping a card puts it on this device's skipped list. See [Skipped cards](#skipped-cards).
 
@@ -65,8 +65,8 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 ## Code
 
 - `server/navigation/`: the index, and Review's membership and ordering (`views/review.ts`).
-- `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `ReviewAskCard.svelte` draws and answers an ask.
+- `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
-_Last verified: 2026-11-25._
+_Last verified: 2026-11-30._
