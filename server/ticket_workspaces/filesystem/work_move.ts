@@ -1,5 +1,6 @@
 /** Check the source in place. This never changes or removes its work. */
 import { join } from 'node:path';
+import { ticket_worktree } from '../../files/logic/ticket_folder.ts';
 import type { WorkspaceOptions } from '../contracts.ts';
 import type { WorkMoveProof } from '../../work_moves/contracts.ts';
 import { inspect_workspace_safety } from './safety.ts';
@@ -18,7 +19,7 @@ export async function inspect_work_move(
     options,
   );
   if (reason !== null) throw new Error(reason);
-  const checkout = join(root, 'worktree');
+  const checkout = ticket_worktree(root);
   if (!ticket || !(await entry_stat(checkout)))
     return { published_branch: null, published_revision: null };
   // A non-repository Ticket has an ordinary empty worktree folder.

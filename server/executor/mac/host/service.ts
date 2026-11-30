@@ -253,7 +253,7 @@ export class MacService {
         now_ns: () => BigInt(Date.now()) * 1_000_000n,
         warn: console.warn,
       });
-    this.ticket_file_sync = artifact_sync('ticket', configuration.paths.artifacts);
+    this.ticket_file_sync = artifact_sync('ticket', configuration.paths.ticket_folders);
     this.manager_file_sync = artifact_sync('manager', configuration.paths.managers);
     this.updates = bindings.updates(context);
     this.server_move = production_server_move({
@@ -267,7 +267,7 @@ export class MacService {
     });
     this.lease = new MacLeaseLoop({
       client: this.client,
-      workspace_root: configuration.paths.artifacts,
+      workspace_root: configuration.paths.ticket_folders,
       workspace_root_is_shared: () => this.work_folders_are_served(),
       presence: this.presence,
       outbox,

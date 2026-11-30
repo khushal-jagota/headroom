@@ -223,7 +223,6 @@ try {
     PLAN_LOGS_DIR: join(root, 'server/logs'),
     PLAN_WORKSPACE_ROOT: join(root, 'server/workspace'),
     PLAN_BACKUP_DIR: join(root, 'server/backups'),
-    PLAN_TICKET_FILES_DIR: join(root, 'server/files'),
     PLAN_TICKET_SCRATCH_ROOT: join(root, 'server/scratch'),
     PLAN_TICKET_SCRATCH_DATABASE: join(root, 'server/data/planner.sqlite'),
     PLAN_CREDENTIAL_KEY_PATH: join(root, 'server/data/key'),

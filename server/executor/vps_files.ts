@@ -5,7 +5,8 @@ import { basename, dirname, join } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { resolve_path_sync } from '../core/path_resolution.ts';
-import { PRIVATE_TICKET_NAMES, filesRoot } from '../files/logic/paths.ts';
+import { PRIVATE_TICKET_NAMES, served_files_root } from '../files/logic/paths.ts';
+import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
 import { MessageFileMissing } from '../conversation/record/message_files.ts';
@@ -89,8 +90,8 @@ export class FileStaging {
       machine_id === ORIGINAL_MAC_MACHINE_ID
         ? join(root, 'executor-uploads')
         : join(root, 'executor-uploads', safe_component(machine_id));
-    this.tickets = join(root, 'files', 'tickets');
-    this.managers = filesRoot(resolve_path_sync(db_path), 'manager');
+    this.tickets = served_files_root(root, 'ticket');
+    this.managers = served_files_root(root, 'manager');
   }
   /**
    * The served path of one file. A Ticket's path starts at its folder, outside the private
@@ -107,7 +108,7 @@ export class FileStaging {
     if (manifest.scope === 'manager')
       return contained_path(
         this.managers,
-        `${manifest.owner_id}/artifacts/${manifest.relative_path}`,
+        `${manifest.owner_id}/${ARTIFACTS_DIRECTORY}/${manifest.relative_path}`,
       );
     if (manifest.scope !== 'ticket')
       throw new ExecutorValidationError('Machine uploads must belong to a Ticket or a Manager');
@@ -285,7 +286,7 @@ export class VpsFiles {
   /** File sync sends only a Ticket's or a Manager's `artifacts/` folder. */
   private async synced_file_target(manifest: WireValue<'FileManifest'>): Promise<string> {
     const parts = manifest.relative_path.split('/');
-    if (manifest.scope === 'ticket' && (parts[0] !== 'artifacts' || parts.length < 2))
+    if (manifest.scope === 'ticket' && (parts[0] !== ARTIFACTS_DIRECTORY || parts.length < 2))
       throw new ExecutorValidationError('Only files in the artifacts folder transfer');
     if (manifest.scope !== 'ticket' && manifest.scope !== 'manager')
       throw new ExecutorValidationError('Only Ticket and Manager files transfer');
@@ -370,7 +371,7 @@ export class VpsFiles {
         const artifacts =
           manifest.scope === 'manager'
             ? target.slice(0, -manifest.relative_path.length - 1)
-            : target.slice(0, -manifest.relative_path.length) + 'artifacts';
+            : target.slice(0, -manifest.relative_path.length) + ARTIFACTS_DIRECTORY;
         for (let folder = dirname(target); folder !== artifacts; folder = dirname(folder)) {
           const above = await directory_descriptor(dirname(folder));
           try {

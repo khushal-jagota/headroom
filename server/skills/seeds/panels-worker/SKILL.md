@@ -84,7 +84,7 @@ Panels clears the folder seven days after the Ticket ends. New activity on an en
 
 Ticket-owned artifacts are durable work products that make the work easier to understand. Use them to show work, explain systems and changes, etc. Create one where an artifact will improve understanding or help a user judge what is going on with less overwhelm. Prefer a self-contained HTML artifact over Markdown when either format can present the work. Use Markdown when the artifact is primarily plain text or HTML would not improve understanding.\
 \
-Use `PLAN_TICKET_FILES_DIR/artifacts` if Panels supplies `PLAN_TICKET_FILES_DIR`. Otherwise use the artifact directory in your Worker prompt. Panels transfers the files to the server. Link artifacts as `/files/tickets/<ticket-id>/artifacts/<relative-path>`. Keep scratch inside the supplied worktree. Do not infer artifact paths from the current directory.
+Use the artifact folder in your Worker prompt. It is on the machine that runs the Ticket, and Panels transfers artifacts to the home. Link them as `/files/tickets/<ticket-id>/artifacts/<relative-path>`. Do not infer artifact paths from the current directory.
 
 ### Preview servers you leave running
 

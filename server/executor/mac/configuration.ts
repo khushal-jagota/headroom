@@ -84,11 +84,6 @@ export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';
 export const EXECUTOR_CAPABILITY_ENV = 'PLAN_EXECUTOR_CAPABILITY';
 export const NATIVE_SKILLS_DIR_ENV = 'PLAN_NATIVE_SKILLS_DIR';
-export const NATIVE_WORKER_CONTEXT =
-  'If PLAN_TICKET_FILES_DIR exists, it supersedes all VPS-local ' +
-  'Ticket artifact write paths in the skills. Write Ticket artifacts beneath ' +
-  'PLAN_TICKET_FILES_DIR. Keep served /files/tickets/<ticket-id>/<relative-path> ' +
-  'links in Ticket fields.';
 
 export { MAC_UPDATE_SCHEMA_VERSION } from '../configuration.ts';
 export const MAC_RUNTIME_UPDATE_EXIT_CODE = 75;
@@ -134,7 +129,8 @@ export class ExecutorPaths {
   get spool(): string {
     return join(this.root, 'spool');
   }
-  get artifacts(): string {
+  /** The Tickets root: one folder per Ticket that runs on this machine. */
+  get ticket_folders(): string {
     return this.server_folders?.tickets ?? join(this.root, 'artifacts', 'tickets');
   }
   get chief_home(): string {
