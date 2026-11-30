@@ -20,7 +20,7 @@
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
-  import ComposerField from "./conversation/ComposerField.svelte";
+  import DraftComposer from "./conversation/DraftComposer.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
@@ -229,7 +229,7 @@
                 {@const attachmentDraft = attachmentDrafts[question.question_id]}
                 {#if attachmentDraft}
                 <div class="ask-own-words">
-                  <ComposerField
+                  <DraftComposer
                     draftKey={`answer:${conversationId}:${draftRequestId}:${question.question_id}`}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
                     bind:uploads={attachmentDraft.uploads}

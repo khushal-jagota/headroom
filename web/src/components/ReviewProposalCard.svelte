@@ -28,7 +28,7 @@
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
-  import ComposerField from "./conversation/ComposerField.svelte";
+  import DraftComposer from "./conversation/DraftComposer.svelte";
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import type { PendingConversationImage } from "../lib/conversation/pendingImages";
@@ -309,7 +309,7 @@
         <!-- The note goes with the explicit decision. Enter flashes the decision buttons and
              Shift+Enter adds a line; the field never chooses Send it back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
-          <ComposerField
+          <DraftComposer
             draftKey={`proposal:${ticketId}:${cardDetail?.pending_proposal?.revision}`}
             uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: cardDetail?.conversation_id ?? null }}
             bind:uploads={revisionUploads}
@@ -318,18 +318,12 @@
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
             placeholder="Add a note for the worker…"
-            clipResize={true}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
-            record={voiceAvailable
-              ? {
-                  label: "Speak a revision",
-                  onclick: () => void voice?.startRecording(),
-                  attributes: { "data-voice-record": "", title: "Speak a revision" }
-                }
-              : undefined}
             voice={{
               state: voiceState,
+              available: voiceAvailable,
+              start: () => void voice?.startRecording(),
               cancel: () => voice?.cancel(),
               stop: () => voice?.stopRecording(),
               retry: () => voice?.retry()
