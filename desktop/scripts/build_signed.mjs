@@ -49,6 +49,16 @@ for (const args of [
   const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
+// A private proof build can declare the next bridge version, so that a test server can raise its floor.
+const raiseBridge = process.env.PANELS_PROOF_RAISE_BRIDGE === '1';
+if (raiseBridge) {
+  if (!proofFeed) throw new Error('Only a private proof build can raise its bridge version.');
+  const bridgeFile = join(compiled, 'bridge_version.js');
+  const source = readFileSync(bridgeFile, 'utf8');
+  const raised = source.replace(/(DESKTOP_BRIDGE_VERSION = )(\d+)/, (_, prefix, value) => `${prefix}${Number(value) + 1}`);
+  if (raised === source) throw new Error('The compiled shell has no DESKTOP_BRIDGE_VERSION to raise.');
+  writeFileSync(bridgeFile, raised);
+}
 await build({
   projectDir: desktop,
   targets: Platform.MAC.createTarget(['dmg', 'zip'], Arch.arm64),
