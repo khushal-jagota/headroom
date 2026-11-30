@@ -13,6 +13,7 @@
  */
 import { untrack } from "svelte";
 import type { LinkClick } from "./linkClick";
+import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
 /** How many viewers are open, and whether the reader brought the sidebar back over one.
  *
@@ -233,14 +234,21 @@ export function watchArtifactFrame(
     inside.addEventListener("click", click);
     inside.addEventListener("keydown", keydown);
     navigation?.addEventListener("currententrychange", report);
+    // The link pop-up for links inside the artifact, placed over the frame's content.
+    const stopHover = linkHoverAvailable() ? watchLinkHover(inside, () => {
+      const box = frame.getBoundingClientRect();
+      return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };
+    }) : null;
     const page = inside;
     detach = () => {
+      leaveLink();
       // The frame can have moved to a page of another site, which refuses the call. Its
       // listeners left with the page they were on.
       try {
         page.removeEventListener("click", click);
         page.removeEventListener("keydown", keydown);
         navigation?.removeEventListener("currententrychange", report);
+        stopHover?.();
       } catch { /* nothing left to remove */ }
     };
   }
