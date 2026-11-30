@@ -577,3 +577,55 @@ it('removes nested Tickets blocks without changing other document data or exact 
     read.close();
   }
 });
+
+it('the machine names step rewrites stored Mac names and keeps every row', () => {
+  // Distinct risk: the step's data rewrites name the old values in SQL text, so a step that
+  // matches no rows still succeeds and the chain test above, which holds no such rows, passes.
+  // The touched tables only, with old rows. Real SQLite, the step's own statements.
+  const connection = new BetterSqlite3(':memory:');
+  try {
+    connection.exec(`
+      CREATE TABLE mac_executor_presence (machine_id TEXT PRIMARY KEY);
+      CREATE TABLE mac_inbox_positions (sender_id TEXT, conversation_id TEXT);
+      CREATE TABLE mac_runs (conversation_id TEXT PRIMARY KEY, executor_incarnation TEXT,
+        stop_state TEXT, machine_id TEXT);
+      CREATE INDEX mac_runs_machine ON mac_runs(machine_id,conversation_id);
+      CREATE INDEX mac_runs_machine_stopping ON mac_runs(machine_id,executor_incarnation,conversation_id) WHERE stop_state='stopping';
+      CREATE INDEX mac_runs_machine_unresolved ON mac_runs(machine_id,conversation_id) WHERE stop_state<>'closed';
+      CREATE TABLE tickets (id TEXT PRIMARY KEY, locale TEXT, machine_id TEXT);
+      CREATE TRIGGER tickets_legacy_machine AFTER INSERT ON tickets WHEN NEW.locale='macos' BEGIN SELECT 1; END;
+      CREATE TABLE stall_findings (finding_key TEXT PRIMARY KEY, kind TEXT NOT NULL);
+      INSERT INTO mac_executor_presence VALUES ('m');
+      INSERT INTO mac_inbox_positions VALUES ('s','c');
+      INSERT INTO mac_runs VALUES ('c','i','open','m');
+      INSERT INTO tickets VALUES ('away','macos','m'),('home','vps','h');
+      INSERT INTO stall_findings VALUES ('mac_turn_silent:c:3','mac_turn_silent'),
+        ('mac_lease_failing:mac','mac_lease_failing'),
+        ('mac_lease_failing:machine=m:mac','mac_lease_failing'),
+        ('vps_save_failed:c','vps_save_failed');
+    `);
+    SCHEMA_STEPS.at(-1)!.apply({ run: (sql) => connection.exec(sql) });
+    const all = (sql: string) => connection.prepare(sql).all();
+    assert.deepEqual(all('SELECT * FROM machine_presence'), [{ machine_id: 'm' }]);
+    assert.equal(all('SELECT * FROM machine_inbox_positions').length, 1);
+    assert.equal(all('SELECT * FROM machine_runs').length, 1);
+    assert.deepEqual(all('SELECT id,locale FROM tickets ORDER BY id'), [
+      { id: 'away', locale: 'external' },
+      { id: 'home', locale: 'vps' },
+    ]);
+    assert.deepEqual(all('SELECT kind,finding_key FROM stall_findings ORDER BY finding_key'), [
+      { kind: 'machine_lease_failing', finding_key: 'machine_lease_failing:machine' },
+      { kind: 'machine_lease_failing', finding_key: 'machine_lease_failing:machine=m:machine' },
+      { kind: 'machine_turn_silent', finding_key: 'machine_turn_silent:c:3' },
+      { kind: 'vps_save_failed', finding_key: 'vps_save_failed:c' },
+    ]);
+    assert.deepEqual(
+      all(
+        "SELECT name FROM sqlite_master WHERE name GLOB 'mac_*' OR name='tickets_legacy_machine'",
+      ),
+      [],
+    );
+  } finally {
+    connection.close();
+  }
+});
