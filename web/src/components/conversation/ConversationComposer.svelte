@@ -235,8 +235,11 @@
     if (key === untrack(() => draftKeyOnScreen)) return;
     draftKeyOnScreen = key;
     text = readComposerDraft(key);
-    // A send still on its way belongs to the conversation it was written in.
+    // A send still on its way, and the mark of one that ended, belong to the conversation
+    // they were written in.
     sentText = null;
+    clearTimeout(sendResultTimer);
+    sendResult = undefined;
   });
   $effect(() => { writeComposerDraft(draftKey, text); });
   let deliveryMode = $state<PromptDeliveryMode>("steer");
@@ -1110,6 +1113,7 @@
       onFieldBlur={() => { theCursorIsInTheBox = false; }}
       {onFieldChosen}
       asking={panelTakesTheBox}
+      askKey={userInput?.requestId ?? ask?.askId ?? null}
       animateAsk={animateAskEntrance}
     >
       <!-- A waiting ask is the composer while it waits: the same frame takes the ask's title,

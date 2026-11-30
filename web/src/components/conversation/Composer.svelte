@@ -67,6 +67,7 @@
     onFieldChosen,
     held = null,
     asking = false,
+    askKey = null,
     animateAsk = false,
     askPanel,
     catalog,
@@ -131,6 +132,8 @@
     held?: { box: number; input: number } | null;
     /** An ask is the composer while it waits: it grows into it. */
     asking?: boolean;
+    /** Which ask it is, so one ask replacing another is drawn as a change of shape too. */
+    askKey?: string | null;
     /** Only an ask that arrives live earns an entrance. */
     animateAsk?: boolean;
     askPanel?: Snippet;
@@ -289,8 +292,11 @@
       (element): element is HTMLElement => element instanceof HTMLElement && element.getClientRects().length > 0
     );
   }
+  /** Whether an ask stood in the box at the last change of shape: its panel fades in only
+   *  when it arrives, not each time the box changes shape under it. */
+  let askedBefore = false;
   $effect.pre(() => {
-    compact; asking;
+    compact; asking; askKey;
     untrack(() => {
       const frame = box?.isConnected ? box : null;
       morphFrom = frame?.getBoundingClientRect().height ?? null;
@@ -298,8 +304,10 @@
     });
   });
   $effect(() => {
-    compact; asking;
+    compact; asking; askKey;
     untrack(() => {
+      const askArrived = asking && !askedBefore;
+      askedBefore = asking;
       const frame = box;
       const from = morphFrom;
       const rects = moversFrom;
@@ -337,7 +345,7 @@
       };
       if (running.length === 0) release();
       else void Promise.all(running.map((animation) => animation.finished)).then(release, release);
-      if (asking && animateAsk) frame.querySelector<HTMLElement>(".chat-ask")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+      if (askArrived && animateAsk) frame.querySelector<HTMLElement>(".chat-ask")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
     });
   });
 
@@ -345,6 +353,7 @@
   $effect(() => {
     text;
     asking;
+    askKey;
     voicePhase;
     attachments.length;
     held;
