@@ -60,6 +60,13 @@ describe("the press that opens an artifact where it was named", () => {
     expect(artifactForPressedLink(link("/files/tickets/t_1/plan.md"), { button: 1 })).toBeNull();
   });
 
+  it("takes a press asking for a new window in the desktop app, which has no tabs", () => {
+    const target = { kind: "ticket-file", ticketId: "t_1", path: "plan.md" };
+    expect(artifactForPressedLink(link("/files/tickets/t_1/plan.md", { target: "_blank" }), press, true)).toEqual(target);
+    expect(artifactForPressedLink(link("/files/tickets/t_1/plan.md"), { metaKey: true }, true)).toEqual(target);
+    expect(artifactForPressedLink(link("/files/tickets/t_1/plan.md", { isDownload: true }), { metaKey: true }, true)).toBeNull();
+  });
+
   it("leaves every other address alone", () => {
     expect(artifactForPressedLink(link("#/workspace/t_1"), press)).toBeNull();
     expect(artifactForPressedLink(link("https://example.test/plan.md"), press)).toBeNull();

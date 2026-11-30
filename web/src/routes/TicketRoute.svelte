@@ -516,6 +516,7 @@
           target={artifact.shown}
           reloadSignal={artifact.reloadSignal}
           bind:element={artifact.element}
+          history={artifact.history}
           onRefresh={artifact.refresh}
           onClose={artifact.close}
           bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached ? proposalBar : undefined}

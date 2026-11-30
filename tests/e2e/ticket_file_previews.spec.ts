@@ -390,9 +390,13 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await frame.getByRole('link', { name: 'Outside directory' }).click({ timeout: WAIT_MS });
   await frame.getByRole('heading', { name: 'HTML File' }).waitFor({ timeout: WAIT_MS });
 
-  writeFileSync(join(root, 'page.html'), '<h1>Refreshed page</h1>', 'utf8');
+  // The frame moved away from the opened artifact, so Back is live. Refresh reloads the
+  // artifact that was opened, with its new content, not the page the frame moved to.
+  await expect(artifact.locator('[data-ticket-artifact-back]')).toBeEnabled({ timeout: WAIT_MS });
+  writeFileSync(documentPath, retainedDocument.replace('Initial artifact', 'Refreshed artifact'), 'utf8');
   await artifact.locator('[data-ticket-artifact-refresh]').click({ timeout: WAIT_MS });
-  await frame.getByRole('heading', { name: 'Refreshed page' }).waitFor({ timeout: WAIT_MS });
+  await frame.getByRole('heading', { name: 'Refreshed artifact' }).waitFor({ timeout: WAIT_MS });
+  await expect(artifact.locator('[data-ticket-artifact-back]')).toBeDisabled({ timeout: WAIT_MS });
   expect(await page.evaluate(() => (window as unknown as TestWindow).__artifactInPlaceMarker)).toBe('kept');
   expect(await page.locator(ticketSelector).count()).toBe(1);
   expect(await artifact.isVisible()).toBe(true);

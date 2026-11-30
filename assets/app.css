@@ -2187,12 +2187,71 @@ select {
 }
 
 .ticket-artifact-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-muted);
   font-size: var(--type-sm);
+}
+
+/* The page the artifact moved to, after the artifact's own name. A phone has room for one
+ * name, so it shows only the page the viewer is on. */
+.ticket-artifact-page {
+  color: var(--text-strong);
+}
+@media (max-width: 720px) {
+  .ticket-artifact-name:has(.ticket-artifact-page) :is(.ticket-artifact-opened, .ticket-artifact-separator) {
+    display: none;
+  }
+}
+
+/* Back and Forward, as in a browser: grey until the page has somewhere to go. */
+.ticket-artifact-history {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: calc(-1 * var(--space-1));
+}
+
+.ticket-artifact-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: none;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.ticket-artifact-step svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ticket-artifact-step:hover:not(:disabled) {
+  background-image: var(--interaction-hover);
+}
+
+.ticket-artifact-step:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.ticket-artifact-step:disabled {
+  color: var(--text-faintest);
+  cursor: default;
 }
 
 .ticket-artifact-actions {

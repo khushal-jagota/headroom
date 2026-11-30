@@ -76,6 +76,7 @@
         registerArtifactFrame={dismissal.registerArtifactFrame}
         reloadSignal={artifact.reloadSignal}
         bind:element={artifact.element}
+        history={artifact.history}
         onRefresh={artifact.refresh}
         onClose={artifact.close}
       />

@@ -2,17 +2,28 @@
  * `data-desktop-window` (desktop/src/preload.ts); a normal browser never has it, so nothing
  * here changes what a browser shows. */
 import { untrack, type Snippet } from "svelte";
+import { artifactViewerWindow } from "../artifactViewer.svelte";
 
 /** True only inside the desktop app's main frame. Read when a component starts, never at import. */
 export function isDesktopWindow(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute("data-desktop-window");
 }
 
-/** Whether the sidebar is hidden. Kept for this run of the app only (owner: not across a restart). */
-export const windowSidebar = $state({ hidden: false });
+/** Whether the sidebar is hidden while no artifact is open. Kept for this run of the app
+ *  only (owner: not across a restart). */
+const restingSidebar = $state({ hidden: false });
+
+/** Whether the sidebar is hidden. An open artifact covers the whole window, so the sidebar
+ *  steps aside for it unless the reader brought it back. */
+export const windowSidebar = {
+  get hidden(): boolean {
+    return artifactViewerWindow.open > 0 ? !artifactViewerWindow.sidebarShown : restingSidebar.hidden;
+  }
+};
 
 export function toggleWindowSidebar(): void {
-  windowSidebar.hidden = !windowSidebar.hidden;
+  if (artifactViewerWindow.open > 0) artifactViewerWindow.sidebarShown = !artifactViewerWindow.sidebarShown;
+  else restingSidebar.hidden = !restingSidebar.hidden;
 }
 
 /** ⌃⌘S hides and shows the sidebar, the macOS standard. */

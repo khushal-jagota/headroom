@@ -1,6 +1,7 @@
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
 import { resolvePreview, targetFromPreviewHref, type ManagedFileTarget } from "./filePreview";
 import { isPlainLinkClick, type ClickedLink, type LinkClick } from "./linkClick";
+import { isDesktopWindow } from "./desktopWindow/windowState.svelte";
 
 export type RegisterManagedArtifactFrame = (frame: HTMLIFrameElement) => () => void;
 
@@ -12,16 +13,20 @@ export type PressedLink = ClickedLink & { isDownload: boolean };
  * One rule for every surface that shows an artifact where it was pressed. An explicit
  * preview address always asks for the viewer, because that link exists to ask for it. A
  * raw managed link asks for it only when its format has something to show, so a download
- * stays a download. A link the reader marked as a download, and a press asking for
- * another tab, stay with the browser.
+ * stays a download. A link the reader marked as a download stays with the browser, and so
+ * does a press asking for another tab, except in the desktop app.
  *
  * Nothing here touches the DOM, so every case is testable without a browser.
  */
 export function artifactForPressedLink(
   link: PressedLink,
-  press: LinkClick
+  press: LinkClick,
+  /** The desktop app has no tabs, so a press that asks for a new window is a press for
+   *  the viewer there, not for Chrome. */
+  desktop = false
 ): ManagedFileTarget | null {
-  if (link.isDownload || !isPlainLinkClick(link, press)) return null;
+  if (link.isDownload) return null;
+  if (desktop ? press.button !== undefined && press.button !== 0 : !isPlainLinkClick(link, press)) return null;
   const explicit = targetFromPreviewHref(link.href);
   if (explicit) return explicit;
   const managed = managedFileTargetFromLinkHref(link.href);
@@ -44,7 +49,8 @@ export function artifactForPressOnThePage(event: MouseEvent): ManagedFileTarget 
       target: anchor.getAttribute("target"),
       isDownload: anchor.hasAttribute("download")
     },
-    event
+    event,
+    isDesktopWindow()
   );
 }
 
