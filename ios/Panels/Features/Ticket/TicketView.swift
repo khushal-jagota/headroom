@@ -24,7 +24,7 @@ struct TicketView: View {
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
     private var presentation: TicketPresentation? {
         guard let detail, let manifest else { return nil }
-        return TicketPresentation(ticket: detail, manifest: manifest)
+        return TicketPresentation(ticket: detail, manifest: manifest, live: store.presentation?.ticketsById[detail.id])
     }
 
     var body: some View {
