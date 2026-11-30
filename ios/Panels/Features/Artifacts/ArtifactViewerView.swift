@@ -96,6 +96,9 @@ struct ArtifactViewerView: View {
         // An HTML page has pages inside it, so Back steps through them before it closes the viewer.
         .navigationBarBackButtonHidden(isPage)
         .toolbar {
+            // Read here, where the toolbar is built, so a change rebuilds the menu. The menu's
+            // own items are built later and would keep a stale Forward.
+            let canGoForward = browser.canGoForward
             if isPage {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { back() } label: { Image(systemName: "chevron.backward") }
@@ -108,7 +111,7 @@ struct ArtifactViewerView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if isPage {
-                        Button("Forward", systemImage: "chevron.forward") { browser.goForward() }.disabled(!browser.canGoForward)
+                        Button("Forward", systemImage: "chevron.forward") { browser.goForward() }.disabled(!canGoForward)
                     }
                     Button("Refresh", systemImage: "arrow.clockwise") { reloadPreview() }.disabled(isLoading)
                     Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(pageURL) }
@@ -205,18 +208,19 @@ struct ArtifactViewerView: View {
     /// Back, and the swipe from the edge: a step back inside the page, or on its first page, close.
     private func back() { if browser.canGoBack { browser.goBack() } else { dismiss() } }
     /// A link in a Markdown or text artifact. A Panels screen opens in the app, on top of
-    /// the artifact, so Back returns to it. Review opens as its own destination.
+    /// the artifact, so Back returns to it. A Review link, with or without a Ticket, opens Review.
     private func follow(_ url: URL, textEntry: ScreenTextEntryContext) {
         let url = url.absoluteURL, baseURL = store.baseURL
         if ArtifactTarget.isRetiredGoalURL(url, baseURL: baseURL) { return }
         if let screen = ArtifactLink.screen(url, baseURL: baseURL) {
             let route: AppRoute
             switch screen {
-            case .ticket(let id), .review(ticketID: let id?): route = .ticket(id)
+            case .ticket(let id): route = .ticket(id)
             case .goal(let id): route = .goal(id)
             case .orchestrator(let id): route = .orchestrator(id)
             case .chief: route = .chief
-            case .review(ticketID: nil):
+            case .review:
+                // Review is a destination, not a page: it opens as a notification opens it.
                 guard let server = NotificationRouting.origin(baseURL.absoluteString) else { UIApplication.shared.open(url); return }
                 textEntry.endEditingBeforeNavigation {
                     NotificationController.shared.pendingOpen = NotificationOpen(id: UUID(), serverURL: server, destination: screen)

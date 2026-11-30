@@ -27,6 +27,7 @@ final class ArtifactLogicTests: XCTestCase {
         let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
         for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
                                ("https://panels.example/#/workspace", false),
+                               ("https://panels.example:443/files/tickets/t_a/artifacts/a.html", false),
                                ("panels-artifact://copy/files/tickets/t_a/page.html", false),
                                ("about:blank", false), ("data:text/plain,a", false),
                                ("https://github.com/o/r/pull/1", true), ("https://panels.example:8443/x", true),

@@ -92,7 +92,11 @@ enum ArtifactLink {
 
     private static func sameServer(_ url: URL, _ baseURL: URL) -> Bool {
         url.scheme?.lowercased() == baseURL.scheme?.lowercased()
-            && url.host?.lowercased() == baseURL.host?.lowercased() && url.port == baseURL.port
+            && url.host?.lowercased() == baseURL.host?.lowercased() && port(url) == port(baseURL)
+    }
+    /// `https://host:443` and `https://host` are the same server.
+    private static func port(_ url: URL) -> Int? {
+        url.port ?? ["https": 443, "http": 80][url.scheme?.lowercased() ?? ""]
     }
 }
 

@@ -138,7 +138,7 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(firstPreview.waitForExistence(timeout: 8), "HTML must load from its managed URL")
         XCTAssertTrue(app.sidebarButton.waitForNonExistence(timeout: 5))
         let htmlReads = try await artifactReads(base)
-        XCTAssertGreaterThan(htmlReads["html"] ?? 0, 0, "The page loads only after a tap")
+        XCTAssertEqual(htmlReads["html"], 1, "The page loads once, only after a tap")
         capture(app, "merged-html-url-preview-sidebar-hidden")
         app.backButton.tap()
         XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "Back on the first page closes the viewer")
@@ -147,9 +147,15 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "The edge swipe on the first page closes the viewer")
         html.tap(); XCTAssertTrue(page.waitForExistence(timeout: 8))
 
+        // A blank new window has no page to load, so the artifact stays.
+        app.webViews.links["Blank window"].tap()
+        XCTAssertFalse(page.waitForNonExistence(timeout: 2), "A blank window leaves the artifact in place")
+        XCTAssertTrue(pageTitle.exists)
+
         // A screenshot link loads the image in the viewer, and Back returns to the page.
         app.webViews.links["Open screenshot"].tap()
         XCTAssertTrue(imageTitle.waitForExistence(timeout: 8), "The title shows the page on screen")
+        XCTAssertTrue(app.webViews.images.firstMatch.waitForExistence(timeout: 8), "The image draws in the viewer")
         capture(app, "image-link-loads-in-viewer")
         app.backButton.tap()
         XCTAssertTrue(pageTitle.waitForExistence(timeout: 5)); XCTAssertTrue(page.waitForExistence(timeout: 5))
@@ -172,7 +178,7 @@ final class ReviewFinalPageTests: XCTestCase {
         menu("Refresh")
         XCTAssertTrue(pageTitle.waitForExistence(timeout: 8)); XCTAssertTrue(page.waitForExistence(timeout: 8))
         let refreshedReads = try await artifactReads(base)
-        XCTAssertGreaterThan(refreshedReads["html"] ?? 0, readsBefore["html"] ?? 0, "Refresh must request the managed HTML URL again")
+        XCTAssertEqual(refreshedReads["html"], (readsBefore["html"] ?? 0) + 1, "Refresh must request the managed HTML URL once more")
         capture(app, "refresh-returns-to-the-artifact")
 
         // An outside page opens in Safari, and the viewer stays where it was.
@@ -195,6 +201,17 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(app.readableText("Artifact links stay inline").waitForExistence(timeout: 10))
         capture(app, "markdown-link-opens-ticket-in-app")
         app.backButton.tap()
+        XCTAssertTrue(ticketLink.waitForExistence(timeout: 8))
+
+        // A Review link opens Review with its Ticket, as a notification does, in place of the artifact.
+        let reviewLink = app.links["Review this ticket"].firstMatch
+        XCTAssertTrue(reviewLink.waitForExistence(timeout: 5)); reviewLink.tap()
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 10), "Review opens in place of the artifact")
+        XCTAssertTrue(app.readableText("Artifact links stay inline").waitForExistence(timeout: 10))
+        capture(app, "markdown-review-link-opens-review")
+        app.backButton.tap()
+        XCTAssertTrue(notes.waitForExistence(timeout: 10), "Back returns to Review")
+        notes.tap()
         XCTAssertTrue(ticketLink.waitForExistence(timeout: 8))
 
         menu("Share")

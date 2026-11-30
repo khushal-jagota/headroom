@@ -1871,8 +1871,11 @@ def main() -> int:
             if ARTIFACT_LINKS_PROOF and path == (
                 "/files/tickets/t_8rmd1ebk/artifacts/merge-preview.html"
             ):
+                # Only the web view's own loads count; the app also reads the page once more
+                # to save its offline copy, through URLSession.
                 with lock:
-                    state["artifact_reads"]["html"] += 1
+                    if "AppleWebKit" in (self.headers.get("User-Agent") or ""):
+                        state["artifact_reads"]["html"] += 1
                     read = state["artifact_reads"]["html"]
                 content = (
                     "<!doctype html><html><head><meta name='viewport' "
@@ -1882,6 +1885,7 @@ def main() -> int:
                     "<p><a href='review-photo.png'>Open screenshot</a></p>"
                     "<p><a href='review-photo.png' target='_blank'>Screenshot in a new window</a></p>"
                     "<p><a href='https://example.com/outside'>Outside page</a></p>"
+                    "<p><a href='#' onclick=\"window.open(''); return false\">Blank window</a></p>"
                     "</body></html>"
                 ).encode()
                 self.send_response(200)
@@ -1893,7 +1897,8 @@ def main() -> int:
                 return
             if ARTIFACT_LINKS_PROOF and path == "/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md":
                 # A Panels screen written as agents write it, relative to the artifact.
-                content = b"# Ticket notes\n\n[Open the ticket](#/workspace/offline-1)\n"
+                content = (b"# Ticket notes\n\n[Open the ticket](#/workspace/offline-1)\n\n"
+                           b"[Review this ticket](#/review?ticket=offline-1)\n")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/markdown")
                 self.send_header("Content-Length", str(len(content)))

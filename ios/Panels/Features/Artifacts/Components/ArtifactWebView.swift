@@ -117,7 +117,18 @@ struct ArtifactWebView: UIViewRepresentable {
         @objc func refresh(_ control: UIRefreshControl) { reload(); control.endRefreshing() }
         @objc func swipedFromEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
             guard gesture.state == .ended, let view = gesture.view else { return }
-            if gesture.translation(in: view).x > 60 || gesture.velocity(in: view).x > 500 { edgeSwipe() }
+            let moved = gesture.translation(in: view), speed = gesture.velocity(in: view)
+            guard moved.x > abs(moved.y) else { return }
+            if moved.x > 60 || speed.x > 500 { edgeSwipe() }
+        }
+        /// The edge swipe starts only on a mostly sideways drag, and only while the page is
+        /// scrolled to its left edge. A wide or zoomed page scrolls sideways first.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let edge = gestureRecognizer as? UIScreenEdgePanGestureRecognizer, let view = edge.view else { return true }
+            let speed = edge.velocity(in: view)
+            guard speed.x > abs(speed.y) else { return false }
+            guard let scroll = mainView?.scrollView else { return true }
+            return scroll.contentOffset.x <= -scroll.adjustedContentInset.left + 1
         }
         /// The page keeps its own scrolling and taps while the edge swipe watches.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -176,8 +187,10 @@ struct ArtifactWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             // A new window follows the same rule as a link: a Panels page loads here, with Back.
+            // A blank, data or blob window has no page to load, so the artifact stays.
             guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
-            if ArtifactLink.leavesViewer(url, baseURL: baseURL) { openExternal(url) } else { webView.load(navigationAction.request) }
+            if ArtifactLink.leavesViewer(url, baseURL: baseURL) { openExternal(url) }
+            else if ArtifactLink.isWeb(url) { webView.load(navigationAction.request) }
             return nil
         }
         private func presenter(for webView: WKWebView) -> UIViewController? {
