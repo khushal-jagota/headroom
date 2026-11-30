@@ -6,7 +6,12 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { TestClock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { dictionaryBody, integerQuery, QueryIntegerError } from '../list_reads/http.ts';
+import {
+  dictionaryBody,
+  integerQuery,
+  QueryIntegerError,
+  scalarQueries,
+} from '../list_reads/http.ts';
 import { parseReadDetail, rejectParameters, requireFullForOne } from '../list_reads/logic/index.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { body_str, body_opt_str } from '../tickets/routes.ts';
@@ -452,7 +457,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ),
         );
       });
-      pageApp.get<{ Params: { item_id?: string } }>(path + '/readings', async (request) =>
+      pageApp.get<{
+        Params: { item_id?: string };
+        Querystring: { part?: string; ranges?: string };
+      }>(path + '/readings', async (request) =>
         database.read((sql) =>
           page_readings_snapshot(
             sql,
@@ -460,6 +468,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             calendar_now(clock),
             clock instanceof TestClock ? clock.isoformat() : undefined,
             request.server.server,
+            scalarQueries(request.query),
           ).read(),
         ),
       );

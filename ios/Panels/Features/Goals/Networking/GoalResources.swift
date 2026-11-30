@@ -17,7 +17,9 @@ enum GoalResources {
     static func holder(_ holder: GoalHolder) -> ResourceRegistration<HolderPage> {
         .init(key: holder.pagePath, versioned: holder.kind == .chief, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     }
-    static func holderReadings(_ holder: GoalHolder) -> ResourceRegistration<GoalReadings> {
-        .init(key: holder.pagePath + "/readings", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, nextRefreshAt: { $0.nextRefreshAt })
+    /// One part of a holder page's charts read: part 0 is what the page shows when it
+    /// opens, in Month. Later parts are the other ranges and tabs (server/goals/views.ts).
+    static func holderReadings(_ holder: GoalHolder, part: Int) -> ResourceRegistration<GoalReadings> {
+        .init(key: holder.pagePath + "/readings?part=\(part)", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, nextRefreshAt: { $0.nextRefreshAt })
     }
 }

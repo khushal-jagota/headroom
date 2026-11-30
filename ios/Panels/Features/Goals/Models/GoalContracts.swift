@@ -83,6 +83,11 @@ struct GoalReadings: Decodable, Sendable {
     let values: [GoalJSON]
     let sources: [GoalJSON]
     let charts: [String: GoalJSON]
+    /// A read in parts sends each data set's raw results once, beside the charts.
+    var datasetResults: [GoalJSON]? = nil
+    /// How many parts a holder page's charts read has, and the charts this part holds.
+    var parts: Int? = nil
+    var chartIds: [String]? = nil
 }
 struct GoalManualState: Codable, Equatable, Sendable {
     let measureId: String

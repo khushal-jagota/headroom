@@ -44,6 +44,11 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
 }
 
+/** The range a selected charts read builds for a chart. Other choices read as all time. */
+export function shownRange(range: string): 'week' | 'month' | 'all' {
+  return range === 'week' || range === 'month' ? range : 'all';
+}
+
 export function categoryRange(projection: ChartProjection | undefined, range = 'all'): CategoryChartRange | undefined {
   return projection?.kind === 'category' ? projection.ranges.find(item => item.id === range) ?? projection.ranges.find(item => item.id === 'all') : undefined;
 }
