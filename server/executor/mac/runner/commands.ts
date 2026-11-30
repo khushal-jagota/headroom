@@ -8,7 +8,6 @@ import {
   PromptWriteRefused,
 } from '../../../conversation/backends/contracts.ts';
 import type { TurnToken as NativeTurn } from '../../../conversation/backends/contracts.ts';
-import { prefix_message_content_text } from '../../../conversation/message_content.ts';
 import { UserInputAnswer } from '../../../conversation/events.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { as_object, ExecutorValidationError } from '../../protocol.ts';
@@ -21,7 +20,6 @@ import type {
   JsonObject,
   TurnToken,
 } from '../../wire.generated.ts';
-import { NATIVE_WORKER_CONTEXT } from '../configuration.ts';
 import { MacChildAdmissionRefused } from './contracts.ts';
 import type { MacRunningChild } from './contracts.ts';
 import type { MacCommandDependencies, MacCommandWork } from './command_contracts.ts';
@@ -92,7 +90,7 @@ async function invoke(
       try {
         const result = await child.native.write_prompt(
           turn as NativeTurn,
-          prefix_message_content_text(native_content(args.content), NATIVE_WORKER_CONTEXT, '\n\n'),
+          native_content(args.content),
           {
             sender_label: args.sender_label,
             sender_content: native_content(args.sender_content),
@@ -123,7 +121,7 @@ async function invoke(
       invoking();
       const result = await child.native.steer(
         native_turn(child, command.turn!),
-        prefix_message_content_text(native_content(args.content), NATIVE_WORKER_CONTEXT, '\n\n'),
+        native_content(args.content),
         {
           sender_content: args.sender_content == null ? null : native_content(args.sender_content),
           sender_label: args.sender_label,

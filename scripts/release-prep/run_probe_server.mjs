@@ -16,7 +16,6 @@ const dirs = {
   PLAN_BACKUP_DIR: join(root, 'backups'),
   PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
   PLAN_TICKET_SCRATCH_ROOT: join(root, 'tickets'),
-  PLAN_TICKET_FILES_DIR: join(root, 'files'),
 };
 for (const p of [...Object.values(dirs), home, join(home, '.codex'), join(home, '.claude')])
   mkdirSync(p, { recursive: true });

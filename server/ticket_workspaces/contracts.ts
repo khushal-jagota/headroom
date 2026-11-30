@@ -3,7 +3,6 @@ import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 export const TICKET_ID_PATTERN = 't_[0-9abcdefghjkmnpqrstuvwxyz]{8}';
 export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
-export const WORKTREE_DIRECTORY = 'worktree';
 export const OWNERSHIP_FILE = '.panels-workspace.json';
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;

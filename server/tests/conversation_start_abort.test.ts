@@ -16,7 +16,7 @@ import {
   send_to_ticket_conversation,
   start_agent_conversation,
   read_agent_conversation,
-  workspace_for_project,
+  worker_workspace,
 } from '../runtime/conversation_start.ts';
 afterEach(() => vi.restoreAllMocks());
 function setup() {
@@ -151,11 +151,8 @@ test('machine workspace values survive resolution without server folder creation
   expect(config.workspace_root).toBe(machine_path);
   expect(config.ticket_scratch_root).toBe(machine_path);
   configure_conversation_start(db, { db_path: fixture_path(db), workspace_root: machine_path });
-  expect(workspace_for_project(db, 'vps', null)).toEqual([machine_path, 'absolute']);
-  expect(workspace_for_project(db, 'macos', null, { explicit: machine_path })).toEqual([
-    machine_path,
-    'absolute',
-  ]);
+  expect(worker_workspace(db)).toEqual([machine_path, 'absolute']);
+  expect(worker_workspace(db, { explicit: machine_path })).toEqual([machine_path, 'absolute']);
   const values = agent_resolve(db, undefined, { workspace_folder: machine_path });
   await start_agent_conversation(system, db, 'chief', values, { conversation_id: 'machine_path' });
   expect(existsSync(machine_path)).toBe(false);

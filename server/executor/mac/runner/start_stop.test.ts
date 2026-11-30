@@ -276,15 +276,21 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
       root,
       { ...options, event_sink: () => ({ async report() {} }) },
     );
-    const folder = join(paths.artifacts, 't_one');
+    const folder = join(paths.ticket_folders, 't_one');
     expect(localized.workspace_folder).toBe(folder);
     expect((await stat(join(folder, 'worktree'))).isDirectory()).toBe(true);
     expect(localized.role_materials!.role_text).toContain(
       `Use the supplied worktree at ${join(folder, 'worktree')}.`,
     );
     expect(localized.role_materials!.role_text).toContain(
-      `Write reviewable artifacts and evidence under ${join(folder, 'artifacts')}.`,
+      `Write reviewable artifacts and evidence under ${join(folder, 'artifacts')}, ` +
+        'and link them as /files/tickets/t_one/artifacts/<relative-path>.',
     );
+    expect(
+      new Map(localized.role_materials!.identity_environment_variables).get(
+        'PLAN_TICKET_ARTIFACTS_DIR',
+      ),
+    ).toBe(join(folder, 'artifacts'));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -373,7 +379,7 @@ test('managed remote launch clones workspace_repository and refuses absent proje
     await expect(
       localize_start(missing_repo_start, reference, 'capability', root, options),
     ).rejects.toThrow(BackendSpawnFailed);
-    expect(existsSync(join(paths.artifacts, 't_missing1', 'worktree'))).toBe(false);
+    expect(existsSync(join(paths.ticket_folders, 't_missing1', 'worktree'))).toBe(false);
 
     const cloned = await localize_start(
       {
@@ -396,8 +402,8 @@ test('managed remote launch clones workspace_repository and refuses absent proje
       root,
       options,
     );
-    const worktree = join(paths.artifacts, 't_cloned01', 'worktree');
-    expect(cloned.workspace_folder).toBe(join(paths.artifacts, 't_cloned01'));
+    const worktree = join(paths.ticket_folders, 't_cloned01', 'worktree');
+    expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_cloned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);
   } finally {
@@ -468,7 +474,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
       `role\nThe repositories on this machine are under ${root}.`,
     );
     const environment = new Map(remote.role_materials!.identity_environment_variables);
-    expect(environment.has('PLAN_TICKET_FILES_DIR')).toBe(false);
+    expect(environment.has('PLAN_TICKET_ARTIFACTS_DIR')).toBe(false);
     expect(environment.get('PLAN_MANAGER_ID')).toBe('m_one');
     // Worker priority, scratch and per-Ticket process records follow this identity.
     expect(worker_ticket_id(remote)).toBeNull();

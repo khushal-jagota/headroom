@@ -13,6 +13,12 @@ import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts'
 import { RECORD_ROOT_ENV } from '../../../worker_supervision/config.ts';
 import { prepare_workspace } from '../../../ticket_workspaces/filesystem.ts';
 import {
+  ARTIFACTS_DIRECTORY,
+  served_ticket_link,
+  ticket_artifacts_folder,
+  ticket_folder,
+} from '../../../files/logic/ticket_folder.ts';
+import {
   ConversationRoleMaterials,
   ResolvedConversationStart,
   WorkspacePathPolicy,
@@ -40,7 +46,7 @@ const removed_environment = [
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
   EXECUTOR_CAPABILITY_ENV,
-  'PLAN_TICKET_FILES_DIR',
+  'PLAN_TICKET_ARTIFACTS_DIR',
   NATIVE_SKILLS_DIR_ENV,
   'XCODE_XCCONFIG_FILE',
 ];
@@ -115,21 +121,22 @@ async function mapped_workspace(
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
-  /** A Ticket's folder, named to its Worker as PLAN_TICKET_FILES_DIR. */
-  readonly ticket_files: string | null;
+  /** A Ticket's `artifacts/` folder, named to its Worker as PLAN_TICKET_ARTIFACTS_DIR. */
+  readonly ticket_artifacts: string | null;
   readonly managed_ticket_folder: string | null;
 }
-async function ticket_folder(
+async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
   options: MacNativeChildrenOptions,
 ): Promise<LocalizedFolder> {
-  const artifacts = join(options.paths.artifacts, safe_component(ticket_id));
+  const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
+  const artifacts = ticket_artifacts_folder(folder);
   const managed = identity.get('PLAN_TICKET_WORKSPACE_MANAGED') === '1';
-  let workspace = managed ? artifacts : await mapped_workspace(input, options);
+  let workspace = managed ? folder : await mapped_workspace(input, options);
   try {
-    await create_directory(options, artifacts);
+    await create_directory(options, folder);
     if (managed) {
       let repository = input.workspace_repository ?? null;
       if (repository === null) {
@@ -139,7 +146,7 @@ async function ticket_folder(
           );
         repository = { repository_url: null, default_branch: null };
       }
-      workspace = await prepare_workspace(artifacts, ticket_id, repository, {
+      workspace = await prepare_workspace(folder, ticket_id, repository, {
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
@@ -148,23 +155,24 @@ async function ticket_folder(
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(`Mac Ticket worktree unavailable: ${workspace_failure(error)}`);
   }
+  const link = served_ticket_link(ticket_id, '<relative-path>');
   const role_text = managed
-    ? `\n\nPanels starts you in the Ticket folder at ${artifacts}. ` +
+    ? `\n\nPanels starts you in the Ticket folder at ${folder}. ` +
       'Panels owns this Ticket workspace. ' +
       `Use the supplied worktree at ${workspace}. ` +
       'Do not create or remove worktrees. Keep scratch and dependencies inside it. ' +
-      `Write reviewable artifacts and evidence under ${join(artifacts, 'artifacts')}. ` +
+      `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
       'Panels removes the complete Ticket folder seven days after the Ticket ends, ' +
       'unless unpublished or uncommitted work prevents safe removal.'
     : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
       'Continue the work there, including any unpublished changes. ' +
-      `Write reviewable output under ${join(artifacts, 'artifacts')}.`;
+      `Write reviewable output under ${artifacts}, and link it as ${link}.`;
   return {
-    workspace_folder: managed ? artifacts : workspace,
+    workspace_folder: managed ? folder : workspace,
     role_text,
-    ticket_files: artifacts,
-    managed_ticket_folder: managed ? artifacts : null,
+    ticket_artifacts: artifacts,
+    managed_ticket_folder: managed ? folder : null,
   };
 }
 /**
@@ -179,7 +187,7 @@ async function supervisor_home(
       owner.kind === 'chief' ? options.paths.chief_home : options.paths.manager_home(owner.id);
     await create_directory(options, home);
     // The file sync sends a Manager's artifacts/, and the owner sees it. The Chief has none.
-    if (owner.kind === 'manager') await create_directory(options, join(home, 'artifacts'));
+    if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);
     return home;
   } catch (error) {
@@ -198,20 +206,20 @@ async function child_folder(
   const role_text = '';
   switch (owner.kind) {
     case 'ticket':
-      return ticket_folder(input, owner.id, identity, options);
+      return localize_ticket_folder(input, owner.id, identity, options);
     case 'chief':
     case 'manager':
       return {
         workspace_folder: await supervisor_home(owner, options),
         role_text: `\nThe repositories on this machine are under ${options.workspace_home}.`,
-        ticket_files: null,
+        ticket_artifacts: null,
         managed_ticket_folder: null,
       };
     case 'conversation':
       return {
         workspace_folder: await mapped_workspace(input, options),
         role_text,
-        ticket_files: null,
+        ticket_artifacts: null,
         managed_ticket_folder: null,
       };
   }
@@ -240,7 +248,8 @@ export async function localize_start(
   identity.set(EXECUTOR_CHILD_ID_ENV, reference.child_id);
   identity.set(EXECUTOR_CAPABILITY_ENV, capability);
   identity.set(EXECUTOR_ROOT_ENV, options.paths.root);
-  if (folder.ticket_files !== null) identity.set('PLAN_TICKET_FILES_DIR', folder.ticket_files);
+  if (folder.ticket_artifacts !== null)
+    identity.set('PLAN_TICKET_ARTIFACTS_DIR', folder.ticket_artifacts);
   identity.set(RECORD_ROOT_ENV, join(options.paths.run, 'worker-processes'));
   identity.set('PLAN_EXECUTOR_SOURCE_INCARNATION', reference.executor_incarnation);
   identity.set(NATIVE_SKILLS_DIR_ENV, join(generation, 'skills'));

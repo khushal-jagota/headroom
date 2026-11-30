@@ -2,7 +2,7 @@
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { ticket_worktree } from '../files/logic/ticket_folder.ts';
 import net from 'node:net';
 import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
@@ -82,7 +82,7 @@ export class MachinePreviews {
       if (operation === 'prepare') {
         const worktree = await realpath(
           child.workspace
-            ? join(child.localized_start.workspace_folder, 'worktree')
+            ? ticket_worktree(child.localized_start.workspace_folder)
             : child.localized_start.workspace_folder,
         );
         const previous = this.prepared.get(ticket_id);

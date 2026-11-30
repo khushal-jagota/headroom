@@ -114,7 +114,7 @@ SELF-CHECK before returning: scan for contractions, "has been", "should", ", mak
 
 A Ticket owns its documents, images, evidence, and scratch. Panels clears its files seven days after it ends. New activity on an ended Ticket starts a fresh seven-day wait. Its stage text and proposals remain, but links to cleared files expire.
 
-Use `PLAN_TICKET_FILES_DIR/artifacts` if Panels supplies `PLAN_TICKET_FILES_DIR`. Otherwise use the artifact directory in the Worker prompt. Panels transfers the files to the server. Use served links such as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)`. Keep code, dependencies, and scratch in the supplied `worktree/`. The checkout is private and is not served, transferred as artifacts, or backed up. Do not infer paths from the current directory.
+Use the artifact folder named in the Worker prompt. It is on the machine that runs the Ticket. Panels transfers artifacts to the home. Link them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)`. Keep code and dependencies in `worktree/`. The checkout is private. It is not served, transferred or backed up. Do not infer paths from the current directory.
 
 Artifacts complement the ticket record. Brief, success condition, what changes, plan, implementation, consequences, and recaps remain concise canonical Markdown, with links to richer work when it helps.
 

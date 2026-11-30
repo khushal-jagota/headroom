@@ -5,6 +5,7 @@
  */
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { FileManifest } from '../../wire.generated.ts';
@@ -20,7 +21,7 @@ import { ExecutorHttpError } from './errors.ts';
 import type { MacFileTransport } from './files.ts';
 
 /** The one folder of an owner that transfers. A worktree, notes and all other files stay local. */
-const ARTIFACTS = 'artifacts';
+const ARTIFACTS = ARTIFACTS_DIRECTORY;
 
 /**
  * A Ticket's file path names its `artifacts/` folder. A Manager's is relative to that folder,

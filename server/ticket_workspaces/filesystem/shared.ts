@@ -15,6 +15,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { flock } from '../../core/locks/flock.ts';
 import { git as shared_git } from '../../environments/ticket_scratch/collect.ts';
 import { OWNERSHIP_FILE, TICKET_ID_PATTERN } from '../contracts.ts';
+import { workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
 import type { WorkspaceOptions, WorkspaceIdentity, WorkspaceMarker } from '../contracts.ts';
 export const ticket_match = new RegExp(`^(${TICKET_ID_PATTERN})(?:-|$)`);
 export const ticket_mentions = new RegExp(`${TICKET_ID_PATTERN}(?![a-z0-9])`, 'g');
@@ -121,7 +122,7 @@ export function workspace_identity(
       attached = lstatSync(ticket_root);
     if (opened.dev !== attached.dev || opened.ino !== attached.ino)
       throw new Error('Ticket workspace changed before ownership inspection');
-    const machine_path = join(dirname(dirname(ticket_root)), '.workspace-machine-id');
+    const machine_path = workspace_machine_marker(ticket_root);
     const machine = openSync(
       machine_path,
       constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,
