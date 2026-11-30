@@ -141,7 +141,7 @@
 
 <Button variant="ghost" onclick={open} data-work-move={everything ? "everything" : owner?.kind}>
   {#if active}
-    <span class="composer-field-spinner" role="img" aria-label="Moving"></span>Moving · <span class="num">{workMoveDuration(totalMs)}</span>
+    <span class="working-spinner" role="img" aria-label="Moving"></span>Moving · <span class="num">{workMoveDuration(totalMs)}</span>
   {:else if shown}
     <span class="mark sm" class:ok={summary.ok} class:bad={!summary.ok} aria-hidden="true">
       <svg viewBox="0 0 24 24">{#if summary.ok}<path d="M5 12.5l4.5 4.5L19 7.5" />{:else}<path d="M6 6l12 12M18 6L6 18" />{/if}</svg>
@@ -155,7 +155,7 @@
       <span class="head-end">
         {#if everything && active}<span class="count num">{Math.min(completed + 1, items.length)} of {items.length}</span>{/if}
         {#if shown}<span class="timer num">{workMoveDuration(totalMs)}</span>{/if}
-        {#if active}<span class="mark-slot"><span class="composer-field-spinner" role="img" aria-label="Working"></span></span>
+        {#if active}<span class="mark-slot"><span class="working-spinner" role="img" aria-label="Working"></span></span>
         {:else if shown}
           <span class="mark-slot"><span class="mark lg" class:ok={summary.ok} class:bad={!summary.ok} aria-hidden="true">
             <svg viewBox="0 0 24 24">{#if summary.ok}<path d="M5 12.5l4.5 4.5L19 7.5" />{:else}<path d="M6 6l12 12M18 6L6 18" />{/if}</svg>
@@ -197,7 +197,7 @@
           {@const state = !shown ? "pending" : item.result ? (item.result.error ? "failed" : "done") : isActive ? "active" : "pending"}
           <li class="step {state}" data-row={index} data-work-move-item>
             <span class="lead">
-              {#if state === "active"}<span class="composer-field-spinner" role="img" aria-label="Working"></span>
+              {#if state === "active"}<span class="working-spinner" role="img" aria-label="Working"></span>
               {:else if state === "done"}<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
               {:else if state === "failed"}<svg class="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
               {:else}<span class="ring"></span>{/if}
@@ -218,7 +218,7 @@
           {@const machine = rowMachine(def.side)}
           <li class="step {row.state}" data-work-move-item>
             <span class="lead">
-              {#if row.state === "active"}<span class="composer-field-spinner" role="img" aria-label="Working"></span>
+              {#if row.state === "active"}<span class="working-spinner" role="img" aria-label="Working"></span>
               {:else if row.state === "done"}<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
               {:else if row.state === "failed"}<svg class="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
               {:else if row.state === "skipped"}<span class="dash"></span>
@@ -286,8 +286,8 @@
   .count { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); white-space:nowrap; }
   .mark-slot { display:grid; place-items:center; min-width:calc(var(--space-5) + var(--space-1)); }
 
-  .composer-field-spinner { flex:none; color:var(--tone-secondary); }
-  /* the sent mark, as .composer-field-send.sent: a solid circle with dark ink */
+  .working-spinner { flex:none; color:var(--tone-secondary); }
+  /* the sent mark, as .chat-send.sent: a solid circle with dark ink */
   .mark { flex:none; border-radius:50%; display:grid; place-items:center; color:var(--surface-ink); }
   .mark svg { width:var(--button-icon); height:var(--button-icon); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mark.ok { background:var(--accent-done); }
@@ -357,7 +357,7 @@
   footer :global(.button--primary) { min-width:calc(var(--space-6) * 2 + var(--space-5)); }
 
   /* the page button carries the move while the dialog is closed */
-  :global(.button) .composer-field-spinner { color:inherit; }
+  :global(.button) .working-spinner { color:inherit; }
 
   @media (max-width:720px) {
     dialog { margin-top:var(--space-4); }
@@ -368,6 +368,6 @@
   }
   @media (prefers-reduced-motion:reduce) {
     *, *::before, *::after { animation-duration:1ms !important; transition-duration:1ms !important; }
-    .composer-field-spinner { animation-duration:var(--motion-loop-spin) !important; }
+    .working-spinner { animation-duration:var(--motion-loop-spin) !important; }
   }
 </style>

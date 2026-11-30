@@ -173,7 +173,7 @@ export function startUpdateHandoff(): () => void {
   };
   const save = (event: Event): void => {
     const element = event.target;
-    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-field], [data-credential-request], .private-input')) return;
+    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], .private-input')) return;
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);

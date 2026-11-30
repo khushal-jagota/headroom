@@ -277,9 +277,6 @@
    * radius, so at a 2px offset its radius is the control's radius + 2. It is a line, never a
    * fill, so it cannot read as "needs you". */
   --focus-ring: var(--accent-bright);
-  /* The composer's focus (and every composer field's): its 1px edge, 85% of the accent. Between
-   * the 2px ring (too loud, owner) and staging's 40% blend (too quiet, owner). */
-  --composer-focus-edge: color-mix(in srgb, var(--accent-bright) 85%, var(--border-color));
   --focus-width: 2px;
   --focus-offset: 2px;
   /* The floating plane's shadow: one soft drop, no dark ring (the ring is --border-raised). */
@@ -572,20 +569,9 @@
   --composer-clear: calc(var(--composer-zone) + var(--composer-preview-room) + var(--composer-fade));
   /* The page's last line scrolls this far clear of the composer zone. */
   --page-end-clear: 24px;
-  /* The composer: the reference composer's surface, its fill alone, radius 12. */
-  --composer-surface: var(--surface-input);
-  --composer-edge: var(--border-input);
-  --composer-radius: 12px;
-  --composer-inset: 16px;
-  /* The compact zone: staging's status line over a single-line composer (the reference
-   * composer is 42-44px), the pair floating over the page's last lines. The status line is a
-   * 32px row on an 8px/12px inset; an unread message under it adds up to three Body lines. */
-  --composer-height: 44px;
-  --composer-control: 32px;
   /* The dock's status line: a 40px row and the 8px stack gap under it (ConversationRestBar). */
   --composer-status-height: 48px;
-  /* The conversation composer at rest is two rows (the field, then its controls), not the
-   * single-line --composer-height other note fields use. Only the zone's fallback reads it;
+  /* The composer zone's fallback height for the conversation composer at rest. Only the zone reads it;
    * the dock measures itself (--conversation-layer-height) once it is on the screen. */
   --conversation-composer-rest-height: 86px;
   --composer-preview-room: 70px;
@@ -754,8 +740,9 @@
   --cv-shimmer: 2s;
 }
 
-/* The pane and Review replies share the same conversation controls and surfaces. */
-[data-conversation-pane], [data-review-outgoing-replies] {
+/* The pane, Review replies and every composer share the same conversation controls and
+   surfaces, so a composer looks the same on whatever page it stands. */
+[data-conversation-pane], [data-review-outgoing-replies], [data-composer] {
   --cv-accent: #bccbf0;
   --cv-accent-wash: rgb(188 203 240 / 12%);
   --cv-accent-line: rgb(188 203 240 / 45%);

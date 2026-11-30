@@ -197,7 +197,7 @@ test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sen
   page.setDefaultTimeout(WAIT_MS);
   const chief = page.locator('[data-review-chief-composer]');
   const input = chief.locator('[data-review-reply]');
-  const height = async () => (await chief.locator('.composer-field').boundingBox())!.height;
+  const height = async () => (await chief.locator('.chat-box').boundingBox())!.height;
   const oneLine = await height();
   const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of a long message to the Chief.`).join('\n');
   const evidence = process.env.PANELS_SHRINK_CAPTURE_DIR;

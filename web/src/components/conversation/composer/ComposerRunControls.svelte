@@ -1,6 +1,7 @@
 <script lang="ts">
   import UnifiedModelPicker from "../UnifiedModelPicker.svelte";
   import DeliveryModePicker from "./DeliveryModePicker.svelte";
+  import ComposerSend from "./ComposerSend.svelte";
   import type {
     ComposerRunControlIntents,
     ComposerRunControlsView
@@ -13,6 +14,7 @@
     beforeSubmit,
     asking = false,
     askCommitReady = false,
+    result,
     onRetry
   }: {
     /** While an ask is the composer: no mode chip and no Stop here. v11 (3): the composer
@@ -21,6 +23,8 @@
     asking?: boolean;
     /** A several-answer question with something chosen and nothing written: send goes on. */
     askCommitReady?: boolean;
+    /** How the last send ended, shown on the send round for a moment. */
+    result?: "sent" | "failed" | "unsure";
     onRetry?: () => Promise<void>;
     view: ComposerRunControlsView;
     intents: ComposerRunControlIntents;
@@ -75,22 +79,17 @@
       onclick={intents.stop}
     ><span class="chat-send-fill" aria-hidden="true"></span></button>
   {/if}
-  <!-- Sending leaves the cursor in the field, so a phone's keyboard stays up for the reply. -->
-  {#if asking || view.submit.active || view.submit.sending || !view.showStop}
-    <button
-      type="button"
-      class={`chat-send${view.submit.active || askCommitReady ? " on" : ""}`}
-      class:chat-ask-send={asking}
-      class:is-sending={view.submit.sending}
-      data-conversation-send={true}
-      data-conversation-sending={view.submit.sending ? true : undefined}
-      aria-busy={view.submit.sending ? "true" : undefined}
-      disabled={view.submit.disabled && !askCommitReady}
+  {#if asking || view.submit.active || view.submit.sending || result !== undefined || !view.showStop}
+    <ComposerSend
+      label={view.submit.ariaLabel}
       title={view.submit.title}
-      aria-label={view.submit.ariaLabel}
-      onmousedown={(event) => event.preventDefault()}
+      ready={view.submit.active || askCommitReady}
+      sending={view.submit.sending}
+      {result}
+      {asking}
+      disabled={view.submit.disabled && !askCommitReady}
+      attributes={{ "data-conversation-send": true, "data-conversation-sending": view.submit.sending ? true : undefined }}
       onclick={intents.send}
-    >{#if asking}<!-- v11 (3): under an ask the send stands inside the answer well: the button is
-         the well's last piece and the round is drawn inside it. --><span class="chat-ask-send-round" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg></span>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>{/if}</button>
+    />
   {/if}
 </div>

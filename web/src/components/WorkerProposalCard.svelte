@@ -6,7 +6,7 @@
   import ErrorLine from "./ErrorLine.svelte";
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
-  import ComposerField from "./conversation/ComposerField.svelte";
+  import DraftComposer from "./conversation/DraftComposer.svelte";
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
@@ -241,7 +241,7 @@
   {#if contextRow}<div class="context">{@render contextRow()}</div>{/if}
   <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions)}{:else}
-      <ComposerField draftKey={`proposal:${ticketId}:${proposal.revision}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.revision}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
         placeholder="Add a note for the worker…"
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
@@ -319,8 +319,8 @@
   .worker-proposal:has(> .revision) > * { grid-column:1 / -1; }
   .worker-proposal:has(> .revision) > .revision { grid-column:1; }
   .worker-proposal:has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  /* Beside the note the decisions are the note's height at rest (44px), so their edges line up. */
-  .worker-proposal:has(> .revision) > .actions .decision :global(.button) { height:var(--composer-rest-height, 44px); }
+  /* Beside the note the decisions are the composer's height at rest (one line, 52px), so their edges line up. */
+  .worker-proposal:has(> .revision) > .actions .decision :global(.button) { height:52px; }
   @media (max-width:720px) {
     .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
