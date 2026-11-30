@@ -117,9 +117,6 @@ type Ctx = { page: Page; context: BrowserContext; server: any; a: any; n: number
 type Condition = { name: string; mode?: 'queue' | 'steer'; running?: boolean; serverLate?: number; ackLate?: number; socketLate?: number; finishTurnAt?: number };
 
 const CONDITIONS: Condition[] = [
-  { name: 'running-steer-ack-late-3s', running: true, mode: 'steer', ackLate: 3000 },
-];
-export const UNUSED: Condition[] = [
   { name: 'idle-instant' },
   { name: 'idle-server-late-3s', serverLate: 3000 },
   { name: 'idle-ack-late-3s', ackLate: 3000 },
@@ -229,7 +226,7 @@ for (const [where, lens] of [['ticket-full', 'full']] as const) {
       const page = await openPage(context, server, route, ready);
       await page.waitForTimeout(1500);
       const only = process.env.PROBE_ONLY ? new RegExp(process.env.PROBE_ONLY) : null;
-      const repeats = Number(process.env.PROBE_REPEATS ?? 12);
+      const repeats = Number(process.env.PROBE_REPEATS ?? 3);
       let n = 1;
       for (let r = 0; r < repeats; r++)
         for (const cond of CONDITIONS.filter((c) => !only || only.test(c.name)))
