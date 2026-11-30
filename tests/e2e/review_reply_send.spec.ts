@@ -73,8 +73,11 @@ test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', asyn
   page.setDefaultTimeout(WAIT_MS);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
-  // The words leave the box at once, and the send button works while the answer is slow.
-  await expect(page.locator('[data-review-reply]')).toHaveValue('');
+  // A key after Send cannot create a second draft or delay the card.
+  await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
+  await expect(page.locator('[data-review-reply]')).toBeDisabled();
+  await page.keyboard.type('x');
+  await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
   await expect(page.locator('[data-review-send]')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
   // The send answers at acceptance. The card leaves only once the conversation recorded the reply.

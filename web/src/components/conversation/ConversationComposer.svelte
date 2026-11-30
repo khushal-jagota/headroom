@@ -59,7 +59,7 @@
     ComposerRunSelection,
     ComposerRunSelectionIntent
   } from "../../lib/conversation/runControls/contracts";
-  import type { RunValues } from "../../lib/conversation/composer";
+  import type { ConversationSendOutcome, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
   import { pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
@@ -213,7 +213,7 @@
       mode: PromptDeliveryMode,
       picked: RunValues,
       context?: ComposerSendContext
-    ) => Promise<boolean>;
+    ) => Promise<ConversationSendOutcome>;
     onStop?: () => void;
     onAnswer?: (optionId: string) => void;
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
@@ -257,9 +257,15 @@
     runSelection = {pickedBackend: null, pickedModel: null, pickedReasoningEffort: null};
   });
   let inputElement = $state<HTMLTextAreaElement | null>(null);
-  // Counted rather than flagged: the box stays typeable through a send, so a second
-  // message can be on its way before the first one has landed.
+  // Counted rather than flagged: a message waiting for its video still leaves the box free,
+  // so a second message can be on its way before the first one has landed.
   let sendsInFlight = $state(0);
+  /** The words on their way, shown greyed in a box that cannot be typed into until the send
+   *  answers. A key pressed then can neither change nor hold the send. Null when no send holds the box. */
+  let sentText = $state<string | null>(null);
+  let sentAttachmentNames = $state<string[]>([]);
+  /** The queued send (one waiting for its video) that holds the box, by message ID. */
+  let lockedSendId = $state<string | null>(null);
   /** Where the cursor is in the box, read back from it after anything that can have moved
    *  it. Which command is being written is a question about where the cursor is, and the
    *  text alone cannot answer it. */
@@ -281,11 +287,16 @@
   const transfers = new AttachmentTransfers(videoUploadAdapter, videoChanged);
   const makeSendQueue = () => new LocalComposerSends(async (entry, content) => {
     if (destroyed) return false;
-    return onSend(content, entry.mode, entry.attempt.carriedRunValues, {
+    const outcome = await onSend(content, entry.mode, entry.attempt.carriedRunValues, {
       ...entry.context,
       sentAtUnixMilliseconds: entry.sentAtUnixMilliseconds ?? entry.context.sentAtUnixMilliseconds,
       attachmentNames: (entry.attempt.draftBeforeSend.pendingVideos ?? []).map(video => video.fileName)
     });
+    // A refusal stays in the queue as failed, with its own way back to the box.
+    if (outcome === "uncertain" && !destroyed && lockedSendId === entry.context.messageId) {
+      await unlockAfterSend(entry.attempt, outcome);
+    }
+    return outcome !== "refused";
   }, videoChanged);
   let sendQueue = makeSendQueue();
   function rememberCurrentUploadDraft(): void {
@@ -298,6 +309,12 @@
     resumeLocalSendsAfterUpdate(sendQueue.entries);
     pendingVideos = [...pendingVideos];
     localSends = [...sendQueue.entries];
+    if (lockedSendId) {
+      const locked = localSends.find(entry => entry.context.messageId === lockedSendId);
+      if (!locked || locked.phase === "failed" || locked.phase === "interrupted" || locked.attempt.draftBeforeSend.pendingVideos?.some(video => video.phase === "failed" || video.phase === "interrupted")) {
+        sentText = null; lockedSendId = null;
+      }
+    }
     rememberCurrentUploadDraft();
     rememberLocalSends(localStorageKey, localSends);
     releaseRemovedLocalSends(previousEntries, localSends);
@@ -431,7 +448,7 @@
   let compact = $derived(!draftWraps && attachments.length === 0 && voiceState.phase === "idle");
   // The composer stays usable under a waiting ask (owner): the ask is answered in its own
   // shell, and a message still goes as the delivery chip says.
-  let inputDisabled = $derived(disabled || attachmentIntakesInFlight > 0);
+  let inputDisabled = $derived(disabled || attachmentIntakesInFlight > 0 || sentText !== null);
   /** Browser recording capability controls availability. The question panel and
    *  permission ask always outrank voice. */
   let voiceAvailable = $derived(voiceCaptureAvailable(voiceSupported, true));
@@ -660,6 +677,8 @@
       if (!reserveLocalSend(pending)) return;
       rememberSentAttachments(pending.context.messageId, attempt.draftBeforeSend.pendingVideos ?? []);
     }
+    sentText = text;
+    sentAttachmentNames = [...pendingImages, ...pendingFiles, ...pendingVideos].map(file => file.fileName);
     restoredSendContext = null;
     applyComposerDraft(attempt.draftAfterSend);
     cursorAt = 0;
@@ -670,21 +689,34 @@
       if (!destroyed && !inputDisabled) returnFocusToTheField();
     });
     if (pending) {
+      lockedSendId = pending.context.messageId;
       sendQueue.enqueue(pending);
       return;
     }
     sendsInFlight += 1;
+    let outcome: ConversationSendOutcome = "refused";
     try {
-      const delivered = await onSend(
+      outcome = await onSend(
         [...attempt.content],
         capturedMode,
         attempt.carriedRunValues,
         capturedRetryContext ?? undefined
       );
-      if (!delivered) await restoreRefusedAttempt(attempt);
     } finally {
       sendsInFlight -= 1;
+      await unlockAfterSend(attempt, outcome);
     }
+  }
+
+  /** The send answered: the box opens again. Accepted, it stays empty for the next message.
+   *  Refused or uncertain, the words that went come back to it as they were. */
+  async function unlockAfterSend(attempt: ComposerSendAttempt, outcome: ConversationSendOutcome): Promise<void> {
+    sentText = null;
+    lockedSendId = null;
+    if (destroyed) return;
+    if (outcome !== "accepted") { await restoreRefusedAttempt(attempt); return; }
+    await tick();
+    if (!destroyed && !inputDisabled) returnFocusToTheField();
   }
 
   const runControlIntents: ComposerRunControlIntents = {
@@ -1371,6 +1403,7 @@
         {/if}
       </div>
       {/if}
+      {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
       <ComposerAttachments {attachments} {inputDisabled} {videoProgress}
         onChooseAgain={() => fileInput?.click()}
         onRetry={(video) => void transfers.start(video)}
@@ -1399,6 +1432,9 @@
         </div>
       {/if}
 
+      {#if sentText !== null}
+      <textarea class="chat-ta" data-conversation-input rows="1" value={sentText} disabled></textarea>
+      {:else}
       <textarea
         class="chat-ta"
         data-conversation-input
@@ -1415,6 +1451,7 @@
         onfocus={fieldFocused}
         onblur={() => { theCursorIsInTheBox = false; keyboardFocus = false; }}
       ></textarea>
+      {/if}
 
       <div class="chat-foot">
         <!-- The catalog floats over the box from inside its foot, so opening it never changes
@@ -1538,6 +1575,8 @@
 </section>
 
 <style>
+  .chat-ta:disabled { opacity: .6; }
+  .sending-attachments { opacity: .6; display: flex; gap: var(--space-2); flex-wrap: wrap; }
   /* --- the stack ----------------------------------------------------------------------------- */
   .c2-composer { display: grid; gap: var(--cv-s2); }
 

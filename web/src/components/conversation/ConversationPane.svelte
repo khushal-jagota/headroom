@@ -17,7 +17,7 @@
   import { belongsInHeldQueue, heldQueuePosition, transcriptOutgoing, TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/transcriptOutgoing";
   import type { PendingComposerSend } from "../../lib/conversation/videoUploads/localSends";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
-  import { askShape, type RunValues } from "../../lib/conversation/composer";
+  import { askShape, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import type { OutgoingMessage } from "../../lib/conversation/outgoing";
   import type { HeldPromptRow } from "../../lib/conversation/heldPrompts";
@@ -222,7 +222,7 @@
       mode: PromptDeliveryMode,
       picked: RunValues,
       context?: ComposerSendContext
-    ) => Promise<boolean>;
+    ) => Promise<ConversationSendOutcome>;
     onStop?: () => void;
     onAnswer?: (optionId: string) => void;
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;

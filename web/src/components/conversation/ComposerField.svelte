@@ -37,6 +37,7 @@
     placeholder,
     label,
     disabled = false,
+    displayText,
     maxLines = 10,
     held = null,
     inputAttributes = {},
@@ -64,6 +65,7 @@
     /** The writing area's accessible name, where the placeholder is not enough. */
     label?: string;
     disabled?: boolean;
+    displayText?: string;
     /** How many lines the field grows to before it scrolls. */
     maxLines?: number;
     /** A field that keeps its geometry after a send: never shorter than `box`, its writing
@@ -397,6 +399,9 @@
     </div>
   {/if}
 
+  {#if displayText !== undefined}
+  <textarea class="composer-field-input" rows="1" aria-label={label} value={displayText} disabled {...inputAttributes}></textarea>
+  {:else}
   <textarea
     class="composer-field-input"
     rows="1"
@@ -409,6 +414,7 @@
     onkeydown={keydown}
     {...inputAttributes}
   ></textarea>
+  {/if}
 
   {#if hasAttachments}
     <div class="composer-field-attachments">
@@ -506,6 +512,7 @@
   }
   .composer-field.is-reply-strip > :global(.composer-field-input::placeholder) { color: var(--cv-placeholder); }
   .composer-field.is-reply-strip :global(.composer-field-tool) { color: var(--cv-t3); border-radius: var(--cv-r-md); }
+  .composer-field-input:disabled { opacity: .6; }
   .composer-field.is-reply-strip :global(.composer-field-tool:hover:not(:disabled)) { color: var(--cv-t1); background: var(--cv-control); background-image: none; }
   .composer-field.is-reply-strip :global(.composer-field-tool svg) { width: 18px; height: 18px; stroke-width: 1.6; }
   .composer-field.is-reply-strip :global(.composer-field-send) { background-color: var(--cv-control); color: var(--cv-t3); }

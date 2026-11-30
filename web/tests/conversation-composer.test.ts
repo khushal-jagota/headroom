@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import ComposerWithQueryClient from "./fixtures/ComposerWithQueryClient.svelte";
 import type { HeldPromptRow } from "../src/lib/conversation/heldPrompts";
 
-const base = { draftKey: "conversation-composer", onSend: async () => true };
+const base = { draftKey: "conversation-composer", onSend: async () => "accepted" as const };
 const ask = {
   askId: "a-1", title: "Upload build 41", detail: "xcrun altool --upload-app", options: [
     { option_id: "allow", label: "Allow once", option_kind: "allow_once" as const },

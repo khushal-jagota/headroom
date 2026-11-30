@@ -28,7 +28,7 @@
   import { statusForAsks } from "../../lib/conversation/askEntrance";
   import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
-  import { fateSentence, sendBodyFor, type RunValues } from "../../lib/conversation/composer";
+  import { conversationSendOutcomeOfFate, fateSentence, sendBodyFor, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
   import { ATTACHMENT_NOT_READ_BACK, editablePiecesFromRecorded, RESEND_RECORDED_MESSAGE, sentPiecesFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
   import type { ComposerRunSelection } from "../../lib/conversation/runControls/contracts";
   import { ownerSendOutcomeAsDelivery, ownerSendPath, postOwnerSend, readOwnerSend, type SendOwner } from "../../lib/conversation/ownerSend";
@@ -345,12 +345,12 @@
         return false;
       }
       if (readOnly || recordedIn !== openedId) return false;
-      return send(pieces, running ? "queue" : "steer", {
+      return (await send(pieces, running ? "queue" : "steer", {
         model: composerSelection?.pickedModel ?? null,
         reasoningEffort: composerSelection?.pickedReasoningEffort ?? null,
         backendKey: null,
         ...(composerSelection?.effortIsSet === undefined ? {} : { effortIsSet: composerSelection.effortIsSet })
-      }, undefined, undefined, refusedSequence);
+      }, undefined, undefined, refusedSequence)) !== "refused";
     }
   });
   function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
@@ -746,11 +746,11 @@
     displayMessageId?: string,
     sendContext?: ComposerSendContext,
     reconcilesSequence?: number
-  ): Promise<boolean> {
-    if (readOnly || !outgoingReady) return false;
+  ): Promise<ConversationSendOutcome> {
+    if (readOnly || !outgoingReady) return "refused";
     if (sendContext?.destination && (sendContext.destination.kind !== uploadOwner?.kind || sendContext.destination.id !== uploadOwner?.id)) {
       errorNote = "This pending message belongs to another destination. Return it to the original composer.";
-      return false;
+      return "refused";
     }
     errorNote = null;
     fateNote = null;
@@ -779,12 +779,12 @@
     }
     if (!reserveOutgoingMessageImages(message)) {
       errorNote = "Wait for an outstanding image message to reach the conversation.";
-      return false;
+      return "refused";
     }
     if (!reserveOutgoingMessageFiles(message)) {
       releaseOutgoingMessageImages(message.messageId);
       errorNote = "Wait for an outstanding file message to reach the conversation.";
-      return false;
+      return "refused";
     }
     const persistenceConversationId = outgoingPersistenceConversationId(
       openedId,
@@ -794,21 +794,23 @@
     if (!await holdOnTo([...sentMessages, message], persistenceConversationId)) {
       forgetUndurableMessage(message.messageId);
       errorNote = "The file could not be saved in this browser. It was returned to the composer.";
-      return false;
+      return "refused";
     }
     activePersistenceId = persistenceConversationId;
     try {
       const delivered = await sendMessage(body);
-      return await applySendResult(message, delivered);
+      return await applySendResult(message, delivered, true);
     } catch (error) {
-      return await applySendError(message, error);
+      return await applySendError(message, error, true);
     }
   }
 
+  /** ``liveSend``: the composer is waiting on this answer. A refusal then goes back to the
+   *  composer with its reason under the box, rather than staying in the thread as unsent. */
   async function applySendResult(
-    message: OutgoingMessage, delivered: DeliveredMessage
-  ): Promise<boolean> {
-    if (!sentMessages.some(candidate => candidate.messageId === message.messageId)) return true;
+    message: OutgoingMessage, delivered: DeliveredMessage, liveSend = false
+  ): Promise<ConversationSendOutcome> {
+    if (!sentMessages.some(candidate => candidate.messageId === message.messageId)) return "accepted";
     // Only the canonical conversation pointer can open a conversation. A valid retry can
     // return a receipt for a conversation that has since been reset.
     const id = delivered.conversation_id;
@@ -827,7 +829,7 @@
       case "injected":
         if (!destinationIsCurrent && !awaitingFirstLink) {
           await stopDrawing(message.messageId);
-          return true;
+          return "accepted";
         }
         await updateOutgoing(message.messageId, {accepted: true, settledConversationId: id ?? undefined});
         break;
@@ -839,10 +841,10 @@
         break;
       case "refused":
       case "suppressed":
-        if (!message.sendTarget) {
+        if (!message.sendTarget || liveSend) {
           errorNote = fateSentence(delivered);
           await stopDrawing(message.messageId);
-          return false;
+          return "refused";
         }
         await updateOutgoing(message.messageId, {
           knownFate: "not_sent",
@@ -857,28 +859,29 @@
         break;
     }
     if (destinationIsCurrent && id !== null) void refreshView(id);
-    return true;
+    return conversationSendOutcomeOfFate(delivered);
   }
 
-  async function applySendError(message: OutgoingMessage, error: unknown): Promise<boolean> {
-    if (committedMessageIds.has(message.messageId)) return true;
+  async function applySendError(message: OutgoingMessage, error: unknown, liveSend = false): Promise<ConversationSendOutcome> {
+    if (committedMessageIds.has(message.messageId)) return "accepted";
     const machineOffline = theMachineIsOfflineRefusal(error);
     if (theServerRefusedTheSend(error)) {
-      if (message.sendTarget) {
+      if (message.sendTarget && !liveSend) {
         await updateOutgoing(message.messageId, {
           knownFate: machineOffline ? "machine_offline" : "not_sent",
           refusal: machineOffline ?? undefined,
           failureNote: sentenceFor(error)
         });
-        return true;
+        return "refused";
       }
       errorNote = sentenceFor(error);
       await stopDrawing(message.messageId);
-      return false;
+      return "refused";
     }
+    // No answer came back, so the message may or may not be there.
     await updateOutgoing(message.messageId, {knownFate: "answer_never_came_back"});
     void checkSendReceipts([message]);
-    return true;
+    return "uncertain";
   }
 
   async function checkSendReceipts(messages = sentMessages): Promise<void> {
@@ -960,12 +963,12 @@
       if (failed) {
         await stopDrawing(messageId);
         if (!currentOwner() || startingDestination !== currentDestination()) return;
-        const away = await send(message.content, message.mode, {
+        const away = (await send(message.content, message.mode, {
           model: message.pickedModel ?? null,
           reasoningEffort: message.pickedReasoningEffort ?? null,
           effortIsSet: message.effortIsSet,
           backendKey: message.pickedBackend
-        }, message.displayMessageId ?? message.messageId);
+        }, message.displayMessageId ?? message.messageId)) !== "refused";
         if (!away) await holdOnTo([...sentMessages, message]);
         return;
       }
