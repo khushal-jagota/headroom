@@ -161,6 +161,15 @@ test.each([
   expect([decided.group, decided.needs]).toEqual([group, needs]);
 });
 
+test("a user-owned Stage is the owner's unless an agent holds its proposal, as its group says", () => {
+  const userStage = { ...live, stage_ownership: 'user', ticket_status: 'empty' };
+  expect(ticket_presentation(userStage, null)).toMatchObject({ group: 'assigned', assigned: true });
+  expect(ticket_presentation({ ...parkedForAgent, stage_ownership: 'user' }, null)).toMatchObject({
+    group: 'status_awaiting_approval',
+    assigned: false,
+  });
+});
+
 test('the approval flags name who holds a parked proposal, and only while it waits', () => {
   const pick = (value: object) => {
     const { awaiting_approval, awaiting_agent_approval } = ticket_presentation(value, null);

@@ -474,7 +474,7 @@
                           ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
                     </div>
                   {/if}
-                  {#if sectionFacts?.assigned}
+                  {#if section?.record.value.stage_ownership === "user"}
                     <TicketStageSection name={currentField} value={detail.field_values[currentField] ?? ""} lifecycle={lc}
                       stageState={ticketSectionFieldState(section,currentView,currentField)} ticketStage={detail.stage}
                       variant="review" editableCurrentValue={true}

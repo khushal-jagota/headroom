@@ -391,10 +391,12 @@ import SwiftUI
     func withLiveMarks<Row: LiveMarkedWorker>(_ rows: [Row]) -> [Row] {
         guard let presentation else { return rows }
         return rows.map { row in
-            guard let live = presentation.ticketsById[row.id], let signal = live.signal.conversationSignal else { return row }
+            guard let live = presentation.ticketsById[row.id] else { return row }
             var row = row
-            row.conversationSignal = signal
+            // The view's group is the server's latest decision, with or without a conversation.
             if let group = live.group { row.group = group }
+            guard let signal = live.signal.conversationSignal else { return row }
+            row.conversationSignal = signal
             if let state = live.agentState { row.agentState = state }
             return row
         }

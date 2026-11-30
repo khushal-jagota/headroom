@@ -116,7 +116,8 @@ export function decide_ticket_presentation(
     group: ticket_group(value, attention, { lists: true }),
     awaiting_approval: parked && ownerHolds(value),
     awaiting_agent_approval: parked && !ownerHolds(value),
-    assigned: waiting && value.stage_ownership === 'user',
+    // The Stage is the owner's, unless an agent holds its proposal: then the group says so too.
+    assigned: waiting && value.stage_ownership === 'user' && !(parked && !ownerHolds(value)),
     agent_state: agentState(value, attention),
   };
 }

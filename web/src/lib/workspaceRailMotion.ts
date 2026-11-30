@@ -73,7 +73,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
   let frozen = false;
   // Hover holds structure still, except a goal window its own answer reports as short:
   // the rows it is missing would otherwise wait for the pointer to leave.
-  // A released Empty handoff also passes the hover, so its row does not wait in a stale group.
   const holding = () => frozen && !(read().goalRails ?? []).some((holder) => goalRailWindowShort(holder.window));
   let busy = false;
   let disposed = false;

@@ -137,10 +137,18 @@ export async function add_work_attention(
     const id = String(row.id);
     const stored = records.get(id);
     const c = conversations.get(String(stored?.conversation_id));
-    Object.assign(row, attention.get(id) ?? ticket_presentation(row, null), {
-      conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
-      worker_setup: stored?.worker_setup ?? null,
-    });
+    Object.assign(
+      row,
+      attention.get(id) ?? {
+        ...ticket_presentation(row, null),
+        awaiting_reply: false,
+        awaiting_answer: false,
+      },
+      {
+        conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
+        worker_setup: stored?.worker_setup ?? null,
+      },
+    );
     if (!('ceiling_holder' in row)) row.ceiling_holder = stored?.ceiling_holder ?? null;
     if (!('blocked' in row)) row.blocked = !!stored?.blocked;
   }
