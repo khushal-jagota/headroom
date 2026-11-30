@@ -4,7 +4,6 @@ import { latestMessageOutcomes, type MessageOutcomeEvent } from "../src/lib/conv
 import { conversationSendOutcomeOfFate, fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
 import { transcriptRows } from "../src/lib/conversation/transcript";
 import { workspaceAttentionGroups } from "../src/lib/workspaceRail";
-import { ticketFacts } from "./support/screenReadings";
 
 function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain", id: string): MessageOutcomeEvent {
   return {
@@ -89,8 +88,8 @@ describe("message-specific settlement", () => {
 });
 
 it("keeps errored Tickets in a Manager's nested attention groups", () => {
-  const broken = { ...ticketFacts({ agent_state: "errored", ticket_status: "agent_owned" }),
-    id: "broken", title: "Broken work", };
+  const broken = { id: "broken", title: "Broken work", stage: "needs_plan", ticket_status: "agent_owned", group: "errored" as const,
+    awaiting_reply: false, awaiting_answer: false, awaiting_approval: false, awaiting_agent_approval: false, assigned: false, agent_state: "errored" as const };
   expect(workspaceAttentionGroups([broken]).map((group) => [group.key, group.cards[0].id]))
     .toEqual([["errored", broken.id]]);
 });

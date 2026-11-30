@@ -11,7 +11,7 @@
   import { cubicOut } from "svelte/easing";
   import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
   import { createRailPreviewInput } from "../lib/workspaceRailInteraction";
-  import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
+  import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import WorkerRow from "./WorkerRow.svelte";
 
   type Group = { key: string; label: string; cards: WorkItemTicketFacts[] };
@@ -31,6 +31,7 @@
     groupAction?: Action<HTMLElement, Group>;
   } = $props();
 
+  const attentionKeys = new Set(WORK_ITEM_TICKET_GROUPS.filter((group) => group.attention).map((group) => group.key as string));
   const hostGroup: Action<HTMLElement, Group> = (node, group) => groupAction?.(node, group);
   // Hidden rails have no measurable height. Svelte's slide reads "auto" as NaN there.
   function groupSlide(node: HTMLElement) {
@@ -59,7 +60,7 @@
 {#each focusVisibleGroups(groups, railFocus.on) as group (group.key)}
   <!-- Every group is named over its rows in one quiet heading (no count).
        A heading never outranks its rows: the rows that need the person are the bright ones. -->
-  <div class="bucket workspace-ticket-bucket" transition:groupSlide use:hostGroup={group} data-bucket-key={group.key} data-tone={["awaiting_approval", "awaiting_answer", "assigned", "errored"].includes(group.key) ? "attention" : "quiet"}>
+  <div class="bucket workspace-ticket-bucket" transition:groupSlide use:hostGroup={group} data-bucket-key={group.key} data-tone={attentionKeys.has(group.key) ? "attention" : "quiet"}>
     {#if heading}<div class="bucket-label" data-rail-motion={`heading:${id}:${group.key}`}>{group.label}</div>{/if}
     {#each group.cards as ticket (ticket.id)}
       <WorkerRow agentHold={ticket} approval={ticket.awaiting_approval ? "owner" : ticket.awaiting_agent_approval ? "agent" : null} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id} class="worker-row" active={ticket.id === selectedTicketId} quiet={ticket.stage === "done"}

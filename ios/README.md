@@ -785,8 +785,7 @@ native scrolling; Latest returns to the newest loaded message, and opening
 the page does not permanently enlarge the underlying page's reserved bottom space.
 
 `SyncMainTests` contains two host checks: independent success deadlines (old coverage
-had one deadline), blocked Agent classification (old coverage checked rail exclusion
-only). They reuse the existing host package and decoder, with no connected host.
+had one deadline), and a blocked Ticket shown in the Blocked group that the server sent. They reuse the existing host package and decoder, with no connected host.
 
 The iOS app no longer displays interruption accounts or manual worker restart in
 Settings. The conversation Stop control only interrupts the current turn; it does

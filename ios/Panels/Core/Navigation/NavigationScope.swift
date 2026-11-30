@@ -253,7 +253,7 @@ extension NavigationReviewAsk {
 
 extension NavigationTicket {
     var summary: TicketSummary {
-        TicketSummary(locale: locale, machineId: machineId, id: id, title: title, workerType: workerType, stage: stage, ticketStatus: ticketStatus, isBacklogged: isBacklogged,
+        TicketSummary(locale: locale, machineId: machineId, id: id, title: title, workerType: workerType, stage: stage, ticketStatus: ticketStatus, group: group, isBacklogged: isBacklogged,
                       blocked: blocked, recapPreview: recapPreview, activityAt: activityAt,
                       projectId: projectId, project: project, manager: manager, managerId: managerId, managerTitle: managerTitle,
                       awaitingReply: awaitingReply ?? false, awaitingAnswer: awaitingAnswer ?? false, awaitingApproval: awaitingApproval,

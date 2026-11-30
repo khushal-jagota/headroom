@@ -1,3 +1,4 @@
+import type { TicketPresentation } from "../../../../server/tickets/logic/status_presentation.ts";
 // Maintained by hand. It mirrors server/navigation/views/contracts.ts and server/navigation/contracts.ts.
 export const WIRE_VERSION = 2;
 export const VIEW_WIRE_VERSION = 3;
@@ -412,7 +413,8 @@ export interface ViewContentReference {
   utf8_bytes: number;
 }
 
-export interface ViewTicketValue {
+/** The server's decision about a Ticket goes out with it. A stored record does not hold it. */
+export interface ViewTicketValue extends TicketPresentation {
   title: string;
   recap: string;
   recap_preview: string;
@@ -446,7 +448,7 @@ export interface ViewTicketValue {
   recap_reference: ViewContentReference | null;
 }
 
-export interface ViewBrokenTicketValue {
+export interface ViewBrokenTicketValue extends TicketPresentation {
   title: string;
   recap: string;
   recap_preview: string;

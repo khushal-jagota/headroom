@@ -133,6 +133,12 @@ struct ViewTicketValue: Codable, Sendable {
     let recapReference: ViewContentReference?
     let integrityError: ViewIntegrityIssue?
     let workerSetup: ViewWorkerSetup?
+    /// What the server decided about the Ticket. Every Ticket the view sends carries it.
+    let group: String?
+    let awaitingApproval: Bool?
+    let awaitingAgentApproval: Bool?
+    let assigned: Bool?
+    let agentState: String?
 }
 // END GENERATED TICKET CONTRACT
 

@@ -27,6 +27,8 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let recapPreview: String
     let stage: String
     let ticketStatus: String
+    /// Where the server placed the Ticket.
+    var group: String?
     let workerType: String?
     let isBacklogged: Bool
     let blocked: Bool
@@ -39,7 +41,7 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let assigned: Bool
     let activityAt: Double?
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, recap, recapPreview, stage, ticketStatus, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, assigned, activityAt, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, assigned, activityAt, conversationSignal }
 }
 
 extension ManagerTicket {
@@ -59,6 +61,7 @@ extension ManagerTicket {
         recapPreview = try required(String.self, .recapPreview, broken: issue?.reason ?? "")
         stage = try required(String.self, .stage, broken: "")
         ticketStatus = try required(String.self, .ticketStatus, broken: "")
+        group = try c.decodeIfPresent(String.self, forKey: .group)
         workerType = try c.decodeIfPresent(String.self, forKey: .workerType)
         isBacklogged = try required(Bool.self, .isBacklogged, broken: false)
         blocked = try required(Bool.self, .blocked, broken: false)

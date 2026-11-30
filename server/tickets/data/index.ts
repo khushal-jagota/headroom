@@ -33,6 +33,7 @@ import * as resolution from '../logic/resolution.ts';
 import * as routing from '../logic/proposal_routing.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { require_ticket_locale } from '../logic/locale.ts';
+import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination } from '../../machines/data.ts';
 import type { Decision } from '../logic/decisions.ts';
 import type {
@@ -168,17 +169,11 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     workflow.fields.map((f) => f.id),
   );
   const pending = codec.proposal_from_json(r.pending_proposal);
-  // A live blocker outranks a parked proposal: the proposal waits until the blockers are done.
-  const status =
-    pending && !r.has_live_blocker
-      ? 'awaiting_approval'
-      : r.worker_step_claim === 'errored'
-        ? 'errored'
-        : r.worker_step_claim === 'out'
-          ? 'agent_owned'
-          : r.has_live_blocker
-            ? 'blocked'
-            : 'empty';
+  const status = derive_ticket_status({
+    has_pending_proposal: pending !== null,
+    worker_step_claim: r.worker_step_claim,
+    has_live_blocker: !!r.has_live_blocker,
+  });
   return {
     id: r.id,
     title: r.title,

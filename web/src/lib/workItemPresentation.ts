@@ -1,6 +1,5 @@
-import { WORKER_STATUS_LABEL } from "../../../server/tickets/logic/status_presentation";
+import { WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
 import type { WorkAttention } from "./types";
-import { agentHoldsTicket, primaryWorkAttention } from "./workAttentionPresentation";
 
 export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awaiting_answer' | 'agent_state'> & {
   awaiting_reply: boolean | null;
@@ -9,6 +8,8 @@ export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awa
 };
 
 export type WorkItemTicketFacts = WorkItemAttentionFacts & {
+  /** Where the server placed the Ticket. Screens show it as sent. */
+  group: TicketGroup;
   integrity_error?: {reason:string};
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
@@ -30,60 +31,34 @@ export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   activity_at?: number;
 };
 
-export type WorkItemTicketGroupKey =
-  | "awaiting_approval"
-  | "awaiting_answer"
-  | "assigned"
-  | "awaiting_reply"
-  | "errored"
-  | "backlog"
-  | "agent"
-  | "status_awaiting_approval"
-  | "empty"
-  | "blocked"
-  | "done";
+/** The groups a work list shows. An unread message is a row mark there, never a group. */
+export type WorkItemTicketGroupKey = Exclude<TicketGroup, "awaiting_reply">;
 
 export type WorkItemTicketGroupDefinition = {
   key: WorkItemTicketGroupKey;
   label: string;
+  /** Starts collapsed. */
   quiet: boolean;
+  /** Its rows wait on the owner, so its heading reads in the attention tone. */
+  attention: boolean;
 };
 
+/** Each group's label, display order, default and tone. The server decides membership. */
 export const WORK_ITEM_TICKET_GROUPS: readonly WorkItemTicketGroupDefinition[] = [
-  { key: "awaiting_approval", label: "Needs your approval", quiet: false },
-  { key: "awaiting_answer", label: "Needs your answer", quiet: false },
-  { key: "assigned", label: "Yours", quiet: false },
-  { key: "awaiting_reply", label: "Messages", quiet: false },
-  { key: "errored", label: "Errored", quiet: false },
-  { key: "backlog", label: "Backlog", quiet: false },
-  { key: "agent", label: WORKER_STATUS_LABEL, quiet: false },
-  {
-    key: "status_awaiting_approval",
-    label: "Awaiting an agent's approval",
-    quiet: true
-  },
-  { key: "empty", label: "Empty", quiet: true },
-  { key: "blocked", label: "Blocked", quiet: true },
-  { key: "done", label: "Done", quiet: true }
+  { key: "awaiting_approval", label: "Needs your approval", quiet: false, attention: true },
+  { key: "awaiting_answer", label: "Needs your answer", quiet: false, attention: true },
+  { key: "assigned", label: "Yours", quiet: false, attention: true },
+  { key: "errored", label: "Errored", quiet: false, attention: true },
+  { key: "backlog", label: "Backlog", quiet: false, attention: false },
+  { key: "agent", label: WORKER_STATUS_LABEL, quiet: false, attention: false },
+  { key: "status_awaiting_approval", label: "Awaiting an agent's approval", quiet: true, attention: false },
+  { key: "empty", label: "Empty", quiet: true, attention: false },
+  { key: "blocked", label: "Blocked", quiet: true, attention: false },
+  { key: "done", label: "Done", quiet: true, attention: false }
 ] as const;
 
 export type WorkItemTicketGroup<T extends WorkItemTicketFacts> =
   WorkItemTicketGroupDefinition & { tickets: T[] };
-
-export function workItemTicketGroupKey(
-  ticket: WorkItemTicketFacts
-): WorkItemTicketGroupKey {
-  if (ticket.integrity_error) return "errored";
-  if (ticket.is_backlogged) return "backlog";
-  const attention = primaryWorkAttention({...ticket, assigned: ticket.assigned && !ticket.awaiting_agent_approval});
-  if (attention !== null) return attention;
-  if (ticket.awaiting_agent_approval) return "status_awaiting_approval";
-  if (ticket.blocked || ticket.ticket_status === "blocked") return "blocked";
-  if (ticket.agent_state === "errored") return "errored";
-  if (agentHoldsTicket(ticket)) return "agent";
-  if (ticket.stage === "done") return "done";
-  return "empty";
-}
 
 export function workItemTicketOrder(
   left: WorkItemTicketFacts,
@@ -96,43 +71,12 @@ export function workItemTicketOrder(
   );
 }
 
-export function workItemTicketGroups<T extends WorkItemTicketFacts>(
-  tickets: readonly T[],
-  keys: readonly WorkItemTicketGroupKey[] = WORK_ITEM_TICKET_GROUPS.map((group) => group.key)
-): WorkItemTicketGroup<T>[] {
-  return groupTickets(tickets, keys, workItemTicketGroupKey);
-}
-
-/** Work lists share classification and initial order; unread remains a row fact. */
+/** Work lists place each row in the group the server sent, in the shared order. */
 export function workItemWorkGroups<T extends WorkItemTicketFacts>(
   tickets: readonly T[]
 ): WorkItemTicketGroup<T>[] {
-  return groupTickets(
-    tickets,
-    WORK_ITEM_TICKET_GROUPS.filter((group) => group.key !== "awaiting_reply").map((group) => group.key),
-    (ticket) => workItemTicketGroupKey({...ticket, awaiting_reply: false})
-  );
-}
-
-function groupTickets<T extends WorkItemTicketFacts>(
-  tickets: readonly T[],
-  keys: readonly WorkItemTicketGroupKey[],
-  groupKey: (ticket: T) => WorkItemTicketGroupKey
-): WorkItemTicketGroup<T>[] {
-  const definitions = new Map(WORK_ITEM_TICKET_GROUPS.map((group) => [group.key, group]));
-  return keys.flatMap((key) => {
-    const grouped = tickets
-      .filter((ticket) => groupKey(ticket) === key)
-      .sort(workItemTicketOrder);
-    const definition = definitions.get(key);
-    return grouped.length && definition ? [{ ...definition, tickets: grouped }] : [];
+  return WORK_ITEM_TICKET_GROUPS.flatMap((definition) => {
+    const grouped = tickets.filter((ticket) => ticket.group === definition.key).sort(workItemTicketOrder);
+    return grouped.length ? [{ ...definition, tickets: grouped }] : [];
   });
 }
-
-export const WORK_ITEM_ATTENTION_GROUP_KEYS: readonly WorkItemTicketGroupKey[] = [
-  "awaiting_approval",
-  "awaiting_answer",
-  "assigned",
-  "awaiting_reply",
-  "errored"
-] as const;

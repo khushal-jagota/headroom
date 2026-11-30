@@ -35,6 +35,8 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let conversationSignal: ConversationSignal?
     let assigned: Bool?
     let awaitingApproval: Bool?
+    /// Where the server placed the Ticket.
+    let group: String?
 }
 struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }

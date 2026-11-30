@@ -3,8 +3,6 @@ import type {
   BoardManager,
 } from "./types";
 import {
-  workItemTicketGroupKey,
-  workItemTicketGroups,
   workItemWorkGroups,
   type WorkItemAttentionFacts,
   type WorkItemTicketFacts
@@ -49,35 +47,21 @@ export type WorkspaceRailItem = {
 };
 
 export type WorkspaceRail = {
-  groups: WorkspaceTicketGroup[];
   items: WorkspaceRailItem[];
   settledItems: WorkspaceRailItem[];
   chiefGroups: WorkspaceTicketGroup[];
 };
 
-export const workspaceCardGroupKey = workItemTicketGroupKey;
 /** The sidebar and the Manager and Chief pages name a Ticket with no status "Other". */
 export const workspaceGroupLabel = (key: string, label: string): string => key === "empty" ? "Other" : label;
-function railGroups(
-  cards: readonly WorkItemTicketFacts[],
-  sidebarPresentation = false
-): WorkspaceTicketGroup[] {
-  const groups = sidebarPresentation ? workItemWorkGroups(cards) : workItemTicketGroups(cards);
-  return groups.map((group) => ({
+/** The server decides each row's group and the rail's membership. */
+export function workspaceAttentionGroups(cards: readonly WorkItemTicketFacts[]): WorkspaceTicketGroup[] {
+  return workItemWorkGroups(cards).map((group) => ({
     key: group.key,
-    label: sidebarPresentation ? workspaceGroupLabel(group.key, group.label) : group.label,
+    label: workspaceGroupLabel(group.key, group.label),
     defaultCollapsed: group.quiet,
     cards: group.tickets
   }));
-}
-
-export function workspaceGroups(cards: readonly WorkspaceTicket[]): WorkspaceTicketGroup[] {
-  return railGroups(cards);
-}
-
-export function railTicketEligible(card: WorkItemTicketFacts): boolean {
-  if(card.integrity_error) return true;
-  return !card.is_backlogged && card.stage !== "done";
 }
 
 /** Keep survivors in their presented order, then append arrivals and re-entries. */
@@ -100,7 +84,7 @@ export function stabilizeWorkspaceRail(next: WorkspaceRail, previous: WorkspaceR
 /** Refresh exact conversation facts without moving the currently presented rows. */
 export function refreshWorkspaceRailSignals(current: WorkspaceRail, next: WorkspaceRail): WorkspaceRail {
   const items = [...next.items, ...next.settledItems];
-  const tickets = new Map([...next.groups.flatMap((group) => group.cards),
+  const tickets = new Map([...next.chiefGroups.flatMap((group) => group.cards),
     ...items.flatMap((item) => item.tickets)].map((ticket) => [ticket.id, ticket]));
   const heads = new Map(items.map((item) => [item.id, item]));
   const refreshTicket = (ticket: WorkItemTicketFacts): WorkItemTicketFacts => {
@@ -116,27 +100,29 @@ export function refreshWorkspaceRailSignals(current: WorkspaceRail, next: Worksp
       conversationId: fresh.conversationId} : {conversationSignal:undefined}), groups: refreshGroups(item.groups),
       tickets: item.tickets.map(refreshTicket)};
   });
-  return {...current, groups: refreshGroups(current.groups), chiefGroups: refreshGroups(current.chiefGroups),
+  return {...current, chiefGroups: refreshGroups(current.chiefGroups),
     items: refreshItems(current.items), settledItems: refreshItems(current.settledItems)};
 }
 
+const STAGE_SENTENCE: Record<WorkItemTicketFacts["group"], string> = {
+  awaiting_approval: "Awaiting your approval at",
+  awaiting_answer: "Awaiting your answer at",
+  assigned: "Awaiting you at",
+  awaiting_reply: "At",
+  status_awaiting_approval: "Awaiting an agent's approval at",
+  blocked: "Blocked at",
+  errored: "The last turn failed at",
+  agent: "At",
+  backlog: "At",
+  empty: "At",
+  done: "At"
+};
+/** One sentence per group. A live turn says so while the Ticket is with its Worker. */
 export function workspaceWorkerStageSentence(ticket: WorkItemTicketFacts): string {
   const stage = ticket.stage_label;
   if (!stage) return "";
-  if (ticket.awaiting_approval) return `Awaiting your approval at ${stage}.`;
-  if (ticket.awaiting_agent_approval) return `Awaiting an agent's approval at ${stage}.`;
-  if (ticket.blocked || ticket.ticket_status === "blocked") return `Blocked at ${stage}.`;
-  if (ticket.awaiting_answer) return `Awaiting your answer at ${stage}.`;
-  if (ticket.assigned) return `Awaiting you at ${stage}.`;
-  if (ticket.agent_state === "errored") return `The last turn failed at ${stage}.`;
-  if (ticket.conversation_signal?.working) return `Currently doing ${stage}.`;
-  return `At ${stage}.`;
-}
-
-export function workspaceAttentionGroups(
-  cards: readonly WorkItemTicketFacts[]
-): WorkspaceTicketGroup[] {
-  return railGroups(cards.filter(railTicketEligible), true);
+  if (ticket.group === "agent" && ticket.conversation_signal?.working) return `Currently doing ${stage}.`;
+  return `${STAGE_SENTENCE[ticket.group]} ${stage}.`;
 }
 
 /** A popover recap operates like any other recap: the real text, or nothing. */
@@ -174,8 +160,6 @@ export function buildWorkspaceRail(
     (card.manager == null && card.manager_id == null)
   );
   return {
-    // Legacy projection remains available to references outside the new rail.
-    groups: workspaceGroups(cards),
     items: items.filter((item) => !item.settled),
     settledItems: items.filter((item) => item.settled).sort((left, right) =>
       right.updatedAt - left.updatedAt || left.id.localeCompare(right.id)),

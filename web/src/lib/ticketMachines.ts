@@ -1,6 +1,6 @@
 import type { Machine } from "./machines/contracts";
 import type { ConversationSignal } from "./conversationSignal";
-import { agentHoldsTicket, type AgentHoldFacts } from "./workAttentionPresentation";
+import type { TicketGroup } from "../../../server/tickets/logic/status_presentation";
 
 export type TicketLocale = "vps" | "macos";
 export type ExecutorIdentity = {
@@ -73,6 +73,8 @@ export function macPresenceLabel(health: MacStatus | undefined, now: number = Da
   }
 }
 
+/** Whether a worker holds the Ticket: the server places it in the agent group. */
+export type AgentHoldFacts = { group?: TicketGroup };
 export type MacTicketFacts = AgentHoldFacts & {
   locale?: TicketLocale;
   conversation_signal?: Partial<ConversationSignal> | null;
@@ -84,7 +86,7 @@ export function macTicketActivityLabel(health: MacStatus | undefined, ticket: Ma
   if (presence === "refused") return health?.refusal?.reason ?? null;
   if (presence !== "asleep" && presence !== "not_heard_from" && presence !== "never") return null;
   if (ticket.conversation_signal?.working) return `Paused: ${name} is away`;
-  return agentHoldsTicket(ticket) ? `Waiting for ${name}` : null;
+  return ticket.group === "agent" ? `Waiting for ${name}` : null;
 }
 export function macVersionDescription(identity: ExecutorIdentity): string {
   return `${identity.application_revision.slice(0, 12)} · protocol ${identity.protocol_version} · outbox ${identity.spool_format_version}`;

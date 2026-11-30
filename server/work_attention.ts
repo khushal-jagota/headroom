@@ -2,7 +2,11 @@ import type { Database } from './core/database/contracts.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
 import { readDurableFactsFor } from './conversation/publication/durable.ts';
 import { pendingCredentialConversations } from './conversation/publication/coordinator.ts';
-import { ticket_need, ticketIsTerminal } from './navigation/views/logic.ts';
+import {
+  ticket_presentation,
+  ticketIsTerminal,
+  type TicketPresentation,
+} from './navigation/views/logic.ts';
 import { TICKET_NEEDS, type TicketNeed } from './tickets/contracts.ts';
 async function signals(
   durableRows: ReturnType<typeof readDurableFactsFor>,
@@ -35,15 +39,8 @@ async function signals(
   }
   return result;
 }
-interface WorkAttention {
-  awaiting_reply: boolean;
-  awaiting_answer: boolean;
-  awaiting_approval: boolean;
-  awaiting_agent_approval: boolean;
-  assigned: boolean;
-  agent_state: 'idle' | 'setting_up' | 'working' | 'errored';
-}
-function empty_attention(): WorkAttention {
+type WorkAttention = TicketPresentation & { awaiting_reply: boolean; awaiting_answer: boolean };
+function empty_attention(): Omit<WorkAttention, 'group' | 'needs'> {
   return {
     awaiting_reply: false,
     awaiting_answer: false,
@@ -127,42 +124,31 @@ export async function add_work_attention(
   );
   const conversations = await signals(durable, system, conversation_ids, pending_keys);
   const attention = new Map<string, WorkAttention>();
-  const needs = new Map<string, TicketNeed>();
   for (const [id, stored] of records) {
     const c = conversations.get(String(stored.conversation_id));
-    const signal = c?.signal ?? { working: false, message_for_owner: false };
-    const holder = stored.ceiling_holder as { kind: string; id: string } | undefined;
-    const broken = stored.integrity_error != null;
     const waiting = !settled(stored);
-    const parked = stored.ticket_status === 'awaiting_approval';
-    const owner = holder?.kind === 'owner' && holder.id === 'owner';
-    needs.set(id, ticket_need(stored, waiting ? (c ?? null) : null));
     attention.set(id, {
-      awaiting_reply: waiting && signal.message_for_owner,
-      awaiting_answer: waiting && (c?.awaiting_answer ?? false),
-      awaiting_approval: waiting && !broken && parked && owner,
-      awaiting_agent_approval: waiting && !broken && parked && !owner,
-      assigned: waiting && !broken && stored.stage_ownership === 'user',
-      agent_state: broken
-        ? 'errored'
-        : signal.working
-          ? 'working'
-          : stored.worker_setup
-            ? 'setting_up'
-            : stored.ticket_status === 'errored' || (c?.last_turn_failed && stored.stage !== 'done')
-              ? 'errored'
-              : 'idle',
+      ...ticket_presentation(stored, c ?? null),
+      awaiting_reply: waiting && !!c?.signal.message_for_owner,
+      awaiting_answer: waiting && !!c?.awaiting_answer,
     });
   }
   for (const row of tickets) {
     const id = String(row.id);
     const stored = records.get(id);
     const c = conversations.get(String(stored?.conversation_id));
-    Object.assign(row, attention.get(id) ?? empty_attention(), {
-      needs: needs.get(id) ?? ticket_need(row, null),
-      conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
-      worker_setup: stored?.worker_setup ?? null,
-    });
+    Object.assign(
+      row,
+      attention.get(id) ?? {
+        ...ticket_presentation(row, null),
+        awaiting_reply: false,
+        awaiting_answer: false,
+      },
+      {
+        conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
+        worker_setup: stored?.worker_setup ?? null,
+      },
+    );
     if (!('ceiling_holder' in row)) row.ceiling_holder = stored?.ceiling_holder ?? null;
     if (!('blocked' in row)) row.blocked = !!stored?.blocked;
   }
@@ -178,7 +164,7 @@ export async function add_work_attention(
       agent_state: signal.working ? 'working' : own?.last_turn_failed ? 'errored' : 'idle',
       ticket_needs: count_needs(
         (children.get(id) ?? []).flatMap((child) => {
-          const need = needs.get(child);
+          const need = attention.get(child)?.needs;
           return need ? [need] : [];
         }),
       ),

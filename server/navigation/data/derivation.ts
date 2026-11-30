@@ -5,6 +5,7 @@ import type { NavigationKey, NavigationRecord } from '../contracts.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { compact } from '../logic/json.ts';
+import { derive_ticket_status } from '../../tickets/logic/status_presentation.ts';
 import {
   currentAttention,
   effectiveCompletion,
@@ -186,16 +187,11 @@ export function derive(
     );
     if (!['none', 'out', 'errored'].includes(t.worker_step_claim))
       throw new Error('invalid worker-step claim');
-    let status =
-      t.pending_proposal !== null && !live
-        ? 'awaiting_approval'
-        : t.worker_step_claim === 'errored'
-          ? 'errored'
-          : t.worker_step_claim === 'out'
-            ? 'agent_owned'
-            : live
-              ? 'blocked'
-              : 'empty';
+    let status: string = derive_ticket_status({
+      has_pending_proposal: t.pending_proposal !== null,
+      worker_step_claim: t.worker_step_claim,
+      has_live_blocker: live,
+    });
     if (version <= 2 && t.stage === 'cancelled') status = 'empty';
     let workflowRaw = t.workflow_json;
     if (!snapshots) {

@@ -3,7 +3,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, macActivityKnown, macTicketActivityLabel, type TicketLocale } from "../../lib/ticketMachines";
   import type { ConversationSignal } from "../../lib/conversationSignal";
-  import type { AgentHoldFacts } from "../../lib/workAttentionPresentation";
+  import type { AgentHoldFacts } from "../../lib/ticketMachines";
   import ConversationSignalMark from "../ConversationSignalMark.svelte";
   let {locale,machineId,signal,conversationId=null,completed=false,working=true,agentHold}: {locale?:TicketLocale;machineId?:string;signal?:Partial<ConversationSignal>;conversationId?:string|null;completed?:boolean;working?:boolean;agentHold?:AgentHoldFacts}=$props();
   const health=createQuery(() => ({...queries.executorHealth(machineId),enabled:locale === "macos",refetchInterval:false}));

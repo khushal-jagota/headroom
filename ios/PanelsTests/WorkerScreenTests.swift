@@ -17,27 +17,28 @@ final class WorkerScreenTests: XCTestCase {
 
     func testPageSectionsAndAttentionPriorityMatchWeb() throws {
         XCTAssertEqual(try worker(["machine_id": "mac-exact"]).machineId, "mac-exact", "Manager rows preserve the machine ID for the shared label")
-        XCTAssertEqual(WorkerGroup.classify(try worker(["stage": "done", "is_backlogged": true, "awaiting_approval": true])), .done)
-        XCTAssertEqual(WorkerGroup.classify(try worker(["is_backlogged": true, "awaiting_approval": true])), .backlogged)
-        XCTAssertEqual(WorkerGroup.classify(try worker(["awaiting_approval": true, "awaiting_answer": true, "assigned": true])), .approval)
-        XCTAssertEqual(WorkerGroup.classify(try worker(["awaiting_answer": true, "assigned": true])), .answer)
-        XCTAssertEqual(WorkerGroup.classify(try worker(["assigned": true])), .yours)
-        XCTAssertEqual(WorkerGroup.classify(try worker(["ticket_status": "agent", "agent_state": "idle", "awaiting_reply": true])), .agent, "Durable worker ownership survives an idle turn and an unread reply")
-        XCTAssertEqual(WorkerGroup.classify(try worker(["agent_state": "idle", "ticket_status": "blocked"])), .blocked)
-        XCTAssertEqual(WorkerGroup.classify(try worker(["agent_state": "idle", "ticket_status": "empty", "awaiting_agent_approval": true])), .agentApproval)
+        // The server places every Ticket in one group (server/navigation/views/logic.test.ts).
+        // The iPhone names the group it was sent, and nothing else decides it.
+        let named: [(String, WorkerGroup)] = [
+            ("awaiting_approval", .approval), ("awaiting_answer", .answer), ("assigned", .yours),
+            ("errored", .errored), ("agent", .agent), ("status_awaiting_approval", .agentApproval),
+            ("empty", .empty), ("blocked", .blocked), ("backlog", .backlogged), ("done", .done)
+        ]
+        for (group, expected) in named {
+            XCTAssertEqual(WorkerGroup.classify(try worker(["group": group, "awaiting_approval": true])), expected, group)
+        }
     }
 
     func testOnlyGroupsThatNeedTheOwnerStartOpen() {
         XCTAssertEqual(WorkerGroup.allCases.filter(\.initiallyExpanded), [.approval, .answer, .yours])
     }
 
-    // The canonical wire name must retain ownership when no live turn supplies it.
-    // The existing priority cases do not pin the status independently of the fixture.
-    func testAgentOwnedStatusKeepsAnIdleWorkerInItsGroup() throws {
-        let idle = try worker(["ticket_status": "agent_owned", "agent_state": "idle",
-                               "awaiting_approval": false, "awaiting_answer": false, "assigned": false,
-                               "awaiting_agent_approval": false])
-        XCTAssertEqual(WorkerGroup.classify(idle), .agent)
+    // A Ticket parked for an agent while its turn still runs: the iPhone used to say Agent owned
+    // while the sidebar said Awaiting an agent's approval. It now shows the server's group.
+    func testAgentProposalDuringATurnReadsAsAwaitingTheAgent() throws {
+        let parked = try worker(["group": "status_awaiting_approval", "ticket_status": "awaiting_approval", "agent_state": "working",
+                                 "awaiting_agent_approval": true])
+        XCTAssertEqual(WorkerGroup.classify(parked), .agentApproval)
     }
 
     func testWorkerOrderUsesActivityBeforeTitleAndPreservesSignal() throws {

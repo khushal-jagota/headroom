@@ -3,6 +3,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
+import { derive_ticket_status } from '../tickets/logic/status_presentation.ts';
 import type { EdgeKey } from './contracts.ts';
 // Task alerts describe a current obligation; message and error edges remain facts.
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
@@ -498,11 +499,12 @@ export function capture_ticket_attention(
   const flags = {
     awaiting_reply: conversation.unread_message,
     awaiting_answer: conversation.pending_ask && !row.is_backlogged,
-    // Errored claims outrank proposals. A live blocker holds a proposal out of the owner's queue.
     awaiting_approval:
-      row.worker_step_claim !== 'errored' &&
-      !has_live_blocker(sql, id) &&
-      row.pending_proposal !== null &&
+      derive_ticket_status({
+        has_pending_proposal: row.pending_proposal !== null,
+        worker_step_claim: row.worker_step_claim,
+        has_live_blocker: has_live_blocker(sql, id),
+      }) === 'awaiting_approval' &&
       JSON.parse(row.ceiling_holder).kind === 'owner' &&
       !row.is_backlogged,
     assigned:

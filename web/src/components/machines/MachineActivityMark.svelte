@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { TicketLocale } from "../../lib/ticketMachines";
   import type { ConversationSignal } from "../../lib/conversationSignal";
-  import type { AgentHoldFacts } from "../../lib/workAttentionPresentation";
+  import type { AgentHoldFacts } from "../../lib/ticketMachines";
   import ConversationSignalMark from "../ConversationSignalMark.svelte";
   import MacActivityMark from "./MacActivityMark.svelte";
   // `working={false}`: a page title shows the unread dot but never the working or setting-up spinner; the
