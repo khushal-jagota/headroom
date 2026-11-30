@@ -28,9 +28,8 @@
   import { statusForAsks } from "../../lib/conversation/askEntrance";
   import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
-  import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
+  import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { ATTACHMENT_NOT_READ_BACK, editablePiecesFromRecorded, RESEND_RECORDED_MESSAGE, sentPiecesFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
-  import type { ComposerRunSelection } from "../../lib/conversation/runControls/contracts";
   import type { SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
@@ -284,7 +283,7 @@
   });
   // What the composer has picked, so a refused message sent again from the thread runs
   // under the model the person is looking at — the one its next step asks them to choose.
-  let composerSelection: ComposerRunSelection | null = null;
+  let composerSelection: RunSelection | null = null;
   let pane: ReturnType<typeof ConversationPane> | undefined;
   const sendOwner = $derived<SendOwner | null>(
     uploadOwner && uploadOwner.kind !== "conversation" ? { kind: uploadOwner.kind, id: uploadOwner.id } : null
@@ -324,12 +323,7 @@
         return false;
       }
       if (readOnly || recordedIn !== openedId) return false;
-      return (await send(pieces, running ? "queue" : "steer", {
-        model: composerSelection?.pickedModel ?? null,
-        reasoningEffort: composerSelection?.pickedReasoningEffort ?? null,
-        backendKey: null,
-        ...(composerSelection?.effortIsSet === undefined ? {} : { effortIsSet: composerSelection.effortIsSet })
-      }, undefined, undefined, refusedSequence)) !== "refused";
+      return (await send(pieces, running ? "queue" : "steer", composerSelection, undefined, undefined, refusedSequence)) !== "refused";
     }
   });
   function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
@@ -421,7 +415,14 @@
   let backendSnapshot = $derived(
     pickerBackends.find((snapshot) => snapshot.backend_key === backendKey) ?? null
   );
-  let current = $derived<RunValues>({model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
+  let current = $derived<RunValues>({backendKey:view?.backend_key??null,model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
+  // What a pick is measured against: the conversation's own values, or before there is one
+  // what starting it would use.
+  let runsNow = $derived<RunValues>(view !== null ? current : {
+    backendKey: startValues?.backend_key ?? null,
+    model: startValues?.model ?? null,
+    reasoningEffort: startValues?.reasoning_effort ?? null
+  });
   const admittedMessageIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .filter(item => item.kind === "row" && isMessageOutcomeRowKind(item.row_kind))
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
@@ -700,7 +701,7 @@
   async function send(
     content: SentMessagePiece[],
     mode: PromptDeliveryMode,
-    picked: RunValues,
+    runSelection: RunSelection | null,
     displayMessageId?: string,
     sendContext?: ComposerSendContext,
     reconcilesSequence?: number,
@@ -726,7 +727,7 @@
     const pieces = content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
     const { content: _sentContent, ...request } = sendBodyFor({
       message: { content: pieces, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
-      current, picked, conversationId: conversationTarget
+      runsNow, selection: runSelection, conversationId: conversationTarget
     });
     // A composer send behind one still in this tab waits its turn, so the order holds.
     const waits = sendContext?.wait === true || (fromComposer && target.messages.some(holdsComposerLine));
@@ -735,9 +736,7 @@
       request, content: pieces, senderLabel, mode, sentAtUnixMilliseconds,
       ...(sendContext?.attachmentNames?.length ? { attachmentNames: sendContext.attachmentNames } : {}),
       queueWhilePending: sendContext?.queueWhilePending ?? (mode === "queue" && running),
-      picks: { model: picked.model, reasoningEffort: picked.reasoningEffort,
-        ...(picked.effortIsSet === undefined ? {} : { effortIsSet: picked.effortIsSet }),
-        ...(picked.backendKey == null ? {} : { backendKey: picked.backendKey }) },
+      ...(runSelection === null ? {} : { runSelection }),
       ...(sendContext?.uploads?.length ? { uploads: sendContext.uploads } : {}),
       ...(sendContext?.attempt ? { composerAttempt: sendContext.attempt } : {}),
       // A send that goes now is on its way from the start, so the ledger's own sending of
@@ -788,12 +787,8 @@
         }
         await target.apply({ kind: "remove", messageId });
         // Own messages hold the pieces they were sent with.
-        const away = (await send([...message.content] as SentMessagePiece[], message.mode, {
-          model: message.picks?.model ?? null,
-          reasoningEffort: message.picks?.reasoningEffort ?? null,
-          effortIsSet: message.picks?.effortIsSet,
-          backendKey: message.picks?.backendKey ?? null
-        }, message.displayMessageId ?? message.messageId)) !== "refused";
+        const away = (await send([...message.content] as SentMessagePiece[], message.mode,
+          message.runSelection ?? null, message.displayMessageId ?? message.messageId)) !== "refused";
         if (!away) await target.apply({ kind: "add", message });
         return;
       }
@@ -1063,7 +1058,7 @@
   bind:lens
   composerPlaceholder={composerPlaceholder
     ?? (started ? `Message ${label}...` : "Send the first message to start it...")}
-  onSend={(content, mode, picked, context) => send(content, mode, picked, undefined, context, undefined, true)}
+  onSend={(content, mode, runSelection, context) => send(content, mode, runSelection, undefined, context, undefined, true)}
   onStop={() => void stop()}
   onAnswer={(optionId) => void answer(optionId)}
   onSubmitUserInput={submitUserInput}

@@ -19,7 +19,7 @@
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
   import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
-  import { askShape, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
+  import { askShape, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
     conversationThreadItemsForLens,
@@ -68,7 +68,7 @@
     userInputAvailable = true,
     activityUncertain = false,
     destinationName,
-    current = { model: null, reasoningEffort: null },
+    current = { backendKey: null, model: null, reasoningEffort: null },
     readError = null,
     onRetryModelChoices,
     onPreviewRunSelection,
@@ -164,7 +164,7 @@
     current?: RunValues;
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
-    onPreviewRunSelection?: (selection: import("../../lib/conversation/runControls/contracts").ComposerRunSelection, backend?: ConversationBackendKey) => void;
+    onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
     /** Every backend this machine reported. The composer's rail chooses from them while
      *  there is no conversation to be fixed to one. */
@@ -216,7 +216,7 @@
     onSend: (
       content: SentMessagePiece[],
       mode: PromptDeliveryMode,
-      picked: RunValues,
+      runSelection: RunSelection | null,
       context?: ComposerSendContext
     ) => Promise<ConversationSendOutcome>;
     onStop?: () => void;

@@ -551,9 +551,10 @@ export type SendPromptBody = {
 export type OwnerSendBody = {
   owner_read_through_sequence?: number;
   conversation_id: string | null;
+  /** The owner's pick: backend_key, model and reasoning_effort come together or not at all.
+   *  A null effort is the model's default. With none, nothing changes. */
   backend_key?: string;
   model?: string;
-  /** Omitted preserves effort; null explicitly requests provider default. */
   reasoning_effort?: string | null;
   /** Ticket model intent only; omitted preserves historical classification. */
   content: SentMessagePiece[];

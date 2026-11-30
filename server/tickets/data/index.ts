@@ -9,6 +9,11 @@ import { PlannerError, OWNER, legacyActor } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
+import {
+  whole_pick,
+  type NamedChoice,
+  type RunChoice,
+} from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { validate_workflow, validate_completion_stage } from '../../worker_types/registry.ts';
 import {
@@ -282,43 +287,65 @@ export interface CreationOptions {
   machine_id?: string | null;
   employee_backend?: string | null;
   employee_launch_model?: string | null;
+  /** Absent keeps the Worker type's effort; null names the model's default. */
   employee_launch_reasoning_effort?: string | null;
-  reasoning_effort_is_set?: boolean;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
   stated_ceiling?: string | null;
   stated_holder?: Principal | null;
 }
+/** The choice a new Ticket saves: what the creator named, completed from its Worker type. */
 export function requested_ticket_launch_configuration(
   worker_type: string | null,
   o: Pick<
     CreationOptions,
-    | 'employee_backend'
-    | 'employee_launch_model'
-    | 'employee_launch_reasoning_effort'
-    | 'reasoning_effort_is_set'
+    'employee_backend' | 'employee_launch_model' | 'employee_launch_reasoning_effort'
   > = {},
 ): EmployeeLaunchConfiguration {
-  if (worker_type === null && (!o.employee_backend || !o.employee_launch_model?.trim()))
+  const effort = o.employee_launch_reasoning_effort;
+  if (effort != null && (typeof effort !== 'string' || !effort.trim()))
     throw new PlannerError(
       'validation',
-      'a custom Ticket without a preset requires an explicit backend and model',
+      'employee_launch_reasoning_effort must be a nonblank string',
     );
-  const profile =
-    worker_type === null
-      ? null
-      : configured_worker_type_registry().require(worker_type).worker_profile;
-  return employee.launch_configuration_for_a_new_ticket({
-    default_backend: profile?.default_backend ?? o.employee_backend!,
-    default_model: profile?.default_model ?? o.employee_launch_model!,
-    default_reasoning_effort: profile?.default_reasoning_effort ?? null,
-    employee_backend: require_conversation_backend_key(
-      o.employee_backend ?? profile!.default_backend,
-    ),
-    employee_launch_model: o.employee_launch_model ?? null,
-    employee_launch_reasoning_effort: o.employee_launch_reasoning_effort ?? null,
-    reasoning_effort_is_set: o.reasoning_effort_is_set ?? false,
-  });
+  const named: NamedChoice = {
+    backend_key: o.employee_backend ? require_conversation_backend_key(o.employee_backend) : null,
+    model: o.employee_launch_model,
+    reasoning_effort: effort,
+  };
+  let base: RunChoice;
+  if (worker_type === null) {
+    if (!named.backend_key || !named.model?.trim())
+      throw new PlannerError(
+        'validation',
+        'a custom Ticket without a preset requires an explicit backend and model',
+      );
+    base = { backend_key: named.backend_key, model: named.model, reasoning_effort: null };
+  } else {
+    const profile = configured_worker_type_registry().require(worker_type).worker_profile;
+    base = {
+      backend_key: require_conversation_backend_key(profile.default_backend),
+      model: profile.default_model,
+      reasoning_effort: profile.default_reasoning_effort ?? null,
+    };
+  }
+  // A creator who names another model than the Worker type's, and no effort, gets that
+  // model's default: the type's effort was chosen for its own model.
+  const other_model =
+    named.model != null && named.model.trim() !== '' && named.model !== base.model;
+  const choice =
+    whole_pick(
+      other_model && named.reasoning_effort === undefined
+        ? { ...named, reasoning_effort: null }
+        : named,
+      base,
+      { backend_fixed: false },
+    ) ?? base;
+  return {
+    employee_backend: choice.backend_key,
+    employee_launch_model: choice.model,
+    employee_launch_reasoning_effort: choice.reasoning_effort,
+  };
 }
 export function resolve_ticket_draft_context(
   sql: ReadSql,
@@ -974,6 +1001,16 @@ export function unclassify_ticket(
   const u = load_ticket_for_write(tx, id);
   transfer(tx, t, u, o.principal, o.review_transfer_notices);
   return u;
+}
+/** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
+export function ticket_run_choice(t: Ticket): RunChoice {
+  if (t.employee_launch_model === null)
+    throw new PlannerError('validation', 'this Ticket has no saved model', { ticket_id: t.id });
+  return {
+    backend_key: require_conversation_backend_key(t.employee_backend),
+    model: t.employee_launch_model,
+    reasoning_effort: t.employee_launch_reasoning_effort,
+  };
 }
 export function employee_launch_configuration(t: Ticket): EmployeeLaunchConfiguration {
   return {

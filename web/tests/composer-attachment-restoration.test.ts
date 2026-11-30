@@ -4,7 +4,7 @@ import { orderedComposerAttachments } from "../src/components/conversation/compo
 
 function draft(): ComposerDraft {
   return {
-    text: "keep the draft", pickedModel: "sonnet", pickedReasoningEffort: "high", compositionRevision: 4,
+    text: "keep the draft", runSelection: {backendKey: "claude", model: "sonnet", reasoningEffort: "high"}, compositionRevision: 4,
     pendingImages: [1, 2].map(id => ({id, fileName: `image-${id}.png`, mediaType: "image/png", byteCount: 1,
       data: "YQ==", previewUrl: `blob:old-${id}`, previewUrlNeedsRevoking: true})),
     pendingFiles: [{id:1,fileName:"notes.md",mediaType:"text/markdown",byteCount:1,data:"YQ=="}],
@@ -14,8 +14,8 @@ function draft(): ComposerDraft {
 
 describe("ordered attachments after a refused send", () => {
   it("restores the same mixed draft with fresh identities and retained run choices", () => {
-    const selectedDraft = {...draft(), pickedReasoningEffort: null, effortIsSet: true};
-    const attempt = beginComposerSend(selectedDraft, {model:"sonnet",reasoningEffort:null,effortIsSet:true});
+    const pick = {backendKey: "claude", model: "sonnet", reasoningEffort: null};
+    const attempt = beginComposerSend({...draft(), runSelection: pick}, pick);
     expect(attempt.draftAfterSend.attachmentOrder).toEqual([]);
     const result = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 8, 12, 0);
     expect(result.restored).toBe(true);
@@ -23,17 +23,15 @@ describe("ordered attachments after a refused send", () => {
     expect(orderedComposerAttachments(result.draft.attachmentOrder!, result.draft.pendingImages,
       result.draft.pendingFiles).map(attachment => attachment.value.fileName))
       .toEqual(["image-1.png","notes.md","image-2.png"]);
-    expect(result.draft.pickedModel).toBe("sonnet");
-    expect(result.draft.pickedReasoningEffort).toBeNull();
-    expect(result.draft.effortIsSet).toBe(true);
-    expect(attempt.carriedRunValues).toEqual({model:"sonnet",reasoningEffort:null,effortIsSet:true});
+    expect(result.draft.runSelection).toEqual(pick);
+    expect(attempt.carriedRunSelection).toEqual(pick);
     expect(result.draft.pendingImages.every(image => !image.previewUrlNeedsRevoking)).toBe(true);
     expect(result.nextImageId).toBe(10);
     expect(result.nextFileId).toBe(13);
   });
 
   it("leaves a newer draft and pending attachment intake untouched", () => {
-    const attempt = beginComposerSend(draft(), {model:null,reasoningEffort:null});
+    const attempt = beginComposerSend(draft(), null);
     const newer = {...attempt.draftAfterSend,text:"new words",compositionRevision:5};
     const result = restoreRefusedComposerSend(newer, attempt, 8, 12, 0);
     expect(result.restored).toBe(false);

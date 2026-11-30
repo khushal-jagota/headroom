@@ -165,6 +165,9 @@
     "ts_0025_machine_names": [
       "ts_0024_backend_card_reads"
     ],
+    "ts_0026_ticket_saved_choice": [
+      "ts_0025_machine_names"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

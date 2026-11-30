@@ -136,64 +136,52 @@ export function askIsGeneric(ask: { options?: readonly PermissionAskOption[] } |
 
 // --- what a picker changes ---------------------------------------------------------------
 
+/** What a conversation runs under now, or before there is one what starting it would use.
+ *  Any part the record has not said is null. */
 export type RunValues = {
-  /** Absent is untouched; true with null explicitly requests provider default. */
-  effortIsSet?: boolean;
+  backendKey: ConversationBackendKey | null;
   model: string | null;
   reasoningEffort: string | null;
-  /** Which backend a message that has to create a conversation would create it on. It is
-   *  only ever a create-time value — a conversation that exists cannot be moved to another
-   *  backend — so it is absent from the values a conversation is running under. */
-  backendKey?: ConversationBackendKey | null;
 };
 
-/** The change a send would carry, given what the conversation runs on and what was picked.
- *
- * A value equal to the current one is not a change and is not sent. Every delivery mode
- * carries an explicitly picked change. The server decides whether that means joining the
- * current turn or waiting for a new one.
- */
-export function armedChangeFor(
-  current: RunValues,
-  picked: RunValues,
-  _mode: PromptDeliveryMode
-): { model_change?: string; reasoning_effort_change?: string | null } {
-  const change: { model_change?: string; reasoning_effort_change?: string | null } = {};
-  if (picked.model !== null && picked.model !== current.model) {
-    change.model_change = picked.model;
-  }
-  if (picked.effortIsSet === true || (picked.effortIsSet === undefined && picked.reasoningEffort !== null && picked.reasoningEffort !== current.reasoningEffort)) {
-    change.reasoning_effort_change = picked.reasoningEffort;
-  }
-  return change;
+/** The owner's pick: the backend, the model and the effort, always together. A null effort
+ *  is the model's own default. A conversation that exists cannot move to another backend,
+ *  so there the backend is always its own. */
+export type RunSelection = Readonly<{
+  backendKey: ConversationBackendKey;
+  model: string;
+  reasoningEffort: string | null;
+}>;
+
+/** The pick a message carries: the whole pick when it differs from what runs now, and
+ *  otherwise none. A pick equal to what runs now changes nothing, so it is not one. */
+export function runSelectionToSend(
+  runsNow: RunValues,
+  selection: RunSelection | null
+): RunSelection | null {
+  if (selection === null) return null;
+  const unchanged = selection.backendKey === runsNow.backendKey
+    && selection.model === runsNow.model
+    && selection.reasoningEffort === runsNow.reasoningEffort;
+  return unchanged ? null : selection;
 }
 
-export function hasArmedChange(
-  current: RunValues,
-  picked: RunValues,
-  mode: PromptDeliveryMode
-): boolean {
-  return Object.keys(armedChangeFor(current, picked, mode)).length > 0;
-}
-
-/** The whole body of a send, change and all. One place builds it, so one place decides.
+/** The whole body of a send, pick and all. One place builds it, so one place decides.
  *
  * The message is built from the copy this browser already drew, so what goes out is what
- * is on screen: the same pieces, under the same id, stamped with the same instant.
- *
- * A message with no conversation to go to is the one that creates it, and the backend it
- * names is what it is created on. That is not a change and never rides one: past the first
- * message there is nothing to move a conversation to, so the field is simply not there.
+ * is on screen: the same pieces, under the same id, stamped with the same instant. With no
+ * pick, the body names no backend, model or effort, and the conversation keeps what it
+ * runs, or a new one starts on the stored choice.
  */
 export function sendBodyFor(input: {
   message: { content: SentMessagePiece[]; senderLabel: string; mode: PromptDeliveryMode; messageId: string;
     sentAtUnixMilliseconds: number; reconcilesSequence?: number };
-  current: RunValues;
-  picked: RunValues;
+  runsNow: RunValues;
+  /** The owner's pick for this message, or null for none. */
+  selection: RunSelection | null;
   conversationId: string | null;
 }): OwnerSendBody {
-  const createdOn =
-    input.conversationId === null ? (input.picked.backendKey ?? null) : null;
+  const selection = runSelectionToSend(input.runsNow, input.selection);
   return {
     conversation_id: input.conversationId,
     content: input.message.content,
@@ -202,30 +190,12 @@ export function sendBodyFor(input: {
     sender_message_id: input.message.messageId,
     sent_at_unix_milliseconds: input.message.sentAtUnixMilliseconds,
     ...(input.message.reconcilesSequence === undefined ? {} : { reconciles_sequence: input.message.reconcilesSequence }),
-    ...(createdOn === null ? {} : { backend_key: createdOn }),
-    ...whatThisMessageRunsUnder(input.current, input.picked, input.message.mode)
+    ...(selection === null ? {} : {
+      backend_key: selection.backendKey,
+      model: selection.model,
+      reasoning_effort: selection.reasoningEffort
+    })
   };
-}
-
-/** What a message says it runs under, as the owner doors take it.
- *
- * To a conversation that exists this is a change and only a differing value is one. To a
- * sender that has no conversation there is nothing to differ from, so what is showing is
- * what it runs under — and saying it here is what keeps the message that makes a
- * conversation from also having to change it.
- */
-export function whatThisMessageRunsUnder(
-  current: RunValues,
-  picked: RunValues,
-  mode: PromptDeliveryMode
-): { model?: string; reasoning_effort?: string | null } {
-  const armed = armedChangeFor(current, picked, mode);
-  const runsUnder: { model?: string; reasoning_effort?: string | null } = {};
-  if (armed.model_change !== undefined) runsUnder.model = armed.model_change;
-  if (armed.reasoning_effort_change !== undefined) {
-    runsUnder.reasoning_effort = armed.reasoning_effort_change;
-  }
-  return runsUnder;
 }
 
 /** The name a model value is shown under, from the backend card's own catalog.

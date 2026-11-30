@@ -35,6 +35,7 @@ export interface MachineRunningChild {
   pending_agent_turn: { promise: Promise<TurnToken | null>; cancelled: AbortController } | null;
   readonly open_tool_calls: Set<string>;
   readonly background_task_ids: Set<string>;
+  /** What the child runs, so that an older home's partial change on the wire can be read. */
   model: string | null;
   reasoning_effort: string | null;
 }

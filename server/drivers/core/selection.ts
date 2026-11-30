@@ -19,11 +19,18 @@ export type SelectionTransitionPlan =
   | { readonly type: 'restart_session' }
   | { readonly type: 'reject'; readonly reason: string };
 
-/** Every turn names its own selection, so any change applies to the next turn. */
-export function turn_scoped_selection_transition(): SelectionTransitionPlan {
-  return { type: 'apply_on_next_turn' };
+/** A running child cannot be told to forget its effort, so a return to the default restarts. */
+function clears_effort(input: SelectionTransitionInput): boolean {
+  return input.target.reasoning_effort === null && input.current.reasoning_effort !== null;
+}
+/** Every turn names its own selection, so any other change applies to the next turn. */
+export function turn_scoped_selection_transition(
+  input: SelectionTransitionInput,
+): SelectionTransitionPlan {
+  return clears_effort(input) ? { type: 'restart_session' } : { type: 'apply_on_next_turn' };
 }
 export function acp_selection_transition(input: SelectionTransitionInput): SelectionTransitionPlan {
+  if (clears_effort(input)) return { type: 'restart_session' };
   if (
     input.current.model !== input.target.model &&
     !input.session_capabilities.sessions.supportsModelSwitchInSession

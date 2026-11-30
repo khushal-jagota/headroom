@@ -275,9 +275,7 @@ async function live_child(
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      model_change: null,
-      reasoning_effort_change,
-      reasoning_effort_is_set: true,
+      selection_change: { model: 'haiku', reasoning_effort: reasoning_effort_change },
     });
   return {
     child,
@@ -308,8 +306,7 @@ it('applies a live effort change and refuses a change only a fresh child can car
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      model_change: 'opus',
-      reasoning_effort_change: null,
+      selection_change: { model: 'opus', reasoning_effort: 'high' },
     }),
   ).rejects.toBeInstanceOf(NeedsRebind);
   expect(apply_reasoning_effort).toHaveBeenCalledTimes(1);
@@ -480,8 +477,7 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
     sender_label: 'Owner',
     sender_content: content,
     mode: 'send_now',
-    model_change: null,
-    reasoning_effort_change: null,
+    selection_change: null,
     automatic_compaction: true,
   });
   await child.steer(token, content, { sender_label: 'Owner' });

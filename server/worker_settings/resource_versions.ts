@@ -2,10 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import type { Config } from '../core/config.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
-import {
-  agent_resolve_from_sql,
-  NO_CONVERSATION_START_OVERRIDES,
-} from '../runtime/conversation_start.ts';
+import { agent_resolve_from_sql } from '../runtime/conversation_start.ts';
 import { read_chief_settings } from './service.ts';
 let context: Pick<Config, 'db_path' | 'workspace_root'>;
 export function configure_chief_resources(config: Config): void {
@@ -46,7 +43,7 @@ export class ChiefResources implements ResourceProvider {
           ':' +
           revision(sql, 'model-enablement', model),
         read: () => {
-          const values = agent_resolve_from_sql(sql, NO_CONVERSATION_START_OVERRIDES, context);
+          const values = agent_resolve_from_sql(sql, null, context);
           return {
             backend_key: values.backend_key,
             model: values.model,

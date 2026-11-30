@@ -178,17 +178,6 @@ export function write_definition(
 }
 export function delete_definition(tx: TransactionSql, worker_type: string): void {
   read_definition(tx, worker_type);
-  const ticket_ids = tx
-    .all<{ id: string }>(
-      "SELECT id FROM tickets WHERE worker_type = ? AND stage != 'done' AND employee_launch_model IS NULL ORDER BY id",
-      [worker_type],
-    )
-    .map((r) => r.id);
-  if (ticket_ids.length)
-    fail(
-      'unfinished Tickets of this Worker type have no saved model and launch from its defaults',
-      { worker_type, ticket_ids },
-    );
   tx.run('DELETE FROM worker_types WHERE worker_type = ?', [worker_type]);
 }
 export function workflow_from_preset(definition: WorkerTypeDefinition): TicketWorkflowDefinition {

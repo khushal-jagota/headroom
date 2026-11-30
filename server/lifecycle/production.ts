@@ -18,7 +18,7 @@ import type {
   ProductionEnvironmentDependencies,
 } from '../environments/production_contracts.ts';
 import { production_notification_delivery, production_stall_checker } from './background.ts';
-import { write_held_ticket_configuration } from '../runtime/conversation_start.ts';
+import { remember_ticket_choice } from '../runtime/conversation_start.ts';
 import { WAITS } from '../stalls/registry.ts';
 import {
   compose_production_backends,
@@ -131,11 +131,10 @@ export function create_production_conversation_core(
     save_attempt: context.publication.save_attempt,
     on_shutdown: context.revoke_signal,
     on_held_model_change: (conversation_id, model, reasoning_effort) =>
-      write_held_ticket_configuration(
+      remember_ticket_choice(
         context.database,
         conversation_id,
-        model,
-        reasoning_effort,
+        { model, reasoning_effort },
         context.clock.nowUnix(),
       ),
     publish_event: (event) => context.record.live_tail.publish_event(event),

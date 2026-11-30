@@ -1,6 +1,7 @@
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import { recipient_messages_for_command } from '../../message_delivery/data/recipient_deliveries.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
+import { selection_change_from_wire } from '../logic/run_choice.ts';
 import { PromptDeliveryRefusalReason } from '../contracts.ts';
 /** Retained executor runs keep their exact child identity across VPS restarts. */
 import { same_reference } from '../../executor/child_reference.ts';
@@ -884,11 +885,7 @@ export async function resume_undelivered_prompt(
             child.start(
               new ResolvedConversationStart({
                 ...previous,
-                model: prompt.model_change ?? previous.model,
-                reasoning_effort:
-                  prompt.reasoning_effort_change === null && !prompt.reasoning_effort_is_set
-                    ? previous.reasoning_effort
-                    : prompt.reasoning_effort_change,
+                ...selection_change_from_wire(prompt, previous),
               }),
               { vendor_session_cursor: state.record.vendor_session_cursor },
             ),

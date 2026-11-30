@@ -13,6 +13,7 @@ import { hydrateAttachmentFile } from "../videoUploads/updateHandoff";
 import type { PendingAttachment } from "../videoUploads/contracts";
 import type { MessagePiece, PromptDeliveryMode, SentMessagePiece } from "../wire";
 import type { SentMessage, SentMessageFate } from "./fate";
+import type { RunSelection } from "../composer";
 
 const LEDGER_PREFIX = "panels.sent-messages.";
 /** Review drafts keep their attachments in this store too, under their own keys. */
@@ -222,11 +223,31 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
     ...(Array.isArray(held.attachmentNames) && held.attachmentNames.every(name => typeof name === "string")
       ? { attachmentNames: held.attachmentNames as string[] } : {}),
     ...(held.queueWhilePending === true ? { queueWhilePending: true } : {}),
-    ...(held.picks && typeof held.picks === "object" ? { picks: held.picks as SentMessage["picks"] } : {}),
+    ...runSelectionEntry(held),
     ...(Array.isArray(held.uploads) ? { uploads: held.uploads as PendingAttachment[] } : {}),
     ...(held.composerAttempt && typeof held.composerAttempt === "object" ? { composerAttempt: held.composerAttempt as SentMessage["composerAttempt"] } : {}),
     ...(held.resumeAfterUpdate === true ? { resumeAfterUpdate: true } : {})
   };
+}
+
+/** A stored pick, whole, or none. Earlier builds stored it as `picks` or as loose
+ *  `picked*` fields. Only a stored backend and model together make a pick; anything less
+ *  sends no pick, so the conversation keeps what it runs. */
+function storedRunSelection(held: Record<string, unknown>): RunSelection | null {
+  const picks = (held.picks ?? {}) as Record<string, unknown>;
+  const stored = (held.runSelection ?? {
+    backendKey: picks.backendKey ?? held.pickedBackend,
+    model: picks.model ?? held.pickedModel,
+    reasoningEffort: picks.reasoningEffort ?? held.pickedReasoningEffort ?? null
+  }) as Record<string, unknown>;
+  const { backendKey, model, reasoningEffort } = stored;
+  if (typeof backendKey !== "string" || backendKey === "" || typeof model !== "string") return null;
+  if (reasoningEffort !== null && typeof reasoningEffort !== "string") return null;
+  return { backendKey, model, reasoningEffort };
+}
+export function runSelectionEntry(held: Record<string, unknown>): { runSelection?: RunSelection } {
+  const runSelection = storedRunSelection(held);
+  return runSelection === null ? {} : { runSelection };
 }
 
 export function sentMessagePieceFrom(value: unknown): SentMessagePiece | null {
