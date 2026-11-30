@@ -6,7 +6,7 @@ import {
   darwin_system_bytes,
   darwin_host_words,
   darwin_cpu_time_scale,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import { page_size, statvfs, monotonic_seconds } from './platform.ts';
 import type { Collector, Measurement, ProcessRecord, Sample } from '../contracts.ts';
 import type { MetricsConfig } from '../configuration.ts';

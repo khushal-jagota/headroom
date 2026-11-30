@@ -78,7 +78,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterEach } from 'vitest';
 import type { MachineUpdateMachine, PublishedUpdate, UpdateAttempt } from '../contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
-import { runtime_archive } from '../../../executor/mac/updates/testing/runtime_archive.ts';
+import { runtime_archive } from '../../../executor/machine/updates/testing/runtime_archive.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

@@ -27,7 +27,7 @@ import {
   open_directory_descriptor,
   close_native_descriptor,
   stat_darwin_entry,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import { join, dirname, resolve, sep } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import {
@@ -50,8 +50,8 @@ const swap = vi.hoisted(() => ({
   before_open: undefined as ((path: string) => void) | undefined,
   before_native_open: undefined as ((name: string) => void) | undefined,
 }));
-vi.mock('../executor/mac/platform.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../executor/mac/platform.ts')>();
+vi.mock('../executor/machine/platform.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../executor/machine/platform.ts')>();
   return {
     ...actual,
     open_relative: (...args: Parameters<typeof actual.open_relative>) => {

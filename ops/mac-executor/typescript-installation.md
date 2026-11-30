@@ -54,7 +54,7 @@ If the app is missing, lacks the mode, or fails before provider admission, the W
 A failed app job must be absent before fallback. No provider starts before the proxy grants admission.
 The supervisor keeps its own Node across runtime updates and launches the selected versioned runtime as a child.
 
-The release workflow builds the launcher on its Apple Silicon runner with `server/executor/mac/packaging/launcher_main.ts`.
+The release workflow builds the launcher on its Apple Silicon runner with `server/executor/machine/packaging/launcher_main.ts`.
 It signs the app with the project's Developer ID Application identity, the identity of the desktop app.
 The app travels inside the runtime archive at `launcher/Panels TypeScript.app`, so the archive digest covers it.
 The publication proof checks the signature of the unpacked copy. The join copies it with `ditto` and checks it again.
@@ -79,7 +79,7 @@ An installation from the earlier manual procedure keeps its own launcher, which 
 The next complete machine update installs the release launcher. This one-time signing change can require new macOS consent.
 
 To enable the app route on an existing installation, the owner prepares a signed candidate from
-`server/executor/mac/packaging/launcher_main.ts`. The build holds no account path.
+`server/executor/machine/packaging/launcher_main.ts`. The build holds no account path.
 Keep the installed bundle identifier, signing identity, and designated requirement.
 Compare `codesign -dv --verbose=4` and `codesign -d -r-` between the installed app and candidate, then verify the candidate with `codesign --verify --strict`.
 An earlier Apple Development installation and a Developer ID release can have different designated requirements, even with the same bundle and team.
@@ -244,7 +244,7 @@ Synthetic Linux checks prove neither Darwin ABI nor native disk behavior.
 ## Canonical skills in the native session
 
 Run these steps with synthetic snapshots, a private TypeScript state root, and a private provider home before any real provider starts.
-The packaged entrypoint creates `MacSkillsPublisher` from `server/executor/mac/skills/index.ts` through the trusted host.
+The packaged entrypoint creates `MacSkillsPublisher` from `server/executor/machine/skills/index.ts` through the trusted host.
 
 1. Publish a snapshot with non-ASCII text and CRLF bytes. Check its generation digest, `SKILL.md` bytes, and account links.
 2. Publish the same snapshot again, then replace one source. Check generation reuse, owned retired links, stale generation links, and preserved unrelated entries.
@@ -336,7 +336,7 @@ The host supplies its real deadline for later cleanup. An observer timeout never
 
 ## Local event composition
 
-`MacRunner` in `server/executor/mac/runner/index.ts` connects command, native, source, event, maintenance, and lifetime owners before admission opens.
+`MacRunner` in `server/executor/machine/runner/index.ts` connects command, native, source, event, maintenance, and lifetime owners before admission opens.
 Its live port carries text deltas, thinking, and tool progress through the host's lossy HTTP sender.
 Live payloads validate before send. Retired children do not send; a failed sender drops the notification and logs once.
 Other native events enter durable source custody. Completed messages, finished tools, and ended turns capture Ticket artifacts through the outbox.

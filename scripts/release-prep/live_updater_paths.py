@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOTS = ("server/environments", "server/lifecycle", "server/executor/mac/runtime")
+ROOTS = ("server/environments", "server/lifecycle", "server/executor/machine/runtime")
 TOP = "bin|server|web|runtime|node|scripts|static|assets|desktop|skills|agent_backends|ops|docs"
 LITERAL = re.compile(r"""['"`]((?:%s)/[A-Za-z0-9_./@-]+)['"`]""" % TOP)
 

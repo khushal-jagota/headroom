@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { MachinePreviews } from '../previews/machine.ts';
 import { createPreviewRoutes } from '../previews/routes.ts';
-import type { MacRunningChild } from './mac/runner/contracts.ts';
+import type { MacRunningChild } from './machine/runner/contracts.ts';
 import { expect, test, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
@@ -25,8 +25,8 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { EXECUTOR_HANDOVER_CLOSE_PATH } from './configuration.ts';
 import { VpsExecutorRegistry } from './registry.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
-import { MacHttpClient } from './mac/transport/http.ts';
-import { read_bounded } from './mac/transport/sessions.ts';
+import { MacHttpClient } from './machine/transport/http.ts';
+import { read_bounded } from './machine/transport/sessions.ts';
 import { prove_prompt_input_delivery } from './testing/prompt_input_delivery.ts';
 
 // A trial's accepted report precedes the supervisor's final keep decision.

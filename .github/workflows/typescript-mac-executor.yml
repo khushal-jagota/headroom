@@ -112,7 +112,7 @@ jobs:
             PLAN_SERVER_CONTROL_SOCKET="$native_root/run/control.sock" \
             PLAN_SERVER_LIFECYCLE_LEASE_PATH="$native_root/run/lifecycle.lock" \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" GH_TOKEN="$GH_TOKEN" \
-            node "server/executor/mac/testing/${{ matrix.script }}"
+            node "server/executor/machine/testing/${{ matrix.script }}"
       - name: Preserve native execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

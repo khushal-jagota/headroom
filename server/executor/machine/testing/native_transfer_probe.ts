@@ -16,9 +16,9 @@ const input = JSON.parse(await readFile(process.argv[2]!, 'utf8')) as {
   byte_count: number;
 };
 const load = (path: string) => import(pathToFileURL(join(input.runtime, path)).href);
-const { FilesService } = await load('server/executor/mac/files.ts');
-const { MacHttpClient } = await load('server/executor/mac/transport/http.ts');
-const { MacFileTransport } = await load('server/executor/mac/transport/files.ts');
+const { FilesService } = await load('server/executor/machine/files.ts');
+const { MacHttpClient } = await load('server/executor/machine/transport/http.ts');
+const { MacFileTransport } = await load('server/executor/machine/transport/files.ts');
 const files = new FilesService();
 const client = new MacHttpClient(input.origin, 'test-executor', input.identity);
 const transport = new MacFileTransport(client, files);

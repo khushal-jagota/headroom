@@ -6,12 +6,12 @@ import { send as cli_send } from '../cli/http.ts';
 import { parse } from '../cli/parser.ts';
 import { create_commands } from '../cli/commands.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
-import { AgentGateway } from './mac/ipc/gateway.ts';
-import { GatewayOutbox } from './mac/ipc/outbox.ts';
-import { OutboxStore } from './mac/storage/outbox.ts';
+import { AgentGateway } from './machine/ipc/gateway.ts';
+import { GatewayOutbox } from './machine/ipc/outbox.ts';
+import { OutboxStore } from './machine/storage/outbox.ts';
 import { decode_json, encode_bounded } from './protocol.ts';
-import type { MacRunningChild } from './mac/runner/contracts.ts';
-import type { GatewayOptions } from './mac/ipc/contracts.ts';
+import type { MacRunningChild } from './machine/runner/contracts.ts';
+import type { GatewayOptions } from './machine/ipc/contracts.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 /** Gap: a generic agent write runs outside the receipt transaction. Prove one route run per
  * inbox position, the child's in-process identity, the local CLI's error payloads, and that a

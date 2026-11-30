@@ -894,10 +894,10 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
 it.each(['owned-first', 'background-first'] as const)(
   'native cancellation reaches refused SDK work and preserves catalog results (%s)',
   async (order) => {
-    const { MacRunnerEvents } = await import('../../../executor/mac/runner/events.ts');
-    const { MacSourceWork } = await import('../../../executor/mac/runner/source_work.ts');
-    const { MacChildState } = await import('../../../executor/mac/runner/state.ts');
-    const { dispatch_command } = await import('../../../executor/mac/runner/commands.ts');
+    const { MacRunnerEvents } = await import('../../../executor/machine/runner/events.ts');
+    const { MacSourceWork } = await import('../../../executor/machine/runner/source_work.ts');
+    const { MacChildState } = await import('../../../executor/machine/runner/state.ts');
+    const { dispatch_command } = await import('../../../executor/machine/runner/commands.ts');
     const { FifoLock } = await import('../../../conversation/runtime/state.ts');
     const frames = JSON.parse(
       readFileSync(
@@ -935,7 +935,7 @@ it.each(['owned-first', 'background-first'] as const)(
       lock: new FifoLock(),
       open_tool_calls: new Set(),
       background_task_ids: new Set(),
-    } as unknown as import('../../../executor/mac/runner/contracts.ts').MacRunningChild;
+    } as unknown as import('../../../executor/machine/runner/contracts.ts').MacRunningChild;
     const state = new MacChildState();
     const sources = new MacSourceWork(state, () => false);
     const children = { get: () => child, is_retiring: () => false };
@@ -943,7 +943,7 @@ it.each(['owned-first', 'background-first'] as const)(
       state,
       sources,
       native_children:
-        children as unknown as import('../../../executor/mac/runner/contracts.ts').MacNativeChildrenContract,
+        children as unknown as import('../../../executor/machine/runner/contracts.ts').MacNativeChildrenContract,
       publication: { add: async () => {} },
       live: null,
       supports_agent_turns: () => true,
@@ -953,13 +953,13 @@ it.each(['owned-first', 'background-first'] as const)(
       incarnation: 'inc',
       state,
       native_children: children,
-    } as unknown as import('../../../executor/mac/runner/command_contracts.ts').MacCommandDependencies;
+    } as unknown as import('../../../executor/machine/runner/command_contracts.ts').MacCommandDependencies;
     const dispatch = (command: import('../../../executor/wire.generated.ts').ChildCommand) =>
       dispatch_command(
         dependencies,
         command,
         new Map(),
-        {} as import('../../../executor/mac/runner/command_contracts.ts').MacCommandWork,
+        {} as import('../../../executor/machine/runner/command_contracts.ts').MacCommandWork,
         () => {},
       );
     try {

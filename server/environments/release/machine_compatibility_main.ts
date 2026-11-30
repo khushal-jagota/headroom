@@ -172,7 +172,7 @@ let service:
   | undefined;
 let server:
   | Awaited<
-      ReturnType<typeof import('../../executor/mac/testing/native_server.ts').start_native_server>
+      ReturnType<typeof import('../../executor/machine/testing/native_server.ts').start_native_server>
     >
   | undefined;
 let active: ReturnType<ChildProcesses['spawn']> | undefined;
@@ -244,7 +244,7 @@ try {
   const { create_test_environment_operations } = await import('../testing/composition.ts');
   const { create_mac_update_composition } = await import('../updates/mac/composition.ts');
   const { SUPPORTED_UPDATE_SCHEMA_FLOOR } = await import('../updates/configuration.ts');
-  const { start_native_server } = await import('../../executor/mac/testing/native_server.ts');
+  const { start_native_server } = await import('../../executor/machine/testing/native_server.ts');
   const { write_credential, credential_path } = await import('../../executor/credential_file.ts');
   const { attempt_path, FileUpdateAttemptStore } = await import('../updates/attempts.ts');
   const { parse_release } = await import('../updates/codec.ts');

@@ -10,7 +10,7 @@ import { exchange_names } from '../../../core/locks/flock.ts';
 import {
   MAC_RUNTIME_LAUNCHER_APP,
   mac_installation_paths,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import { digest_machine_build } from '../machine_identity.ts';
 
 const execute = promisify(execFile);

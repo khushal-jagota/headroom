@@ -13,7 +13,7 @@ import {
   FileCleanupError,
   verified_version,
 } from '../files.ts';
-import { same_version } from '../mac/file_metadata.ts';
+import { same_version } from '../machine/file_metadata.ts';
 import { MAX_FILES_PER_PUBLICATION_TRANSACTION } from '../configuration.ts';
 import { as_object, decode_json, decode_value, ExecutorValidationError } from '../protocol.ts';
 import { FileStaging } from '../vps_files.ts';

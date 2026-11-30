@@ -139,7 +139,7 @@ export function publication_main(args: string[]): Promise<0 | 1> {
       throw new Error('The unpacked launcher signature failed: ' + launcher.stderr);
     if (cli.code !== 0) throw new Error('Packaged executor CLI failed: ' + cli.stderr);
     const native = await run_release_command(
-      [node, join(relocated, 'server/executor/mac/packaging/native_probe.ts'), work],
+      [node, join(relocated, 'server/executor/machine/packaging/native_probe.ts'), work],
       {
         timeout_seconds: PUBLICATION_MAC_VALIDATION_SECONDS,
         cwd: work,

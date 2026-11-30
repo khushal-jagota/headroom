@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
-import { start_native_server, NATIVE_CODEX_MODEL } from '../executor/mac/testing/native_server.ts';
+import { start_native_server, NATIVE_CODEX_MODEL } from '../executor/machine/testing/native_server.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -215,7 +215,7 @@ async function join_machine(): Promise<void> {
   );
   peer = owner.spawn(
     process.execPath,
-    [fileURLToPath(new URL('../executor/mac/testing/end_to_end.ts', import.meta.url)), input],
+    [fileURLToPath(new URL('../executor/machine/testing/end_to_end.ts', import.meta.url)), input],
     { env: agent_environment, stdio: ['pipe', 'pipe', 'pipe'] },
   );
   peer.stderr!.on('data', (chunk) => (peer_error += String(chunk)));

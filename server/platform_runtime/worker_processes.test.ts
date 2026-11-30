@@ -16,7 +16,7 @@ import { linux_worker_process_support } from '../lifecycle/linux_process.ts';
 import {
   darwin_worker_process_info,
   darwin_worker_process_snapshot,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import type { WorkerProcess, CgroupIdentity } from '../worker_supervision/contracts.ts';
 
 const fake_binding = vi.hoisted(() => {

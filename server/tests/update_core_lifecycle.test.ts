@@ -21,7 +21,7 @@ import { pin_existing } from '../environments/updates/installer/selection.ts';
 import { open_control_server } from '../lifecycle/control.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
-import { MacHttpClient } from '../executor/mac/transport/http.ts';
+import { MacHttpClient } from '../executor/machine/transport/http.ts';
 import { issue_home_machine_credential } from '../machines/executor_credentials.ts';
 import { write_credential } from '../executor/credential_file.ts';
 import { InstallationRecord } from '../environments/updates/installer/record.ts';

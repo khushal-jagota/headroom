@@ -143,7 +143,7 @@ describe('names', () => {
 describe('allowances', () => {
   const files = [
     { path: 'server/conversation/routes.ts', text: "const keys = ['codex'];" },
-    { path: 'server/executor/mac/a.ts', text: "const keys = ['claude'];" },
+    { path: 'server/executor/machine/a.ts', text: "const keys = ['claude'];" },
   ];
   it('covers a file or a directory prefix for one driver kind', () => {
     const report = check(files, [
@@ -153,13 +153,13 @@ describe('allowances', () => {
         reason: 'r',
         until: 'Core' as const,
       },
-      { path: 'server/executor/mac/', driver_kind: 'claude', reason: 'r', until: 'Core' as const },
+      { path: 'server/executor/machine/', driver_kind: 'claude', reason: 'r', until: 'Core' as const },
     ]);
     expect([report.uncovered, report.stale_names]).toEqual([[], []]);
   });
   it('reports a site with no allowance and an allowance with no site', () => {
     const stale = {
-      path: 'server/executor/mac/',
+      path: 'server/executor/machine/',
       driver_kind: 'codex',
       reason: 'r',
       until: 'Core' as const,
@@ -167,7 +167,7 @@ describe('allowances', () => {
     const report = check(files, [stale]);
     expect(report.uncovered.map((finding) => finding.path)).toEqual([
       'server/conversation/routes.ts',
-      'server/executor/mac/a.ts',
+      'server/executor/machine/a.ts',
     ]);
     expect(report.stale_names).toEqual([stale]);
   });

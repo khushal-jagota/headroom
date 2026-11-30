@@ -150,7 +150,7 @@ try {
   await build_mac_launcher(launcher_app, '-');
   await run([
     process.execPath,
-    join(source, 'server/executor/mac/packaging/publication_main.ts'),
+    join(source, 'server/executor/machine/packaging/publication_main.ts'),
     '--source',
     process.env.MAC_REHEARSAL_INPUTS!,
     '--node-distribution',
@@ -293,7 +293,7 @@ try {
   await run(
     [
       paths.node,
-      join(source, 'server/executor/mac/testing/native_transfer_probe.ts'),
+      join(source, 'server/executor/machine/testing/native_transfer_probe.ts'),
       transfer_input,
     ],
     environment,

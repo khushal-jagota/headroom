@@ -7,14 +7,14 @@ import { extract } from 'tar';
 import { copy_environment } from '../../core/environment.ts';
 import { is_record } from '../../core/records.ts';
 import { valid_uuid } from '../../execution_identity.ts';
-import { validate_server_url } from '../../executor/mac/configuration.ts';
+import { validate_server_url } from '../../executor/machine/configuration.ts';
 import { credential_path, write_credential } from '../../executor/credential_file.ts';
 import {
   mac_backend_path,
   mac_installation_assets,
   mac_installation_paths,
   MAC_RUNTIME_LAUNCHER_APP,
-} from '../../executor/mac/platform.ts';
+} from '../../executor/machine/platform.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';
 import { hash_archive } from '../release/archive.ts';
 import { validate_app_sha } from '../release/logic/manifest.ts';

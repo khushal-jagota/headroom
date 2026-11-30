@@ -22,7 +22,7 @@ import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { MachineCredentialGrant } from '../machines/contracts.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
-import { local_status } from '../executor/mac/ipc_client.ts';
+import { local_status } from '../executor/machine/ipc_client.ts';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values } = parseArgs({

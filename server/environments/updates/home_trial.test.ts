@@ -6,7 +6,7 @@ import { loadConfig } from '../../core/config.ts';
 import { executor_link_socket_path, open_executor_link } from '../../core/http/executor_link.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../../execution_configuration.ts';
 import { write_credential } from '../../executor/credential_file.ts';
-import { MacHttpClient } from '../../executor/mac/transport/http.ts';
+import { MacHttpClient } from '../../executor/machine/transport/http.ts';
 import {
   issue_home_machine_credential,
   register_machine,

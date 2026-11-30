@@ -6,7 +6,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
-import { validate_server_url } from '../executor/mac/configuration.ts';
+import { validate_server_url } from '../executor/machine/configuration.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { mac_is_present } from '../tickets/locale_configuration.ts';
 import { add_work_attention } from '../work_attention.ts';

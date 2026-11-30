@@ -9,14 +9,14 @@ import type { BackendChild } from '../../conversation/backends/contracts.ts';
 import { FifoLock } from '../../conversation/runtime/state.ts';
 import type { VpsExecutor } from '../vps_transport.ts';
 import type { ChildCommand, ChildReference } from '../wire.generated.ts';
-import { ExecutorPaths } from '../mac/configuration.ts';
-import { FilesService } from '../mac/files.ts';
-import { MacInputs } from '../mac/inputs.ts';
-import { MacCommandService } from '../mac/runner/service.ts';
-import type { MacCommandDependencies } from '../mac/runner/command_contracts.ts';
-import type { MacRunningChild } from '../mac/runner/contracts.ts';
-import { MacFileTransport } from '../mac/transport/files.ts';
-import type { MacHttpClient } from '../mac/transport/http.ts';
+import { ExecutorPaths } from '../machine/configuration.ts';
+import { FilesService } from '../machine/files.ts';
+import { MacInputs } from '../machine/inputs.ts';
+import { MacCommandService } from '../machine/runner/service.ts';
+import type { MacCommandDependencies } from '../machine/runner/command_contracts.ts';
+import type { MacRunningChild } from '../machine/runner/contracts.ts';
+import { MacFileTransport } from '../machine/transport/files.ts';
+import type { MacHttpClient } from '../machine/transport/http.ts';
 
 export async function prove_prompt_input_delivery(
   endpoint: VpsExecutor,

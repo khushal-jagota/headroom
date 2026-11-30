@@ -36,7 +36,7 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
     );
     const wire_schema = '{"fixture":"native wire schema bytes"}\n';
     await put(join(source, 'server/executor/wire.schema.json'), wire_schema);
-    await put(join(source, 'server/executor/mac/service.test.ts'), '// excluded');
+    await put(join(source, 'server/executor/machine/service.test.ts'), '// excluded');
     await put(join(source, 'src/planner/executor/mac_service.py'), '# not shipped');
     await put(join(source, 'server/skills/seeds/panels/SKILL.md'), '# seed asset');
     await put(
@@ -106,7 +106,7 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
       await readFile(join(options.output, 'runtime/server/executor/wire.schema.json'), 'utf8'),
     ).toBe(wire_schema);
     expect(Buffer.concat(archived_schema).toString()).toBe(wire_schema);
-    expect(members).not.toEqual(expect.arrayContaining(['server/executor/mac/service.test.ts']));
+    expect(members).not.toEqual(expect.arrayContaining(['server/executor/machine/service.test.ts']));
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/Makefile');
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/config.gypi');
     const relocated = join(root, 'relocated');

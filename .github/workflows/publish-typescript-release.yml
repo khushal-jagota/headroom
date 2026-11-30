@@ -174,7 +174,7 @@ jobs:
       - name: Build an ad-hoc launcher for verification
         run: |
           mkdir -p "$RUNNER_TEMP/panels-launcher"
-          node server/executor/mac/packaging/launcher_main.ts --output "$RUNNER_TEMP/panels-launcher/Panels TypeScript.app" --sign -
+          node server/executor/machine/packaging/launcher_main.ts --output "$RUNNER_TEMP/panels-launcher/Panels TypeScript.app" --sign -
       - name: Build and prove the sealed TypeScript Mac runtime
         run: |
           set -euo pipefail
@@ -198,7 +198,7 @@ jobs:
           git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$PUBLICATION_ROOT/source-repeat"
           NODE_ENV=production "$PUBLICATION_ROOT/source-repeat/scripts/dev" npm --prefix server ci
           node_distribution=$(node --input-type=module -e 'import{realpathSync}from"node:fs";import{dirname}from"node:path";console.log(dirname(dirname(realpathSync(process.execPath))));')
-          node "$PUBLICATION_ROOT/source/server/executor/mac/packaging/publication_main.ts" \
+          node "$PUBLICATION_ROOT/source/server/executor/machine/packaging/publication_main.ts" \
             --source "$PUBLICATION_ROOT/source" --node-distribution "$node_distribution" \
             --node-modules "$PUBLICATION_ROOT/source/server/node_modules" \
             --repeat-node-modules "$PUBLICATION_ROOT/source-repeat/server/node_modules" \
