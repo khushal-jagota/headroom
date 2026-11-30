@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { ASK_REPLY_PLACEHOLDER, COMPOSER_PLACEHOLDER, applyComposerRunSelectionIntent, composerPlaceholderFor, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput, ComposerRunSelectionIntent } from "../src/lib/conversation/runControls/contracts";
 import { sendBodyFor } from "../src/lib/conversation/composer";
-import { mintOutgoingMessage } from "../src/lib/conversation/outgoing";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
 import { DELIVERY_MODE_CHOICES, deliveryModeChoices } from "../src/components/conversation/composer/deliveryModes";
 
@@ -32,8 +31,8 @@ describe("a pick is whole", () => {
     const selection = intents.reduce((picked, intent) =>
       applyComposerRunSelectionIntent({ ...input, selection: picked }, intent), input.selection);
     const runSelection = resolveComposerRunControls({ ...input, selection }).carriedRunSelection;
-    const message = mintOutgoingMessage({ content: [{ piece: "text", text: "words" }], senderLabel: "owner", mode: "steer", runSelection });
-    const body = sendBodyFor({ message, runsNow: input.current, conversationId: input.conversationExists ? "c" : null });
+    const message = { content: [{ piece: "text" as const, text: "words" }], senderLabel: "owner", mode: "steer" as const, messageId: "m", sentAtUnixMilliseconds: 1 };
+    const body = sendBodyFor({ message, runsNow: input.current, selection: runSelection, conversationId: input.conversationExists ? "c" : null });
     return Object.fromEntries(Object.entries(body).filter(([key]) => ["backend_key", "model", "reasoning_effort"].includes(key)));
   }
 
