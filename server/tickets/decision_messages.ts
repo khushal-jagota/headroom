@@ -88,83 +88,62 @@ export function save(
     ],
   );
 }
-/**
- * A decision message still pending when its Ticket reaches done is never delivered: a done
- * Ticket takes no worker step, and done is final. It is closed, so that no scan visits it again.
- */
-export function close_for_done_ticket(sql: TransactionSql, ticket_id: string): void {
-  sql.run(
-    "UPDATE ticket_decision_messages SET delivery_status='closed' WHERE ticket_id=? AND delivery_status='pending'",
-    [ticket_id],
-  );
-}
-export function pending_ticket_ids(sql: ReadSql): string[] {
-  return sql
-    .all<{ ticket_id: string }>(
-      // Each status test is written out so that the partial index of undelivered messages serves it.
-      'SELECT DISTINCT ticket_id FROM ticket_decision_messages m ' +
-        "WHERE m.delivery_status!='delivered' AND m.delivery_status!='closed' AND " +
-        'm.rowid=(SELECT first.rowid FROM ticket_decision_messages first ' +
-        "WHERE first.ticket_id=m.ticket_id AND first.delivery_status!='delivered' AND first.delivery_status!='closed' " +
-        'ORDER BY first.created_at,first.rowid LIMIT 1) AND ' +
-        "((delivery_status='pending' AND NOT EXISTS (SELECT 1 FROM tickets t, json_each(t.workflow_json, '$.stages') stage WHERE t.id=m.ticket_id AND json_extract(stage.value, '$.id')=t.stage AND json_extract(stage.value, '$.is_terminal'))) OR delivery_status IN ('sending','queued') OR " +
-        "(delivery_status IN ('uncertain','refused','discarded') AND " +
-        '(SELECT kind FROM conversation_events e WHERE e.conversation_id=m.conversation_id ' +
-        "AND json_extract(e.payload,'$.sender_message_id')=CASE WHEN instr(m.sender_message_id, '|decision|') > 0 THEN substr(m.sender_message_id,1,instr(m.sender_message_id, '|decision|')-1) ELSE m.sender_message_id END " +
-        "AND e.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
-        "ORDER BY e.sequence DESC LIMIT 1)='prompt'))",
-    )
-    .map((row) => row.ticket_id);
-}
 // A combined step has one receipt. Each decision retains a unique durable alias.
 export function receipt_sender_message_id(sender_message_id: string): string {
   return sender_message_id.split('|decision|', 1)[0]!;
 }
-export function recorded_outcome(
+/**
+ * A note waits for the next step opener, has been sent inside one, or is closed. Whether a sent
+ * note reached the agent is its opener's outcome, which the recipient ledger holds. The ledger
+ * drops a settled row after a week. By then a refused or discarded opener has returned its notes
+ * to waiting, so a sent note without a row was delivered.
+ */
+const OPENER_LEDGER_STATE =
+  '(SELECT r.state FROM recipient_deliveries r WHERE r.submission_id=m.conversation_id||' +
+  "':'||CASE WHEN instr(m.sender_message_id,'|decision|')>0 THEN " +
+  "substr(m.sender_message_id,1,instr(m.sender_message_id,'|decision|')-1) " +
+  'ELSE m.sender_message_id END)';
+/**
+ * Sent notes whose opener settled without reaching the agent for certain: uncertain, or a
+ * refusal or drop that did not return them. They hold the next step back, and only a restart
+ * resolves them, so the Ticket shows each one.
+ */
+export function unresolved_notes(
   sql: ReadSql,
-  conversation_id: string | null,
-  sender_message_id: string,
-): string | null {
-  const row = sql.get<{ kind: string }>(
-    "SELECT kind FROM conversation_events WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=? AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') ORDER BY sequence DESC LIMIT 1",
-    [conversation_id, receipt_sender_message_id(sender_message_id)],
-  );
-  return row
-    ? ({
-        prompt: 'delivered',
-        prompt_delivery_refused: 'refused',
-        prompt_delivery_uncertain: 'uncertain',
-        prompt_discarded: 'discarded',
-      }[row.kind] ?? null)
-    : null;
-}
-export function rearm_after_restart(sql: TransactionSql, ticket_id: string): void {
-  const rows = sql.all<{
-    decision_id: string;
-    conversation_id: string | null;
-    sender_message_id: string;
-  }>(
-    "SELECT decision_id,conversation_id,sender_message_id FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('delivered','closed')",
+  ticket_id: string,
+): { decision_id: string; status: string; message: string }[] {
+  return sql.all(
+    `SELECT m.decision_id,${OPENER_LEDGER_STATE} AS status,m.model_text AS message FROM ticket_decision_messages m ` +
+      `WHERE m.ticket_id=? AND m.travel_state='sent' AND ${OPENER_LEDGER_STATE} IN ('uncertain','refused','discarded') ` +
+      'ORDER BY m.created_at,m.rowid',
     [ticket_id],
   );
-  for (const row of rows) {
-    const delivered =
-      recorded_outcome(sql, row.conversation_id, row.sender_message_id) === 'delivered';
-    sql.run(
-      'UPDATE ticket_decision_messages SET delivery_status=?,conversation_id=? WHERE decision_id=?',
-      [
-        delivered ? 'delivered' : 'pending',
-        delivered ? row.conversation_id : null,
-        row.decision_id,
-      ],
-    );
-  }
 }
+/** A sent note whose opener has no outcome yet, or an uncertain one, holds the next step back. */
+export function has_note_without_outcome(sql: ReadSql, ticket_id: string): boolean {
+  return (
+    sql.get(
+      'SELECT 1 FROM ticket_decision_messages m ' +
+        `WHERE m.ticket_id=? AND m.travel_state='sent' AND ${OPENER_LEDGER_STATE}!='delivered' LIMIT 1`,
+      [ticket_id],
+    ) !== undefined
+  );
+}
+/** A note is undelivered while it waits, or while its opener's outcome is not delivered. */
 export function has_undelivered(sql: ReadSql, ticket_id: string): boolean {
   return (
     sql.get(
-      "SELECT 1 FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('delivered','closed') LIMIT 1",
+      "SELECT 1 FROM ticket_decision_messages m WHERE m.ticket_id=? AND (m.travel_state='waiting' OR " +
+        `(m.travel_state='sent' AND ${OPENER_LEDGER_STATE}!='delivered')) LIMIT 1`,
       [ticket_id],
     ) !== undefined
+  );
+}
+/** After a restart, every sent note that did not reach the agent travels with the next opener. */
+export function rearm_after_restart(sql: TransactionSql, ticket_id: string): void {
+  sql.run(
+    "UPDATE ticket_decision_messages AS m SET travel_state='waiting',conversation_id=NULL " +
+      `WHERE m.ticket_id=? AND m.travel_state='sent' AND ${OPENER_LEDGER_STATE}!='delivered'`,
+    [ticket_id],
   );
 }

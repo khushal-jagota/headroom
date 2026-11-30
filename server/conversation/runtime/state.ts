@@ -112,12 +112,33 @@ export class ConversationState {
   restart_retired = false;
   /** In memory only: a save gave up, so this conversation refuses new work until a restart. */
   save_failure: unknown = null;
-  last_touched_monotonic = 0;
   model_thinking_shown_at_monotonic = 0;
   constructor(record: ConversationRecord) {
     this.record = record;
     this.phase_settled.resolve();
   }
+}
+/**
+ * The runtime holds work that a stop would interrupt: a lock, a turn, a waiting or in-flight
+ * message, a steer, driver events still to apply, a fenced child or a settlement. Updates and
+ * workspace checks both ask this one question.
+ */
+export function state_holds_work_in_flight(state: ConversationState): boolean {
+  return !!(
+    state.lock.locked ||
+    state.phase !== 'idle' ||
+    state.reserved_turn ||
+    state.running_turn ||
+    state.held_prompts.length ||
+    state.admitted_sender_messages.size ||
+    state.sender_messages_being_delivered.size ||
+    state.steer_settlements.size ||
+    state.late_steers.size ||
+    state.backend_event_pump ||
+    state.backend_events.length ||
+    state.child_is_quarantined ||
+    state.settlement_tasks.size
+  );
 }
 export function same_turn(left: TurnToken | null, right: TurnToken | null): boolean {
   return (

@@ -207,7 +207,7 @@ private struct SidebarCard: View {
         .systemCopyText(title)
         // One button element carries the whole card: its label, signal and identifier.
         .accessibilityLabel([eyebrow, title, tagLabel.map { "Goals: " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityValue(signal?.messageForOwner == true ? "Unread message" : signal?.working == true ? "Working" : "")
+        .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

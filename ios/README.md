@@ -555,8 +555,11 @@ conversation model. The chat uses the page surface with raised outgoing-message
 bubbles, the thread and input; it does not repeat the latest-message line. The page's bottom bar remains
 available for sending without opening the chat. At rest the line remains visible
 while typing and recording,
-with Working for an elapsed time or Idle, followed by the latest message when one exists.
-“You:” identifies outgoing previews. Continuing background work keeps the working state.
+with the server's activity for the conversation: Working for an elapsed time, Waiting for you
+while a running turn asks you something, Starting, or Idle, followed by the latest message
+when one exists. “You:” identifies outgoing previews. Continuing background work keeps the
+working state. The phone keeps no rule of its own for this; against an older server that
+sends no activity, the status decoder reads it from the turn, its asks and background tasks.
 Unknown connection or machine activity replaces that claim with an explicit unknown state.
 
 The empty composer is at least 48 points tall with a plus and microphone. Text

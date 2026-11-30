@@ -1,4 +1,5 @@
 import type { NavigationPublication } from './publication';
+import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export type DurableFact = 'message_for_owner' | 'last_turn_failed';
 export type FactProvenance = {
@@ -13,6 +14,7 @@ export type FactProvenance = {
 export type KnownFact<T> = { readonly state: 'fresh' | 'retained'; readonly value: T; readonly provenance: FactProvenance }
   | { readonly state: 'unknown' };
 export type ConversationKnowledge = {
+  readonly activity: KnownFact<ConversationActivity>;
   readonly working: KnownFact<boolean>;
   readonly awaiting_answer: KnownFact<boolean>;
   readonly message_for_owner: KnownFact<boolean>;
@@ -35,7 +37,7 @@ export function createNavigationKnowledge() {
     for (const [id, knowledge] of view.conversations) {
       const retain = (fact: KnownFact<boolean>): KnownFact<boolean> => fact.state === 'unknown'
         ? fact : Object.freeze({ ...fact, state: 'retained' });
-      conversations.set(id, Object.freeze({ working: unknown, awaiting_answer: unknown,
+      conversations.set(id, Object.freeze({ activity: unknown, working: unknown, awaiting_answer: unknown,
         message_for_owner: retain(knowledge.message_for_owner), last_turn_failed: retain(knowledge.last_turn_failed) }));
     }
     view = Object.freeze({ ...view, runtimeCurrent: false, conversations });
@@ -52,7 +54,7 @@ export function createNavigationKnowledge() {
         const provenance = (boundary: number): FactProvenance => Object.freeze({
           conversationId: record.id, publicationId: publication.publicationId,
           admissionToken: publication.admissionToken, boundary, continuity:publication.continuity, mode:publication.mode, authority: publication.authority });
-        const known = (value: boolean, boundary: number): KnownFact<boolean> => Object.freeze({state:'fresh',value,provenance:provenance(boundary)});
+        const known = <T>(value: T, boundary: number): KnownFact<T> => Object.freeze({state:'fresh',value,provenance:provenance(boundary)});
         const durable = (fact: DurableFact, boundary: number): KnownFact<boolean> => {
           const required = invalidated.get(record.id)?.[fact];
           if (required !== undefined && boundary < required) return unknown;
@@ -60,6 +62,7 @@ export function createNavigationKnowledge() {
           return known(attention.durable[fact], boundary);
         };
         conversations.set(record.id, Object.freeze({
+          activity: attention.current === null ? unknown : known(attention.current.activity, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           working: attention.current === null ? unknown : known(attention.current.signal.working, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           awaiting_answer: attention.current === null ? unknown : known(attention.current.awaiting_answer, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           message_for_owner: durable('message_for_owner', record.value.owner_read_through_sequence),

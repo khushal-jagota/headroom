@@ -117,7 +117,7 @@ extension ViewRecord {
 extension NavigationSignal {
     /// The phone's two-fact mark; absent when neither fact is known.
     var conversationSignal: ConversationSignal? {
-        working == nil && messageForOwner == nil ? nil : ConversationSignal(working: working ?? false, messageForOwner: messageForOwner ?? false)
+        activity == nil && messageForOwner == nil ? nil : ConversationSignal(activity: activity ?? .idle, messageForOwner: messageForOwner ?? false)
     }
 }
 
@@ -129,7 +129,7 @@ extension NavigationPresentation {
             ManagerSummary(id: manager.id, title: manager.title, projectId: manager.projectId, project: manager.project ?? "",
                            settled: manager.settled, createdAt: manager.createdAt, updatedAt: manager.updatedAt,
                            awaitingReply: manager.awaitingReply ?? false, awaitingAnswer: manager.awaitingAnswer ?? false,
-                           awaitingApproval: false, awaitingAgentApproval: false, agentState: manager.agentState ?? "idle",
+                           awaitingApproval: false, awaitingAgentApproval: false,
                            conversationSignal: manager.signal.conversationSignal)
         }
     }
@@ -152,7 +152,7 @@ extension NavigationPresentation {
             return ManagerSummary(id: member.id, title: row.title, projectId: row.projectId ?? "", project: "",
                                   settled: true, createdAt: row.createdAt, updatedAt: row.updatedAt,
                                   awaitingReply: facts?.messageForOwner ?? false, awaitingAnswer: facts?.awaitingAnswer ?? false,
-                                  awaitingApproval: false, awaitingAgentApproval: false, agentState: "idle",
+                                  awaitingApproval: false, awaitingAgentApproval: false,
                                   conversationSignal: NavigationSignal(facts).conversationSignal)
         }
     }

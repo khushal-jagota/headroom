@@ -26,14 +26,13 @@
     keyTogglesConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
-  import { conversationState as readConversationState, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
+  import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
   import type { ConversationJump } from "./viewport/viewportConfiguration";
   import { elapsedTurnTime } from "../../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../../lib/conversation/transcript";
   import { fittedTitle } from "../../lib/conversation/titleFit";
   import { lastTurnFailedFrom } from "../../lib/conversation/whatHappened";
   import type { TranscriptRow } from "../../lib/conversation/transcript";
-  import { hasBackgroundTaskAfterTheTurn } from "../../lib/conversation/transcript";
   import type {
     ComposerCatalogEntry,
     BackendModel,
@@ -261,9 +260,9 @@
   let menuButton = $state<HTMLButtonElement | null>(null);
 
 
-  // Work the agent started that outlived its turn counts as working, as the sidebar does.
-  // Stop and the composer still follow the turn alone.
-  let backgroundWorking = $derived(!activityUncertain && hasBackgroundTaskAfterTheTurn(reader?.status));
+  // What the agent is doing, as the server says it. Before the live status arrives, the
+  // conversation's record says only whether a turn runs. Stop and the composer follow the turn.
+  let activity = $derived(reader?.status ? reader.status.activity : running ? "working" as const : "idle" as const);
   // The dock has an activity header. Full conversation has the turn head.
   let rowsForLens = $derived(visibleRows ?? rows);
 
@@ -276,7 +275,6 @@
   let headTitle = $derived(paneTitleFor(title, roleLabel));
     /** v5: the header carries the title alone, in every state. The composer's placeholder
    *  ("Message <role>") already names who does the work. */
-  let headSettingUp = $derived(!running && !backgroundWorking && workerSetup !== null);
   const headElapsed = elapsedTurnTime(() => running && !activityUncertain ? turnStartedAt : null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
@@ -294,12 +292,10 @@
     return {
       readOnly,
       activityUncertain,
-      waitingForYou: ask !== null || userInput !== null || waitingOnPage !== null,
-      waitingFor: ask !== null ? "approval" as const : userInput !== null ? "answer" as const : waitingOnPage,
-      running,
-      backgroundWorking,
-      // The dock's words: "Setting up", with no step and no clock.
-      settingUp: headSettingUp ? "Setting up" : null,
+      activity,
+      waitingFor: askWaitingFor(reader?.status),
+      waitingOnPage,
+      workerSetup: workerSetup !== null,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
       failure: headFailure,
       interrupted: headInterrupted
@@ -307,10 +303,9 @@
   }
   // Said once: the top bar carries only the states the thread has no place for.
   let headStatus = $derived(paneHeadStatus(stateFacts()));
-  /** The dock's line: setting up, working, idle or machine offline. */
+  /** The dock's line: setting up, working, waiting on the person, idle or machine offline. */
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
-    askWaiting: ask !== null || userInput !== null,
     offline: activityUncertain,
     turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds)
   }));
@@ -376,7 +371,6 @@
     ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
       ? reader.status.rest.latest_owner_message_preview : null
     : latestUnreadReply(rows, ownerReadThroughSequence)));
-  let activityKnown = $derived(!activityUncertain && (reader ? typeof reader.status?.turn_running === "boolean" : true));
 
   function closeMenu(): void {
     menuOpen = false;
