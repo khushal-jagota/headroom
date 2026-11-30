@@ -32,6 +32,8 @@ export type ThreadGeometry = {
   newestLineIsBelowTheView(cachedNewestLineBottomPixels: number): boolean;
   newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean;
   newestLineScrollTop(cachedNewestLineBottomPixels: number): number;
+  /** The last element that takes up room: where the newest line ends. */
+  newestLine(): Element | null;
   sentMessage(messageId: string): Element | null;
   /** Where the thread must be for this element to sit at the top, clear of the fade. */
   elementAtTheTopScrollTop(element: Element): number;
@@ -169,6 +171,10 @@ export function threadGeometry(
     newestLineIsBelowTheView,
     newestLineIsFarBelow,
     newestLineScrollTop,
+
+    newestLine(): Element | null {
+      return contentElements().at(-1) ?? null;
+    },
 
     sentMessage(messageId: string): Element | null {
       const drawn = Array.from(
