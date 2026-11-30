@@ -207,7 +207,7 @@ export function installMiddleware(
           .send({
             error: {
               code: 'desktop_update_required',
-              message: 'Update the Panels desktop app.',
+              message: 'Update the Panels desktop app: quit it with Cmd+Q, then open it again.',
               details: CLIENT_COMPATIBILITY.desktop_shell,
             },
           });

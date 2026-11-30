@@ -85,67 +85,144 @@ function loadNativeUpdater(updater, nativeUpdater, host) {
   } finally { Module._load = originalLoad; }
 }
 
-test('the native restart dialog waits for verified download and consent, and ignores consent for a previous server', async () => {
+function fakeUpdater() {
   const { EventEmitter } = require('node:events');
   const updater = new EventEmitter();
-  const nativeUpdater = new EventEmitter();
-  let installed = 0, floor = 2, windows = 1;
-  const prompts = [];
+  const feed = { version: null, bridge: 1, fail: null };
+  updater.installed = [];
+  updater.downloads = [];
   updater.setFeedURL = () => {};
-  updater.checkForUpdates = async () => {};
-  updater.quitAndInstall = () => installed++;
+  updater.quitAndInstall = () => updater.installed.push(updater.autoRunAppAfterInstall);
+  updater.checkForUpdates = async () => feed.version === null
+    ? { isUpdateAvailable: false }
+    : { isUpdateAvailable: true, updateInfo: { version: feed.version, panelsBridgeVersion: feed.bridge } };
+  updater.downloadUpdate = async () => {
+    updater.downloads.push(feed.version);
+    if (feed.fail) { updater.emit('error', feed.fail); throw feed.fail; }
+    updater.emit('update-downloaded', { version: feed.version, panelsBridgeVersion: feed.bridge, downloadedFile: '/update.zip' });
+    return [];
+  };
+  return { updater, feed };
+}
+const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(setImmediate); };
 
-  let controller;
+test('an older staged release cannot block the release that a raised bridge floor needs', async () => {
+  const { EventEmitter } = require('node:events');
+  const prompts = [];
+  let floor = 1, windows = 1, now = 0, menuChanges = 0;
+  const originalNow = Date.now;
+  Date.now = () => now;
+  const controllers = [];
   try {
-    const startShellUpdates = loadNativeUpdater(updater, nativeUpdater, { floor: () => floor, windows: () => windows, prompts });
-    controller = startShellUpdates(() => 'https://server.example');
-    await new Promise(setImmediate);
-    assert.equal(prompts.length, 0, 'required shell cannot prompt before verified download');
-    updater.emit('update-downloaded', { panelsBridgeVersion: 1 });
+    // First process: 0.0.2 (bridge 1) is staged and verified.
+    const first = fakeUpdater();
+    const nativeUpdater = new EventEmitter();
+    const host = { floor: () => floor, windows: () => windows, prompts };
+    first.feed.version = '0.0.2';
+    const firstProcess = loadNativeUpdater(first.updater, nativeUpdater, host)(() => 'https://server.example', () => menuChanges++);
+    controllers.push(firstProcess);
+    await settle();
+    assert.equal(firstProcess.readyToInstall(), false, 'electron-updater download alone precedes Squirrel verification');
     nativeUpdater.emit('update-downloaded');
-    assert.equal(prompts.length, 0, 'a downloaded app below the required bridge cannot prompt');
-    updater.emit('update-downloaded', {});
-    nativeUpdater.emit('update-downloaded');
-    assert.equal(prompts.length, 0, 'missing candidate bridge metadata cannot prompt');
-    updater.emit('update-downloaded', { panelsBridgeVersion: 4 });
-    assert.equal(prompts.length, 0, 'electron-updater download alone precedes Squirrel verification');
-    nativeUpdater.emit('update-downloaded');
-    assert.equal(prompts.length, 1);
-    floor = 1;
-    controller.serverChanged();
-    await new Promise(setImmediate);
-    prompts[0]({ response: 0 });
-    await new Promise(setImmediate);
-    assert.equal(installed, 0, 'consent for the previous server cannot restart');
-    const later = controller.requireBridgeVersion(3);
-    await new Promise(setImmediate);
-    assert.equal(prompts.length, 2);
-    prompts[1]({ response: 1 });
-    assert.equal(await later, false);
-    assert.equal(installed, 0, 'Later keeps the app running');
-    const restart = controller.requireBridgeVersion(4);
-    await new Promise(setImmediate);
+    assert.equal(firstProcess.readyToInstall(), true);
+    assert.equal(menuChanges, 1, 'the app menu learns that Restart to Update is available');
+
+    // The incident: 0.0.3 (bridge 2) is published, then the server raises its floor.
+    first.feed.version = '0.0.3';
+    first.feed.bridge = 2;
+    floor = 2;
+    now += 6 * 60 * 60 * 1000;
+    assert.equal(await firstProcess.requireBridgeVersion(2), false);
+    await settle();
+    assert.deepEqual(first.updater.downloads, ['0.0.2'], 'Squirrel stages one release per process');
+    assert.equal(prompts.length, 1, 'the too-old staged release offers a restart instead of waiting for Cmd+Q');
+    prompts[0]({ response: 1 });
+    await settle();
+    await firstProcess.requireBridgeVersion(2);
+    assert.equal(prompts.length, 1, 'Later is respected for a while');
+    now += 10 * 60 * 1000;
+    await firstProcess.requireBridgeVersion(2);
+    assert.equal(prompts.length, 2, 'Later does not hide the restart for the rest of the run');
+    prompts[1]({ response: 0 });
+    await settle();
+    assert.deepEqual(first.updater.installed, [true], 'Restart installs the staged release and relaunches');
+    firstProcess.stop();
+
+    // Relaunched process: it fetches 0.0.3 and offers the restart once macOS verifies it.
+    const second = fakeUpdater();
+    const secondNative = new EventEmitter();
+    second.feed.version = '0.0.3';
+    second.feed.bridge = 2;
+    const secondProcess = loadNativeUpdater(second.updater, secondNative, host)(() => 'https://server.example');
+    controllers.push(secondProcess);
+    await settle();
+    assert.deepEqual(second.updater.downloads, ['0.0.3']);
+    assert.equal(prompts.length, 2, 'no restart before Squirrel verifies the new release');
+    secondNative.emit('update-downloaded');
+    await settle();
     assert.equal(prompts.length, 3);
-    assert.equal(installed, 0, 'a ready update still requires consent with a window open');
+
+    floor = 1;
+    secondProcess.serverChanged();
+    await settle();
     prompts[2]({ response: 0 });
-    assert.equal(await restart, false, 'incompatible screens cannot activate in the old process');
-    assert.equal(installed, 1);
-    assert.equal(updater.autoRunAppAfterInstall, true, 'explicit Restart brings the app back');
+    await settle();
+    assert.deepEqual(second.updater.installed, [], 'consent for the previous server cannot restart');
+
+    secondProcess.restartToUpdate();
+    assert.deepEqual(second.updater.installed, [true], 'Restart to Update brings the app back');
     const originalSetTimeout = global.setTimeout;
     let automaticInstall;
     try {
       global.setTimeout = callback => { automaticInstall = callback; return { unref() {} }; };
       windows = 0;
-      controller.windowChanged();
+      secondProcess.windowChanged();
     } finally { global.setTimeout = originalSetTimeout; }
     automaticInstall();
-    assert.equal(installed, 2);
-    assert.equal(updater.autoRunAppAfterInstall, false, 'windowless installation cannot reopen a window');
+    assert.deepEqual(second.updater.installed, [true, false], 'windowless installation cannot reopen a window');
   } finally {
-    controller?.stop();
+    Date.now = originalNow;
+    for (const controller of controllers) controller.stop();
   }
 });
 
+test('an update that cannot complete says so and can try again', async () => {
+  const { EventEmitter } = require('node:events');
+  const { updater, feed } = fakeUpdater();
+  const nativeUpdater = new EventEmitter();
+  const prompts = [];
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  let controller;
+  try {
+    const startShellUpdates = loadNativeUpdater(updater, nativeUpdater, { floor: () => 2, windows: () => 1, prompts });
+    feed.version = '0.0.3';
+    feed.bridge = 2;
+    feed.fail = new Error('net::ERR_CONTENT_LENGTH_MISMATCH');
+    controller = startShellUpdates(() => 'https://server.example');
+    await settle();
+    assert.equal(prompts.length, 1, 'a failed download is reported while the server needs the update');
+    feed.fail = null;
+    prompts[0]({ response: 0 });
+    await settle();
+    assert.deepEqual(updater.downloads, ['0.0.3', '0.0.3'], 'Try Again checks at once');
+    nativeUpdater.emit('error', new Error('Code signature did not pass validation'));
+    await settle();
+    assert.equal(prompts.length, 2, 'a failed signature check is reported');
+    assert.equal(controller.readyToInstall(), false);
+    prompts[1]({ response: 0 });
+    await settle();
+    nativeUpdater.emit('update-downloaded');
+    await settle();
+    assert.equal(prompts.length, 3);
+    prompts[2]({ response: 0 });
+    await settle();
+    assert.deepEqual(updater.installed, [true]);
+  } finally {
+    console.warn = originalWarn;
+    controller?.stop();
+  }
+});
 
 test('a failed background download handles both the updater error event and its rejected download promise', async () => {
   const { EventEmitter } = require('node:events');
@@ -157,13 +234,11 @@ test('a failed background download handles both the updater error event and its 
   let installed = 0;
   updater.setFeedURL = () => {};
   updater.quitAndInstall = () => installed++;
-  updater.checkForUpdates = async () => ({
-    isUpdateAvailable: true,
-    downloadPromise: new Promise((_, reject) => setImmediate(() => {
-      updater.emit('error', failure);
-      reject(failure);
-    })),
-  });
+  updater.checkForUpdates = async () => ({ isUpdateAvailable: true, updateInfo: { version: '0.0.2' } });
+  updater.downloadUpdate = () => new Promise((_, reject) => setImmediate(() => {
+    updater.emit('error', failure);
+    reject(failure);
+  }));
   const startShellUpdates = loadNativeUpdater(updater, nativeUpdater, { floor: () => 1, windows: () => 1, prompts: [] });
   console.warn = (...args) => reported.push(args);
   const controller = startShellUpdates(() => null);

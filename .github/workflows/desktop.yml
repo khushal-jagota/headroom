@@ -2,7 +2,7 @@ name: Desktop app
 # Builds the desktop app from desktop/ with the web/ screens packed inside, and
 # drives it with Playwright under a virtual display against a test server. On a
 # push or a manual run, a Mac also signs, notarizes and staples it. A push to main
-# publishes it as a GitHub Release. A manual run makes two private proof builds.
+# publishes it as a GitHub Release. A manual run makes three private proof builds.
 on:
   pull_request:
     branches: [staging, feature/server-and-machine-code]
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       private_feed_url:
-        description: Private generic feed for both signed proof builds (no release is published)
+        description: Private generic feed for the signed proof builds (no release is published)
         required: true
         default: http://127.0.0.1:18769/
         type: string
@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-a", "proof-b"]' || '["release"]') }}
+        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-a", "proof-b", "proof-c"]' || '["release"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -114,7 +114,10 @@ jobs:
           set -euo pipefail
           offset=0
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
-          echo "DESKTOP_VERSION=0.0.$((GITHUB_RUN_NUMBER * 2 + offset))" >> "$GITHUB_ENV"
+          # Proof C is the newest build and declares the next bridge version.
+          if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "PANELS_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
+          # Three versions per run keep every later run higher than every earlier one.
+          echo "DESKTOP_VERSION=0.0.$((GITHUB_RUN_NUMBER * 3 + offset))" >> "$GITHUB_ENV"
       - name: Build, sign, notarize and staple
         env:
           CSC_LINK: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
@@ -216,7 +219,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          DESKTOP_VERSION="0.0.$((GITHUB_RUN_NUMBER * 2))"
+          DESKTOP_VERSION="0.0.$((GITHUB_RUN_NUMBER * 3))"
           gh release create "desktop-v$DESKTOP_VERSION" "$RUNNER_TEMP"/desktop-release/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Panels for Mac $DESKTOP_VERSION" \
