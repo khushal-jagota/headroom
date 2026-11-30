@@ -90,7 +90,7 @@ export function save(
 }
 /**
  * A decision message still pending when its Ticket reaches done is never delivered: a done
- * Ticket takes no worker step. It is closed, so that no scan visits it again.
+ * Ticket takes no worker step, and done is final. It is closed, so that no scan visits it again.
  */
 export function close_for_done_ticket(sql: TransactionSql, ticket_id: string): void {
   sql.run(
