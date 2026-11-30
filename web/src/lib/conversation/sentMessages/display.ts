@@ -13,6 +13,7 @@ export type TranscriptSendActions = {
   canEditHeld(): boolean;
   editUpload?(id: string): Promise<unknown> | void;
   retryUpload?(id: string): Promise<unknown> | void;
+  removeUpload?(id: string): Promise<unknown> | void;
 };
 
 export type UploadPresentation = {
@@ -21,23 +22,27 @@ export type UploadPresentation = {
   files: readonly { name: string; progress: number | null; note: string; failed: boolean }[];
 };
 
-/** A message still in this tab, sent from a composer: each file's progress, and one line for
- *  the message. A paused or refused one offers Try again and Edit. */
+/** A message still in this tab: each file's progress, and one line for the message. While it
+ *  waits in the line its files are still on their way, tried again by the ledger when one drops.
+ *  One that stepped out of the line, or waits for the person, offers Try Again, Edit and Remove. */
 export function uploadPresentation(message: SentMessage): UploadPresentation | null {
-  const inTab = message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local === true);
-  if (!inTab || (!message.uploads?.length && !message.composerAttempt)) return null;
-  const files = (message.uploads ?? []).map(file => ({
-    name: file.fileName,
-    progress: file.phase === "uploading" && file.byteCount > 0 ? Math.min(100, Math.floor(file.receivedBytes * 100 / file.byteCount)) : null,
-    note: file.phase === "ready" ? "Uploaded"
-      : file.phase === "failed" || file.phase === "interrupted" ? file.error ?? "Attach again"
-      : file.phase === "validating" ? "Checking file…" : "Uploading…",
-    failed: file.phase === "failed" || file.phase === "interrupted"
-  }));
-  const failed = message.fate.kind === "refused" || files.some(file => file.failed);
+  const waiting = message.fate.kind === "waiting";
+  const inTab = waiting || (message.fate.kind === "refused" && message.fate.local === true);
+  if (!inTab || (!message.uploads?.length && !message.composerAttempt && !message.sentFrom)) return null;
+  const failed = !waiting || (message.fate.kind === "waiting" && !!message.fate.paused);
+  const files = (message.uploads ?? []).map(file => {
+    const dropped = file.phase === "failed" || file.phase === "interrupted";
+    return {
+      name: file.fileName,
+      progress: file.phase === "uploading" && file.byteCount > 0 ? Math.min(100, Math.floor(file.receivedBytes * 100 / file.byteCount)) : null,
+      note: file.phase === "ready" ? "Uploaded"
+        : dropped ? (failed ? file.error ?? "Attach again" : "Trying again…")
+        : file.phase === "validating" ? "Checking file…" : "Uploading…",
+      failed: failed && dropped
+    };
+  });
   const note = message.fate.kind === "refused" ? message.fate.reason
     : message.fate.kind === "waiting" && message.fate.paused ? message.fate.paused
-    : failed ? "An attachment could not be uploaded."
-    : files.some(file => file.note !== "Uploaded") ? "Uploading…" : "Sending…";
-  return { failed: failed || (message.fate.kind === "waiting" && !!message.fate.paused), note, files };
+    : files.some(file => file.note !== "Uploaded") ? "Uploading…" : "Waiting…";
+  return { failed, note, files };
 }

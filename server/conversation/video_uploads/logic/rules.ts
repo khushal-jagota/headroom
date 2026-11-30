@@ -28,11 +28,15 @@ export function expiry_eligible(state: string, expires_at: number, now: number):
     expires_at <= now
   );
 }
+/** An upload belongs to its destination. One reserved before the browser knew a conversation
+ *  joins the conversation its message is sent to. One reserved for another conversation is
+ *  refused, because the conversation changed. */
 export function validate_binding(stored: UploadDestination, current: UploadDestination): void {
   if (
     stored.kind !== current.kind ||
     stored.id !== current.id ||
-    stored.expected_conversation_id !== current.expected_conversation_id
+    (stored.expected_conversation_id !== null &&
+      stored.expected_conversation_id !== current.expected_conversation_id)
   ) {
     throw new VideoUploadError('The conversation changed. Remove and attach the file again.', 409);
   }

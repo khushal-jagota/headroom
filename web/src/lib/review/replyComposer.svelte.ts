@@ -99,6 +99,20 @@ export class ReviewReplyComposer {
   get replies(): SentMessage[] {
     return this.#ledger.messages.filter(message => message.sentFrom === this.#key && !homeHasIt(message));
   }
+  /** The destination's messages still in this tab that another screen sent: waiting in the one
+   *  line, or stepped out of it. Review shows them, so the line reads the same here. */
+  get lineFromElsewhere(): SentMessage[] {
+    return this.#ledger.messages.filter(message => !message.fromServer && message.sentFrom !== this.#key
+      && (message.fate.kind === 'waiting' || (message.fate.kind === 'refused' && message.fate.local === true)));
+  }
+  /** Try Again on a message that stepped out of the line. A file that has to be attached again
+   *  brings it into this box instead. */
+  async retryInLine(message: SentMessage): Promise<void> {
+    if (!await this.#ledger.retry(message.messageId)) await this.edit(message);
+  }
+  removeFromLine(message: SentMessage): Promise<void> {
+    return this.#ledger.discard(message.messageId);
+  }
   /** A reply is being saved, uploaded, waiting its turn, on its way, or being checked. */
   get sending(): boolean {
     return this.#saving > 0 || this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending' || reply.fate.kind === 'checking');
@@ -415,9 +429,9 @@ export class ReviewReplyComposer {
     this.#text = '';
     this.#clearAttachments(true);
     this.#saving += 1;
-    // A reply with nothing ahead of it in this composer's line goes now, and the send waits for
+    // A reply with nothing ahead of it in the destination's line goes now, and the send waits for
     // home's answer, as the box does. One behind another, or with files, waits its turn.
-    const goesNow = !uploads.length && !this.replies.some(other => other.fate.kind === 'waiting');
+    const goesNow = !uploads.length && !this.#ledger.lineIsBusy;
     if (goesNow) Object.assign(reply, { fate: { kind: 'sending' }, postedAtUnixMilliseconds: sentAtUnixMilliseconds });
     const refusal = await this.#ledger.add(reply, { pump: !goesNow });
     this.#saving -= 1;
@@ -438,7 +452,8 @@ export class ReviewReplyComposer {
 
   /** Put a reply that came back into the box, after anything already written there. */
   async edit(reply: SentMessage): Promise<boolean> {
-    if (this.submitting || this.intakeBusy || !['refused', 'no_answer', 'uncertain'].includes(reply.fate.kind)) return false;
+    const pausedInLine = reply.fate.kind === 'waiting' && !!reply.fate.paused;
+    if (this.submitting || this.intakeBusy || (!pausedInLine && !['refused', 'no_answer', 'uncertain'].includes(reply.fate.kind))) return false;
     const nextId = Math.max(this.#nextAttachmentId, ...[...this.#images, ...this.#files].map(file => file.id + 1));
     const pieces = reply.content as SentMessagePiece[];
     const restoredImages = restoredPendingImages(pieces, nextId);

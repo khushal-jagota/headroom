@@ -147,8 +147,8 @@ async function readStored(sessionKey: string): Promise<unknown[]> {
 }
 
 /** What this tab saved under a ledger key. A request in flight when the page went away comes
- *  back as `checking`: home is asked what became of it. A send that never went waits for the
- *  person, unless an app update saved it to go by itself. */
+ *  back as `checking`: home is asked what became of it. A send that never went takes its place
+ *  in the line again, and its files start again from the bytes this tab kept. */
 export async function recallSentMessages(key: string): Promise<SentMessage[]> {
   await tails.get(key);
   return (await readStored(LEDGER_PREFIX + key)).flatMap(entry => {
@@ -157,24 +157,18 @@ export async function recallSentMessages(key: string): Promise<SentMessage[]> {
   });
 }
 
-const KEPT_NOTE = "This message was kept in the browser. Try again or edit it before sending.";
-export const REATTACH_NOTE = "Some attachments could not be saved. Select them again before sending.";
+export const KEPT_NOTE = "This message was kept in the browser. Try again or edit it before sending.";
 
 export function recalled(message: SentMessage): SentMessage {
+  // A file still on its way comes back with the bytes this tab kept, when it kept them. The
+  // ledger starts it again, or lets its message step out when the bytes are gone.
   const uploads = message.uploads?.map(upload => hydrateAttachmentFile({ ...upload,
     phase: upload.phase === "ready" ? "ready" : "interrupted",
     error: upload.phase === "ready" ? undefined : "Select the file again, then press Send." }));
   const composerAttempt = message.composerAttempt && uploads
     ? { ...message.composerAttempt, draftBeforeSend: { ...message.composerAttempt.draftBeforeSend, pendingVideos: uploads } }
     : message.composerAttempt;
-  let fate: SentMessageFate = message.fate;
-  if (fate.kind === "sending") fate = { kind: "checking" };
-  // A composer's send waits for the person after a reload, unless an app update saved it to
-  // go by itself. A Review reply goes on by itself, as it always did.
-  else if (fate.kind === "waiting" && !message.sentFrom) {
-    const reattach = uploads?.some(upload => upload.phase !== "ready" && !upload.file);
-    fate = message.resumeAfterUpdate && !reattach ? { kind: "waiting" } : { kind: "waiting", paused: reattach ? REATTACH_NOTE : KEPT_NOTE };
-  }
+  const fate: SentMessageFate = message.fate.kind === "sending" ? { kind: "checking" } : message.fate;
   return { ...message, restored: true, fate, ...(uploads ? { uploads } : {}), ...(composerAttempt ? { composerAttempt } : {}) };
 }
 
@@ -194,6 +188,7 @@ function fateFrom(value: unknown): SentMessageFate | null {
     position: typeof fate.position === "number" ? fate.position : 0, count: typeof fate.count === "number" ? fate.count : 0,
     queueReason: typeof fate.queueReason === "string" ? fate.queueReason as never : null };
   if (fate.kind === "waiting") return typeof fate.paused === "string" ? { kind: "waiting", paused: fate.paused } : { kind: "waiting" };
+  if (fate.kind === "no_answer") return fate.neverArrived === true ? { kind: "no_answer", neverArrived: true } : { kind: "no_answer" };
   return { kind: fate.kind } as SentMessageFate;
 }
 
@@ -225,8 +220,7 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
     ...(held.queueWhilePending === true ? { queueWhilePending: true } : {}),
     ...runSelectionEntry(held),
     ...(Array.isArray(held.uploads) ? { uploads: held.uploads as PendingAttachment[] } : {}),
-    ...(held.composerAttempt && typeof held.composerAttempt === "object" ? { composerAttempt: held.composerAttempt as SentMessage["composerAttempt"] } : {}),
-    ...(held.resumeAfterUpdate === true ? { resumeAfterUpdate: true } : {})
+    ...(held.composerAttempt && typeof held.composerAttempt === "object" ? { composerAttempt: held.composerAttempt as SentMessage["composerAttempt"] } : {})
   };
 }
 

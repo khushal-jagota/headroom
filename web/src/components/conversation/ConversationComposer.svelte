@@ -22,8 +22,7 @@
   import { videoUploadAdapter } from "../../lib/conversation/videoUploads/adapter";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
-  import { REATTACH_NOTE } from "../../lib/conversation/sentMessages/store";
-  import { holdsComposerLine, type SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { AttachmentTransfers, pendingUploadsAsPieces, releaseLocalPreview, restoredPendingUploads } from "../../lib/conversation/videoUploads/uploads";
   import { rememberSentAttachments } from "../../lib/conversation/localSentMedia";
   import type { PendingVideo, UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
@@ -287,8 +286,6 @@
   let nextVideoId = untrack(() => Math.max(1, ...pendingVideos.map((attachment) => attachment.id + 1)));
   let localStorageKey = untrack(() => draftKey);
   const transfers = new AttachmentTransfers(videoUploadAdapter, videoChanged);
-  /** This composer's sends still in the tab: waiting for files or an earlier send, or held for the person. */
-  const queuedSends = $derived(sentMessages?.messages.filter(holdsComposerLine) ?? []);
   function rememberCurrentUploadDraft(): void {
     const key = userInput && activeQuestionId ? userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput.requestId, activeQuestionId) : localStorageKey;
     rememberDraftVideo(key, pendingVideos);
@@ -306,9 +303,9 @@
     attachmentOrder = [...attachmentOrder.filter(item => item.kind !== "video"), ...pendingVideos.map(video => ({kind: "video" as const, id: video.id}))];
     await sentMessages?.importLegacy({ composerKey: restoringKey });
     if (destroyed || restoringKey !== localStorageKey) return;
-    const queuedUploads = queuedSends.flatMap(message => message.uploads ?? []);
-    transfers.restore([...pendingVideos, ...queuedUploads]);
-    for (const video of [...pendingVideos, ...queuedUploads])
+    // A sent message's files belong to the ledger, which keeps them going. Only the draft's are here.
+    transfers.restore(pendingVideos);
+    for (const video of pendingVideos)
       if (video.uploadId && video.phase === "validating") void transfers.validate(video);
     videoChanged();
   }
@@ -564,9 +561,9 @@
     const capturedRetryContext = restoredSendContext;
     const capturedMode = runControlsView.deliveryMode;
     const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunSelection);
-    // A send with files waits for them, and one behind a send still in this tab waits its turn.
+    // A send with files waits for them, and one behind a send still in the line waits its turn.
     // Both go to the ledger now and are sent in order; the box is free at once.
-    const waits = (attempt.draftBeforeSend.pendingVideos?.length ?? 0) > 0 || queuedSends.length > 0;
+    const waits = (attempt.draftBeforeSend.pendingVideos?.length ?? 0) > 0 || (sentMessages?.lineIsBusy ?? false);
     let waiting: { context: ComposerSendContext; uploads: PendingVideo[] } | null = null;
     if (waits) {
       const sentAtUnixMilliseconds = Date.now();
@@ -714,28 +711,20 @@
     attachmentOrder = attachmentOrder.filter(item => item.kind !== "video" || item.id !== video.id);
     recordDraftChange(); videoChanged();
   }
-  /** A send of this composer still in the tab and not on its way, which the person can act on. */
+  /** A send still in the tab and not on its way, from this composer or Review, which the person can act on. */
   function queuedSend(messageId: string): SentMessage | null {
-    return queuedSends.find(message => message.messageId === messageId) ?? null;
+    const message = sentMessages?.find(messageId);
+    return message && !message.fromServer
+      && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local)) ? message : null;
   }
 
+  /** Try Again: the ledger starts its files again and puts it back in the line. A file whose
+   *  bytes are gone comes back to the box to be attached again. */
   export async function retryPendingSend(messageId: string): Promise<boolean> {
     const message = queuedSend(messageId);
     if (!message || destroyed || !sentMessages) return false;
-    const videos = message.uploads ?? [];
-    const paused = message.fate.kind === "waiting" ? message.fate.paused : undefined;
-    if (paused === REATTACH_NOTE || videos.some(video => (video.phase === "failed" || video.phase === "interrupted") && !video.file))
-      return restorePendingSend(message);
-    for (const video of videos) {
-      if ((video.phase === "failed" || video.phase === "interrupted") && video.file) void transfers.start(video);
-      else if (paused && video.uploadId && video.phase === "ready") {
-        video.phase = "validating";
-        void transfers.validate(video);
-      }
-    }
-    await sentMessages.apply({ kind: "retry", messageId });
-    videoChanged();
-    return true;
+    if (await sentMessages.retry(messageId)) return true;
+    return restorePendingSend(message);
   }
 
   export async function editPendingSend(messageId: string): Promise<boolean> {
@@ -746,7 +735,13 @@
 
   function restorePendingSend(message: SentMessage): boolean {
     const attempt = message.composerAttempt;
-    if (!attempt || !sentMessages) return false;
+    if (!sentMessages) return false;
+    // A Review reply has no composer state to put back: its words and files come back as pieces.
+    if (!attempt) {
+      if (message.uploads?.length || !takeBackUnsentMessage(message.content as SentMessagePiece[])) return false;
+      void sentMessages.discard(message.messageId);
+      return true;
+    }
     const empty = text === "" && !attachments.length && voiceState.phase === "idle";
     if (!empty || inputDisabled || takenOver) {
       void sentMessages.apply({ kind: "update", messageId: message.messageId, changes: {},
@@ -771,8 +766,7 @@
     nextImageId = restored.nextImageId;
     nextFileId = restored.nextFileId;
     nextVideoId = Math.max(nextVideoId, ...(restored.draft.pendingVideos ?? []).map(video => video.id + 1));
-    if (message.fate.kind === "waiting" && message.fate.paused === REATTACH_NOTE
-      || restored.draft.pendingVideos?.some(video => !video.file && (video.phase === "interrupted" || video.phase === "failed")))
+    if (restored.draft.pendingVideos?.some(video => !video.file && (video.phase === "interrupted" || video.phase === "failed")))
       intakeError = "Select the missing attachments again before sending.";
     void sentMessages.apply({ kind: "remove", messageId: message.messageId });
     void tick().then(() => returnFocusToTheField());
