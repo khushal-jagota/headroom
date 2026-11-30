@@ -150,7 +150,7 @@ export class MachineHostService {
         identity,
         http_options,
       );
-    this.previews = new MachinePreviews(this.client);
+    this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
@@ -203,12 +203,12 @@ export class MachineHostService {
       runner: this.runner,
       journal,
       catalog: this.catalog,
+      previews: this.previews,
       incarnation: identity.executor_incarnation,
       on_failure,
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
     this.gateway = new AgentGateway({
-      previews: this.previews,
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,

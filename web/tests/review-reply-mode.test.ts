@@ -5,10 +5,6 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
   ...(await original<typeof import('../src/lib/conversation/ownerSend')>()),
   postOwnerSend: vi.fn(async (_path: string, body: Record<string, unknown>) => { posted.push(body); throw new Error('stop after the post'); })
 }));
-vi.mock('../src/lib/review/sendAttempts', async (original) => ({
-  ...(await original<typeof import('../src/lib/review/sendAttempts')>()),
-  rememberReviewAttempts: vi.fn(async () => true)
-}));
 
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 
@@ -21,7 +17,7 @@ it('posts a review reply as a steer that never waits on the running turn', async
   composer.ready = true;
   composer.text = 'Use Postgres, please.';
   await composer.send(3);
-  expect(posted).toHaveLength(1);
-  expect(posted[0]).toMatchObject({ mode: 'steer' });
-  expect(composer.attempts[0].message.queueWhilePending).toBe(false);
+  await vi.waitFor(() => expect(posted).toHaveLength(1));
+  expect(posted[0]).toMatchObject({ mode: 'steer', owner_read_through_sequence: 3 });
+  expect(composer.replies[0]?.queueWhilePending).toBe(false);
 });

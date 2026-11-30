@@ -291,6 +291,28 @@ export function insert_backend_request(
     machine_id,
   );
 }
+export function insert_preview_request(
+  tx: TransactionSql,
+  request: WireValue<'PreviewRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      preview_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
 export function insert_work_move_request(
   tx: TransactionSql,
   request: WireValue<'WorkMoveSourceRequest'>,
@@ -977,6 +999,14 @@ function result_refusal(
   if (row.executor_incarnation !== incarnation) return 'command_of_another_executor_process';
   if (row.state === 'withdrawn' || row.state === 'expired') return `command_${row.state}`;
   const child = row.command.child_command;
+  if (row.command.preview_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null
+      ? 'malformed_result'
+      : null;
+  if (value.preview_result != null) return 'malformed_result';
   // An executor that could not read its model list answers with an empty result.
   if (row.command.work_move_request != null)
     return value.child_outcome != null || value.model_list != null || value.backend_result != null

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 # A live release from before the machine folder rename has mac/runtime, a later one machine/runtime.
-ROOTS = ("server/environments", "server/lifecycle", "server/executor/mac/runtime", "server/executor/machine/runtime")
+ROOTS = ("server/environments", "server/lifecycle", "server/executor/machine/runtime", "server/executor/machine/runtime")
 TOP = "bin|server|web|runtime|node|scripts|static|assets|desktop|skills|agent_backends|ops|docs"
 LITERAL = re.compile(r"""['"`]((?:%s)/[A-Za-z0-9_./@-]+)['"`]""" % TOP)
 

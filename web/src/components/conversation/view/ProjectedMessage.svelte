@@ -6,9 +6,9 @@
   import { rowForBody } from '../../../lib/conversation/view/presentation';
   import type { ConversationViewRow, ViewRowBody } from '../../../lib/conversation/view/contracts';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
-  import type { OutgoingMessage } from '../../../lib/conversation/outgoing';
+  import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
   let { item, local, reader, ownSenderLabel, onStopDrawingMessage, onSendAgain }: {
-    item: ConversationViewRow | null; local: OutgoingMessage | null; reader: ConversationViewReader; ownSenderLabel: string | null;
+    item: ConversationViewRow | null; local: SentMessage | null; reader: ConversationViewReader; ownSenderLabel: string | null;
     onStopDrawingMessage?: (id:string)=>Promise<void>|void; onSendAgain?: (id:string)=>Promise<void>|void;
   } = $props();
   let deferred = $state.raw<{version:string; body:ViewRowBody}|null>(null);

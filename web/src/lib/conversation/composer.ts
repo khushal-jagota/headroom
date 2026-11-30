@@ -19,11 +19,11 @@ import type {
   OwnerSendBody,
   PermissionAskOption,
   PromptDeliveryFate,
-  PromptDeliveryMode
+  PromptDeliveryMode,
+  SentMessagePiece
 } from "./wire";
 import type { ConversationBackendKey } from "./wire";
 import type { ProviderOptionDescriptor, SelectProviderOptionDescriptor } from "../usage/contracts/model";
-import type { OutgoingMessage } from "./outgoing";
 import type { TranscriptRow } from "./transcript";
 import { messageNotDelivered, refusalSentence } from "./transcript";
 import { latestMessageOutcomes } from "./messageOutcome";
@@ -186,7 +186,8 @@ export function hasArmedChange(
  * message there is nothing to move a conversation to, so the field is simply not there.
  */
 export function sendBodyFor(input: {
-  message: OutgoingMessage;
+  message: { content: SentMessagePiece[]; senderLabel: string; mode: PromptDeliveryMode; messageId: string;
+    sentAtUnixMilliseconds: number; reconcilesSequence?: number };
   current: RunValues;
   picked: RunValues;
   conversationId: string | null;

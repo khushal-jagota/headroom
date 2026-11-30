@@ -266,18 +266,6 @@ export class MachineHttpClient {
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'ItemBatchReply', { limit: settings.MAX_ITEM_BATCH_BYTES });
   }
-  async preview(request: JsonObject, signal?: AbortSignal): Promise<JsonObject> {
-    const reply = await this.json({
-      loop: 'reads',
-      method: 'POST',
-      path: '/api/executor/previews',
-      body: Buffer.from(JSON.stringify(request)),
-      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
-      signal,
-    });
-    if (reply.status !== 200) throw http_error(reply.status, reply.body);
-    return decode_bounded(reply.body, 'JsonObject');
-  }
   preview_channel(generation: string, port: number) {
     return this.sessions.websocket(
       `/api/executor/previews/${generation}/connect?port=${port}`,

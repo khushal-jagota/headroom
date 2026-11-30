@@ -28,7 +28,7 @@ let replacing = false;
 export function isUpdateScreenReplacement(): boolean { return replacing; }
 export function cancelUpdateScreenReplacement(): void {
   replacing = false;
-  void import('../conversation/videoUploads/localSends').then(module => module.cancelLocalSendsUpdateHandoff());
+  void import('../conversation/sentMessages/ledger.svelte').then(module => module.cancelSentMessagesUpdateHandoff());
 }
 function sessionId(): string {
   if (session) return session;
@@ -193,8 +193,8 @@ export async function prepareUpdateScreenReplacement(): Promise<void> {
   replacing = true;
   noteUpdateRefusal('screens_outdated');
   try {
-    const { prepareLocalSendsUpdateHandoff } = await import('../conversation/videoUploads/localSends');
-    prepareLocalSendsUpdateHandoff();
+    const { prepareSentMessagesUpdateHandoff } = await import('../conversation/sentMessages/ledger.svelte');
+    await prepareSentMessagesUpdateHandoff();
     capture?.();
     const { prepareAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();

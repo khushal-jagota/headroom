@@ -49,6 +49,12 @@ export type ComposerSendContext = {
   attachmentNames?: readonly string[];
   expectedConversationId: string | null;
   destination?: UploadDestination;
+  /** The send waits in the ledger for its files or an earlier send, and goes in order. */
+  wait?: boolean;
+  /** Files still on their way, sent as upload pieces once they are ready. */
+  uploads?: PendingVideo[];
+  /** The composer state the send came from, so Edit can put it back. */
+  attempt?: import("../../../components/conversation/composer/draftTransaction").ComposerSendAttempt;
 };
 
 /** The existing streamed transfer also carries images and arbitrary files. */

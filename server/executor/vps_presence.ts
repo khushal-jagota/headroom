@@ -495,6 +495,9 @@ export class MachinePresenceService {
       (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
     );
   }
+  supports_ticket_previews(): boolean {
+    return this.get_record()?.lease?.ticket_previews === true;
+  }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();
     return record?.executor_incarnation == null ? null : record.identity;

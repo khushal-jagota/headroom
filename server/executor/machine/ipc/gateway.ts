@@ -1,5 +1,4 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { PreviewError } from '../../../previews/contracts.ts';
 import { is_os_error } from '../../../core/system_errors.ts';
 import { MachinePermissionDenied } from '../runner/contracts.ts';
 /** Capability-scoped CLI work remains owned after its caller loses the response. */
@@ -128,23 +127,6 @@ export class AgentGateway {
         if (!Number.isFinite(request.response_deadline))
           throw new ExecutorValidationError('invalid IPC response deadline');
         deadline = Math.min(deadline, request.response_deadline);
-      }
-      if (request.operation === 'preview') {
-        if (!this.options.previews) throw connection('Machine previews are unavailable');
-        try {
-          return {
-            request_id: request.request_id,
-            result: await this.options.previews.command(child, request.payload),
-            error: null,
-          };
-        } catch (error) {
-          if (error instanceof PreviewError) throw new ExecutorValidationError(error.message);
-          if (error instanceof ExecutorHttpError) {
-            if (error.status === 403) throw permission(error.message);
-            throw connection(error.message);
-          }
-          throw error;
-        }
       }
       if (request.operation === 'read') {
         if (this.options.client === null)

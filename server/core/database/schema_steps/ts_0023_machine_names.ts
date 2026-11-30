@@ -33,7 +33,7 @@ export const machine_names_step: SchemaStep = {
     tx.run("UPDATE tickets SET locale='external' WHERE locale='macos'");
     tx.run('DROP TRIGGER tickets_legacy_machine');
     tx.run(
-      "UPDATE stall_findings SET kind='machine_'||substr(kind,5),finding_key='machine_'||substr(finding_key,5) WHERE kind IN ('mac_items_not_moving','mac_command_unfetched','mac_stop_unproven','mac_replacement_pending','mac_turn_silent','mac_lease_failing','mac_item_still_saving','mac_cancel_retirement')",
+      "UPDATE stall_findings SET kind='machine_'||substr(kind,5),finding_key='machine_'||substr(finding_key,5) WHERE kind IN ('machine_items_not_moving','machine_command_unfetched','machine_stop_unproven','machine_replacement_pending','machine_turn_silent','machine_lease_failing','machine_item_still_saving','machine_cancel_retirement')",
     );
     tx.run(
       "UPDATE stall_findings SET finding_key=substr(finding_key,1,length(finding_key)-4)||':machine' WHERE kind='machine_lease_failing' AND finding_key LIKE '%:mac'",

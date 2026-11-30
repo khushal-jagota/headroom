@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { MachinePreviews } from '../previews/machine.ts';
 import { createPreviewRoutes } from '../previews/routes.ts';
-import type { MachineRunningChild } from './machine/runner/contracts.ts';
+import { issue_launch_token } from '../agent_identity/data.ts';
+import { decode_json } from './protocol.ts';
+import type { WireValue } from './contracts.ts';
 import { expect, test, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
@@ -405,12 +407,11 @@ test('machine code on the home account reaches executor routes, and only those, 
     working_turns: [],
     admission_stopped: false,
     cleanup_uncertainties: [],
+    ticket_previews: true,
   };
-  const machine_previews = new MachinePreviews(client);
+  const tickets_root = join(dirname(path), 'machine-tickets');
+  const machine_previews = new MachinePreviews(client, tickets_root);
   const application_children = new ChildProcesses();
-  const ticket_home = join(dirname(path), 'managed-preview-ticket');
-  const worktree = join(ticket_home, 'worktree');
-  mkdirSync(worktree, { recursive: true });
   const refusal = (url: string, headers: Record<string, string>) =>
     client.sessions.request(
       { loop: 'reads', method: 'POST', path: url, timeout: 10, body: Buffer.from('{}') },
@@ -424,11 +425,13 @@ test('machine code on the home account reaches executor routes, and only those, 
     await client.ensure_credential(join(dirname(path), 'link-credential.json'));
     expect(client.headers['X-Panels-Executor-Credential']).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect('error' in (await client.lease(lease))).toBe(false);
-    // Reuse this authenticated local-link host to prove native registration and byte relay.
-    // Provider setup is irrelevant: the synthetic assignment is the real authority seam.
+    // Reuse this authenticated local-link host to prove the Chief's route, the machine's
+    // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();
     const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
     const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+    const worktree = join(tickets_root, ticket.id, 'worktree');
+    mkdirSync(worktree, { recursive: true });
     const child_reference = {
       executor_incarnation: identity.executor_incarnation,
       child_id: '22222222-2222-4222-8222-222222222222',
@@ -445,12 +448,21 @@ test('machine code on the home account reaches executor routes, and only those, 
       ]),
     );
     await prove_prompt_input_delivery(endpoint, client, child_reference, dirname(path));
-    const child = {
-      reference: child_reference,
-      owner: { kind: 'ticket', id: ticket.id },
-      workspace: { machine_id: ORIGINAL_MAC_MACHINE_ID, workspace_id: 'fixture-workspace' },
-      localized_start: { workspace_folder: ticket_home },
-    } as unknown as MachineRunningChild;
+    // The Chief's launch token is the identity that the preview routes admit.
+    database.write((tx) => {
+      tx.run(
+        'INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) ' +
+          "VALUES('chief-conversation','codex','/','full',0),('worker-conversation','codex','/','full',0)",
+      );
+      tx.run("UPDATE tickets SET conversation_id='worker-conversation' WHERE id=?", [ticket.id]);
+      tx.run(
+        "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','chief-conversation') " +
+          'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
+      );
+    });
+    const chief = { authorization: `Bearer ${issue_launch_token(database, 'chief-conversation')}` };
+    const chief_call = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
+      app.inject({ method, url, headers: chief, ...(payload ? { payload } : {}) });
     const application = application_children.spawn(
       process.execPath,
       [fileURLToPath(new URL('../previews/testing/application.ts', import.meta.url))],
@@ -459,18 +471,46 @@ test('machine code on the home account reaches executor routes, and only those, 
     const application_port = (
       JSON.parse(String((await once(application.stdout, 'data'))[0])) as { port: number }
     ).port;
-    const prepared = await machine_previews.command(child, { operation: 'prepare' });
-    expect(prepared.worktree).toBe(realpathSync(worktree));
-    await expect(
-      client.preview({
-        operation: 'prepare',
-        child: { ...child_reference, child_id: '33333333-3333-4333-8333-333333333333' },
-      }),
-    ).rejects.toThrow('no VPS assignment');
-    const registered = await machine_previews.command(child, {
-      operation: 'register',
+    // The Ticket's own Worker is refused: only the Chief publishes.
+    const worker = await app.inject({
+      method: 'POST',
+      url: '/api/previews/prepare',
+      headers: { authorization: `Bearer ${issue_launch_token(database, 'worker-conversation')}` },
+      payload: { ticket_id: ticket.id },
+    });
+    expect(worker.json().error).toMatchObject({
+      code: 'agent_forbidden',
+      message: 'Only the Chief publishes previews.',
+    });
+    const prepared = (
+      await chief_call('POST', '/api/previews/prepare', { ticket_id: ticket.id })
+    ).json();
+    expect(prepared).toMatchObject({ ticket_id: ticket.id, state: 'prepared' });
+    // The home asks the Ticket's machine through its mailbox, and waits for the answer.
+    const registering = chief_call('POST', '/api/previews/register', {
+      ticket_id: ticket.id,
       port: application_port,
     });
+    let command: WireValue<'MailboxCommand'> | undefined;
+    for (let after = 0; command === undefined;) {
+      const polled = decode_json(
+        Buffer.from(await client.poll_commands(after, 5, new AbortController().signal)),
+        'MailboxPollReply',
+      );
+      command = polled.commands.find((item) => item.preview_request != null);
+      for (const item of polled.commands) after = Math.max(after, item.command_sequence);
+    }
+    expect(command.preview_request).toEqual({
+      ticket_id: ticket.id,
+      generation: prepared.generation,
+      port: application_port,
+    });
+    const answer = await machine_previews.register(command.preview_request!);
+    expect(answer).toEqual({ error: null });
+    await endpoint.record_outcomes(identity, {
+      outcomes: [{ command_id: command.command_id, preview_result: answer }],
+    });
+    const registered = (await registering).json();
     expect(registered.state).toBe('active');
     expect(registered).not.toHaveProperty('process');
     await app.listen({ port: 0, host: '127.0.0.1' });
@@ -513,7 +553,9 @@ test('machine code on the home account reaches executor routes, and only those, 
         generation: String(registered.generation),
       } as never),
     ).rejects.toThrow();
-    await machine_previews.command(child, { operation: 'stop' });
+    expect(
+      (await chief_call('DELETE', `/api/previews?ticket_id=${ticket.id}`)).json(),
+    ).toMatchObject({ state: 'ended' });
     await expect(
       previews.remote.connect({
         ticket_id: ticket.id,

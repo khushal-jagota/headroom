@@ -12,13 +12,8 @@ export function eligibility(sql: ReadSql, ticket_id: string): TicketEligibility 
       console.error('preview Ticket could not be read', ticket_id, cause);
     throw new PreviewError('This Ticket no longer exists.', 410, { cause });
   }
-  const row = sql.get<{ folder_path: string | null }>(
-    'SELECT folder_path FROM projects WHERE id=?',
-    [ticket.project_id],
-  );
   return {
     ticket_id,
-    project_folder: row?.folder_path || null,
     terminal: ticket.workflow.stages.find((s) => s.id === ticket.stage)!.is_terminal,
     machine_id: ticket.machine_id,
   };

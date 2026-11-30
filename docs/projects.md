@@ -14,7 +14,7 @@ Managers and standalone Tickets each store a Project. A standalone Ticket made w
 
 When a Project has a Git repository URL, every machine prepares new Ticket checkouts by cloning that URL (on the Project's default branch if set, or the remote's HEAD branch otherwise). A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
 
-The optional folder on disk is where a Ticket's application preview is found on the home. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
+The optional folder on disk is a stored note. No system reads it. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
 
 ## Where it shows up
 
@@ -22,6 +22,6 @@ Project selectors on Ticket and Manager editing. `panels project` and `/api/proj
 
 ## Code
 
-`server/projects/`. Workspace preparation is in `server/ticket_workspaces/filesystem/preparation.ts`, conversation start is in `server/runtime/conversation_start.ts`, and previews read the folder in `server/previews/`.
+`server/projects/`. Workspace preparation is in `server/ticket_workspaces/filesystem/preparation.ts`, and conversation start is in `server/runtime/conversation_start.ts`.
 
 _Last verified: 2026-11-22._
