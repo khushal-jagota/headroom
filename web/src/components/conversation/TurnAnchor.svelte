@@ -14,8 +14,9 @@
    * While the turn runs it counts, honestly, from the moment the prompt landed, in the slot
    * where "Worked for" stands once it ends. The mark leads the words inside the column.
    * It turns for as long
-   * as the line shows, a pending ask included: the server saying the turn runs is the only word
-   * it follows. It is drawn as the conversation's one system line (SystemLine).
+   * as the line shows, unless the running turn waits on the person: then it says what it needs,
+   * with the still waiting dot, as the conversation's activity says. It is drawn as the
+   * conversation's one system line (SystemLine).
    */
   import {
     earlierMessagesSentence,
@@ -24,10 +25,14 @@
   } from "../../lib/conversation/transcript";
   import { elapsedTurnTime } from "../../lib/conversation/elapsedTime.svelte";
   import { unknownActivityText } from "../../lib/ticketMachines";
+  import { waitingWords, type AskWaitingFor } from "../../lib/conversation/dockPresentation";
+  import type { ConversationActivity } from "../../../../server/conversation/activity.ts";
   import SystemLine from "./SystemLine.svelte";
 
   let {
     activityUncertain = false,
+    activity = null,
+    waitingFor = null,
     destinationName,
     settled = false,
     stopped = false,
@@ -39,6 +44,10 @@
     onToggle
   }: {
     activityUncertain?: boolean;
+    /** What the conversation's agent is doing now, as the server says it. */
+    activity?: ConversationActivity | null;
+    /** Which ask the running turn waits on, for its words. */
+    waitingFor?: AskWaitingFor;
     destinationName?: string;
     settled?: boolean;
     stopped?: boolean;
@@ -56,7 +65,9 @@
     onToggle?: () => void;
   } = $props();
 
-  const elapsed = elapsedTurnTime(() => settled ? null : startedAtUnixMilliseconds);
+  // Only the running turn is unsettled, so the conversation's waiting is this turn's.
+  let waiting = $derived(!settled && activity === "waiting_for_you");
+  const elapsed = elapsedTurnTime(() => settled || waiting ? null : startedAtUnixMilliseconds);
 
   let foldLabel = $derived(workedSentence(durationSeconds));
   let foldCount = $derived(onToggle === undefined ? "" : earlierMessagesSentence(foldedMessageCount));
@@ -93,7 +104,7 @@
       <!-- One line for the live and the plain settled head. Unknown activity has no mark,
            because nothing is known to be running. -->
       <SystemLine
-        mark={settled || activityUncertain ? null : "spinner"}
+        mark={settled || activityUncertain ? null : waiting ? "dot" : "spinner"}
         role={settled ? undefined : "status"}
         data-conversation-alive={settled ? undefined : ""}
         data-conversation-turn-settled-head={settled ? "" : undefined}
@@ -102,6 +113,8 @@
           <span data-conversation-turn-label>{foldLabel}</span>
         {:else if activityUncertain}
           <span data-conversation-alive-word>{unknownActivityText(destinationName)}</span>
+        {:else if waiting}
+          <span data-conversation-alive-word>{waitingWords(waitingFor)}</span>
         {:else}
           <span data-conversation-alive-word>{elapsed.seconds === null ? "Working" : "Working for"}</span>{#if elapsed.seconds !== null}{" "}<span data-conversation-alive-clock>{formatDuration(elapsed.seconds)}</span>{/if}
         {/if}

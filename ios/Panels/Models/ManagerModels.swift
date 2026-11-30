@@ -73,7 +73,7 @@ extension ManagerTicket {
         agentState = try required(String.self, .agentState, broken: "errored")
         assigned = try required(Bool.self, .assigned, broken: false)
         activityAt = try c.decodeIfPresent(Double.self, forKey: .activityAt)
-        conversationSignal = try c.decodeIfPresent(ConversationSignal.self, forKey: .conversationSignal)
+        conversationSignal = try ConversationSignal.row(from: decoder)
     }
 }
 extension ManagerTicket: LiveMarkedWorker {}

@@ -1,10 +1,12 @@
 import type { Database } from '../core/database/contracts.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
 import type { ManagedChiefSettings } from './contracts.ts';
-/** The roster owns identity. Conversation tables and the live system own these signals. */
+import { published_attention } from '../conversation/publication/persistence.ts';
+import { readDurableFactsFor } from '../conversation/publication/durable.ts';
+import { idle_attention } from '../conversation/publication/idle.ts';
+import { activity_holds_work } from '../conversation/activity.ts';
+/** The roster owns identity. The Chief conversation's published attention owns its signals. */
 export async function add_chief_conversation_signals(
   database: Database,
-  conversations: ConversationSystem | undefined,
   chief: ManagedChiefSettings,
 ) {
   const state = database.read((sql) => {
@@ -18,45 +20,38 @@ export async function add_chief_conversation_signals(
         conversation_id: id,
         latest_turn_ended_sequence: 0,
         owner_read_through_sequence: 0,
-        background: false,
-        unread: false,
+        attention: null,
       };
-    const facts = sql.get<{
-      owner_read_through_sequence: number;
-      latest_owner_message: number | null;
-      background: number;
-    }>(
-      "SELECT c.owner_read_through_sequence, (SELECT MAX(sequence) FROM conversation_events WHERE conversation_id=c.conversation_id AND kind='message_to_owner') AS latest_owner_message, EXISTS (SELECT 1 FROM conversation_background_tasks b WHERE b.conversation_id=c.conversation_id) AS background FROM conversations c WHERE c.conversation_id=?",
+    const owner = sql.get<{ owner_read_through_sequence: number }>(
+      'SELECT owner_read_through_sequence FROM conversations WHERE conversation_id=?',
       [id],
     );
     const latest = sql.get<{ sequence: number | null }>(
       "SELECT MAX(sequence) AS sequence FROM conversation_events WHERE conversation_id=? AND kind='turn_ended'",
       [id],
     );
+    const durable = readDurableFactsFor(sql, [id])[0]?.durable;
     return {
       conversation_id: id,
       latest_turn_ended_sequence: latest?.sequence ?? 0,
-      owner_read_through_sequence: facts?.owner_read_through_sequence ?? 0,
-      background: !!facts?.background,
-      unread:
-        facts?.latest_owner_message != null &&
-        facts.latest_owner_message > facts.owner_read_through_sequence,
+      owner_read_through_sequence: owner?.owner_read_through_sequence ?? 0,
+      attention:
+        published_attention(sql, [id]).get(id) ?? (durable ? idle_attention(durable) : null),
     };
   });
-  const id = state.conversation_id;
-  const running = id !== null && conversations ? await conversations.is_running(id) : false;
-  const permission =
-    id !== null && conversations ? await conversations.has_pending_permission_ask(id) : false;
-  const question =
-    id !== null && conversations ? await conversations.has_pending_user_input(id) : false;
-  const signal = { working: running || state.background, message_for_owner: state.unread };
+  const activity = state.attention?.activity ?? 'idle';
+  const signal = {
+    working: activity_holds_work(activity),
+    message_for_owner: state.attention?.signal.message_for_owner ?? false,
+  };
   return {
     ...chief,
-    conversation_id: id,
+    conversation_id: state.conversation_id,
     conversation_signal: signal,
+    conversation_activity: activity,
     awaiting_reply: signal.message_for_owner,
     agent_working: signal.working,
-    needs_me: permission || question,
+    needs_me: state.attention?.awaiting_answer ?? false,
     latest_turn_ended_sequence: state.latest_turn_ended_sequence,
     owner_read_through_sequence: state.owner_read_through_sequence,
   };

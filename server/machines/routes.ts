@@ -31,7 +31,7 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
     );
     return { records, present, tickets };
   });
-  await add_work_attention(services.database, services.conversationSystem, tickets);
+  await add_work_attention(services.database, tickets);
   const by_destination = new Map<string, Record<string, unknown>[]>();
   for (const ticket of tickets) {
     const machine_id = String(ticket.machine_id);
@@ -45,9 +45,7 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
       const rows = by_destination.get(machine.machine_id) ?? [];
       // A Worker that is setting up already holds the machine.
       const running = rows.filter(
-        (row) =>
-          Boolean((row.conversation_signal as { working?: boolean } | undefined)?.working) ||
-          row.agent_state === 'setting_up',
+        (row) => row.agent_state === 'working' || row.agent_state === 'setting_up',
       ).length;
       return {
         ...machine,

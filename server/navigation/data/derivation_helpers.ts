@@ -1,4 +1,5 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
+import { is_complete_attention } from '../../conversation/publication/attention_shape.ts';
 import type {
   LifecycleSummary,
   CurrentAttentionKnowledge,
@@ -148,20 +149,7 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   if (!/^(0|[1-9][0-9]*)$/.test(row.conversation_revision))
     throw new Error('revision must be a canonical decimal string');
   const current = JSON.parse(row.attention);
-  if (
-    !current ||
-    typeof current !== 'object' ||
-    Array.isArray(current) ||
-    Object.keys(current).sort().join(',') !== 'awaiting_answer,last_turn_failed,signal' ||
-    !current.signal ||
-    Object.keys(current.signal).sort().join(',') !== 'message_for_owner,working' ||
-    [
-      current.signal.working,
-      current.signal.message_for_owner,
-      current.awaiting_answer,
-      current.last_turn_failed,
-    ].some((value) => typeof value !== 'boolean')
-  )
+  if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
   return {
     current,

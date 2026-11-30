@@ -915,7 +915,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
         ORIGINAL_MAC_MACHINE_ID,
         ticket.id,
       ]);
-      tx.run("UPDATE ticket_decision_messages SET delivery_status='delivered' WHERE ticket_id=?", [
+      tx.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
         ticket.id,
       ]);
     });

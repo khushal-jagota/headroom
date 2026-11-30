@@ -21,7 +21,8 @@ import { live_activities_step } from './ts_0019_live_activities.ts';
 import { credential_fields_step } from './ts_0020_credential_fields.ts';
 import { fast_start_step } from './ts_0021_fast_start.ts';
 import { cheap_readiness_scan_step } from './ts_0022_cheap_readiness_scan.ts';
-import { machine_names_step } from './ts_0023_machine_names.ts';
+import { worker_step_owner_step } from './ts_0023_worker_step_owner.ts';
+import { machine_names_step } from './ts_0024_machine_names.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -67,6 +68,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
   credential_fields_step,
   fast_start_step,
   cheap_readiness_scan_step,
+  worker_step_owner_step,
   machine_names_step,
 ];
 

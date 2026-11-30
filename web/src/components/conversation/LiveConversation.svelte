@@ -408,7 +408,7 @@
     windowIsFocused = attention.windowIsFocused;
     attentionPulse += 1;
   }));
-  let running = $derived(reader?.status ? reader.status.turn_running === true : view?.is_running ?? false);
+  let running = $derived(reader?.status ? reader.status.activity === "working" || reader.status.activity === "waiting_for_you" : view?.is_running ?? false);
   // The conversation's own backend, and before there is one what starting it would use.
   // Those are the only two answers there are: a backend nobody has said is not shown.
   let backendKey = $derived<ConversationBackendKey | null>(

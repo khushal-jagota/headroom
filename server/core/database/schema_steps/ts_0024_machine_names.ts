@@ -14,8 +14,8 @@
 import type { SchemaStep } from './contracts.ts';
 
 export const machine_names_step: SchemaStep = {
-  revision: 'ts_0023_machine_names',
-  previous_revision: 'ts_0022_cheap_readiness_scan',
+  revision: 'ts_0024_machine_names',
+  previous_revision: 'ts_0023_worker_step_owner',
   apply(tx) {
     tx.run('ALTER TABLE mac_executor_presence RENAME TO machine_presence');
     tx.run('ALTER TABLE mac_inbox_positions RENAME TO machine_inbox_positions');

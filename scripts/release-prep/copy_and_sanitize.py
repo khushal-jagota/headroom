@@ -48,7 +48,7 @@ SANITIZE = [
     ("deploy_interruption_deliveries", "DELETE FROM deploy_interruption_deliveries"),
     ("deploy_interruptions_closed", "UPDATE deploy_interruptions SET recovery_state='closed' WHERE recovery_state='awaiting_action'"),
 ]
-# Schema step ts_0023 renamed mac_executor_presence. The live copy has whichever name its release used.
+# Schema step ts_0024 renamed mac_executor_presence. The live copy has whichever name its release used.
 presence = "machine_presence" if dst.execute(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='machine_presence'").fetchone() else "mac_executor_presence"
 SANITIZE.append((presence, f"DELETE FROM {presence}"))
