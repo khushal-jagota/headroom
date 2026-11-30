@@ -1242,11 +1242,14 @@ export class ConversationStore
   conversations_due_for_automatic_compaction(options: {
     due_at_or_before: number;
     activity_after: number;
+    /** Ask about this conversation only. */
+    conversation_id?: string;
   }): readonly string[] {
     return this.database.read((sql) =>
       sql
         .all<{ conversation_id: string }>(
           'SELECT conversation_id FROM conversations WHERE latest_agent_activity_at IS NOT NULL ' +
+            'AND (? IS NULL OR conversation_id=?) ' +
             'AND latest_agent_activity_at<=? AND latest_agent_activity_at>? ' +
             'AND latest_agent_activity_sequence>automatic_compaction_attempted_through_sequence ' +
             "AND NOT EXISTS (SELECT 1 FROM tickets WHERE tickets.conversation_id=conversations.conversation_id AND tickets.stage='done') " +
@@ -1254,6 +1257,8 @@ export class ConversationStore
             "WHERE conversation_id=conversations.conversation_id AND kind='token_usage' AND sequence > COALESCE((SELECT sequence FROM conversation_events WHERE conversation_id=conversations.conversation_id AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1 OFFSET 1),0) ORDER BY sequence DESC LIMIT 1)>=? " +
             'ORDER BY latest_agent_activity_at,conversation_id',
           [
+            options.conversation_id ?? null,
+            options.conversation_id ?? null,
             options.due_at_or_before,
             options.activity_after,
             AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS,
