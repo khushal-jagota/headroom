@@ -37,7 +37,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   });
   const ticketId = String(ticket.id);
   const artifactHref = `/files/tickets/${ticketId}/evidence.md`;
-  // The server's ticket files folder (PLAN_TICKET_FILES_DIR) is `${root}/files`.
   const artifact = join(server.root, 'files', 'tickets', ticketId, 'evidence.md');
   mkdirSync(dirname(artifact), { recursive: true });
   writeFileSync(artifact, '# Retained evidence\n\nThis file remains available while work is deferred.');

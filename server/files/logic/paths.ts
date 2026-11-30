@@ -2,8 +2,9 @@ import { dirname, join, relative, isAbsolute } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { lstatSync, realpathSync, readlinkSync, statSync } from 'node:fs';
 import type { OwnerKind } from '../contracts.ts';
+import { WORKTREE_DIRECTORY } from './ticket_folder.ts';
 export const PRIVATE_TICKET_NAMES = new Set([
-  'worktree',
+  WORKTREE_DIRECTORY,
   '.panels-workspace.json',
   '.panels-workspace.json.tmp',
 ]);
@@ -77,12 +78,23 @@ export function symlink(path: string): boolean {
     return false;
   }
 }
-export function filesRoot(db: string, kind: OwnerKind): string {
+/** The server's files: one folder in its data folder, beside its database. */
+export function server_files_folder(data_folder: string): string {
+  return join(data_folder, 'files');
+}
+/** The served root of one owner kind, from the server's data folder. */
+export function served_files_root(data_folder: string, kind: OwnerKind): string {
   return join(
-    dirname(db),
-    'files',
+    server_files_folder(data_folder),
     { ticket: 'tickets', manager: 'sprint-items', goal: 'goals' }[kind],
   );
+}
+export function filesRoot(db: string, kind: OwnerKind): string {
+  return served_files_root(dirname(db), kind);
+}
+/** The Chief's home has no served root. It sits beside the served roots. */
+export function chief_home_folder(data_folder: string): string {
+  return join(server_files_folder(data_folder), 'chief');
 }
 export function resolveFile(db: string, kind: OwnerKind, owner: string, path: string): string {
   safeId(owner);

@@ -1,7 +1,7 @@
+import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
 import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../../wire.generated.ts';
-import { join } from 'node:path';
 /** The local runner composes existing owners before any native admission can begin. */
 import type {
   BackendEventSink,
@@ -188,7 +188,7 @@ export class MacRunner implements MacRunnerContract {
             ? paths.chief_home
             : request.owner_kind === 'manager'
               ? paths.manager_home(request.owner_id)
-              : join(paths.artifacts, request.owner_id);
+              : ticket_folder(paths.ticket_folders, request.owner_id);
         const proof = await inspect_work_move(root, request.owner_kind === 'ticket', {
           git_execution: this.options.workspace_git,
         });

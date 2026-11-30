@@ -1,8 +1,9 @@
 /** Native starts and stops retain custody independently of command/result retries. */
+import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import {
   BackendSpawnFailed,
   BackendInitializationTimeout,
@@ -223,7 +224,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
             'PLAN_TICKET_WORKSPACE_MANAGED',
           ) === '1';
         const workspace = managed
-          ? workspace_identity(join(this.options.paths.artifacts, ticket_id))
+          ? workspace_identity(ticket_folder(this.options.paths.ticket_folders, ticket_id))
           : null;
         return { localized_start, workspace };
       });
@@ -242,7 +243,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
         if (
           prepared.workspace !== null &&
           !same_workspace(
-            workspace_identity(join(this.options.paths.artifacts, ticket_id!)),
+            workspace_identity(ticket_folder(this.options.paths.ticket_folders, ticket_id!)),
             prepared.workspace,
           )
         )

@@ -2,10 +2,11 @@
 import http from 'node:http';
 import { lstatSync } from 'node:fs';
 import { connect } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { ExecutorValidationError } from '../../protocol.ts';
-import { filesRoot } from '../../../files/logic/paths.ts';
+import { chief_home_folder, served_files_root } from '../../../files/logic/paths.ts';
+import { executor_link_data_folder } from '../../../core/http/executor_link.ts';
 import type { ServerFolders } from '../configuration.ts';
 
 /**
@@ -13,13 +14,11 @@ import type { ServerFolders } from '../configuration.ts';
  * The work folder and the served folder are then one folder, so their files are stored once.
  */
 export function executor_link_server_folders(socket_path: string): ServerFolders {
-  // The socket's folder sits in the server folder, and filesRoot reads only that parent.
-  const tickets = filesRoot(dirname(socket_path), 'ticket');
+  const data_folder = executor_link_data_folder(socket_path);
   return {
-    tickets,
-    // The Chief's home has no served root. It sits beside the Ticket folder, as the server keeps it.
-    chief: join(dirname(tickets), 'chief'),
-    managers: filesRoot(dirname(socket_path), 'manager'),
+    tickets: served_files_root(data_folder, 'ticket'),
+    chief: chief_home_folder(data_folder),
+    managers: served_files_root(data_folder, 'manager'),
   };
 }
 

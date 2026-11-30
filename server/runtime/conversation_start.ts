@@ -1,3 +1,4 @@
+import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { release_admission_leases } from './admission_locks.ts';
 import {
   begin_recipient_lifecycle,
@@ -46,8 +47,7 @@ import type {
 import type { MessageContent } from '../conversation/message_content.ts';
 import { resolve_conversation_start_request } from '../conversation/logic/conversation_start_resolution.ts';
 import { ensure_started_conversation_record } from '../conversation/record/data/store.ts';
-import { readProject } from '../projects/data/index.ts';
-import type { Ticket, TicketLocale } from '../tickets/contracts.ts';
+import type { Ticket } from '../tickets/contracts.ts';
 import * as tickets from '../tickets/data/index.ts';
 import { conversation_execution_refusal } from '../tickets/execution_admission.ts';
 import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
@@ -185,11 +185,8 @@ function context(database: Database, overrides: Partial<WorkspaceContext> = {}):
     workspace_root: overrides.workspace_root ?? registered?.workspace_root ?? null,
   };
 }
-export function chief_home_folder(database: Database): string {
-  return join(dirname(context(database).db_path), 'files', 'chief');
-}
 export function manager_home_folder(database: Database, manager_id: string): string {
-  return join(dirname(context(database).db_path), 'files', 'sprint-items', manager_id);
+  return join(filesRoot(context(database).db_path, 'manager'), manager_id);
 }
 export function new_conversation_id(): string {
   return 'conv_' + randomUUID().replaceAll('-', '');
@@ -200,15 +197,12 @@ async function message_content_for(
 ): Promise<MessageContent> {
   return typeof content === 'function' ? await content(id) : content;
 }
-export function workspace_for_project(
+export function worker_workspace(
   database: Database,
-  ticket_locale: TicketLocale,
-  project_id: string | null,
   options: {
     explicit?: string | null;
   } & Partial<WorkspaceContext> = {},
 ): [string, WorkspacePathPolicy] {
-  if (project_id !== null) database.read((sql) => readProject(sql, project_id));
   const workspace =
     options.explicit ?? options.workspace_root ?? contexts.get(database)?.workspace_root;
   return workspace == null ? ['/', 'executor_default'] : [workspace, 'absolute'];
@@ -241,12 +235,10 @@ export function worker_resolve(
       reasoning_effort: launch.employee_launch_reasoning_effort,
     };
   }
-  const [project_workspace, workspace_path_policy] = workspace_for_project(
-    database,
-    ticket.locale,
-    ticket.project_id,
-    { ...options, explicit: options.workspace_folder },
-  );
+  const [project_workspace, workspace_path_policy] = worker_workspace(database, {
+    ...options,
+    explicit: options.workspace_folder,
+  });
   const values = resolve_worker_conversation_start({
     ticket_id: ticket.id,
     worker_type_launch_defaults: defaults,
@@ -293,7 +285,7 @@ export function agent_resolve_from_sql(
       reasoning_effort: launch.employee_launch_reasoning_effort,
     },
     overrides,
-    workspace_folder: join(dirname(resolve(db_path)), 'files', 'chief'),
+    workspace_folder: chief_home_folder(dirname(resolve(db_path))),
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
