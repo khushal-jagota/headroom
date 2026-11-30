@@ -17,7 +17,10 @@ import {
   workflow_to_json,
 } from '../../worker_types/store.ts';
 import type { TicketWorkflowDefinition } from '../../worker_types/contracts.ts';
-import { capture_ticket_attention } from '../../notifications/attention.ts';
+import {
+  capture_ticket_attention,
+  forget_notification_subject,
+} from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import { create_proposal_wake, create_worker_error_wake } from '../../manager_wakes/data.ts';
 import * as decision_messages from '../decision_messages.ts';
@@ -504,6 +507,7 @@ export function _apply_decision(
   if (d.stage !== t.stage) {
     tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=?', [t.id]);
   }
+  if (d.stage === 'done' && t.stage !== 'done') decision_messages.close_for_done_ticket(tx, t.id);
   if ((t.stage !== 'done') !== (d.stage !== 'done'))
     for (const b of blocked) {
       if (d.stage === 'done')
@@ -1250,8 +1254,7 @@ export function delete_ticket_records(
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
-  for (const table of ['notification_attention_edges', 'notification_attention_state'])
-    tx.run(`DELETE FROM ${table} WHERE subject_kind='ticket' AND subject_id=?`, [id]);
+  forget_notification_subject(tx, 'ticket', id);
   return {
     ticket_id: id,
     title: t.title,

@@ -56,7 +56,7 @@ export async function deliver_ticket_decision_messages(
         conversation_id: string | null;
         delivery_status: string;
       }>(
-        "SELECT * FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status != 'delivered' ORDER BY created_at,rowid",
+        "SELECT * FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('delivered','closed') ORDER BY created_at,rowid",
         [ticket_id],
       ),
     );

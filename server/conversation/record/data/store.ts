@@ -1470,21 +1470,30 @@ export class ConversationStore
     });
   }
 
-  update_work_metadata(): ReadonlyMap<string, readonly [string, string]> {
+  update_work_metadata(
+    conversation_ids: readonly string[],
+  ): ReadonlyMap<string, readonly [string, string]> {
+    if (conversation_ids.length === 0) return new Map();
+    const ids = JSON.stringify(conversation_ids);
     return this.database.read((sql) => {
       const result = new Map<string, readonly [string, string]>();
       for (const row of sql.all<{
         conversation_id: string;
         backend_key: string;
         machine_id: string;
-      }>('SELECT conversation_id,backend_key,machine_id FROM conversations'))
+      }>(
+        'SELECT conversation_id,backend_key,machine_id FROM conversations WHERE conversation_id IN (SELECT value FROM json_each(?))',
+        [ids],
+      ))
         result.set(row.conversation_id, [`${row.backend_key} conversation`, row.machine_id]);
       for (const row of sql.all<{ conversation_id: string; title: string; machine_id: string }>(
-        'SELECT conversation_id,title,machine_id FROM tickets WHERE conversation_id IS NOT NULL',
+        'SELECT conversation_id,title,machine_id FROM tickets WHERE conversation_id IN (SELECT value FROM json_each(?))',
+        [ids],
       ))
         result.set(row.conversation_id, [row.title, row.machine_id]);
       for (const row of sql.all<{ conversation_id: string; title: string; machine_id: string }>(
-        "SELECT a.conversation_id,m.title,c.machine_id FROM agents a JOIN managers m ON a.agent_key='manager_' || m.id JOIN conversations c ON c.conversation_id=a.conversation_id",
+        "SELECT a.conversation_id,m.title,c.machine_id FROM conversations c JOIN agents a ON a.conversation_id=c.conversation_id JOIN managers m ON a.agent_key='manager_' || m.id WHERE c.conversation_id IN (SELECT value FROM json_each(?))",
+        [ids],
       ))
         result.set(row.conversation_id, [row.title, row.machine_id]);
       return result;

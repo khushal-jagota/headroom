@@ -134,6 +134,7 @@
     "CREATE INDEX attention_approval_events_time ON attention_approval_events(occurred_at)",
     "CREATE UNIQUE INDEX attention_gate_intervals_open ON attention_gate_intervals(ticket_id) WHERE closed_at IS NULL",
     "CREATE INDEX automatic_start_bindings_turn ON automatic_start_bindings(conversation_id,turn_number)",
+    "CREATE INDEX conversation_events_answering_prompt ON conversation_events(conversation_id,sequence) WHERE kind='prompt' AND substr(json_extract(payload,'$.sender_message_id'),1,12)='worker_step_'",
     "CREATE INDEX conversation_held_order ON conversation_held_prompts(conversation_id,position)",
     "CREATE INDEX conversation_history_order ON conversation_history_catalog(owner_kind,owner_id,created_at,conversation_id)",
     "CREATE INDEX conversation_owner_message_latest\n        ON conversation_events(conversation_id,sequence) WHERE kind='message_to_owner'",
@@ -388,5 +389,5 @@
     "CREATE TRIGGER tickets_assignment_update BEFORE UPDATE ON tickets WHEN NOT ((NEW.manager_kind='chief' AND NEW.manager_id IS NULL) OR (NEW.manager_kind='manager' AND NEW.manager_id IS NOT NULL)) BEGIN SELECT RAISE(ABORT,'invalid manager assignment'); END",
     "CREATE TRIGGER tickets_legacy_machine AFTER INSERT ON tickets WHEN NEW.locale='macos' AND NEW.machine_id='75a49e78-97de-4e28-8dc5-79646761c46f' BEGIN UPDATE tickets SET machine_id='ee17b608-a449-4966-a808-a791ba7df1c7' WHERE id=NEW.id; END"
   ],
-  "alembicRevision": "ts_0020_credential_fields"
+  "alembicRevision": "ts_0021_cheap_readiness_scan"
 }
