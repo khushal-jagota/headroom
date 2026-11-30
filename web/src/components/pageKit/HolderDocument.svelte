@@ -5,7 +5,7 @@
  import type {ManagerPrincipal} from '../../lib/types';
  import {PAGE_CONTEXT,type PageContext} from '../../lib/pageKit/context';
  import {holderPageQuery,holderPagePath,createHolderEditor} from '../../lib/pageKit/holderEditing';
- import {jsonQuery} from '../../lib/queryCatalogue';
+ import {versionedJsonQuery} from '../../lib/queryCatalogue';
  import {createGoalRequestSessions} from '../../lib/goals/requestSessions';
  import {createGoalPageContext} from '../../lib/goals/pageContext';
  import {refreshAtBoundary} from '../../lib/goals/presentation';
@@ -15,7 +15,7 @@
  let width=$state(0);
  let narrow=$derived(width<=640);
  const page=createQuery(()=>holderPageQuery(holder));
- const readings=createQuery(()=>jsonQuery<GoalReadingsResponse>(['holder-readings',holder.kind,holder.id],`${holderPagePath(holder)}/readings`));
+ const readings=createQuery(()=>versionedJsonQuery<GoalReadingsResponse>(['holder-readings',holder.kind,holder.id],`${holderPagePath(holder)}/readings`));
  let ownerId=$derived(`holder:${holder.kind}:${holder.id}`);
  let editor=$derived(createHolderEditor(holder));
  const sessions=createGoalRequestSessions();

@@ -58,6 +58,51 @@ export function write_page(
 }
 /** Native JSON encoding also supplies Manager page character counts. */
 export const page_json = stringify_numeric_json;
+/** The answers kept for each server, one for each page, while their revision holds. */
+const kept = new WeakMap<
+  object,
+  Map<string, { revision: string; body: Record<string, unknown> }>
+>();
+/**
+ * The charts read of a page and its revision. The revision moves with the page, its
+ * measure and data set data, and the day in each zone that it reads. While it holds, a
+ * read returns the answer kept for `owner`, so each server keeps its own answers.
+ */
+export function page_readings_snapshot(
+  sql: ReadSql,
+  manager_id: string | null,
+  now: Date,
+  calendar_iso: string | undefined,
+  owner: object,
+): { revision: string; read(): Record<string, unknown> } {
+  const saved = read_page(sql, manager_id);
+  if (!saved.page || !has_chart(saved.page)) {
+    const body = plain_readings(manager_id, saved.page_revision, now, calendar_iso);
+    return {
+      revision: JSON.stringify([saved.page_revision, body.status_date, body.next_refresh_at]),
+      read: () => body,
+    };
+  }
+  const dependencies = manager_document_dependencies(),
+    subject = { id: manager_id ?? 'chief', page: saved.page, revision: saved.page_revision },
+    revision =
+      saved.page_revision +
+      ':' +
+      dependencies.document_readings_revision(sql, subject, now, calendar_iso);
+  return {
+    revision,
+    read: () => {
+      let pages = kept.get(owner);
+      if (!pages) kept.set(owner, (pages = new Map()));
+      const key = manager_id ?? '',
+        known = pages.get(key);
+      if (known?.revision === revision) return known.body;
+      const body = dependencies.document_readings(sql, subject, now, calendar_iso);
+      pages.set(key, { revision, body });
+      return body;
+    },
+  };
+}
 export function page_readings(
   sql: ReadSql,
   manager_id: string | null,
@@ -65,20 +110,21 @@ export function page_readings(
   calendar_iso?: string,
 ): Record<string, unknown> {
   const saved = read_page(sql, manager_id);
-  const page = saved.page ?? {
-    kind: 'headroom.page',
-    version: 1,
-    title: '',
-    summary: '',
-    blocks: [],
-  };
-  if (has_chart(page))
+  if (saved.page && has_chart(saved.page))
     return manager_document_dependencies().document_readings(
       sql,
-      { id: manager_id ?? 'chief', page, revision: saved.page_revision },
+      { id: manager_id ?? 'chief', page: saved.page, revision: saved.page_revision },
       now,
       calendar_iso,
     );
+  return plain_readings(manager_id, saved.page_revision, now, calendar_iso);
+}
+function plain_readings(
+  manager_id: string | null,
+  revision: number,
+  now: Date,
+  calendar_iso?: string,
+): { status_date: string; next_refresh_at: number } & Record<string, unknown> {
   let today: string;
   let midnight: Date;
   if (calendar_iso !== undefined) {
@@ -97,7 +143,7 @@ export function page_readings(
   }
   return {
     goal_id: manager_id ?? 'chief',
-    revision: saved.page_revision,
+    revision,
     status: 'neutral',
     status_date: today,
     next_refresh_at: Math.floor(midnight.getTime() / 1000),

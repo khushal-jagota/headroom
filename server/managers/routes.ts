@@ -32,7 +32,7 @@ import { video_send_admission } from '../conversation/video_send_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send } from '../message_delivery/owner_sends.ts';
-import { read_page, write_page, page_readings } from './pages.ts';
+import { read_page, write_page, page_readings_snapshot } from './pages.ts';
 import { calendar_now } from '../goals/calendar.ts';
 import { stringify_numeric_response } from '../core/http/numeric_intake.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
@@ -454,12 +454,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
       pageApp.get<{ Params: { item_id?: string } }>(path + '/readings', async (request) =>
         database.read((sql) =>
-          page_readings(
+          page_readings_snapshot(
             sql,
             kind === 'chief' ? null : request.params.item_id!,
             calendar_now(clock),
             clock instanceof TestClock ? clock.isoformat() : undefined,
-          ),
+            request.server.server,
+          ).read(),
         ),
       );
     }

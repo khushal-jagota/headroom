@@ -4,8 +4,9 @@ import type { Clock } from '../core/clock.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { manager_workspace_document } from './views.ts';
-import { read_page } from './pages.ts';
+import { read_page, page_readings_snapshot } from './pages.ts';
 import { calendar_now } from '../goals/calendar.ts';
+import { TestClock } from '../core/clock.ts';
 let clock: Clock;
 export function configure_manager_resources(value: Clock): void {
   clock = value;
@@ -19,7 +20,7 @@ function revision(sql: ReadSql, kind: string, id: string): string {
   );
 }
 export class ManagerDocumentResources implements ResourceProvider {
-  capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
+  capture(sql: ReadSql, request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key === '/api/chief/page') {
       const row = sql.get<{ page_revision: number }>(
         'SELECT page_revision FROM chief_page WHERE singleton=1',
@@ -27,6 +28,15 @@ export class ManagerDocumentResources implements ResourceProvider {
       if (!row) throw new Error('Chief page singleton is missing');
       return { revision: String(row.page_revision), read: () => read_page(sql, null) };
     }
+    const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings$/.exec(key);
+    if (readings)
+      return page_readings_snapshot(
+        sql,
+        key.startsWith('/api/chief/') ? null : decodeURIComponent(readings[1]!),
+        calendar_now(clock),
+        clock instanceof TestClock ? clock.isoformat() : undefined,
+        request.server.server,
+      );
     const match = /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key);
     if (!match) return null;
     const id = decodeURIComponent(match[1]);

@@ -20,6 +20,13 @@ export interface ManagerDocumentDependencies {
     now: Date,
     calendar_iso?: string,
   ): Record<string, unknown>;
+  /** The revision of those readings, apart from the page revision. */
+  document_readings_revision(
+    sql: ReadSql,
+    subject: { id: string; page: PageDocument; revision: number },
+    now: Date,
+    calendar_iso?: string,
+  ): string;
 }
 let dependencies: ManagerDocumentDependencies | undefined;
 export function configure_manager_documents(value: ManagerDocumentDependencies): void {
