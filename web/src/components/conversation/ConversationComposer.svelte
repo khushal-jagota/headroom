@@ -23,6 +23,7 @@
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import { SELECT_THE_FILE_AGAIN_NOTE } from "../../lib/conversation/sentMessages/ledger.svelte";
   import { AttachmentTransfers, pendingUploadsAsPieces, releaseLocalPreview, restoredPendingUploads } from "../../lib/conversation/videoUploads/uploads";
   import { rememberSentAttachments } from "../../lib/conversation/localSentMedia";
   import type { PendingVideo, UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
@@ -719,12 +720,16 @@
   }
 
   /** Try Again: the ledger starts its files again and puts it back in the line. A file whose
-   *  bytes are gone comes back to the box to be attached again. */
+   *  bytes are gone cannot go again by itself. This composer's own message comes back to the box
+   *  to attach it; any other message says plainly what to do. */
   export async function retryPendingSend(messageId: string): Promise<boolean> {
     const message = queuedSend(messageId);
     if (!message || destroyed || !sentMessages) return false;
     if (await sentMessages.retry(messageId)) return true;
-    return restorePendingSend(message);
+    if (message.composerAttempt) return restorePendingSend(message);
+    void sentMessages.apply({ kind: "update", messageId, changes: {},
+      fate: { kind: "refused", reason: SELECT_THE_FILE_AGAIN_NOTE, local: true } });
+    return false;
   }
 
   export async function editPendingSend(messageId: string): Promise<boolean> {
@@ -736,18 +741,13 @@
   function restorePendingSend(message: SentMessage): boolean {
     const attempt = message.composerAttempt;
     if (!sentMessages) return false;
-    // A Review reply has no composer state to put back: its words and files come back as pieces.
-    if (!attempt) {
-      if (message.uploads?.length || !takeBackUnsentMessage(message.content as SentMessagePiece[])) return false;
-      void sentMessages.discard(message.messageId);
-      return true;
-    }
     const empty = text === "" && !attachments.length && voiceState.phase === "idle";
     if (!empty || inputDisabled || takenOver) {
       void sentMessages.apply({ kind: "update", messageId: message.messageId, changes: {},
         fate: { kind: "waiting", paused: "Your newer draft is kept. Finish it before editing this message." } });
       return false;
     }
+    if (!attempt) return takeBackSentPieces(message);
     const restored = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, nextImageId, nextFileId, attachmentIntakesInFlight);
     if (!restored.restored) return false;
     // The files come back to this box: a ready one is checked, one still on its way starts
@@ -772,6 +772,26 @@
       intakeError = "Select the missing attachments again before sending.";
     void sentMessages.apply({ kind: "remove", messageId: message.messageId });
     void tick().then(() => returnFocusToTheField());
+    return true;
+  }
+  /** A message from another box, such as a Review reply, comes back here as its words and files.
+   *  A file whose bytes are gone stays behind, and the box says which to select again. */
+  function takeBackSentPieces(message: SentMessage): boolean {
+    if (!sentMessages || !takeBackUnsentMessage(message.content as SentMessagePiece[])) return false;
+    const uploads = message.uploads ?? [];
+    const kept = uploads.filter(video => (video.phase === "ready" && video.uploadId) || video.file);
+    const missing = uploads.filter(video => !kept.includes(video));
+    // It leaves the ledger first, so this box hears its files from now on.
+    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
+    for (const video of kept) {
+      video.id = nextVideoId++;
+      pendingVideos = [...pendingVideos, video];
+      attachmentOrder = [...attachmentOrder, { kind: "video", id: video.id }];
+      if (video.phase === "ready") { video.phase = "validating"; void transfers.validate(video); }
+      else void transfers.start(video);
+    }
+    if (missing.length) intakeError = `Select ${missing.map(video => video.fileName).join(", ")} again before sending.`;
+    recordDraftChange(); videoChanged();
     return true;
   }
   function videoProgress(video: PendingVideo): string {
