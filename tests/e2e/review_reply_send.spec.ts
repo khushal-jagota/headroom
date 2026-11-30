@@ -7,6 +7,8 @@
  * the message is a matter of what the live card holds, and the stale count and the double
  * drawing are a matter of the real queue count, layout and animation timing, so only a real
  * browser on a real server can show them. The test reads the page on every frame.
+ * A key pressed straight after the send used to make a new draft that held the card in place
+ * until it was deleted. The box now holds the sent words, greyed and closed, until the send answers.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,12 +74,12 @@ test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', asyn
   const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
-  await page.locator('[data-review-send]').click();
-  // A key after Send cannot create a second draft or delay the card.
-  await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
-  await expect(page.locator('[data-review-reply]')).toBeDisabled();
+  // Enter sends with the cursor still in the box, and a key follows at once, as by accident.
+  // The words stay greyed in a box that cannot take the key, so no new draft holds the card.
+  await page.locator('[data-review-reply]').press('Enter');
   await page.keyboard.type('x');
   await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
+  await expect(page.locator('[data-review-reply]')).toBeDisabled();
   await expect(page.locator('[data-review-send]')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
   // The send answers at acceptance. The card leaves only once the conversation recorded the reply.
