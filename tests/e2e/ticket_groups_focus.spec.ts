@@ -14,12 +14,12 @@ test('test_a_ticket_with_a_message_for_the_owner_stays_in_its_agent_group_on_the
   const server = signalServer;
   const project = await api.post(server, '/api/projects', { name: 'Focus proof' });
   const item = await api.post(server, '/api/managers', { title: 'Focus manager', project_id: project.id });
-  const ticket = async (title: string, holder: 'owner' | 'chief') => {
+  const ticket = async (title: string, holder: 'owner' | 'manager') => {
     const created = await api.post(server, '/api/tickets', {
       title, worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
     });
     await api.post(server, `/api/tickets/${created.id}/accept/brief`, {
-      next_ceiling: 'needs_what_changes', next_holder: holder === 'owner' ? { kind: 'owner', id: 'owner' } : { kind: 'chief', id: 'chief' },
+      next_ceiling: 'needs_what_changes', next_holder: holder === 'owner' ? { kind: 'owner', id: 'owner' } : { kind: 'manager', id: item.id },
     });
     return String(created.id);
   };
@@ -30,12 +30,12 @@ test('test_a_ticket_with_a_message_for_the_owner_stays_in_its_agent_group_on_the
     await post(server, `/api/test/signals/${conversation}/start`);
     await bindConversation(server, 'ticket', id, conversation);
   }
-  // Awaiting an agent's approval: its proposal waits on the Chief.
-  const parked = await ticket('Awaiting the Chief with a message', 'chief');
+  // Awaiting an agent's approval: its proposal waits on its Manager.
+  const parked = await ticket('Awaiting its Manager with a message', 'manager');
   const proposed = await fetch(server.base + `/api/tickets/${parked}/propose`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(await agentHeaders(server, 'worker', parked)) },
-    body: JSON.stringify({ body: 'What changes.', recap: 'Waiting on the Chief.' }),
+    body: JSON.stringify({ body: 'What changes.', recap: 'Waiting on the Manager.' }),
   });
   await expectResponse(proposed.ok, true, proposed);
   await post(server, '/api/test/signals/focus-parked/start');
