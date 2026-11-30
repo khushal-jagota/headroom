@@ -302,15 +302,16 @@ it('opens the worst goal and ignores neutral goals in the status tag',()=>{
  expect(goalTagLabel('good')).toBe('On track');
 });
 
-it('draws an empty or all-zero chart as one line and names the parts of a stacked chart',()=>{
- const authored=(values:number[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
- const draw=(block:ChartBlock)=>renderToStaticMarkup(createElement(GoalChart,{block,values:[],narrow:false,preferenceKey:`empty-${block.kind}`}));
- for(const block of [authored([[0,0],[0,0]]),{...authored([[0,0]]),kind:'line' as const,stacked:false},{...chart,measure_id:undefined,series:[]}]){
+it('draws a chart with no readings or only zeros as one line and names the parts of a stacked chart',()=>{
+ const authored=(values:(number|null)[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
+ const draw=(block:ChartBlock)=>renderToStaticMarkup(createElement(GoalChart,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`}));
+ const cases:[ChartBlock,string][]=[[authored([[0,0],[0,0]]),'0 in this range'],[{...authored([[0,null]]),kind:'line',stacked:false},'0 in this range'],[{...authored([[null,null]]),kind:'line',stacked:false},'No data yet'],[{...chart,measure_id:undefined,series:[]},'No data yet']];
+ for(const [block,line] of cases){
   const markup=draw(block);
-  expect(markup).toContain('No data yet');
+  expect(markup).toContain(line);
   expect(markup).not.toMatch(/<canvas|<svg|class="headline"/);
  }
  const filled=draw(authored([[3,0],[1,2]]));
- expect(filled).not.toContain('No data yet');
+ expect(filled).not.toMatch(/No data yet|0 in this range/);
  expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
 });

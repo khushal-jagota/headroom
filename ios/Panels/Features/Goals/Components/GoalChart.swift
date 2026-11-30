@@ -32,8 +32,14 @@ struct GoalChart: View {
         let ranges = !block["binding"].isNull ? [] : block["ranges"].array
         return ranges.isEmpty ? [("week", "Week"), ("month", "Month"), ("all", "All time")] : ranges.map { ($0.id, $0["label"].text) }
     }
-    /// A full chart with no readings, or only zeros, in the range on screen shows one line, not an empty plot.
-    private var empty: Bool { !supporting && ["line", "bar"].contains(block.kind) && !data.contains { $0.values.contains { $0.key != "target" && $0.value != 0 } } }
+    /// A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
+    /// No readings is missing data; all zeros is a real reading.
+    private var quiet: String? {
+        guard !supporting, ["line", "bar"].contains(block.kind) else { return nil }
+        let readings = data.flatMap { $0.values.filter { $0.key != "target" }.values }
+        guard readings.allSatisfy({ $0 == 0 }) else { return nil }
+        return readings.isEmpty ? "No data yet" : "0 in this range"
+    }
     private var hasRange: Bool { !block["binding"].isNull || !block["ranges"].array.isEmpty || ["line", "bar"].contains(block.kind) && block["stacked"].bool != true }
     private var color: Color {
         if block.kind == "progress", block["binding"].isNull, let value = headline.value, let target = headline.target, value < target { return PanelsTheme.accent }
@@ -80,8 +86,8 @@ struct GoalChart: View {
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + GoalChartPresentation.format(block, headline.value)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
             } else {
                 title
-                if empty {
-                    Text("No data yet").textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.Goal.faint)
+                if let quiet {
+                    Text(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.Goal.faint)
                 } else if !["gauge", "time-budget", "allocation"].contains(block.kind) {
                     VStack(alignment: .leading, spacing: 8) {
                         if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.Goal.faint) }
@@ -95,7 +101,7 @@ struct GoalChart: View {
             }
             if !supporting || preference.expanded {
                 VStack(alignment: .leading, spacing: 20) {
-                    if !empty { plot }
+                    if quiet == nil { plot }
                     if hasRange {
                         GoalRangeSwitch(choices: choices, selection: Binding(get: { range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
                     }

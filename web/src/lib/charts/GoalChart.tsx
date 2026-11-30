@@ -64,8 +64,10 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
   const title = block.title ?? 'Reading';
   const hasRange = !chatSnapshot && (!!block.binding || !!block.ranges?.length || !!block.measure_id && (block.kind === 'line' || block.kind === 'bar') || (block.kind === 'line' || block.kind === 'bar') && !block.stacked);
   const indicator = block.kind === 'allocation' || block.kind === 'time-budget';
-  // A full chart with no readings, or only zeros, in the range on screen shows one line, not an empty plot.
-  const empty = !chatSnapshot && (block.kind === 'line' || block.kind === 'bar') && !data.some(datum => Object.entries(datum.values).some(([key, reading]) => key !== 'target' && reading !== undefined && reading !== 0));
+  // A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
+  // No readings is missing data; all zeros is a real reading.
+  const readings = data.flatMap(datum => Object.entries(datum.values).filter(([key, reading]) => key !== 'target' && reading !== undefined));
+  const quiet = !chatSnapshot && (block.kind === 'line' || block.kind === 'bar') && readings.every(([, reading]) => reading === 0) ? readings.length ? '0 in this range' : 'No data yet' : null;
 
   function preference(patch: Partial<typeof preferences>) {
     setActive(null);
@@ -126,9 +128,9 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
       status={<>{block.kind === 'allocation' && visible.value !== undefined ? <><span style={{ color: C.blue }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
       open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{plot}</SupportingMetric></section>;
   }
-  if (empty) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>
+  if (quiet) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>
     <div className="metric-top"><h2>{title}</h2>{rangeOnTop && hasRange && range}</div>
-    <p className="caption chart-empty-note">No data yet</p>
+    <p className="caption chart-empty-note">{quiet}</p>
     {!rangeOnTop && hasRange && <div className="chart-range-footer">{range}</div>}
   </article>;
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
