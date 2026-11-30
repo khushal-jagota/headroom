@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 import ComposerWithQueryClient from "./fixtures/ComposerWithQueryClient.svelte";
-import type { HeldPromptRow } from "../src/lib/conversation/heldPrompts";
 
 const base = { draftKey: "conversation-composer", onSend: async () => "accepted" as const };
 const ask = {
@@ -12,12 +11,6 @@ const ask = {
     { option_id: "deny", label: "Deny", option_kind: "reject_once" as const }]
 };
 
-function held(key: string, text: string): HeldPromptRow {
-  return {
-    key, heldPromptId: `hp-${key}`, senderMessageId: null, content: [{ piece: "text", text }],
-    senderLabel: "owner", sentAtUnixMilliseconds: 1, state: "held", queueReason: null
-  };
-}
 
 describe("the composer's controls row", () => {
   it("is one line at rest, with add, the model, voice and send in that one row", () => {
@@ -106,7 +99,7 @@ describe("a permission ask in the composer's place", () => {
 describe("queued messages and the composer", () => {
   it("never draws the queue over the composer", () => {
     const { body } = render(ComposerWithQueryClient, {
-      props: { ...base, running: true, supportsSteer: true, heldPromptRows: [held("a", "After that, log each 429")] }
+      props: { ...base, running: true, supportsSteer: true }
     });
     expect(body).not.toContain("data-conversation-held-stack");
   });

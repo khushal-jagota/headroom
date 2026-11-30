@@ -1,44 +1,56 @@
-import type { OutgoingMessage } from './outgoing';
-import type { ConversationViewItem, ConversationViewRow, ViewOrder } from './view/contracts';
+import type { SentMessage } from './sentMessages/fate';
+import { isMessageOutcomeRowKind } from './sentMessages/fate';
+import type { ConversationViewItem, ViewOrder } from './view/contracts';
 
-export type MessageDisplaySlot = {
+/** What the slot ledger needs from a record item: its key, its place, and which sent message
+ *  it answers for, if any. */
+export type SlotItem = { key: string; order: ViewOrder; messageId: string | null };
+
+export type MessageDisplaySlot<T = ConversationViewItem> = {
   key: string;
   order: ViewOrder;
-  item: ConversationViewItem | null;
-  local: OutgoingMessage | null;
+  item: T | null;
+  local: SentMessage | null;
 };
 export function isMessageRow(item: ConversationViewItem): boolean {
-  return item.kind === 'row' && ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(item.row_kind);
+  return item.kind === 'row' && isMessageOutcomeRowKind(item.row_kind);
+}
+export function viewSlotItem(item: ConversationViewItem): SlotItem {
+  return { key: item.key, order: item.order, messageId: item.kind === 'row' && isMessageRow(item) ? item.sender_message_id : null };
 }
 /** Only locally drawn messages retain an order. Historical rows keep server chronology.
  * The caller discards this small mounted ledger with its conversation.
+ *
+ * A slot keeps a sent message in one place from the moment it is drawn until its record row
+ * takes the slot over. A sent message that leaves the ledger with no row has left for good.
  *
  * ``conversationEndSequence`` is the record's own latest sequence, which the reader holds
  * as its coverage. A locally drawn send takes its place from there, because the retained
  * window can end far behind the record and a send placed at that end lands inside
  * history, where the owner never sees it. */
-export function reconcileDisplaySlots(previous: readonly MessageDisplaySlot[], items: readonly ConversationViewItem[], outgoing: readonly OutgoingMessage[], acknowledged: ReadonlySet<string>, withdrawnDisplayIds: ReadonlySet<string> = new Set(), conversationEndSequence: number | null = null): MessageDisplaySlot[] {
-  const bySender = new Map(items.filter((i): i is ConversationViewRow => isMessageRow(i)).filter(i => i.sender_message_id !== null).map(i => [i.sender_message_id!, i]));
+export function reconcileDisplaySlots<T>(previous: readonly MessageDisplaySlot<T>[], items: readonly T[], identify: (item: T) => SlotItem, outgoing: readonly SentMessage[], withdrawnDisplayIds: ReadonlySet<string> = new Set(), conversationEndSequence: number | null = null): MessageDisplaySlot<T>[] {
+  const known = items.map(item => ({ item, slot: identify(item) }));
+  const bySender = new Map(known.flatMap(entry => entry.slot.messageId ? [[entry.slot.messageId, entry] as const] : []));
   const locals = new Map(outgoing.map(m => [m.displayMessageId ?? m.messageId, m]));
   const claimed = new Set<string>();
-  const slots: MessageDisplaySlot[] = [];
+  const slots: MessageDisplaySlot<T>[] = [];
   for (const old of previous) {
     if (old.local === null || withdrawnDisplayIds.has(old.key)) continue;
     const local = locals.get(old.key) ?? old.local;
-    const item = bySender.get(local.messageId) ?? null;
+    const entry = bySender.get(local.messageId) ?? null;
     // A received row that leaves retention takes its presentation state with it.
-    if (!locals.has(old.key) && (old.item !== null && item === null || !acknowledged.has(local.messageId) && item === null)) continue;
-    if (item) claimed.add(item.key);
-    slots.push({ ...old, local, item, order: item?.order ?? old.order });
+    if (!locals.has(old.key) && entry === null) continue;
+    if (entry) claimed.add(entry.slot.key);
+    slots.push({ ...old, local, item: entry?.item ?? null, order: entry?.slot.order ?? old.order });
     locals.delete(old.key);
   }
   // Coverage is 0 until the first page arrives, so the window's end stays the fallback.
-  const end = Math.max(items.at(-1)?.order.sequence ?? 0, conversationEndSequence ?? 0);
+  const end = Math.max(known.at(-1)?.slot.order.sequence ?? 0, conversationEndSequence ?? 0);
   let offset = 0;
   for (const [key, local] of locals) {
-    const item = bySender.get(local.messageId) ?? null;
-    if (item) claimed.add(item.key);
-    slots.push({ key, local, item, order: item?.order ?? { sequence: end + 0.5, slot: offset++ } });
+    const entry = bySender.get(local.messageId) ?? null;
+    if (entry) claimed.add(entry.slot.key);
+    slots.push({ key, local, item: entry?.item ?? null, order: entry?.slot.order ?? { sequence: end + 0.5, slot: offset++ } });
   }
   // The owner's own messages keep the order they were sent in. A slot that takes its
   // record row's place must not leave a message sent after it drawn above it.
@@ -49,6 +61,6 @@ export function reconcileDisplaySlots(previous: readonly MessageDisplaySlot[], i
       slot.order = { sequence: floor.sequence, slot: floor.slot + 1 };
     floor = slot.order;
   }
-  for (const item of items) if (!claimed.has(item.key)) slots.push({key: `record:${item.key}`, order: item.order, item, local: null});
+  for (const { item, slot } of known) if (!claimed.has(slot.key)) slots.push({key: `record:${slot.key}`, order: slot.order, item, local: null});
   return slots.sort((a,b) => a.order.sequence-b.order.sequence || a.order.slot-b.order.slot);
 }
