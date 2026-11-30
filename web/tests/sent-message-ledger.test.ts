@@ -10,7 +10,8 @@ import {
   belongsInQueueTray, homeHasTheSend, reduceSentMessages, sentMessageNote,
   type SentMessage, type SentMessageFate, type SentMessageInput
 } from '../src/lib/conversation/sentMessages/fate';
-import { SentMessageLedger } from '../src/lib/conversation/sentMessages/ledger.svelte';
+import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
+import type { PendingAttachment, VideoUploadAdapter, VideoUploadStatus } from '../src/lib/conversation/videoUploads/contracts';
 import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
@@ -40,14 +41,15 @@ describe('one input moves one fate', () => {
     ['an accept never moves a held message back', held('h', 1, 2), answer({ fate: 'accepted' }), held('h', 1, 2)],
     ['a settled message stays settled', { kind: 'delivered' }, answer({ fate: 'accepted' }), { kind: 'delivered' }],
     ['a request ends with no answer', { kind: 'sending' }, { kind: 'no_answer', messageId: 'm' }, { kind: 'no_answer' }],
-    ['home has no record of a checked message', { kind: 'checking' }, { kind: 'owner_send', messageId: 'm', outcome: null }, { kind: 'no_answer' }],
+    ['home has no record of a checked message', { kind: 'checking' }, { kind: 'owner_send', messageId: 'm', outcome: null }, { kind: 'no_answer', neverArrived: true }],
+    ['home has no record of a send that had no answer', { kind: 'no_answer' }, { kind: 'owner_send', messageId: 'm', outcome: null }, { kind: 'no_answer', neverArrived: true }],
     ['home holds a message that had no answer', { kind: 'no_answer' },
       { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'pending', refusal_reason: null, reason: null } }, { kind: 'accepted' }],
     ['home dropped a message on purpose', { kind: 'accepted' },
       { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'discarded', refusal_reason: null, reason: null } }, null],
     ['the record has its prompt', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt' }] }, { kind: 'delivered' }],
     ['the record discarded it', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt_discarded' }] }, null],
-    ['its conversation\'s record was read', { kind: 'checking' }, { kind: 'record_read', conversationId: 'c' }, { kind: 'no_answer' }],
+    ['its conversation\'s record was read', { kind: 'checking' }, { kind: 'record_read', conversationId: 'c' }, { kind: 'no_answer', neverArrived: true }],
     ['another conversation\'s record was read', { kind: 'checking' }, { kind: 'record_read', conversationId: 'other' }, { kind: 'checking' }],
     ['a failed upload is tried again', { kind: 'refused', reason: 'Upload failed', local: true }, { kind: 'retry', messageId: 'm' }, { kind: 'waiting' }],
     ['a server refusal is not tried again in place', { kind: 'refused', reason: 'No' }, { kind: 'retry', messageId: 'm' }, { kind: 'refused', reason: 'No' }],
@@ -208,30 +210,84 @@ describe('the ledger', () => {
     expect((await fate)?.kind).toBe('refused');
   });
 
-  it('sends waiting messages in order, holds a line behind a paused message, and keeps lines apart', async () => {
-    const ledger = new SentMessageLedger('order', null);
+  /** A file of a sent message, and an upload service whose transfers the test answers. */
+  function upload(id: number, extra: Partial<PendingAttachment> = {}): PendingAttachment {
+    return { id, fileName: `file-${id}.png`, byteCount: 4, mediaType: 'image/png', receivedBytes: 0, phase: 'uploading',
+      destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' }, file: new File(['abcd'], `file-${id}.png`), ...extra };
+  }
+  function uploadService(transfer: VideoUploadAdapter['transfer']): VideoUploadAdapter {
+    const ready = (upload_id: string): VideoUploadStatus => ({ upload_id, destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' },
+      filename: 'f', byte_count: 4, received_bytes: 4, state: 'ready', media_type: 'image/png', expires_at: 0, error: null });
+    let next = 0;
+    return { reserve: vi.fn(async () => ready(`u${++next}`)), transfer: vi.fn(transfer), status: vi.fn(async id => ready(id)), cancel: vi.fn(async () => undefined) };
+  }
+  function sending(ledger: SentMessageLedger): string[] {
     const posted: string[] = [];
     ledger.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
-    await ledger.add(message({ kind: 'waiting', paused: 'Kept' }, { messageId: 'first', sentAtUnixMilliseconds: 1 }));
-    await ledger.add(message({ kind: 'waiting' }, { messageId: 'second', sentAtUnixMilliseconds: 2 }));
-    await ledger.add(message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review', sentAtUnixMilliseconds: 3 }));
-    await vi.waitFor(() => expect(posted).toEqual(['reply']));
-    await ledger.apply({ kind: 'retry', messageId: 'first' });
-    await vi.waitFor(() => expect(posted).toEqual(['reply', 'first', 'second']));
+    return posted;
+  }
+
+  it('sends every screen\'s messages in one line: a file on its way keeps its place, a paused message steps aside', async () => {
+    let finish!: () => void;
+    const service = uploadService(async id => { await new Promise<void>(resolve => { finish = resolve; }); return (await service.status(id)); });
+    const ledger = new SentMessageLedger('order', null, service);
+    const posted = sending(ledger);
+    await ledger.add(message({ kind: 'waiting', paused: 'Kept' }, { messageId: 'aside', sentAtUnixMilliseconds: 1 }));
+    // Its page went away mid-upload: the ledger starts the file again by itself.
+    await ledger.add(message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 2, uploads: [upload(1)] }));
+    await ledger.add(message({ kind: 'waiting' }, { messageId: 'words', sentAtUnixMilliseconds: 3 }));
+    await ledger.add(message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review', sentAtUnixMilliseconds: 4 }));
+    await vi.waitFor(() => expect(service.transfer).toHaveBeenCalled());
+    expect(posted).toEqual([]);
+    expect(ledger.lineIsBusy).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(posted).toEqual(['file', 'words', 'reply']));
+    expect(ledger.find('aside')?.fate.kind).toBe('waiting');
+    await ledger.retry('aside');
+    await vi.waitFor(() => expect(posted).toEqual(['file', 'words', 'reply', 'aside']));
   });
 
-  it('brings a send back after a reload as checking, and a composer\'s unsent message held for the person', async () => {
+  it('tries a dropped upload again after each wait, then lets its message step out so the line goes on', async () => {
+    vi.useFakeTimers({ now: 1 });
+    const service = uploadService(async () => { throw new Error('The file upload was interrupted.'); });
+    const ledger = new SentMessageLedger('dropped', null, service);
+    const posted = sending(ledger);
+    await ledger.add(message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 1, uploads: [upload(1)] }));
+    await ledger.add(message({ kind: 'waiting' }, { messageId: 'words', sentAtUnixMilliseconds: 2 }));
+    for (const wait of [0, ...UPLOAD_RETRY_WAITS_MILLISECONDS]) await vi.advanceTimersByTimeAsync(wait);
+    expect(service.transfer).toHaveBeenCalledTimes(1 + UPLOAD_RETRY_WAITS_MILLISECONDS.length);
+    await vi.waitFor(() => expect(posted).toEqual(['words']));
+    expect(ledger.find('file')?.fate).toEqual({ kind: 'refused', reason: 'The file upload was interrupted.', local: true });
+    // Try Again starts the file now, with a fresh set of tries.
+    expect(await ledger.retry('file')).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.transfer).toHaveBeenCalledTimes(2 + UPLOAD_RETRY_WAITS_MILLISECONDS.length);
+    expect(ledger.find('file')?.fate.kind).toBe('waiting');
+  });
+
+  it('lets a message whose file bytes are gone step out at once; Try Again leaves it to Edit', async () => {
+    const ledger = new SentMessageLedger('gone', null, uploadService(async () => { throw new Error('unused'); }));
+    const posted = sending(ledger);
+    await ledger.apply({ kind: 'recalled', messages: [
+      message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 1, restored: true, uploads: [upload(1, { phase: 'interrupted', file: undefined })] }),
+      message({ kind: 'waiting' }, { messageId: 'words', sentAtUnixMilliseconds: 2, restored: true })] });
+    await vi.waitFor(() => expect(posted).toEqual(['words']));
+    expect(ledger.find('file')?.fate).toEqual({ kind: 'refused', reason: FILE_GONE_NOTE, local: true });
+    expect(await ledger.retry('file')).toBe(false);
+    await ledger.discard('file');
+    expect(ledger.messages.map(entry => entry.messageId)).toEqual(['words']);
+  });
+
+  it('brings a send back after a reload as checking, and an unsent message takes its place in the line again', async () => {
     await saveSentMessages('reload', [
       message({ kind: 'sending' }, { messageId: 'in-flight' }),
       message({ kind: 'waiting' }, { messageId: 'unsent' }),
-      message({ kind: 'waiting' }, { messageId: 'handed-over', resumeAfterUpdate: true }),
       message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review' })
     ]);
     const recalled = await recallSentMessages('reload');
     expect(recalled.map(entry => [entry.messageId, entry.fate, entry.restored])).toEqual([
       ['in-flight', { kind: 'checking' }, true],
-      ['unsent', { kind: 'waiting', paused: 'This message was kept in the browser. Try again or edit it before sending.' }, true],
-      ['handed-over', { kind: 'waiting' }, true],
+      ['unsent', { kind: 'waiting' }, true],
       ['reply', { kind: 'waiting' }, true]
     ]);
   });

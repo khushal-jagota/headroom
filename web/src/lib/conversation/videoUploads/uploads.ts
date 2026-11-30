@@ -6,9 +6,29 @@ import { MAX_ATTACHMENT_BYTES } from "../attachmentPolicy";
 import { measureLocalMedia } from "../../mediaFrame";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter } from "./contracts";
 
-/** Owns live transfers only. Completion updates the attachment; it never submits a draft. */
+/** Every transfer this tab runs, by its attachment. They belong to the app, not to a page. */
+const running = new Map<PendingAttachment, AbortController>();
+/** Who hears a sent attachment's progress. A send hands its files to the sent-message ledger. */
+const handedOver = new WeakMap<PendingAttachment, () => void>();
+
+/** A sent message's file now belongs to `changed`'s owner. Its transfer goes on, and the page
+ *  that started it no longer stops it when it closes. */
+export function handOverAttachment(attachment: PendingAttachment, changed: () => void): void {
+  handedOver.set(attachment, changed);
+}
+/** A file whose message left the ledger, such as one taken back to Edit, belongs to whoever
+ *  starts it next, or to the owner that started it. */
+export function releaseAttachment(attachment: PendingAttachment): void {
+  handedOver.delete(attachment);
+}
+export function attachmentIsTransferring(attachment: PendingAttachment): boolean {
+  return running.has(attachment);
+}
+
+/** Starts and stops transfers. Completion updates the attachment; it never submits a draft. */
 export class AttachmentTransfers {
-  private active = new Map<PendingAttachment, AbortController>();
+  /** The transfers this owner started, for its unsent draft. */
+  private started = new Map<PendingAttachment, AbortController>();
   private validating = new Set<PendingAttachment>();
   private restored: PendingAttachment[] = [];
   private unwatch = watchRestoredAttachments(() => this.restore(this.restored));
@@ -43,24 +63,28 @@ export class AttachmentTransfers {
   }
   async start(attachment: PendingAttachment, refusedReservation?: string): Promise<void> {
     if (!attachment.file) { attachment.phase = "interrupted"; attachment.error = "Select the file again, then press Send."; this.changed(); return; }
-    this.active.get(attachment)?.abort();
+    running.get(attachment)?.abort();
     const abort = new AbortController();
-    this.active.set(attachment, abort);
+    running.set(attachment, abort);
+    this.started.set(attachment, abort);
+    // Whoever starts a transfer hears it. A send hands it on again.
+    handedOver.delete(attachment);
+    const changed = () => (handedOver.get(attachment) ?? this.changed)();
     rememberAttachmentFile(attachment);
     const previousId = attachment.uploadId;
     attachment.uploadId = refusedReservation;
-    attachment.phase = "uploading"; attachment.error = undefined; attachment.receivedBytes = 0; this.changed();
+    attachment.phase = "uploading"; attachment.error = undefined; attachment.receivedBytes = 0; changed();
     if (previousId && !refusedReservation) void this.adapter.cancel(previousId).catch(() => undefined);
     try {
       const reservation = refusedReservation ? {upload_id: refusedReservation} : await this.adapter.reserve(attachment.destination, attachment.file, abort.signal);
       if (abort.signal.aborted) { void this.adapter.cancel(reservation.upload_id).catch(() => undefined); return; }
       attachment.uploadId = reservation.upload_id;
-      this.changed();
+      changed();
       const ready = await this.adapter.transfer(reservation.upload_id, attachment.file, abort.signal, bytes => {
         if (abort.signal.aborted) return;
         attachment.receivedBytes = bytes;
         attachment.phase = bytes >= attachment.byteCount ? "validating" : "uploading";
-        this.changed();
+        changed();
       });
       if (abort.signal.aborted) return;
       if (ready.state !== "ready") throw new Error(ready.error || "The file is not ready. Retry the upload.");
@@ -72,16 +96,18 @@ export class AttachmentTransfers {
       attachment.phase = "failed";
       attachment.error = error instanceof Error ? error.message : "File upload failed.";
     } finally {
-      if (this.active.get(attachment) === abort) this.active.delete(attachment);
+      if (running.get(attachment) === abort) running.delete(attachment);
+      if (this.started.get(attachment) === abort) this.started.delete(attachment);
       checkpointAttachmentFiles();
-      this.changed();
+      changed();
     }
   }
   async validate(attachment: PendingAttachment): Promise<void> {
     // A live PUT owns its validating phase. A GET during that phase can still report
     // transferring and must not overwrite the PUT's eventual ready result.
-    if (this.active.has(attachment) || this.validating.has(attachment)) return;
-    if (!attachment.uploadId) { attachment.phase = "interrupted"; this.changed(); return; }
+    if (running.has(attachment) || this.validating.has(attachment)) return;
+    const changed = () => (handedOver.get(attachment) ?? this.changed)();
+    if (!attachment.uploadId) { attachment.phase = "interrupted"; changed(); return; }
     this.validating.add(attachment);
     try {
       const status = await this.adapter.status(attachment.uploadId);
@@ -97,15 +123,20 @@ export class AttachmentTransfers {
     } catch (error) {
       attachment.phase = "failed"; attachment.error = error instanceof Error ? error.message : "Select the file again.";
     } finally { this.validating.delete(attachment); }
-    this.changed();
+    changed();
   }
   remove(attachment: PendingAttachment): void {
     forgetAttachmentFile(attachment);
-    this.active.get(attachment)?.abort(); this.active.delete(attachment);
+    running.get(attachment)?.abort(); running.delete(attachment); this.started.delete(attachment);
     if (attachment.uploadId) void this.adapter.cancel(attachment.uploadId).catch(() => undefined);
     releaseLocalPreview(attachment);
   }
-  dispose(): void { this.unwatch(); for (const abort of this.active.values()) abort.abort(); this.active.clear(); }
+  /** The page closes: the transfers of its unsent draft stop. A sent message's go on. */
+  dispose(): void {
+    this.unwatch();
+    for (const [attachment, abort] of this.started) if (!handedOver.has(attachment) && running.get(attachment) === abort) abort.abort();
+    this.started.clear();
+  }
 }
 
 /** Existing saved conversation drafts keep their shape while their transfer accepts every file. */

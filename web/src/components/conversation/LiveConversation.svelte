@@ -51,7 +51,7 @@
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { holdsComposerLine, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessageFate } from "../../lib/conversation/sentMessages/fate";
+  import { isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessageFate } from "../../lib/conversation/sentMessages/fate";
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
@@ -426,11 +426,11 @@
   const admittedMessageIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .filter(item => item.kind === "row" && isMessageOutcomeRowKind(item.row_kind))
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
-  /** What the ledger holds for the conversation on screen, in the lens on screen. A send of
-   *  this composer still in the tab shows wherever the composer is, so it can be acted on. */
+  /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
+   *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
     if (message.fromServer && lens === "focus" && message.inFocusLens === false) return false;
-    if (!readOnly && !message.fromServer && !message.sentFrom
+    if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
     return openedId !== null ? message.conversationId === openedId
       : !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
@@ -729,8 +729,8 @@
       message: { content: pieces, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
-    // A composer send behind one still in this tab waits its turn, so the order holds.
-    const waits = sendContext?.wait === true || (fromComposer && target.messages.some(holdsComposerLine));
+    // A send behind one still in the destination's line waits its turn, so the order holds.
+    const waits = sendContext?.wait === true || target.lineIsBusy;
     const refusal = await target.add({
       messageId, ...(displayMessageId ? { displayMessageId } : {}), restored: false, conversationId: conversationTarget,
       request, content: pieces, senderLabel, mode, sentAtUnixMilliseconds,

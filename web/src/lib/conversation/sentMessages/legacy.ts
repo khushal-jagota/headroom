@@ -7,7 +7,7 @@
 import type { PendingAttachment } from "../videoUploads/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import type { PromptDeliveryMode } from "../wire";
-import { recalled, runSelectionEntry, sentMessagePieceFrom } from "./store";
+import { KEPT_NOTE, recalled, runSelectionEntry, sentMessagePieceFrom } from "./store";
 import type { SentMessage, SentMessageFate } from "./fate";
 import { NOT_DELIVERED } from "./fate";
 
@@ -114,8 +114,9 @@ function composerEntries(key: string): SentMessage[] {
           picks: (attempt as { carriedRunValues?: unknown }).carriedRunValues }),
         ...(context.queueWhilePending ? { queueWhilePending: true } : {}),
         uploads, composerAttempt: attempt,
-        ...(entry.resumeAfterUpdate ? { resumeAfterUpdate: true } : {}),
-        fate: entry.phase === "dispatching" ? { kind: "sending" } : { kind: "waiting" }
+        // A send an earlier build kept without going waits for the person, unless an app update
+        // saved it to go by itself.
+        fate: entry.phase === "dispatching" ? { kind: "sending" } : entry.resumeAfterUpdate ? { kind: "waiting" } : { kind: "waiting", paused: KEPT_NOTE }
       };
       return [message];
     });
@@ -144,7 +145,7 @@ async function reviewEntries(source: NonNullable<LegacySources["review"]>): Prom
     const payload = payloads.get(meta.messageId) ?? (uploads?.length ? meta.attachmentOnlyMessage : undefined);
     const fate: SentMessageFate = typeof meta.localRefusal === "string" ? { kind: "refused", reason: meta.localRefusal, local: true }
       : uploads ? { kind: "waiting" } : { kind: "sending" };
-    const message = oldMessage(payload, conversationId, { sentFrom: source.sentFrom, fate, ...(uploads ? { uploads, resumeAfterUpdate: true } : {}) });
+    const message = oldMessage(payload, conversationId, { sentFrom: source.sentFrom, fate, ...(uploads ? { uploads } : {}) });
     if (message) messages.push(message);
     payloads.delete(meta.messageId);
   }

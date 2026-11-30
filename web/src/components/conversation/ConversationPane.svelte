@@ -339,7 +339,8 @@
     editHeld: (heldPromptId, words) => editHeldPrompt(heldPromptId, words),
     canEditHeld: () => !readOnly && !!onDiscardHeldPrompt,
     editUpload: id => composerHandle?.editPendingSend(id),
-    retryUpload: id => composerHandle?.retryPendingSend(id)
+    retryUpload: id => composerHandle?.retryPendingSend(id),
+    removeUpload: id => sentMessages?.discard(id)
   };
   setContext<TranscriptSendActions>(TRANSCRIPT_SEND_ACTIONS, sendActions);
 

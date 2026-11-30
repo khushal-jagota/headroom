@@ -113,11 +113,12 @@
   const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
   const hasQueuedActions = $derived(!!held?.heldPromptId && !!actions);
   const hasHeldLineActions = $derived(hasQueuedActions || canRetryUnanswered || heldActions.includes('stop_drawing'));
-  async function recoverUpload(editing: boolean) {
+  async function recoverUpload(way: 'retry' | 'edit' | 'remove') {
     if (!local || !actions || busy) return;
     busy = true;
     try {
-      if (editing) await actions.editUpload?.(local.messageId);
+      if (way === 'edit') await actions.editUpload?.(local.messageId);
+      else if (way === 'remove') await actions.removeUpload?.(local.messageId);
       else await actions.retryUpload?.(local.messageId);
     } finally {
       busy = false;
@@ -178,8 +179,9 @@
         <div class="c2-undelivered-actions">
           {#if offersResend && !resent && !edited}<button type="button" class="c2-undelivered-resend" data-conversation-resend-refused={row?.key} title={resendFailed ? "It did not go out. Try again." : "Send this message again"} disabled={busy} onclick={()=>void resendRefused()}>{busy ? "Sending…" : "Try Again"}</button>{/if}
           {#if upload?.failed && actions}
-            <button type="button" data-conversation-upload-retry disabled={busy} onclick={() => void recoverUpload(false)}>Try Again</button>
-            <button type="button" data-conversation-upload-edit disabled={busy} onclick={() => void recoverUpload(true)}>Edit</button>
+            <button type="button" data-conversation-upload-retry disabled={busy} onclick={() => void recoverUpload('retry')}>Try Again</button>
+            <button type="button" data-conversation-upload-edit disabled={busy} onclick={() => void recoverUpload('edit')}>Edit</button>
+            {#if actions.removeUpload}<button type="button" data-conversation-upload-remove disabled={busy} onclick={() => void recoverUpload('remove')}>Remove</button>{/if}
           {/if}
           {#if !upload && localFailed && !edited && !localUpload && onSendAgain}<button type="button" class="c2-undelivered-resend" data-conversation-held-send-again={local?.messageId} title="Send this message again" disabled={busy} onclick={()=>void resend()}>{busy ? "Sending…" : "Try Again"}</button>{/if}
           {#if !upload && offersEdit}<button type="button" data-conversation-edit-unsent disabled={busy} onclick={() => void edit()}>Edit</button>{/if}
