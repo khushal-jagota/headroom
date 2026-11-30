@@ -47,7 +47,7 @@ export function configure_goal_manager_documents(): void {
     document_readings: (sql, subject, now, calendar_iso, part) =>
       document_readings_json(sql, subject, now, {
         calendar_iso,
-        part: page_part_query(part?.part, part?.ranges),
+        part: page_part_query(part?.part, part?.ranges, part?.chart_ranges),
       }),
     // As a goal's readings: measure and data set data, and the day in each zone read.
     document_readings_revision: (sql, subject, now, calendar_iso) => {

@@ -1,7 +1,33 @@
 import type { ChartBlock, ChartSeries, MeasureValue, GoalResponse, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../goals/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
-export type ChartRangeSelection = 'week' | 'month' | 'all' | string;
+export type ChartRangeSelection = CategoryChartRange['id'] | string;
+
+const DAY_RANGES: CategoryChartRange['id'][] = ['week', 'month', 'all'];
+export const RANGE_LABELS: Record<CategoryChartRange['id'], string> = { week: 'Week', month: 'Month', all: 'All time', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+
+/**
+ * The ranges a chart offers, in order. A bound chart offers the server's choices: Daily,
+ * Weekly and Monthly on a date axis, else Week, Month and All time. An authored chart offers
+ * its own ranges. A chart that follows one measure day by day keeps Week, Month and All time.
+ * Hand-written points with no ranges offer nothing: there is nothing to switch.
+ */
+export function rangeChoices(block: ChartBlock, projection?: ChartProjection): [string, string][] {
+  if (block.binding) return (projection?.kind === 'category' ? projection.range_choices ?? DAY_RANGES : []).map(id => [id, RANGE_LABELS[id]]);
+  if (block.ranges?.length) return block.ranges.map(range => [range.id, range.label]);
+  if ((block.measure_id || block.expectation) && (block.kind === 'line' || block.kind === 'bar')) return DAY_RANGES.map(id => [id, RANGE_LABELS[id]]);
+  return [];
+}
+
+/** A chart opens on Month where it has one, else on its smallest unit. */
+export function openingRange(choices: readonly string[]): string | undefined {
+  return choices.includes('month') ? 'month' : choices[0];
+}
+
+/** The viewer's saved range where the chart still offers it, else the opening range. */
+export function chosenRange(saved: string, choices: readonly string[]): string {
+  return choices.includes(saved) ? saved : openingRange(choices) ?? saved;
+}
 
 /** Explicit suffixes are literal; word units supply their own separator. */
 export function readingSuffix(block: ChartBlock): string {
@@ -44,13 +70,23 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
 }
 
-/** The range a selected charts read builds for a chart. Other choices read as all time. */
-export function shownRange(range: string): 'week' | 'month' | 'all' {
-  return range === 'week' || range === 'month' ? range : 'all';
+/** A saved range a charts read can name. Anything else is no choice. */
+export function shownRange(range: unknown): CategoryChartRange['id'] | undefined {
+  return typeof range === 'string' && Object.hasOwn(RANGE_LABELS, range) ? range as CategoryChartRange['id'] : undefined;
 }
 
 export function categoryRange(projection: ChartProjection | undefined, range = 'all'): CategoryChartRange | undefined {
-  return projection?.kind === 'category' ? projection.ranges.find(item => item.id === range) ?? projection.ranges.find(item => item.id === 'all') : undefined;
+  if (projection?.kind !== 'category') return undefined;
+  const opening = openingRange(projection.range_choices ?? []);
+  return projection.ranges.find(item => item.id === range) ?? projection.ranges.find(item => item.id === opening) ?? projection.ranges.find(item => item.id === 'all') ?? projection.ranges[0];
+}
+
+/** A bar's words: its day, its week or its month. */
+function periodLabels(range: CategoryChartRange['id'], date: string): { label: string; axisLabel: string } {
+  const day = new Date(date + 'T12:00:00Z'), format = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  if (range === 'monthly') return { label: format({ month: 'long', year: 'numeric' }), axisLabel: format({ month: 'short' }) };
+  const short = format({ month: 'short', day: 'numeric' });
+  return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: date, axisLabel: short };
 }
 
 /** True when the x axis holds dates rather than named categories. Hand-written points count as dates only when every key is an ISO date. */
@@ -106,8 +142,8 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const dates = new Map<string, string>();
     for (const series of selected.series) for (const point of series.points) {
       const datum = points.get(point.key) ?? {
-        key: point.key, label: point.label,
-        axisLabel: selected.axis === 'date' && point.date ? new Date(point.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : point.label,
+        key: point.key,
+        ...(selected.axis === 'date' && point.date ? periodLabels(selected.id, point.date) : { label: point.label, axisLabel: point.label }),
         values: { ...empty },
       };
       datum.values[series.key] = categoryNumber(point.actual);

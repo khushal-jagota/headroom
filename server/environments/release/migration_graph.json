@@ -156,6 +156,9 @@
     "ts_0022_cheap_readiness_scan": [
       "ts_0021_fast_start"
     ],
+    "ts_0023_dataset_reports_every": [
+      "ts_0022_cheap_readiness_scan"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

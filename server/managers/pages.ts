@@ -96,7 +96,12 @@ export function page_readings_snapshot(
     read: () => {
       let pages = kept.get(owner);
       if (!pages) kept.set(owner, (pages = new Map()));
-      const key = JSON.stringify([manager_id, part.part ?? null, part.ranges ?? null]),
+      const key = JSON.stringify([
+          manager_id,
+          part.part ?? null,
+          part.ranges ?? null,
+          part.chart_ranges ?? null,
+        ]),
         known = pages.get(key);
       if (known?.revision === revision) return known.body;
       const body = dependencies.document_readings(sql, subject, now, calendar_iso, part);

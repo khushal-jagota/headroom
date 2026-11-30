@@ -31,14 +31,18 @@ export class ManagerDocumentResources implements ResourceProvider {
     // A read in parts names its part, and the ranges its viewer chose.
     const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
       query = new URLSearchParams(readings?.[2] ?? '');
-    if (readings && [...query.keys()].every((name) => name === 'part' || name === 'ranges'))
+    if (readings && [...query.keys()].every((name) => ['part', 'ranges', 'chart_ranges'].includes(name)))
       return page_readings_snapshot(
         sql,
         key.startsWith('/api/chief/') ? null : decodeURIComponent(readings[1]!),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,
-        { part: query.get('part') ?? undefined, ranges: query.get('ranges') ?? undefined },
+        {
+          part: query.get('part') ?? undefined,
+          ranges: query.get('ranges') ?? undefined,
+          chart_ranges: query.get('chart_ranges') ?? undefined,
+        },
       );
     const match = /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key);
     if (!match) return null;

@@ -5,6 +5,7 @@ import type { ManagerPageDocument as PageDocument } from './contracts.ts';
 export interface PageReadingsPart {
   part?: string;
   ranges?: string;
+  chart_ranges?: string;
 }
 export interface ManagerDocumentDependencies {
   /** Read and present the holder's goals at one snapshot and date. */
@@ -20,7 +21,7 @@ export interface ManagerDocumentDependencies {
   validate_page_bindings(sql: ReadSql, document: PageDocument): void;
   /**
    * Project readings for the page's identity and revision. `part` holds the raw `part`
-   * and `ranges` queries of a read in parts. Without it, every chart in every range.
+   * and `ranges` or `chart_ranges` queries of a read in parts. Without it, every chart in every range.
    */
   document_readings(
     sql: ReadSql,

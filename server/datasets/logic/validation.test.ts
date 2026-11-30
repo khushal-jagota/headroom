@@ -39,6 +39,7 @@ const definition: Dataset = {
   source_id: 'source',
   name: 'Events',
   timezone: 'Europe/Berlin',
+  reports_every: 'day',
   dimensions,
   fields,
   definition_revision: 7,

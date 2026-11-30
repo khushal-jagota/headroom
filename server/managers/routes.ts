@@ -459,7 +459,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
       pageApp.get<{
         Params: { item_id?: string };
-        Querystring: { part?: string; ranges?: string };
+        Querystring: { part?: string; ranges?: string; chart_ranges?: string };
       }>(path + '/readings', async (request) =>
         database.read((sql) =>
           page_readings_snapshot(
