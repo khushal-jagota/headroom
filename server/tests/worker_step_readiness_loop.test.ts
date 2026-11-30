@@ -452,7 +452,7 @@ test('a decision reaches the next opener after the turn, and restart resends an 
       ],
     ),
   );
-  expect(db.read((sql) => decisions.uncertain_notes(sql, ticket.id))).toHaveLength(1);
+  expect(db.read((sql) => decisions.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   const result = await restart_worker(system, db, OWNER, ticket.id, {
     now: options.now,
@@ -1221,8 +1221,8 @@ test.each(['cleaned', 'failed', 'active'] as const)(
 );
 
 // Gap: nothing noticed a Worker whose turn ended mid-step without a proposal (two live Tickets
-// sat idle for a day). The run's published activity says when it is idle; this case writes that
-// value directly, because the in-memory conversation system publishes none.
+// sat idle for a day). The run's published activity and its last turn say when it stopped on
+// its own; this case writes them directly, because the in-memory system records neither.
 test('an idle run mid-step gets one continue prompt, then the step stops with a notice', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
@@ -1250,6 +1250,26 @@ test('an idle run mid-step gets one continue prompt, then the step stops with a 
   publish('background');
   expect(db.read(ticket_ids_idle_mid_step)).toEqual([]);
   publish('idle');
+  let sequence = 1000;
+  const turn = (system_generated: boolean, ending: string) =>
+    db.write((tx) => {
+      tx.run("INSERT INTO conversation_events VALUES(?,?,'prompt',?,0)", [
+        conversation,
+        ++sequence,
+        JSON.stringify({ system_generated }),
+      ]);
+      tx.run("INSERT INTO conversation_events VALUES(?,?,'turn_ended',?,0)", [
+        conversation,
+        ++sequence,
+        JSON.stringify({ ending }),
+      ]);
+    });
+  // A person talking to the Worker, or stopping it, is not the Worker stopping on its own.
+  turn(false, 'completed');
+  expect(db.read(ticket_ids_idle_mid_step)).toEqual([]);
+  turn(true, 'interrupted');
+  expect(db.read(ticket_ids_idle_mid_step)).toEqual([]);
+  turn(true, 'completed');
   expect(db.read(ticket_ids_idle_mid_step)).toEqual([ticket.id]);
   expect(await continue_or_stop_idle_step(ticket.id, options)).toBe(true);
   expect(system.backend_prompt_writes(conversation).at(-1)!.text).toContain(

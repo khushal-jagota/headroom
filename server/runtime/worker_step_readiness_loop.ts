@@ -431,27 +431,52 @@ export async function tell_a_worker_it_lost_its_memory(
 export function step_continue_message_id(ticket_id: string, claim_revision: number): string {
   return `${worker_memory.worker_step_message_id_for_claim(ticket_id, claim_revision)}:continue`;
 }
-function run_is_idle(
+/**
+ * The Worker's own run stopped: its activity is idle, and the turn that ended was started by
+ * Panels (an opener, a continue prompt or a background notice), not by a person or an agent
+ * talking to it, and was not interrupted. A failed turn already wakes its supervisor.
+ */
+function run_stopped_on_its_own(
   sql: import('../core/database/contracts.ts').ReadSql,
   conversation_id: string,
-) {
-  const activity = published_attention(sql, [conversation_id]).get(conversation_id)?.activity;
-  return activity === 'idle' || activity === 'failed';
+): boolean {
+  if (published_attention(sql, [conversation_id]).get(conversation_id)?.activity !== 'idle')
+    return false;
+  const ending = sql.get<{ ending: string | null }>(
+    "SELECT json_extract(payload,'$.ending') AS ending FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
+    [conversation_id],
+  );
+  if (ending === undefined || ending.ending !== 'completed') return false;
+  const prompt = sql.get<{ system_generated: number | null }>(
+    "SELECT json_extract(payload,'$.system_generated') AS system_generated FROM conversation_events WHERE conversation_id=? AND kind='prompt' ORDER BY sequence DESC LIMIT 1",
+    [conversation_id],
+  );
+  return prompt !== undefined && !!prompt.system_generated;
 }
+const IDLE_MID_STEP_SQL = `SELECT id,conversation_id FROM tickets INDEXED BY idx_tickets_stage
+    WHERE (stage<'done' OR stage>'done') AND worker_step_claim='out' AND pending_proposal IS NULL
+      AND is_backlogged=0 AND conversation_id IS NOT NULL`;
 /**
- * Tickets whose step is out while their Worker's run is idle and no proposal was filed. A live
- * background task or a running turn is not idle, and a blocked Ticket waits for its blocker.
+ * Tickets whose step is out while their Worker's run stopped on its own and no proposal was
+ * filed. A live background task, a running turn or a blocker is not that.
  */
 export function ticket_ids_idle_mid_step(sql: import('../core/database/contracts.ts').ReadSql) {
   const blocked = blocked_ticket_ids(sql);
   return sql
-    .all<{ id: string; conversation_id: string }>(
-      `SELECT id,conversation_id FROM tickets INDEXED BY idx_tickets_stage
-    WHERE (stage<'done' OR stage>'done') AND worker_step_claim='out' AND pending_proposal IS NULL
-      AND is_backlogged=0 AND conversation_id IS NOT NULL`,
-    )
-    .filter((row) => !blocked.has(row.id) && run_is_idle(sql, row.conversation_id))
+    .all<{ id: string; conversation_id: string }>(IDLE_MID_STEP_SQL)
+    .filter((row) => !blocked.has(row.id) && run_stopped_on_its_own(sql, row.conversation_id))
     .map((row) => row.id);
+}
+function ticket_is_idle_mid_step(
+  sql: import('../core/database/contracts.ts').ReadSql,
+  ticket_id: string,
+): boolean {
+  const row = sql.get<{ conversation_id: string }>(`${IDLE_MID_STEP_SQL} AND id=?`, [ticket_id]);
+  return (
+    row !== undefined &&
+    !blocked_ticket_ids(sql).has(ticket_id) &&
+    run_stopped_on_its_own(sql, row.conversation_id)
+  );
 }
 /**
  * A Worker's run went idle with its step out and no proposal. The first time, ask it once to
@@ -478,7 +503,8 @@ export async function continue_or_stop_idle_step(
         conversation_id === null ||
         ticket.worker_step_claim !== 'out' ||
         ticket.pending_proposal !== null ||
-        !database.read((sql) => ticket_ids_idle_mid_step(sql).includes(ticket_id))
+        !database.read((sql) => ticket_is_idle_mid_step(sql, ticket_id)) ||
+        database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
       )
         return false;
       if (

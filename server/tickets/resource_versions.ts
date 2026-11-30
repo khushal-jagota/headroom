@@ -45,7 +45,9 @@ export class TicketWorkspaceResources implements ResourceProvider {
           )?.revision ?? 0,
         ),
       ]),
-      decision_messages.uncertain_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
+      decision_messages
+        .unresolved_notes(sql, ticket_id)
+        .map((row) => [row.decision_id, row.status]),
     ]);
     return { revision, read: () => workspace_ticket(sql, ticket_id) };
   }

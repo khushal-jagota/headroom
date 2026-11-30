@@ -10,7 +10,10 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { CHIEF } from '../../core/contracts.ts';
 import { capture_ticket_attention } from '../../notifications/attention.ts';
 import { create_worker_error_wake } from '../../manager_wakes/data.ts';
-import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
+import {
+  WORKER_STEP_MESSAGE_PREFIX,
+  worker_step_message_id_for_claim,
+} from '../../runtime/worker_memory.ts';
 import type { WorkerStepClaim } from '../contracts.ts';
 
 /** The conversation answered a step opener. */
@@ -256,9 +259,15 @@ export function settle_step_opener(
   reason: string | null,
   now: number,
 ): void {
+  // Most prompts are not step openers. An opener's id names its Ticket and claim revision.
+  if (!sender_message_id.startsWith(WORKER_STEP_MESSAGE_PREFIX)) return;
+  const named = sender_message_id.slice(WORKER_STEP_MESSAGE_PREFIX.length);
+  const split = named.lastIndexOf(':');
+  const revision = Number(named.slice(split + 1));
+  if (split < 0 || !Number.isInteger(revision)) return;
   const intent = tx.get<{ ticket_id: string; claim_revision: number }>(
-    'SELECT ticket_id,claim_revision FROM worker_step_dispatch_intents WHERE sender_message_id=?',
-    [sender_message_id],
+    'SELECT ticket_id,claim_revision FROM worker_step_dispatch_intents WHERE ticket_id=? AND claim_revision=? AND sender_message_id=?',
+    [named.slice(0, split), revision, sender_message_id],
   );
   if (intent === undefined) return;
   const outcome = opener_outcome_from_ledger(state, reason);

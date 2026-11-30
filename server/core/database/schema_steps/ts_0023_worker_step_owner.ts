@@ -20,9 +20,12 @@ export const worker_step_owner_step: SchemaStep = {
     );
     tx.run(
       'INSERT INTO ticket_decision_messages_new SELECT m.decision_id,m.ticket_id,m.action,m.field,m.proposal_revision,m.sender_kind,m.sender_id,m.request_json,m.message,m.model_text,m.created_at,' +
-        "CASE WHEN m.delivery_status IN ('refused','discarded','pending') THEN NULL ELSE m.conversation_id END," +
+        'm.conversation_id,' +
         "CASE WHEN t.stage='done' OR m.delivery_status='closed' THEN 'closed' " +
-        "WHEN m.delivery_status IN ('sending','queued','delivered','uncertain') THEN 'sent' ELSE 'waiting' END," +
+        "WHEN m.delivery_status='delivered' THEN 'sent' " +
+        // An old in-flight or uncertain note whose opener the ledger refused or dropped waits again.
+        "WHEN m.delivery_status IN ('sending','queued','uncertain') AND (SELECT r.state FROM recipient_deliveries r WHERE r.submission_id=m.conversation_id||':'||CASE WHEN instr(m.sender_message_id,'|decision|')>0 THEN substr(m.sender_message_id,1,instr(m.sender_message_id,'|decision|')-1) ELSE m.sender_message_id END) IN ('refused','discarded') THEN 'waiting' " +
+        "WHEN m.delivery_status IN ('sending','queued','uncertain') THEN 'sent' ELSE 'waiting' END," +
         'm.sender_message_id FROM ticket_decision_messages m JOIN tickets t ON t.id=m.ticket_id',
     );
     tx.run('DROP TABLE ticket_decision_messages');

@@ -103,14 +103,18 @@ const OPENER_LEDGER_STATE =
   "':'||CASE WHEN instr(m.sender_message_id,'|decision|')>0 THEN " +
   "substr(m.sender_message_id,1,instr(m.sender_message_id,'|decision|')-1) " +
   'ELSE m.sender_message_id END)';
-/** Sent notes that may or may not have reached the agent. Only a restart resolves them. */
-export function uncertain_notes(
+/**
+ * Sent notes whose opener settled without reaching the agent for certain: uncertain, or a
+ * refusal or drop that did not return them. They hold the next step back, and only a restart
+ * resolves them, so the Ticket shows each one.
+ */
+export function unresolved_notes(
   sql: ReadSql,
   ticket_id: string,
-): { decision_id: string; status: 'uncertain'; message: string }[] {
+): { decision_id: string; status: string; message: string }[] {
   return sql.all(
-    "SELECT m.decision_id,'uncertain' AS status,m.model_text AS message FROM ticket_decision_messages m " +
-      `WHERE m.ticket_id=? AND m.travel_state='sent' AND ${OPENER_LEDGER_STATE}='uncertain' ` +
+    `SELECT m.decision_id,${OPENER_LEDGER_STATE} AS status,m.model_text AS message FROM ticket_decision_messages m ` +
+      `WHERE m.ticket_id=? AND m.travel_state='sent' AND ${OPENER_LEDGER_STATE} IN ('uncertain','refused','discarded') ` +
       'ORDER BY m.created_at,m.rowid',
     [ticket_id],
   );

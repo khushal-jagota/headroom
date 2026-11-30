@@ -37,7 +37,7 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
-    unresolved_decision_feedback: decision_messages.uncertain_notes(sql, ticket_id),
+    unresolved_decision_feedback: decision_messages.unresolved_notes(sql, ticket_id),
   } as unknown as WorkspaceTicket;
 }
 export function field_revision(sql: ReadSql, ticket_id: string, field: string): string {
