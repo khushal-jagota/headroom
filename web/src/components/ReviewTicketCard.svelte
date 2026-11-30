@@ -2,6 +2,7 @@
   import { getContext, type Snippet } from 'svelte';
   import { DECK_CONTEXT, deckGapOut, type Deck } from '../lib/review/deckMotion';
   import type { NavigationReviewTicketItem } from '../lib/types';
+  import { holdDeckWhile } from '../lib/review/deckHold.svelte';
   import { navigationApplication } from '../lib/navigation/application.svelte';
 
   import { mutateJson } from '../lib/mutate';
@@ -20,6 +21,8 @@
   let record=$derived(navigation.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).rawTicketsById.get(item.ticket_id)?.value : undefined);
   const recapBody=selectedRecap(()=>record && 'recap_reference' in record ? record.recap_reference as import('../lib/navigation/contracts').ViewContentReference|null : null,()=>true);
   let recap=$derived(recapBody.body ?? record?.recap ?? '');
+  // The recap text replaces the short one the queue carried, so the card waits for it.
+  holdDeckWhile(()=>Boolean(record && 'recap_reference' in record && record.recap_reference) && recapBody.body===undefined && recapBody.error===null);
   async function saveTitle(title:string):Promise<unknown> {
     return mutateJson(`/api/tickets/${item.ticket_id}`,{method:'PATCH',body:{title}});
   }
