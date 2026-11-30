@@ -10,11 +10,12 @@ struct GoalChart: View {
     @State private var bodyVisible = false
     private var preference: GoalChartPreference { session.preference(block.id) }
     private var supporting: Bool { block["placement"].text == "supporting" }
-    private var projection: GoalJSON { session.readings?.charts[block.id] ?? .null }
+    private var projection: GoalJSON { GoalChartPresentation.withDatasetResults(session.readings?.charts[block.id] ?? .null, block: block, results: session.readings?.datasetResults) }
     private var data: [GoalChartDatum] { GoalChartPresentation.data(block, values: session.readings?.values ?? [], range: preference.range, projection: projection) }
     private var headline: GoalChartHeadline { GoalChartPresentation.headline(block, data: data, active: supporting && !preference.expanded ? nil : active, projection: projection, range: preference.range) }
     private var choices: [(String, String)] {
-        let ranges = !block["binding"].isNull && projection.kind == "category" ? projection["ranges"].array : block["ranges"].array
+        // A bound chart always offers all three. A selected read sends only the one on screen.
+        let ranges = !block["binding"].isNull ? [] : block["ranges"].array
         return ranges.isEmpty ? [("week", "Week"), ("month", "Month"), ("all", "All time")] : ranges.map { ($0.id, $0["label"].text) }
     }
     private var hasRange: Bool { !block["binding"].isNull || !block["ranges"].array.isEmpty || ["line", "bar"].contains(block.kind) && block["stacked"].bool != true }
@@ -42,6 +43,9 @@ struct GoalChart: View {
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("goal-chart-\(block.id)")
+        .onAppear { session.show(block.id, range: preference.range) }
+        .onDisappear { session.hide(block.id) }
+        .onChange(of: preference.range) { _, range in session.show(block.id, range: range) }
     }
     private var chart: some View {
         VStack(alignment: .leading, spacing: 20) {

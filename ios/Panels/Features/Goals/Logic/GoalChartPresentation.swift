@@ -78,6 +78,14 @@ enum GoalChartPresentation {
         let format = (block["format"].isNull ? GoalJSON.object([:]) : block["format"]).setting("decimals", .number(Double(decimals)))
         return block.setting("format", format)
     }
+    /// The range a selected charts read builds for a chart. Other choices read as all time.
+    static func shownRange(_ range: String) -> String { ["week", "month"].contains(range) ? range : "all" }
+    /// A selected read sends each data set's raw results once. Give a chart its own again.
+    static func withDatasetResults(_ projection: GoalJSON, block: GoalJSON, results: [GoalJSON]?) -> GoalJSON {
+        let binding = block["binding"]
+        guard let results, projection.kind == "category", binding.kind == "dataset" else { return projection }
+        return projection.setting("dataset_results", .array(results.filter { $0["dataset_id"] == binding["dataset_id"] }))
+    }
     static func categoryRange(_ projection: GoalJSON, _ range: String) -> GoalJSON {
         let ranges = projection["ranges"].array
         return ranges.first { $0.id == range } ?? ranges.first { $0.id == "all" } ?? .null

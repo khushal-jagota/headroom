@@ -19,8 +19,10 @@ import {
 import { parse_formula } from '../measures/logic/formulas.ts';
 import * as limits from './configuration.ts';
 import type {
+  CategoryChartProjection,
   ChartBlock,
   ChartProjection,
+  DatasetResult,
   Goal,
   GoalResponse,
   GoalsResponse,
@@ -31,7 +33,12 @@ import type {
 import { list_goals, read_goal } from './data.ts';
 import { calendar_parts, with_calendar_iso } from './calendar.ts';
 export { calendar_now } from './calendar.ts';
-import { category_projections, category_read_ranges } from './category_reads.ts';
+import {
+  category_projections,
+  category_read_ranges,
+  type ChartRange,
+  type ChartSelection,
+} from './category_reads.ts';
 import { effective_completion, goal_completed } from './logic/completion.ts';
 import { charts, dataset_ids, expectation_measure_ids, measure_ids } from './logic/documents.ts';
 import { goal_outcome, outcome_summary } from './logic/outcomes.ts';
@@ -282,16 +289,22 @@ export function document_readings_json(
   sql: ReadSql,
   subject: ReadingSubject,
   now: Date,
-  options: { first_date?: string | null; last_date?: string | null; calendar_iso?: string } = {},
+  options: {
+    first_date?: string | null;
+    last_date?: string | null;
+    calendar_iso?: string;
+    show?: ChartSelection;
+  } = {},
 ): Record<string, unknown> {
   now = with_calendar_iso(now, options.calendar_iso);
+  const shown = options.show ? shown_subject(subject, options.show) : subject;
   const first = options.first_date ?? null,
     last = options.last_date ?? null,
     [today] = calendar_parts(now),
     [, midnight] = reading_calendar(sql, subject, now),
     identifiers = [
       ...new Set(
-        charts(subject.primary_chart ?? null, subject.page)
+        charts(shown.primary_chart ?? null, shown.page)
           .filter((c) => c.measure_id !== undefined)
           .map((c) => c.measure_id!),
       ),
@@ -304,8 +317,8 @@ export function document_readings_json(
       a = first ?? (earliest !== null ? (earliest < b ? earliest : b) : b);
     retained.push([id, a, b]);
   }
-  const category_options = { first_date: first, last_date: last },
-    [category_ranges, category_dates] = category_read_ranges(sql, subject, now, category_options),
+  const category_options = { first_date: first, last_date: last, show: options.show },
+    [category_ranges, category_dates] = category_read_ranges(sql, shown, now, category_options),
     budget = new Map<string, [string, string]>();
   for (const [id, a, b] of [...retained, ...category_ranges]) {
     const old = budget.get(id) ?? [a, b];
@@ -313,14 +326,14 @@ export function document_readings_json(
   }
   const [formulas, sources] = formula_projections(
       sql,
-      subject,
+      shown,
       now,
       first,
       last,
       [...budget].map(([id, [a, b]]) => [id, a, b]),
       category_dates,
     ),
-    [categories, category_health] = category_projections(sql, subject, now, category_options);
+    [categories, category_health] = category_projections(sql, shown, now, category_options);
   for (const h of category_health) sources.set(h.source_id, h);
   const projections: Record<string, ChartProjection> = { ...formulas, ...categories },
     values: MeasureValue[] = [];
@@ -336,7 +349,7 @@ export function document_readings_json(
     if (subject.primary_chart?.measure_id === id) primary = reading.values;
   }
   const known = new Set(values.map(pair_key));
-  for (const chart of charts(subject.primary_chart ?? null, subject.page)) {
+  for (const chart of charts(shown.primary_chart ?? null, shown.page)) {
     if (!Object.hasOwn(categories, chart.id)) continue;
     for (const value of categories[chart.id]!.measure_values)
       if (!known.has(pair_key(value))) {
@@ -377,5 +390,59 @@ export function document_readings_json(
     values,
     sources: [...sources.values()],
     charts: projections,
+    ...(options.show ? { dataset_results: hoist_dataset_results(categories, projections) } : {}),
   };
+}
+/** The subject with only the charts that a client shows. Other blocks are not read. */
+function shown_subject(subject: ReadingSubject, show: ChartSelection): ReadingSubject {
+  return {
+    ...subject,
+    page: {
+      ...subject.page,
+      blocks: charts(null, subject.page).filter((chart) => show.has(chart.id)),
+    },
+  };
+}
+/**
+ * Charts that cut one data set carry the same raw results. A selected read sends each
+ * result once, beside the charts, and each chart's own list stays empty.
+ */
+function hoist_dataset_results(
+  categories: Record<string, CategoryChartProjection>,
+  projections: Record<string, ChartProjection>,
+): DatasetResult[] {
+  const found = new Map<string, DatasetResult>();
+  for (const [id, projection] of Object.entries(categories)) {
+    for (const result of projection.dataset_results)
+      found.set(JSON.stringify([result.dataset_id, result.date]), result);
+    projections[id] = { ...projection, dataset_results: [] };
+  }
+  return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, result]) => result);
+}
+const RANGES: readonly ChartRange[] = ['week', 'month', 'all'];
+/**
+ * The `show` query of a charts read: `{"week":[chart ids],"month":[...],"all":[...]}`.
+ * Absent, the read builds every chart in every range, as old iPhone builds expect.
+ */
+export function chart_selection(raw: string | undefined): ChartSelection | undefined {
+  if (raw === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw invalid('show must be a JSON object of chart ids by range');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+    throw invalid('show must be a JSON object of chart ids by range');
+  const selection = new Map<string, ChartRange>();
+  for (const [range, ids] of Object.entries(parsed)) {
+    if (!RANGES.includes(range as ChartRange) || !Array.isArray(ids))
+      throw invalid('show must be a JSON object of chart ids by range');
+    for (const id of ids) {
+      if (typeof id !== 'string' || selection.has(id))
+        throw invalid('show must name each chart once, as text');
+      selection.set(id, range as ChartRange);
+    }
+  }
+  return selection;
 }

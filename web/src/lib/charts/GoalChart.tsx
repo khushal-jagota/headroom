@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect, useEffect } from 'react';
 import type { ChartBlock, MeasureValue, ChartProjection, GoalResponse } from '../goals/contracts';
 import { LineChart, type LineChartDatum, type LineChartSeries } from './components/line-chart-integrated';
 import { AnimatedCounter } from './components/animated-counter';
@@ -15,15 +15,16 @@ const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attenti
 // A trend line keeps its per-reading status, drawn in calmer tones than the status text.
 const lineColors = { good: 'var(--chart-line-good)', bad: 'var(--chart-line-bad)', attention: 'var(--chart-line-attention)', neutral: colors.neutral };
 const C = { green: colors.good, blue: 'var(--accent-bright)', reference: 'var(--chart-reference)' };
-export type GoalChartProps = { block: ChartBlock; values: MeasureValue[]; projection?: ChartProjection; narrow: boolean; preferenceKey: string; completed?: boolean; status?: GoalResponse['status']; compact?: boolean; integrated?: boolean; wide?: boolean; chatSnapshot?: boolean };
+export type GoalChartProps = { block: ChartBlock; values: MeasureValue[]; projection?: ChartProjection; narrow: boolean; preferenceKey: string; completed?: boolean; status?: GoalResponse['status']; compact?: boolean; integrated?: boolean; wide?: boolean; chatSnapshot?: boolean; onRange?: (range: string) => void };
 
 /** Plot heights, as staging: a goal card's (compact) and every full chart's. */
 // A goal card's chart is a glance, not the page's main surface: 120px (the goal page keeps 216).
 const PLOT_HEIGHT = { compact: 120, regular: 216, wide: 216 };
 
 /** The period switch is the shared segmented control (app.css, .segmented), in React. */
-export function Range({ value, onChange, block, projection }: { value: string; onChange: (v: string) => void; id: string; block: ChartBlock; projection?: ChartProjection }) {
-  const choices = (block.binding && projection?.kind === 'category' ? projection.ranges : block.ranges)?.map(r => [r.id, r.label]) ?? [['week', 'Week'], ['month', 'Month'], ['all', 'All time']];
+export function Range({ value, onChange, block }: { value: string; onChange: (v: string) => void; id: string; block: ChartBlock; projection?: ChartProjection }) {
+  // A bound chart always offers all three. A selected read sends only the one on screen.
+  const choices = (block.binding ? undefined : block.ranges)?.map(r => [r.id, r.label]) ?? [['week', 'Week'], ['month', 'Month'], ['all', 'All time']];
   return <div className="ranges segmented" role="group" aria-label="Time range">{choices.map(([key, label]) => <button type="button" className="segmented-option" key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
     {label}
   </button>)}</div>;
@@ -43,11 +44,12 @@ function CategoryNotes({ headline, projection, range }: { headline: ReturnType<t
   return details.length ? <details className="observation-details caption"><summary>Observation details</summary><ul>{details.map(detail => <li key={detail}>{detail}</li>)}</ul></details> : null;
 }
 
-export function GoalChart({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false }: GoalChartProps) {
+export function GoalChart({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false, onRange }: GoalChartProps) {
   const [preferences, setPreferences] = useState(() => {
     const saved = chatSnapshot ? { range: 'all', expanded: false } : readChartPreference(preferenceKey);
     return block.ranges?.length && !block.ranges.some(r => r.id === saved.range) ? { ...saved, range: block.ranges[0].id } : saved;
   });
+  useEffect(() => { onRange?.(preferences.range); }, [onRange, preferences.range]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const setActive = (datum: LineChartDatum | null) => setActiveKey(datum?.key ?? null);
   const root = useRef<HTMLElement>(null), focusInside = useRef(false);

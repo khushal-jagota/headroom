@@ -18,7 +18,8 @@ import Observation
     var statusDate: String? { goal?.statusDate ?? readings?.statusDate }
     var hasContent: Bool { holder == nil ? goal != nil : holderPage != nil }
     var goal: GoalRecord? { goalHandle?.value }
-    var readings: GoalReadings? { readingsHandle.value }
+    /// While a new tab or range loads, the last answer stays on screen.
+    var readings: GoalReadings? { readingsHandle.value ?? previousReadings }
     /// Retain the last accepted projection while its document advances or a refresh fails.
     var readingsAreStale: Bool {
         guard let readings else { return false }
@@ -37,7 +38,11 @@ import Observation
     let resources: ResourceOwner
     private let goalHandle: ResourceHandle<GoalRecord>?
     private let holderHandle: ResourceHandle<HolderPage>?
-    private let readingsHandle: ResourceHandle<GoalReadings>
+    private var readingsHandle: ResourceHandle<GoalReadings>
+    private var previousReadings: GoalReadings?
+    /// The charts on screen of a holder page, each in its range. Charts in other tabs are not read.
+    @ObservationIgnored private var shown: [String: String] = [:]
+    @ObservationIgnored private var selectionScheduled = false
     private var mounted = 0
     var preferences: [String: GoalChartPreference] = [:]
     private var manualEditors: [String: GoalManualEditor] = [:]
@@ -46,7 +51,7 @@ import Observation
         let resources = resources ?? ResourceOwner(api: api); self.resources = resources
         goalHandle = holder == nil ? resources.handle(GoalResources.goal(id)) : nil
         holderHandle = holder.map { resources.handle(GoalResources.holder($0)) }
-        readingsHandle = resources.handle(holder.map { GoalResources.holderReadings($0) } ?? GoalResources.readings(id))
+        readingsHandle = resources.handle(holder.map { GoalResources.holderReadings($0, shown: [:]) } ?? GoalResources.readings(id))
         if let goal, goalHandle?.value == nil { goalHandle?.accept(goal) }
     }
     func acquire() {
@@ -65,12 +70,36 @@ import Observation
     var baseURL: URL { api.baseURL }
     var nextRefreshAt: Double? { [goal?.nextRefreshAt, readings?.nextRefreshAt].compactMap { $0 }.min() }
     func preference(_ id: String) -> GoalChartPreference { preferences[id] ?? .init() }
+    func show(_ chart: String, range: String) {
+        guard holder != nil else { return }
+        shown[chart] = GoalChartPresentation.shownRange(range); scheduleSelection()
+    }
+    func hide(_ chart: String) {
+        guard holder != nil, shown.removeValue(forKey: chart) != nil else { return }
+        scheduleSelection()
+    }
+    /// Charts appear one by one. One read follows them all.
+    private func scheduleSelection() {
+        guard !selectionScheduled else { return }
+        selectionScheduled = true
+        Task { [weak self] in await Task.yield(); self?.applySelection() }
+    }
+    private func applySelection() {
+        selectionScheduled = false
+        guard let holder else { return }
+        let next = GoalResources.holderReadings(holder, shown: shown)
+        guard next.key != readingsHandle.key else { return }
+        let old = readingsHandle
+        previousReadings = old.value ?? previousReadings
+        readingsHandle = resources.handle(next)
+        if mounted > 0 { readingsHandle.acquire(); old.release() }
+    }
     func remember(_ id: String, _ preference: GoalChartPreference) { preferences[id] = preference }
     func manual(_ block: GoalJSON) -> GoalManualEditor {
         let key = block["measure_id"].text
         if let editor = manualEditors[key] { return editor }
         let editor = GoalManualEditor(measureID: key, cumulative: block["manual"]["model"].text == "cumulative_target", api: api, onWrite: { [resources] in
-            resources.invalidate { $0.hasPrefix("/api/goals/") && $0.contains("/readings") || $0.hasSuffix("/page/readings") || $0.hasPrefix("/api/measures/") }
+            resources.invalidate { $0.hasPrefix("/api/goals/") && $0.contains("/readings") || $0.contains("/page/readings") || $0.hasPrefix("/api/measures/") }
         })
         manualEditors[key] = editor; return editor
     }

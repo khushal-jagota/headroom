@@ -58,7 +58,8 @@ export function write_page(
 }
 /** Native JSON encoding also supplies Manager page character counts. */
 export const page_json = stringify_numeric_json;
-/** The answers kept for each server, one for each page, while their revision holds. */
+/** The answers kept for each server, for each page and selection, while their revision holds. */
+const MAX_KEPT_READINGS = 64;
 const kept = new WeakMap<
   object,
   Map<string, { revision: string; body: Record<string, unknown> }>
@@ -74,6 +75,7 @@ export function page_readings_snapshot(
   now: Date,
   calendar_iso: string | undefined,
   owner: object,
+  show?: string,
 ): { revision: string; read(): Record<string, unknown> } {
   const saved = read_page(sql, manager_id);
   if (!saved.page || !has_chart(saved.page)) {
@@ -94,10 +96,12 @@ export function page_readings_snapshot(
     read: () => {
       let pages = kept.get(owner);
       if (!pages) kept.set(owner, (pages = new Map()));
-      const key = manager_id ?? '',
+      const key = JSON.stringify([manager_id, show ?? null]),
         known = pages.get(key);
       if (known?.revision === revision) return known.body;
-      const body = dependencies.document_readings(sql, subject, now, calendar_iso);
+      const body = dependencies.document_readings(sql, subject, now, calendar_iso, show);
+      // Each tab and range mix is its own answer. Old ones go once there are many.
+      if (!known && pages.size >= MAX_KEPT_READINGS) pages.clear();
       pages.set(key, { revision, body });
       return body;
     },

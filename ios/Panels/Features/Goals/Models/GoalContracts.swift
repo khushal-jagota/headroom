@@ -83,6 +83,8 @@ struct GoalReadings: Decodable, Sendable {
     let values: [GoalJSON]
     let sources: [GoalJSON]
     let charts: [String: GoalJSON]
+    /// Present when the read named the charts it shows. Each chart's own list is then empty.
+    var datasetResults: [GoalJSON]? = nil
 }
 struct GoalManualState: Codable, Equatable, Sendable {
     let measureId: String

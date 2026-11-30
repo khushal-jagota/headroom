@@ -102,6 +102,7 @@ function project(
     first?: string;
     last?: string;
     labels?: DatasetReading['labels'];
+    range?: 'week' | 'month' | 'all';
   } = {},
 ): CategoryChartProjection {
   const reading: DatasetReading = {
@@ -121,6 +122,7 @@ function project(
     earliest_date: results.map((item) => item.date).sort()[0] ?? null,
     first_date: options.first ?? '2026-10-28',
     last_date: options.last ?? '2026-10-29',
+    range: options.range,
   });
 }
 const selected = (projection: CategoryChartProjection, id = 'all') =>
@@ -244,6 +246,21 @@ test('joint filters weight ratios and preserve code identity across ranges', () 
   });
   expect(selected(dated).series.map((item) => item.key)).toEqual(points.map((item) => item.key));
   expect(dated.dataset_results).toEqual(results);
+});
+// A selected read builds one range. Its values must be those of the same range in the
+// full build, or the web and the iPhone draw different charts for one choice.
+test('one selected range equals that range of the full build', () => {
+  const chart = dataset_chart({ metric: { numerator: 'n', denominator: 'd', scale: 100 } });
+  const results = [
+    result('2026-10-01', [row('actual', 1, 2)]),
+    result('2026-10-24', [row('actual', 3, 4), row('target', 5, 6)]),
+    result('2026-10-28', [row('target', 9, 10)]),
+  ];
+  const full = project(chart, results, { first: '2026-10-01', last: '2026-10-28' });
+  for (const id of ['week', 'month', 'all'] as const) {
+    const one = project(chart, results, { first: '2026-10-01', last: '2026-10-28', range: id });
+    expect(one.ranges).toEqual([selected(full, id)]);
+  }
 });
 test('empty history uses captured names and missing dates never become zero', () => {
   const fields = [...FIELDS, { name: 'new', label: 'New', unit: '', kind: 'count' as const }];

@@ -13,12 +13,16 @@ export interface ManagerDocumentDependencies {
   prepare_rich_document(document: unknown): PageDocument;
   /** Validate measure, formula graph, dataset, and manual-origin bindings. */
   validate_page_bindings(sql: ReadSql, document: PageDocument): void;
-  /** Project readings for the page's identity and revision. */
+  /**
+   * Project readings for the page's identity and revision. `show` is the raw `show` query
+   * that names the charts a client shows. Without it, every chart in every range.
+   */
   document_readings(
     sql: ReadSql,
     subject: { id: string; page: PageDocument; revision: number },
     now: Date,
     calendar_iso?: string,
+    show?: string,
   ): Record<string, unknown>;
   /** The revision of those readings, apart from the page revision. */
   document_readings_revision(

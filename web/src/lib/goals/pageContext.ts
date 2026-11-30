@@ -9,13 +9,14 @@ export function createGoalPageContext(source:{
  readings:()=>GoalReadingsResponse|null|undefined;
  narrow:()=>boolean;
  sessions:()=>ReturnType<typeof createGoalRequestSessions>;
-},capabilities:Pick<PageContext,'updateBlock'|'manualSession'|'authorText'|'subscribeWriting'>={}):PageContext{
+},capabilities:Pick<PageContext,'updateBlock'|'manualSession'|'authorText'|'subscribeWriting'|'showChart'>={}):PageContext{
  return {
   get goalId(){return source.goalId();},
   get revision(){return source.goal()?.revision??0;},
   get narrow(){return source.narrow();},
   get values(){return source.readings()?.values??[];},
   get charts(){return source.readings()?.charts;},
+  get datasetResults(){return source.readings()?.dataset_results;},
   get completed(){return source.goal()?.completed??false;},
   get status(){return source.goal()?.status??'neutral';},
   get statusDate(){return source.goal()?.status_date;},

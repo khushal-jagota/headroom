@@ -28,8 +28,14 @@ import { MAX_PROJECTED_CHART_DATES, MAX_DEMANDED_MEASURE_DATES } from './configu
 export interface ReadOptions {
   first_date?: string | null;
   last_date?: string | null;
+  /** The one range to build for each chart that a client shows. Absent: every range. */
+  show?: ChartSelection;
 }
+export type ChartRange = 'week' | 'month' | 'all';
+export type ChartSelection = ReadonlyMap<string, ChartRange>;
 type Plan = [ChartBlock, string | null, string, string];
+const only = (options: ReadOptions, chart: ChartBlock): ChartRange | undefined =>
+  options.show?.get(chart.id);
 const length = (first: string, last: string): number =>
   (calendar_date(last).getTime() - calendar_date(first).getTime()) / 86400000 + 1;
 function plans(
@@ -66,13 +72,14 @@ function plans(
         .filter((day): day is string => day !== null);
       earliest = retained.sort()[0] ?? null;
     }
-    const today = local_date(Math.floor(now.getTime() / 1000), zone),
+    const range = only(options, chart),
+      today = local_date(Math.floor(now.getTime() / 1000), zone),
       bounds = category_bounds(
         today,
         earliest,
         options.first_date ?? null,
         options.last_date ?? null,
-      );
+      ).filter(([id]) => range === undefined || id === range);
     const first = bounds.map((item) => item[1]).sort()[0]!,
       last = bounds
         .map((item) => item[2])
@@ -194,6 +201,7 @@ export function category_projections(
         now: instant,
         earliest_date: earliest,
         ...options,
+        range: only(options, chart),
       });
     else {
       const identifiers = new Set(binding.inputs.map((item) => item.measure_id));
@@ -201,7 +209,13 @@ export function category_projections(
         chart,
         definitions,
         values.filter((value) => identifiers.has(value.measure_id)),
-        { now: instant, earliest_date: earliest, submitted_dates: submitted, ...options },
+        {
+          now: instant,
+          earliest_date: earliest,
+          submitted_dates: submitted,
+          ...options,
+          range: only(options, chart),
+        },
       );
     }
   }
