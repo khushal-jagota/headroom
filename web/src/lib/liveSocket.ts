@@ -84,7 +84,7 @@ let heartbeatMs = LIVE_HEARTBEAT_MS;
 let probing = false;
 /** The server said "update needed". No socket opens again until the page asks for one. */
 let updateNeeded = false;
-const returnListeners = new Set<() => void>();
+const connectedListeners = new Set<() => void>();
 
 /** Start the page's connection. Only a started page writes `connectionStatus`. */
 export function startLiveSocket(next: LiveSocketHandlers): void {
@@ -100,6 +100,8 @@ export function startLiveSocket(next: LiveSocketHandlers): void {
 
 export function stopLiveSocket(): void {
   handlers = null;
+  // The page is closing its connection. Its feeds go with it, so none is told to subscribe again.
+  subscriptions.clear();
   stopConnectionLog();
   window.removeEventListener("offline", onNetworkOffline);
   window.removeEventListener("online", onNetworkOnline);
@@ -109,21 +111,17 @@ export function stopLiveSocket(): void {
 }
 
 /**
- * Call `listener` each time Panels is connected again after it was unreachable or offline. The
- * first connection of the page is a start, not a return. The returned function stops it.
+ * Call `listener` each time a socket of the started page becomes ready: the first one, and each
+ * one after a drop or a Try now. Whatever went unseen while there was none can be read then. The
+ * returned function stops it.
  */
-export function onConnectionReturn(listener: () => void): () => void {
-  returnListeners.add(listener);
-  return () => { returnListeners.delete(listener); };
+export function onConnected(listener: () => void): () => void {
+  connectedListeners.add(listener);
+  return () => { connectedListeners.delete(listener); };
 }
 
 function setStatus(next: ConnectionStatus): void {
-  if (handlers === null) return;
-  const previous = get(connectionStatus);
-  connectionStatus.set(next);
-  if (next === "connected" && (previous === "unreachable" || previous === "offline")) {
-    for (const listener of [...returnListeners]) listener();
-  }
+  if (handlers !== null) connectionStatus.set(next);
 }
 
 /**
@@ -320,6 +318,7 @@ function receive(own: WebSocket, raw: unknown): void {
       for (const subscription of subscriptions.values()) if (!subscription.sent) sendSubscribe(subscription);
       flushConnectionEvents();
       setStatus("connected");
+      if (handlers !== null) for (const listener of [...connectedListeners]) listener();
       handlers?.ready();
     } else if (envelope.kind === "change") handlers?.change();
     return;

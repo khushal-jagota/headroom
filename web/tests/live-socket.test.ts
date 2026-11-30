@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
+import { onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
 // Distinct risks that no other test reaches: the socket owner's frame routing, its sequence
@@ -91,6 +91,25 @@ describe("live socket", () => {
     next.ready();
     expect(next.subscribes()).toHaveLength(1);
     expect(handler.ready).toHaveBeenCalledTimes(2);
+  });
+
+  // Distinct risk: feeds that wait for the next socket hang if the signal misses a ready socket.
+  // A Try now while connected never moves the status, and update needed leaves no socket.
+  it("tells its listeners of every ready socket, after a Try now too, and not after update needed", async () => {
+    const connected = vi.fn();
+    const stop = onConnected(connected);
+    const { socket } = await open();
+    socket.ready();
+    expect(connected).toHaveBeenCalledTimes(1);
+    retryLiveSocket();
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.current.ready();
+    expect(connected).toHaveBeenCalledTimes(2);
+    FakeWebSocket.current.drop(4001);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(connected).toHaveBeenCalledTimes(2);
+    expect(FakeWebSocket.all).toHaveLength(2);
+    stop();
   });
 
   it("treats a skipped sequence number as a drop", async () => {

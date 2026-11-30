@@ -50,7 +50,7 @@
   import { withinScreenWait } from "../../lib/mutate";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
-  import { connectionStatus, onConnectionReturn } from "../../lib/liveSocket";
+  import { connectionStatus, onConnected } from "../../lib/liveSocket";
   import SystemLine from "./SystemLine.svelte";
   import {
     afterTheRecordHasBeenRead,
@@ -1186,9 +1186,10 @@
     if (conversationId === null) void adoptUnopenedPersistence(persistenceKey);
     // App recovery also repairs a transcript whose own stream stalled silently.
     // Unknown sends still need receipt recovery when their transcript is not visible.
-    // The first connection is not a return: opening owns that read. On a return the reader is
-    // already subscribing again by itself, and reading the record again joins that.
-    const stopWatchingTheConnection = onConnectionReturn(() => {
+    // Each socket that becomes ready, the first included, reads the record again. A reader is
+    // already subscribing again by itself and this joins that, and a first read that failed
+    // before the socket was ready opens the conversation again.
+    const stopWatchingTheConnection = onConnected(() => {
       void checkSendReceipts();
       const transcriptIsVisible = documentIsVisible && conversationState !== "rest";
       if (!transcriptIsVisible && !anOutgoingMessageIsWaitingOnTheRecord(sentMessages)) return;
