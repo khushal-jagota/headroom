@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
   import ReviewPassButton from "./ReviewPassButton.svelte";
   import WindowPageRow from "./desktopWindow/WindowPageRow.svelte";
@@ -59,6 +60,7 @@
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
   const recapBody = selectedRecap(() => item.recap_reference, () => true);
   let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
+  holdDeckWhile(() => embedded ? false : item.owner_kind === 'chief' ? chief.isPending : Boolean(item.recap_reference) && recapBody.body === undefined && recapBody.error === null);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -75,6 +77,9 @@
     const timer = setTimeout(() => resolve(settled), CARD_LEAVES_AFTER_TICK_MS);
     return () => clearTimeout(timer);
   });
+
+  // The card arrives once its messages have loaded, so it does not grow after it is shown.
+  holdDeckWhile(() => !loaded && !error && !replyOnly);
 
   async function load(): Promise<void> {
     error = null;
