@@ -949,7 +949,8 @@ export function setBackendModelEnabled(
 export type ConversationTailHandlers = {
   onCommittedEvent: (event: ConversationEvent) => void;
   onLiveFrame: (frame: ConversationLiveFrame) => void;
-  onTrouble: () => void;
+  /** The tail ended. `dropped` is true when the socket went, which the connection card reports. */
+  onTrouble: (dropped: boolean) => void;
 };
 
 /** Open the live tail from a position and return the way to close it.
@@ -972,10 +973,10 @@ export function openConversationTail(
         if (event === COMMITTED_EVENT_STREAM_NAME) handlers.onCommittedEvent(data as ConversationEvent);
         else if (event === LIVE_FRAME_STREAM_NAME) handlers.onLiveFrame(data as ConversationLiveFrame);
       },
-      lost: () => {
+      lost: (loss) => {
         if (closed) return;
         closed = true;
-        handlers.onTrouble();
+        handlers.onTrouble(loss === "dropped");
       }
     }
   );
