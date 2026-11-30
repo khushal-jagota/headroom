@@ -430,6 +430,10 @@ struct ConversationRow: Identifiable, Equatable {
     var senderLabel: String? = nil
     var previewText: String { (own ? "You: " : senderLabel.map { $0 + ": " } ?? "") + (text.isEmpty ? (pieces.compactMap(\.fileName) + attachments.compactMap(\.fileName)).joined(separator: ", ") : text) }
     var retryID: String? = nil
+    /// A saved message that failed and can be removed.
+    var failedID: String? = nil
+    /// A failed saved message that can go back to the composer.
+    var editableID: String? = nil
     var item: ConversationItem? = nil
     enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential }
     var body: ConversationBody? = nil

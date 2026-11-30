@@ -421,6 +421,71 @@ import XCTest
         XCTAssertEqual(try json(firstBody), try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1)))
     }
 
+    private func savedVideoMessage(_ id: String, file name: String, writeBytes: Bool = true) throws -> (PendingWork, URL) {
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        let relativePath = UUID().uuidString + "-" + name
+        let file = LocalStore.directory.appendingPathComponent(relativePath)
+        if writeBytes { try Data("video fixture bytes".utf8).write(to: file) }
+        let video = SavedVideo(id: id + "-clip", fileName: name, filePath: relativePath, byteCount: 19)
+        let work = PendingWork(id: id, created: Date(timeIntervalSinceNow: -60), kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Watch this"), .init(piece: "local_video", localVideo: video)],
+                senderMessageId: id, sentAtUnixMilliseconds: 1))
+        return (work, file)
+    }
+
+    /// An upload that keeps dropping while the phone is online must not hold its
+    /// conversation's line for good: it fails after the bound and the text behind it goes.
+    /// No network and a dropped plain-text send do not count.
+    func testUploadThatKeepsDroppingFailsAfterTheBoundAndTheTextBehindItGoes() async throws {
+        let (video, file) = try savedVideoMessage("dropping-video", file: "dropping.mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        try store.outgoing.enqueue(video, server: server)
+        try store.outgoing.enqueue(message("behind", at: 2), server: server)
+        OfflineProtocol.state.dropEveryUpload = true
+        for _ in 1..<Outbox.unsettledAttemptBound {
+            await outbox.drain(api: api); clock += 60
+            OfflineProtocol.state.offline = true
+            await outbox.drain(api: api); clock += 60 // No network does not count.
+            OfflineProtocol.state.offline = false
+        }
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting], "The text waits while the upload still has tries")
+        XCTAssertTrue(OfflineProtocol.state.deliveredMessages.isEmpty)
+        await outbox.drain(api: api); clock += 60
+        let failed = try XCTUnwrap(outbox.work(server, id: video.id))
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertEqual(failed.note, Outbox.droppedUploadNote)
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: video.id)?.attempted, false,
+                       "The message itself never went out, so Edit cannot send it twice")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent, "The line moves on past the failed upload")
+        XCTAssertEqual(OfflineProtocol.state.uploadTransfers.count, Outbox.unsettledAttemptBound)
+
+        OfflineProtocol.state.dropEveryUpload = false
+        let retried = await outbox.retry(video.id, api: api)
+        XCTAssertEqual(retried, video.id, "Try Again keeps the message's identity")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: video.id)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["behind", video.id])
+    }
+
+    /// A message whose saved video file is gone can never upload: it fails at the first
+    /// attempt, without reserving an upload, and the text behind it goes.
+    func testMissingVideoBytesFailAtOnceAndTheTextBehindItGoes() async throws {
+        let (video, _) = try savedVideoMessage("gone-video", file: "gone.mov", writeBytes: false)
+        let outbox = Outbox(store: store)
+        try store.outgoing.enqueue(video, server: server)
+        try store.outgoing.enqueue(message("behind", at: 2), server: server)
+        await outbox.drain(api: api)
+        let failed = try XCTUnwrap(outbox.work(server, id: video.id))
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertEqual(failed.note, Outbox.missingVideoNote)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 0)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
+    }
+
     /// A request lost before admission must not strand its local file behind an
     /// expired ready token. Accepted tokens remain pinned and are never replaced.
     func testExpiredUnadmittedVideoReferencesRefreshWithoutChangingMessageOrDecisionIdentity() async throws {
@@ -1008,6 +1073,8 @@ private final class OfflineState: @unchecked Sendable {
         var uploadReservations = 0
         var uploadTransfers: [String] = []
         var interruptUpload = false
+        /// Every transfer of file bytes drops partway.
+        var dropEveryUpload = false
         var loseMessageBeforeCommit = false
     }
     private func value<T>(_ key: KeyPath<Values, T>) -> T { lock.withLock { values[keyPath: key] } }
@@ -1030,6 +1097,7 @@ private final class OfflineState: @unchecked Sendable {
     var loseDecisionAfterCommit: Bool { get { value(\.loseDecisionAfterCommit) } set { store(\.loseDecisionAfterCommit, newValue) } }
     var voiceGate: DispatchSemaphore? { get { value(\.voiceGate) } set { store(\.voiceGate, newValue) } }
     var interruptUpload: Bool { get { value(\.interruptUpload) } set { store(\.interruptUpload, newValue) } }
+    var dropEveryUpload: Bool { get { value(\.dropEveryUpload) } set { store(\.dropEveryUpload, newValue) } }
     var loseMessageBeforeCommit: Bool { get { value(\.loseMessageBeforeCommit) } set { store(\.loseMessageBeforeCommit, newValue) } }
     var uploadReservations: Int { value(\.uploadReservations) }
     var uploadTransfers: [String] { value(\.uploadTransfers) }
@@ -1110,6 +1178,7 @@ private final class OfflineState: @unchecked Sendable {
                     values.uploadTransfers.append(id)
                     status["state"] = "transferring"; values.uploadStatuses[id] = status
                     if values.interruptUpload { values.interruptUpload = false; throw URLError(.networkConnectionLost) }
+                    if values.dropEveryUpload { throw URLError(.networkConnectionLost) }
                     status["state"] = "ready"; status["media_type"] = "video/quicktime"
                     status["received_bytes"] = status["byte_count"]
                 } else if request.httpMethod == "DELETE" { status["state"] = "cancelled" }

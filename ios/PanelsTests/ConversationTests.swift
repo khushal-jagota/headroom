@@ -101,6 +101,50 @@ import UniformTypeIdentifiers
         XCTAssertEqual(restored.attachments.first?.localVideo, video)
     }
 
+    /// A failed saved message must not lose its words or files when it leaves the line:
+    /// Edit puts them back in the composer, and a video whose file is gone stays out.
+    func testFailedSavedMessageEditsBackIntoComposerAndRemoves() throws {
+        let api = APIClient(baseURL: URL(string: "https://failed-edit-\(UUID().uuidString).invalid")!)
+        let server = LocalStore.server(api.baseURL)
+        let photo = ConversationSend.Piece(piece: "image", data: "YQ==", mediaType: "image/png", fileName: "photo.png")
+        let gone = ConversationSend.Piece(piece: "local_video",
+            localVideo: SavedVideo(id: "gone", fileName: "gone.mov", filePath: UUID().uuidString + "-gone.mov", byteCount: 1))
+        func failed(_ id: String, _ content: [ConversationSend.Piece]) throws {
+            let work = PendingWork(id: id, created: .now, kind: .message, owner: .ticket("ticket"),
+                message: ConversationSend(conversationId: "conversation", content: content, senderMessageId: id, sentAtUnixMilliseconds: 1))
+            try LocalStore.shared.outgoing.enqueue(work, server: server)
+            try LocalStore.shared.outgoing.settle(server: server, id: id, state: .failed, note: Outbox.missingVideoNote)
+        }
+        try failed("edit-me", [.init(text: "Words to keep"), photo, gone])
+        try failed("remove-me", [.init(text: "Drop this")])
+        // Its send went out and never settled, so the server may hold it: no Edit.
+        let held = PendingWork(id: "maybe-held", created: .now, kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Maybe held"), photo], senderMessageId: "maybe-held", sentAtUnixMilliseconds: 1))
+        try LocalStore.shared.outgoing.enqueue(held, server: server)
+        try LocalStore.shared.outgoing.beginAttempt(server: server, id: "maybe-held")
+        _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: "maybe-held", bound: 1, note: Outbox.droppedUploadNote)
+        let model = ConversationModel()
+        model.restore(owner: .ticket("ticket"), api: api)
+        model.draft = "Already typed"
+        let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })
+        XCTAssertTrue(row.savedFailure)
+        XCTAssertFalse(row.retryable, "Try Again cannot upload a video whose file is gone")
+        XCTAssertTrue(row.editable)
+        let maybeHeld = try XCTUnwrap(model.outgoing.first { $0.id == "maybe-held" })
+        XCTAssertTrue(maybeHeld.retryable && maybeHeld.savedFailure)
+        XCTAssertFalse(maybeHeld.editable, "Edit would send it again under a new identity")
+
+        model.editFailed("edit-me")
+        XCTAssertEqual(model.draft, "Already typed\nWords to keep")
+        XCTAssertEqual(model.attachments, [photo])
+        XCTAssertNil(Outbox.shared.work(server, id: "edit-me"))
+
+        model.removeFailed("remove-me")
+        XCTAssertNil(Outbox.shared.work(server, id: "remove-me"))
+        model.removeFailed("maybe-held")
+        XCTAssertTrue(model.outgoing.isEmpty)
+    }
+
     func testPreviewStatusDecodesPendingRequestsElapsedStartAndActivity() throws {
         let json = #"{"authority":"current","turn_running":false,"rest":{"plan_progress":{},"latest_turn":{"started_at_unix_milliseconds":1234}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"u","row_key":"input","source_sequence":2},"background_tasks":[{"task_id":"task","task_description":"Build"}]}"#
         func decode(_ text: String) throws -> ConversationStatus { try APIClient.decoder().decode(ConversationStatus.self, from: Data(text.utf8)) }
