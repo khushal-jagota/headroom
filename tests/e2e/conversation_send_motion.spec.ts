@@ -349,3 +349,73 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   expect(await room()).toBeLessThanOrEqual(1);
   await expect(page.locator('[data-conversation-jump]')).toHaveCount(0);
 });
+
+/**
+ * A message taller than the thread has no answer room under it from the start. On a phone the
+ * thread slid to the message's top and then snapped back to the newest line in one frame, and it
+ * jumped again when the message changed from sending to sent. The message must settle once, with
+ * its top at the top, and stay there until its answer shows. Only a message taller than the
+ * thread has no room, so the shorter sends above cannot show this.
+ */
+test('a message taller than the thread settles once at its top (390 px)', async ({ signalServer, newContext }, testInfo) => {
+  const context = await newContext({ viewport: { width: 390, height: 844 } });
+  const id = 'send-motion-tall';
+  const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Tall send' });
+  const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
+  await openConversationLayer(page);
+  const field = page.locator('[data-conversation-input]');
+  for (let turn = 1; turn <= 3; turn++) {
+    await field.click(); await field.fill(`History message number ${turn}`); await page.keyboard.press('Enter');
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: `Reply number ${turn}. `.repeat(30) });
+    await post(signalServer, `/api/test/signals/${id}/finish`);
+    await page.waitForTimeout(700);
+  }
+  const marker = 'Tall message first line';
+  await field.click();
+  await field.fill([marker, ...Array.from({ length: 14 }, (_, index) => `Line ${index + 2} of a long message that wraps on a narrow screen and keeps going.`)].join('\n'));
+  await page.waitForTimeout(600);
+  // The server takes the send 3 s late, so "Sending…" shows, then the status changes.
+  await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, 3000)); await route.continue(); });
+  await page.evaluate((marker) => {
+    const frames: { time: number; top: number; height: number; threadHeight: number; sending: boolean }[] = [];
+    (window as any).__tallFrames = frames;
+    const start = performance.now();
+    let latestFrame = 0;
+    const read = (frameTime: number) => {
+      latestFrame = frameTime;
+      if (frameTime - start < 4800) requestAnimationFrame(read);
+      setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
+    };
+    // The message is found by its words, so it is followed from the local bubble to the transcript row.
+    const capture = (time: number) => {
+      const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
+      const message = [...thread.querySelectorAll('[data-conversation-outgoing], [data-conversation-row="prompt"]')].filter((element) => (element.textContent ?? '').includes(marker)).at(-1);
+      if (!message) return;
+      const box = message.getBoundingClientRect();
+      frames.push({ time: time - start, top: box.top - thread.getBoundingClientRect().top, height: box.height, threadHeight: thread.clientHeight, sending: message.getAttribute('data-conversation-sending') === 'true' });
+    };
+    requestAnimationFrame(read);
+  }, marker);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(5000);
+  const frames: { time: number; top: number; height: number; threadHeight: number; sending: boolean }[] = await page.evaluate(() => (window as any).__tallFrames);
+  writeFileSync(testInfo.outputPath('frames.json'), JSON.stringify(frames));
+  await testInfo.attach('frames.json', { path: testInfo.outputPath('frames.json'), contentType: 'application/json' });
+  expect(frames.length).toBeGreaterThan(10);
+  expect(frames[0].height, 'the message is taller than the thread').toBeGreaterThan(frames[0].threadHeight);
+  expect(frames.some((frame) => frame.sending) && !frames.at(-1)!.sending, 'the status changed while it was read').toBe(true);
+  // It settles with its top at the top of the thread, and from then on it does not move:
+  // not one frame later, and not when the status changes.
+  const settled = frames.findIndex((frame) => frame.top >= 0 && frame.top <= 40);
+  expect(settled, 'the message top reaches the top of the thread').toBeGreaterThan(0);
+  for (let index = settled + 1; index < frames.length; index++) {
+    expect(Math.abs(frames[index].top - frames[settled].top), `message top at ${Math.round(frames[index].time)} ms`).toBeLessThanOrEqual(2);
+  }
+  // The answer, once it shows under the message, takes the thread to the newest line.
+  await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: 'The answer to the tall message. '.repeat(30) });
+  await post(signalServer, `/api/test/signals/${id}/finish`);
+  await expect.poll(() => page.evaluate(() => {
+    const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
+    return thread.scrollHeight - thread.clientHeight - thread.scrollTop;
+  }), { timeout: WAIT_MS }).toBeLessThanOrEqual(2);
+});
