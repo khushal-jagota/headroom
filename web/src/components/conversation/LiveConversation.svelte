@@ -203,9 +203,14 @@
       [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy], true), staleTime: 0});
   }
 
+  // The record says why messages wait for the machine, so it is read again when the
+  // machine's presence moves. The first presence seen is the one the open already read.
+  let presenceSeen: string | null = null;
   $effect(() => {
-    healthQuery.dataUpdatedAt;
-    if (remote && openedId) untrack(() => void refreshView());
+    const presence = remote && healthQuery.data ? `${healthQuery.data.mode}:${healthQuery.data.presence}` : null;
+    const previous = presenceSeen;
+    presenceSeen = presence;
+    if (presence !== null && previous !== null && presence !== previous && openedId) untrack(() => void refreshView());
   });
   let reader = $state<ConversationViewReader | null>(null);
   let viewAnchor=$state<ViewReaderAnchor|null>(null);
@@ -628,7 +633,9 @@
       if(!local.trouble&&failedOpen?.id===id)finishFailedOpen(local);
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
-        void refreshView(id);
+        // The record is read again only when the tail passes what it already holds. A new
+        // reader for the same conversation, as on a lens change, starts where the record is.
+        if(view?.conversation_id!==id||local.coverage>view.latest_sequence)void refreshView(id);
         void reconcileReceipts(local).catch(()=>undefined);
       }
     },viewAnchor,viewFolds,openTools);

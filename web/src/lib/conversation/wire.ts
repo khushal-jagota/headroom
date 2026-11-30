@@ -700,8 +700,24 @@ function postJson(body: unknown): RequestInit {
   };
 }
 
+/** Reads asked for in the current task, by conversation. */
+const readsThisTask = new Map<string, Promise<ConversationView>>();
+
+/** The conversation's record.
+ *
+ * Callers that ask in the same task share one request. Parts of a screen that mount together
+ * each ask for the record, and before this the Review screen read one conversation four times
+ * for one click. No answer can arrive within one task, so a shared answer is never older than
+ * the question of any caller. A caller in a later task sends its own request. */
 export function readConversation(conversationId: string): Promise<ConversationView> {
-  return request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`);
+  let read = readsThisTask.get(conversationId);
+  if (!read) {
+    read = request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`);
+    if (readsThisTask.size === 0) setTimeout(() => readsThisTask.clear(), 0);
+    readsThisTask.set(conversationId, read);
+  }
+  // Each caller gets its own copy, so one caller's changes never reach another.
+  return read.then(view => structuredClone(view));
 }
 
 /** The composer's typeahead menu, which is read on its own occasions.
