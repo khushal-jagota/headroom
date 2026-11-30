@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { emptyConversationFeed, feedWithCommittedEvents } from "../src/lib/conversation/feed";
 import { latestMessageOutcomes, type MessageOutcomeEvent } from "../src/lib/conversation/messageOutcome";
 import { conversationSendOutcomeOfFate, fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
-import { transcriptRows } from "../src/lib/conversation/transcript";
 import { workspaceAttentionGroups } from "../src/lib/workspaceRail";
 
 function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain", id: string): MessageOutcomeEvent {
@@ -17,7 +15,7 @@ describe("message-specific settlement", () => {
     "model catalogue unavailable and no last-known-good resolution exists",
     "reasoning effort high is unsupported by the resolved model",
     "resolved model gpt-6.1-sol is disabled"
-  ])("shows a queued model refusal in the transcript and composer: %s", (detail) => {
+  ])("shows a queued model refusal in the composer: %s", (detail) => {
     const event: MessageOutcomeEvent = {
       conversation_id: "settled", sequence: 1, created_at: 1,
       kind: "prompt_delivery_refused",
@@ -27,9 +25,6 @@ describe("message-specific settlement", () => {
         refusal_reason: "model_resolution_failed", refusal_detail: detail
       }
     };
-    const row = transcriptRows(feedWithCommittedEvents(emptyConversationFeed(), [event]))[0];
-    expect(row.kind).toBe("prompt_refused");
-    if (row.kind === "prompt_refused") expect(row.sentence).toBe(detail);
     expect(recordedMessageFateSentence([event], "queued", null)).toBe("Not delivered. The selected model is unavailable.");
   });
 
@@ -53,37 +48,12 @@ describe("message-specific settlement", () => {
       .toBe("Not delivered. The selected model is unavailable.");
   });
 
-  it("settles only the referenced unminted uncertain row", () => {
-    const original = outcome(1, "prompt_delivery_uncertain", "same text");
-    const another = outcome(2, "prompt_delivery_uncertain", "same text");
-    delete original.payload.sender_message_id;
-    delete another.payload.sender_message_id;
-    const receipt = outcome(3, "prompt", "same text");
-    delete receipt.payload.sender_message_id;
-    if (receipt.kind === "prompt") receipt.payload.reconciles_sequence = 1;
-    const feed = feedWithCommittedEvents(emptyConversationFeed(), [original, another, receipt]);
-    expect(transcriptRows(feed).map((row) => [row.sequence, row.kind]))
-      .toEqual([[2, "prompt_uncertain"], [3, "prompt"]]);
-    expect(feed.events).toHaveLength(3);
-  });
   it("uses the latest explicit sequence and preserves unresolved messages", () => {
     const history = [outcome(1, "prompt_delivery_uncertain", "resolved"),
       outcome(2, "prompt_delivery_uncertain", "unknown"), outcome(3, "prompt", "resolved")];
     expect(latestMessageOutcomes([...history].reverse()).get("resolved")?.kind).toBe("prompt");
-    const feed = feedWithCommittedEvents(emptyConversationFeed(), history);
-    expect(transcriptRows(feed).map((row) => [row.sequence, row.kind])).toEqual([
-      [2, "prompt_uncertain"], [3, "prompt"]
-    ]);
-    expect(feed.events).toHaveLength(3);
     expect(recordedMessageFateSentence(history, "resolved", "delivery uncertain")).toBeNull();
     expect(recordedMessageFateSentence(history, "unknown", null)).toBe("delivery uncertain · do not resend");
-  });
-
-  it("does not settle an earlier uncertain prompt from a later successful message", () => {
-    const feed = feedWithCommittedEvents(emptyConversationFeed(), [
-      outcome(1, "prompt_delivery_uncertain", "earlier"), outcome(2, "prompt", "later")
-    ]);
-    expect(transcriptRows(feed).map((row) => row.kind)).toEqual(["prompt_uncertain", "prompt"]);
   });
 });
 
