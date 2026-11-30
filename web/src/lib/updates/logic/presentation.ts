@@ -88,7 +88,7 @@ export function updateCard(state: UpdateCardState, status: UpdateStatus | undefi
     case "unreachable":
       return { word: "Can't reach Panels", tone: "wrong", detail: "Trying again every few seconds", action: { label: "Try now", does: "reconnect" } };
     case "offline":
-      return { word: "This Mac is offline", tone: "wrong", detail: "Panels reconnects when the network is back", action: { label: "Try now", does: "reconnect" } };
+      return { word: "This device is offline", tone: "wrong", detail: "Panels reconnects when the network is back", action: { label: "Try now", does: "reconnect" } };
   }
 }
 

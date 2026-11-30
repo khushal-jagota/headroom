@@ -221,7 +221,7 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     gates,
     history_started_at: started_at,
     limitations: [
-      'Gate waits are elapsed delays, not owner work hours. Reading time and Mac work are unobserved.',
+      'Gate waits are elapsed delays, not owner work hours. Reading time and work on other machines are unobserved.',
       'Message attribution uses recorded recipients and labeled current relationship metadata.',
     ],
     destinations: [...all_destinations.values()],

@@ -56,7 +56,7 @@ export function record_agent_turn_in_transaction(
     [child.conversation_id, child.executor_incarnation, child.child_id],
   );
   if (row === undefined || turn.turn_number <= counter(row.turn_number))
-    throw new ExecutorValidationError('agent turn no longer owns the current Mac run');
+    throw new ExecutorValidationError('agent turn no longer owns the current machine run');
   tx.run(
     'UPDATE mac_runs SET turn_number=?,delivery_uncertain=0 WHERE conversation_id=? AND executor_incarnation=? AND child_id=?',
     [turn.turn_number, child.conversation_id, child.executor_incarnation, child.child_id],
@@ -74,13 +74,13 @@ export function prepare_command_in_transaction(
     [child.conversation_id, child.executor_incarnation, child.child_id],
   );
   if (!row || row.stop_state === 'closed')
-    throw new ExecutorValidationError('Mac run no longer owns this conversation');
+    throw new ExecutorValidationError('Machine run no longer owns this conversation');
   if (command.operation === 'start' || command.operation === 'write_prompt') {
     if (
       row.stop_state !== 'open' ||
       (command.turn !== null && command.turn.turn_number < counter(row.turn_number))
     )
-      throw new ExecutorValidationError('Mac run cannot accept a stale or stopped delivery');
+      throw new ExecutorValidationError('Machine run cannot accept a stale or stopped delivery');
     tx.run('UPDATE mac_runs SET delivery_uncertain=1,turn_number=? WHERE conversation_id=?', [
       command.turn === null ? counter(row.turn_number) : command.turn.turn_number,
       child.conversation_id,

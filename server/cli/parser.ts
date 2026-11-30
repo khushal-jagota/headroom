@@ -42,13 +42,16 @@ export function parse(
         stderr += text;
       },
     });
-    // Preview commands refuse Mac execution before help or any handler starts.
-    if (command.path.join(' ') === 'preview' && environment.PLAN_EXECUTOR_ROOT)
+    // Only the Chief publishes previews. Workers and Managers are refused before help or any handler.
+    const role = role_of(environment);
+    if (command.path.join(' ') === 'preview' && (role === 'worker' || role === 'manager'))
       command.hook('preSubcommand', (_parent, child) => {
         throw new CliFailure(
           human_error(
             child as CliCommand,
-            'Application previews are unavailable for Tickets running on the Mac.',
+            'Workers and Managers do not publish previews. Send the port to the Chief to publish it.',
+            1,
+            { recovery: null },
           ),
         );
       });

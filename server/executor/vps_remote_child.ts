@@ -86,7 +86,7 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     ),
   );
 }
-const REPLACED_MESSAGE = 'The Mac executor process that owned this child was replaced';
+const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
 export class MacRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;

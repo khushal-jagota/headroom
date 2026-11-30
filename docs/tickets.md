@@ -70,7 +70,7 @@ A parked proposal remains actionable even if an older claim is errored. An error
 
 If new launch settings fail after the old Worker ends, restart clears its old link and marks the claim errored when the database permits cleanup. The settings error remains visible. The Ticket stays stopped until an explicit restart, so old launch settings cannot start another Worker automatically.
 
-If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the claim errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck Worker cleanup before another restart. A user-owned Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Mac Ticket refuses while the Mac is away, because the kill cannot reach it.
+If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the claim errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck Worker cleanup before another restart. A user-owned Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Ticket on another machine refuses while that machine is away, because the kill cannot reach it.
 
 ## Backlog and delete
 

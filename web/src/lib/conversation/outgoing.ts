@@ -28,9 +28,8 @@ export function theMachineIsOfflineRefusal(error: unknown): MachineOfflineRefusa
   if (!theServerRefusedTheSend(error)) return null;
   const detail = (error as { detail?: unknown }).detail;
   if (detail === null || typeof detail !== "object" || !("machine_locale" in detail)) return null;
-  const locale = (detail as { locale?: unknown }).locale;
   return {
-    reason: locale === "macos" ? "The Mac is offline" : "The machine is offline",
+    reason: "The machine is offline",
     detail: (error as Error).message
   };
 }

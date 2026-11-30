@@ -1,7 +1,7 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
-import { macActivityKnown, type TicketLocale } from "../ticketMachines";
+import { machineName, macActivityKnown, type TicketLocale } from "../ticketMachines";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
 import { resolveModelPicker } from "./modelPicker";
@@ -39,6 +39,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
   const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === "macos" }));
+  const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === "macos" }));
   const backends = createQuery(() => {
     const current = source();
     // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
@@ -85,7 +86,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
       backends: backends.data ?? [] }).face;
   });
   const activity = $derived.by(() => {
-    if (unknownMac) return "Activity unknown on Mac";
+    if (unknownMac) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
     if (source().conversationId === null) return "Idle";
     if (!status) return reader?.trouble ? "Activity unknown" : null;
     if (status.authority !== "current") return "Activity unknown";

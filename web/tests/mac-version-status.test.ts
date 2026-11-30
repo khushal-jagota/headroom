@@ -7,7 +7,7 @@ import { machineName, unknownActivityText, macActivityKnown, macPresenceLabel, m
 
 const identity: ExecutorIdentity = { protocol_version: 18, application_revision: "old-mac-revision", spool_format_version: 5, executor_incarnation: "mac" };
 const refused: Health = { presence: "refused", since_ms: 1000, identity: null, last_contact_at_ms: 1000,
-  refusal: { reason: "Mac needs update", peer_identity: identity, server_identity: { ...identity, application_revision: "new-server-revision", protocol_version: 19 }, refused_at_ms: 1000 } };
+  refusal: { reason: "needs an update", peer_identity: identity, server_identity: { ...identity, application_revision: "new-server-revision", protocol_version: 19 }, refused_at_ms: 1000 } };
 const present: Health = { ...refused, presence: "present", refusal: null };
 const now = Date.UTC(2026, 10, 9, 15, 0);
 const at1402 = Date.UTC(2026, 10, 9, 14, 2);
@@ -20,7 +20,7 @@ describe("Mac presence", () => {
     ["asleep today", away("asleep"), "Asleep since 14:02"],
     ["not heard from on another day", { ...away("not_heard_from"), since_ms: Date.UTC(2026, 10, 7, 14, 2) }, "Not heard from since 7 Nov, 14:02"],
     ["never connected", away("never"), "The machine has not connected yet."],
-    ["refused", refused, "Mac needs update"],
+    ["refused", refused, "The machine needs an update"],
     ["present", present, null],
     ["unknown", { last_contact_at_ms: null }, null],
   ] as const)("labels %s", (_case, health, label) => {
@@ -42,7 +42,7 @@ describe("Mac presence", () => {
     expect(macTicketActivityLabel(away("asleep"), { locale: "macos", group: "awaiting_approval" })).toBeNull();
     expect(macTicketActivityLabel(away("asleep"), { ...working, locale: "vps" })).toBeNull();
     expect(macTicketActivityLabel(present, working)).toBeNull();
-    expect(macTicketActivityLabel(refused, working)).toBe("Mac needs update");
+    expect(macTicketActivityLabel(refused, working, "Build host")).toBe("Build host needs an update");
   });
 });
 
@@ -51,7 +51,7 @@ describe("Mac presence", () => {
 describe("Mac version evidence", () => {
   it("shows both versions and labels refusal as historical, disconnected contact", () => {
     const html = render(MacStatus, { props: { health: refused } }).body;
-    expect(html).toContain("Mac needs update");
+    expect(html).toContain("Machine needs an update");
     expect(html).toContain("Machine: old-mac-revi · protocol 18 · outbox 5");
     expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
     expect(html).toContain("Last refusal:");
@@ -60,7 +60,7 @@ describe("Mac version evidence", () => {
   });
   it("refuses an old WebSocket Mac without a Mac version to show", () => {
     const html = render(MacStatus, { props: { health: { ...refused, refusal: { ...refused.refusal!, peer_identity: null } } } }).body;
-    expect(html).toContain("Mac needs update");
+    expect(html).toContain("Machine needs an update");
     expect(html).not.toContain("Mac: ");
     expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
   });
@@ -69,10 +69,10 @@ describe("Mac version evidence", () => {
     const html = render(MacStatus, { props: { health: { ...away("asleep"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
     expect(html).toContain("Paused: Remote machine is away");
     expect(html).toMatch(/Asleep since \d{2}:\d{2}</);
-    expect(html).not.toContain("Mac needs update");
+    expect(html).not.toContain("Machine needs an update");
   });
   it("gives a present Mac priority over retained old evidence", () => {
-    expect(render(MacStatus, { props: { health: { ...present, refusal: refused.refusal } } }).body).not.toContain("Mac needs update");
+    expect(render(MacStatus, { props: { health: { ...present, refusal: refused.refusal } } }).body).not.toContain("Machine needs an update");
   });
   // VPS completion cannot stand in for Mac completion. Each actual Mac phase
   // needs its own label.
@@ -95,7 +95,7 @@ describe("Mac version evidence", () => {
     const html = render(MacStatus, { props: { health: { ...refused, update } } }).body;
     expect(html).toContain("Machine update failed");
     expect(html).toContain("The previous version stayed active.");
-    expect(html).toContain("Mac needs update");
+    expect(html).toContain("Machine needs an update");
     expect(html).toContain("Last refusal:");
     expect(html).toContain("Last contact:");
   });
