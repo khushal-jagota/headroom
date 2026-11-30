@@ -6,9 +6,9 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
-import { validate_server_url } from '../executor/mac/configuration.ts';
+import { validate_server_url } from '../executor/machine/configuration.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
-import { mac_is_present } from '../tickets/locale_configuration.ts';
+import { machine_is_present } from '../tickets/locale_configuration.ts';
 import { add_work_attention } from '../work_attention.ts';
 import type { MachineView } from './contracts.ts';
 import { edit_machine, list_machines } from './data.ts';
@@ -19,7 +19,7 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
     const records = list_machines(sql);
     const present = new Set(
       records
-        .filter((machine) => mac_is_present(sql, now_ms(), machine.machine_id))
+        .filter((machine) => machine_is_present(sql, now_ms(), machine.machine_id))
         .map((machine) => machine.machine_id),
     );
     // Both counts concern live work, so done and backlogged Tickets are left out and their cost
@@ -31,7 +31,7 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
     );
     return { records, present, tickets };
   });
-  await add_work_attention(services.database, services.conversationSystem, tickets);
+  await add_work_attention(services.database, tickets);
   const by_destination = new Map<string, Record<string, unknown>[]>();
   for (const ticket of tickets) {
     const machine_id = String(ticket.machine_id);
@@ -45,9 +45,7 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
       const rows = by_destination.get(machine.machine_id) ?? [];
       // A Worker that is setting up already holds the machine.
       const running = rows.filter(
-        (row) =>
-          Boolean((row.conversation_signal as { working?: boolean } | undefined)?.working) ||
-          row.agent_state === 'setting_up',
+        (row) => row.agent_state === 'working' || row.agent_state === 'setting_up',
       ).length;
       return {
         ...machine,

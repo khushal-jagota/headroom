@@ -8,7 +8,7 @@ import {
   darwin_process_descriptors,
   darwin_process_socket,
   darwin_system_bytes,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import { PreviewError, type ProcessIdentity, type ProcessInspector } from './contracts.ts';
 import * as config from './config.ts';
 export interface DarwinPreviewKernel {

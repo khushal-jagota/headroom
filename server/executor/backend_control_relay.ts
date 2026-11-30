@@ -1,6 +1,6 @@
 /** Machine-scoped control requests share the authenticated mailbox and its journal. */
 import type { SqliteCommandMailbox } from './vps_mailbox.ts';
-import type { MacPresenceService } from './vps_presence.ts';
+import type { MachinePresenceService } from './vps_presence.ts';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { BackendControlSecrets } from './backend_control_secrets.ts';
 import { BACKEND_CONTROL_LIMIT_SECONDS, USAGE_SUMMARY_LIMIT_SECONDS } from './configuration.ts';
@@ -23,14 +23,17 @@ export class VpsBackendControlRelay implements MachineBackendControls {
     SqliteCommandMailbox,
     'put_backend_request' | 'wait_result' | 'withdraw_waiting'
   >;
-  private readonly presence: Pick<MacPresenceService, 'is_present' | 'supports_backend_controls'>;
+  private readonly presence: Pick<
+    MachinePresenceService,
+    'is_present' | 'supports_backend_controls'
+  >;
   private readonly secrets = new BackendControlSecrets();
   private readonly cancellation = new AbortController();
   private readonly operations = new Set<Promise<JsonObject>>();
   private closing?: Promise<void>;
   constructor(
     mailbox: Pick<SqliteCommandMailbox, 'put_backend_request' | 'wait_result' | 'withdraw_waiting'>,
-    presence: Pick<MacPresenceService, 'is_present' | 'supports_backend_controls'>,
+    presence: Pick<MachinePresenceService, 'is_present' | 'supports_backend_controls'>,
   ) {
     this.mailbox = mailbox;
     this.presence = presence;

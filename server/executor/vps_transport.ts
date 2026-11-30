@@ -19,12 +19,12 @@ import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
-import type { MacUpdateServiceContract } from '../environments/updates/mac/contracts.ts';
+import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import type { InputFile, UploadSource, WireValue } from './contracts.ts';
 import { SqliteCommandMailbox } from './vps_mailbox.ts';
-import { MacPresenceService } from './vps_presence.ts';
-import { MacRuns } from './vps_runs.ts';
-import { MacInbox } from './vps_inbox.ts';
+import { MachinePresenceService } from './vps_presence.ts';
+import { MachineRuns } from './vps_runs.ts';
+import { MachineInbox } from './vps_inbox.ts';
 import {
   agent_request_context,
   agent_response_json,
@@ -78,15 +78,15 @@ export class VpsExecutor {
   readonly db_path: string;
   readonly application_revision: string;
   readonly mailbox: SqliteCommandMailbox;
-  readonly presence: MacPresenceService;
-  readonly runs: MacRuns;
-  readonly inbox: MacInbox;
+  readonly presence: MachinePresenceService;
+  readonly runs: MachineRuns;
+  readonly inbox: MachineInbox;
   readonly catalog: VpsCatalogRelay;
   readonly backend_controls: VpsBackendControlRelay;
   readonly message_files: ConversationMessageFiles;
   readonly files: VpsFiles;
   app!: FastifyInstance;
-  updates: MacUpdateServiceContract | null = null;
+  updates: MachineUpdateServiceContract | null = null;
   write_admission: WriteAdmission | undefined;
   private readonly owned = new Set<Promise<unknown>>();
   private closed = false;
@@ -104,14 +104,14 @@ export class VpsExecutor {
     this.db_path = options.db_path;
     this.application_revision = options.application_revision ?? 'unknown';
     this.mailbox = new SqliteCommandMailbox(database, { machine_id: this.machine_id });
-    this.presence = new MacPresenceService(database, this.mailbox, {
+    this.presence = new MachinePresenceService(database, this.mailbox, {
       changes: options.changes,
       machine_id: this.machine_id,
       application_revision: this.application_revision,
     });
-    this.runs = new MacRuns(database, this.presence, this.mailbox);
+    this.runs = new MachineRuns(database, this.presence, this.mailbox);
     const staging = new FileStaging(options.db_path, this.machine_id);
-    this.inbox = new MacInbox(new InboxStore(database, staging), clock, this.runs);
+    this.inbox = new MachineInbox(new InboxStore(database, staging), clock, this.runs);
     this.catalog = new VpsCatalogRelay(database, this.runs, this.presence, this.mailbox);
     this.backend_controls = new VpsBackendControlRelay(this.mailbox, this.presence);
     this.message_files = new ConversationMessageFiles(options.db_path);
@@ -190,7 +190,7 @@ export class VpsExecutor {
       signal: conversations.shutdown_signal,
     });
   }
-  bind_updates(service: MacUpdateServiceContract): void {
+  bind_updates(service: MachineUpdateServiceContract): void {
     this.updates = service;
     this.presence.update_check = () => service.check();
   }

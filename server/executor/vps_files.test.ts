@@ -109,7 +109,7 @@ function world() {
     tx.run(
       "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c','codex','fixture','/tmp','full',1760000000)",
     );
-    tx.run('INSERT INTO mac_executor_presence(machine_id,executor_incarnation) VALUES (?,?)', [
+    tx.run('INSERT INTO machine_presence(machine_id,executor_incarnation) VALUES (?,?)', [
       ORIGINAL_MAC_MACHINE_ID,
       identity.executor_incarnation,
     ]);
@@ -118,7 +118,7 @@ function world() {
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID, 1760000000000],
     );
     tx.run(
-      "INSERT INTO mac_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state) VALUES (?,?,?,'ticket','ticket-1',1,0,'open')",
+      "INSERT INTO machine_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state) VALUES (?,?,?,'ticket','ticket-1',1,0,'open')",
       ['c', identity.executor_incarnation, 'child'],
     );
     tx.run(

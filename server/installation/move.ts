@@ -15,7 +15,7 @@ import {
   directory_open_flags,
   open_relative,
   rename_relative,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import { SERVER_MOVE_HELD_FILE } from '../server_move/contracts.ts';
 import type { ServerMoveInstallResult } from '../server_move/contracts.ts';
 import {

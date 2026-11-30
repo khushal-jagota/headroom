@@ -46,6 +46,11 @@ final class WorkerScreenTests: XCTestCase {
         let newer = try worker(["id": "newer", "title": "Z", "activity_at": 2, "conversation_signal": ["working": true, "message_for_owner": true]])
         XCTAssertEqual(WorkerGroup.ordered([older, newer]).map(\.id), ["newer", "older"])
         XCTAssertTrue(try XCTUnwrap(newer.conversationSignal).messageForOwner)
+        // An older server sends only the signal; a current one sends the activity beside it.
+        XCTAssertEqual(newer.conversationSignal?.activity, .working)
+        let waiting = try worker(["conversation_signal": ["working": true, "message_for_owner": false], "conversation_activity": "waiting_for_you"])
+        XCTAssertEqual(waiting.conversationSignal?.activity, .waitingForYou)
+        XCTAssertEqual(waiting.conversationSignal?.working, true)
     }
 
     func testRecapRequestContractAndNonDeliveryAreNotSuccess() async throws {

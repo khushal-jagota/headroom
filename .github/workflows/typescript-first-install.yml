@@ -155,10 +155,10 @@ jobs:
               --agent-backends "$FIRST_INSTALL_ROOT/inputs/agent_backends" \
               --web-dist "$FIRST_INSTALL_ROOT/inputs/web/dist" \
               --public-cli-entrypoint server/cli/main.ts
-            node server/executor/mac/packaging/launcher_main.ts \
+            node server/executor/machine/packaging/launcher_main.ts \
               --output "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" --sign -
             node_distribution=$(node -p 'require("node:path").dirname(require("node:path").dirname(require("node:fs").realpathSync(process.execPath)))')
-            node server/executor/mac/packaging/publication_main.ts \
+            node server/executor/machine/packaging/publication_main.ts \
               --source "$FIRST_INSTALL_ROOT/inputs" --revision "$GITHUB_SHA" \
               --node-distribution "$node_distribution" \
               --node-modules "$FIRST_INSTALL_ROOT/inputs/server/node_modules" \

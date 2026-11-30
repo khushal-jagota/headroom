@@ -6,7 +6,7 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { FileUpdateAttemptStore } from '../updates/attempts.ts';
 import { parse_release } from '../updates/codec.ts';
-import { MacUpdateService } from '../updates/mac/service.ts';
+import { MachineUpdateService } from '../updates/machine/service.ts';
 import { PUBLICATION_RECEIPT_NAME } from './configuration.ts';
 
 // The publisher uploads inputs/mac.zip only when its digest equals the checked Actions artifact.
@@ -22,7 +22,7 @@ export async function check_published_mac(publication_root: string): Promise<str
   const children = new ChildProcesses();
   const controller = new AbortController();
   try {
-    const service = new MacUpdateService({
+    const service = new MachineUpdateService({
       root,
       machines: () => [
         {

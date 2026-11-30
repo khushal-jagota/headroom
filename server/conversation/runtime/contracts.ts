@@ -16,6 +16,7 @@ import type { MessageContent } from '../message_content.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { Deferred } from '../../core/deferred.ts';
+import type { SelectionChange } from '../logic/run_choice.ts';
 
 export type ConversationPhase = 'idle' | 'starting' | 'running' | 'ending' | 'draining';
 export interface Message {
@@ -28,9 +29,8 @@ export interface Message {
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
   readonly snapshot_sent_at_unix_milliseconds: number;
-  readonly model_change: string | null;
-  readonly reasoning_effort_change: string | null;
-  readonly reasoning_effort_is_set: boolean;
+  /** The whole model and effort this message asks for, or null to keep what runs. */
+  readonly selection_change: SelectionChange | null;
   readonly owner_read_through_sequence: number | null;
   readonly acknowledge_owner_on_failure: boolean;
   readonly recovery_references: readonly DeploymentRecoveryReference[];

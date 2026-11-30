@@ -29,6 +29,8 @@ export async function run_page_command(invocation: Invocation): Promise<CommandR
       });
       return response(page_guidance, as_json);
     }
+    case 'page preview':
+      return (await import('./preview.ts')).run_page_preview(invocation);
     case 'page show':
       return response(await send(invocation, 'GET', route(invocation)), as_json);
     case 'page edit': {

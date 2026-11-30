@@ -30,11 +30,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     }));
     return {
       ...roster,
-      chief_of_staff: await add_chief_conversation_signals(
-        database,
-        services.conversationSystem,
-        roster.chief_of_staff,
-      ),
+      chief_of_staff: await add_chief_conversation_signals(database, roster.chief_of_staff),
     };
   });
   app.get('/skills/stale', () =>

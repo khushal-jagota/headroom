@@ -269,7 +269,7 @@ private struct ConversationSurface: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             header
-            if isPage, model.machineLocale == "macos" {
+            if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
@@ -302,14 +302,15 @@ private struct ConversationSurface: View {
             Button(action: open) {
                 HStack(spacing: 8) {
                     let known = model.status?.authority == "current" && model.error == nil && !TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
-                    let working = model.status?.turnRunning == true || model.status?.backgroundTasks?.isEmpty == false
+                    let activity = model.status?.activity
                     let latest = model.latestMessage
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
-                            if known && working { RingSpinner(size: .compact) }
+                            if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
-                            else if working { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
                         if !model.compactPreview.isEmpty, model.compactPreview != "Conversation" {
@@ -440,7 +441,7 @@ struct ConversationThread: View {
                         HStack {
                             if row.own { Spacer(minLength: 28) }
                             if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row), readOnly: readOnly)
+                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
                                 .layoutPriority(1)
                             if !row.own { Spacer(minLength: 0) }
                         }
@@ -456,7 +457,7 @@ struct ConversationThread: View {
                             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                             .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if model.status?.hasBackgroundTaskAfterTheTurn == true {
+                    if model.status?.activity == .background {
                         ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in
                             HStack(spacing: 8) {
                                 if !activityUnknown { RingSpinner(size: .compact) }

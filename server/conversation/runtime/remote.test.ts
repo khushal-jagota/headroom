@@ -121,7 +121,6 @@ test('remote prompt acceptance releases only the matching live source after its 
     await f.core.confirm_remote_prompt_accepted(final_source, token);
     expect(bindings()).toEqual([]);
     expect(f.core.start_admission.snapshots()).toEqual([]);
-    expect(state.last_touched_monotonic).toBe(101);
     detach_released.resolve();
     await closing;
     owned = false;
@@ -250,7 +249,7 @@ test('a refused remote take restores runtime before the global finalizer and pub
     connection_generation: 0,
   };
   f.database.write((tx) =>
-    tx.run('INSERT INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+    tx.run('INSERT INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
       ORIGINAL_MAC_MACHINE_ID,
       identity.executor_incarnation,
     ]),
@@ -311,7 +310,7 @@ test('a refused remote take restores runtime before the global finalizer and pub
     expect({ batches, published }).toEqual(before_publications);
     expect(
       f.database.read((sql) =>
-        sql.get<{ disposition: string }>('SELECT disposition FROM mac_inbox_positions'),
+        sql.get<{ disposition: string }>('SELECT disposition FROM machine_inbox_positions'),
       )?.disposition,
     ).toBe('refused');
   } finally {
@@ -580,7 +579,7 @@ test('remote transient frames publish once after their durable receipt without t
     connection_generation: 0,
   };
   f.database.write((tx) =>
-    tx.run('INSERT INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+    tx.run('INSERT INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
       ORIGINAL_MAC_MACHINE_ID,
       identity.executor_incarnation,
     ]),

@@ -8,19 +8,16 @@ import { dictionaryBody } from '../list_reads/http.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import {
+  named_choice,
   parse_owner_send_body,
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import type { OwnerSendBody } from '../conversation/http.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { video_send_admission } from '../conversation/video_send_admission.ts';
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
-import type {
-  ConversationStartOverrides,
-  ConversationStartValues,
-} from '../runtime/logic/conversation_start_resolution.ts';
+import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_readiness_loop.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
@@ -43,15 +40,6 @@ function start_values_json(values: ConversationStartValues): Record<string, unkn
     workspace_folder:
       values.workspace_path_policy === 'executor_default' ? null : values.workspace_folder,
     workspace_path_policy: values.workspace_path_policy,
-  };
-}
-function runs_under(body: OwnerSendBody): ConversationStartOverrides {
-  return {
-    backend_key:
-      body.backend_key === null ? null : require_conversation_backend_key(body.backend_key),
-    model: body.model,
-    reasoning_effort: body.reasoning_effort,
-    reasoning_effort_is_set: body.provided_fields.has('reasoning_effort'),
   };
 }
 function resolve_configuration(
@@ -269,7 +257,6 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const created_conversation_id = conversation_start.new_conversation_id();
-          const overrides = runs_under(body);
           const admission = video_send_admission(
             services.database,
             services.config.db_path,
@@ -299,7 +286,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
               admission,
               conversation_id: body.conversation_id,
               created_conversation_id,
-              runs_under: overrides,
+              named_choice: named_choice(body),
               owner_read_through_sequence: body.owner_read_through_sequence,
               sender_message_id: body.sender_message_id,
               sent_at_unix_milliseconds: body.sent_at_unix_milliseconds,

@@ -45,7 +45,10 @@ export interface DecisionOperationResponse {
   receipt: NumericJSON<DecisionReceipt> | null;
 }
 export type NextCeiling = string;
-export type TicketLocale = 'vps' | 'macos';
+/** Where a Ticket runs, derived from its `machine_id`: the home, or an external machine. */
+export type TicketLocale = 'vps' | 'external';
+/** The legacy request alias: `vps` names the original home and `macos` the original Mac. */
+export type LegacyTicketLocale = 'vps' | 'macos';
 export type WorkerStepClaim = 'none' | 'out' | 'errored';
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */

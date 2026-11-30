@@ -39,8 +39,7 @@ const options = {
   sender_label: 'Owner',
   sender_content: text_message_content('sender'),
   mode: 'queue' as const,
-  model_change: null,
-  reasoning_effort_change: null,
+  selection_change: null,
 };
 
 test('early news cannot block receipt parsing and complete inputs cross the shared process', async () => {

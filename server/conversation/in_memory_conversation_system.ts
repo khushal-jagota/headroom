@@ -38,6 +38,7 @@ import type { MessageContent } from './message_content.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import { leading_run_that_can_share_a_turn, one_prompt_from } from './logic/held_line.ts';
+import type { SelectionChange } from './logic/run_choice.ts';
 
 type SendOptions = Parameters<ConversationSystem['send']>[2];
 type OwnerMessageOptions = Parameters<ConversationSystem['record_message_to_owner']>[2];
@@ -132,8 +133,7 @@ interface HeldMessage {
   held_prompt_id: string;
   content: MessageContent;
   sender_label: string;
-  model_change: string | null;
-  reasoning_effort_change: string | null;
+  selection_change: SelectionChange | null;
   sender_message_id: string | null;
   sent_at_unix_milliseconds: number | null;
   sender: Principal | null;
@@ -141,7 +141,6 @@ interface HeldMessage {
   snapshot_sent_at_unix_milliseconds: number;
   queue_reason: PromptQueueReason;
   recovery_references: readonly DeploymentRecoveryReference[];
-  reasoning_effort_is_set: boolean;
 }
 interface ConversationState {
   resolved_start: ResolvedConversationStart;
@@ -161,15 +160,13 @@ interface ConversationState {
   has_delivered_prompt: boolean;
 }
 interface DeliveryOptions {
-  model_change?: string | null;
-  reasoning_effort_change?: string | null;
+  selection_change?: SelectionChange | null;
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
   sender?: Principal | null;
   recipient?: Principal | null;
   recovery_references?: readonly DeploymentRecoveryReference[];
   recorded_messages?: readonly HeldMessage[];
-  reasoning_effort_is_set?: boolean;
 }
 function messageIdentity(value: {
   content: MessageContent | null;
@@ -254,9 +251,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
       sender_message_id = null,
       sender = null,
       recipient = null,
-      model_change = null,
-      reasoning_effort_change = null,
-      reasoning_effort_is_set = false,
+      selection_change = null,
     } = options;
     if (options.record_refusal && sender_message_id === null)
       throw new Error('record_refusal requires a sender_message_id');
@@ -267,18 +262,8 @@ export class InMemoryConversationSystem implements ConversationSystem {
         if (held.sender_message_id !== sender_message_id) continue;
         if (
           !isDeepStrictEqual(
-            [
-              ...messageIdentity(held),
-              held.model_change,
-              held.reasoning_effort_change,
-              held.reasoning_effort_is_set,
-            ],
-            [
-              ...messageIdentity({ content, sender_label, sender, recipient }),
-              model_change,
-              reasoning_effort_change,
-              reasoning_effort_is_set,
-            ],
+            [...messageIdentity(held), held.selection_change],
+            [...messageIdentity({ content, sender_label, sender, recipient }), selection_change],
           )
         )
           changedMessage();
@@ -318,8 +303,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     if (mode === 'steer') {
       let queue_reason: PromptQueueReason;
       if (content.some((piece) => !(piece instanceof MessageText))) queue_reason = 'attachment';
-      else if (model_change !== null || reasoning_effort_change !== null || reasoning_effort_is_set)
-        queue_reason = 'run_change';
+      else if (selection_change !== null) queue_reason = 'run_change';
       else {
         const fate = this._steer(state, content, sender_label, options);
         if (fate instanceof PromptDeliveryInjected) return fate;
@@ -346,8 +330,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
       held_prompt_id: `held-${state.held_prompts_created}`,
       content,
       sender_label,
-      model_change: options.model_change ?? null,
-      reasoning_effort_change: options.reasoning_effort_change ?? null,
+      selection_change: options.selection_change ?? null,
       sender_message_id: options.sender_message_id ?? null,
       sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
       sender: options.sender ?? null,
@@ -356,7 +339,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
         options.sent_at_unix_milliseconds ?? state.held_prompts_created,
       queue_reason,
       recovery_references: options.recovery_references ?? [],
-      reasoning_effort_is_set: options.reasoning_effort_is_set ?? false,
     });
     return new PromptDeliveryQueued({ queue_position: state.held_prompts.length });
   }
@@ -438,21 +420,14 @@ export class InMemoryConversationSystem implements ConversationSystem {
     const position = state.held_prompts.findIndex((held) => held.held_prompt_id === held_prompt_id);
     if (position === -1) return null;
     const held = state.held_prompts[position];
-    if (
-      mode === 'steer' &&
-      (held.model_change !== null ||
-        held.reasoning_effort_change !== null ||
-        held.reasoning_effort_is_set)
-    )
+    if (mode === 'steer' && held.selection_change !== null)
       return new PromptDeliveryQueued({ queue_position: position + 1 });
     state.held_prompts.splice(position, 1);
     let fate: HeldPromptPromotionFate;
     if (mode === 'send_now') {
       if (state.running_turn !== null) this._end_running_turn(state, 'interrupted');
-      // Forward the held record without a separate reasoning_effort_is_set argument.
       fate = this._start_turn(state, held.content, held.sender_label, 'send_now', {
         ...held,
-        reasoning_effort_is_set: false,
         recorded_messages: [held],
         recovery_references: [],
       });
@@ -713,22 +688,11 @@ export class InMemoryConversationSystem implements ConversationSystem {
       return new PromptDeliveryRefused({ refusal_reason: established });
     if (state.armed_backend_write_failure)
       return new PromptDeliveryRefused({ refusal_reason: 'write_to_backend_failed' });
-    const model_change = options.model_change ?? null;
-    const reasoning_effort_change = options.reasoning_effort_change ?? null;
+    const change = options.selection_change ?? null;
     const recorded = options.recorded_messages ?? [];
-    const explicit_effort =
-      recorded.length > 0
-        ? recorded[0].reasoning_effort_is_set
-        : (options.reasoning_effort_is_set ?? false);
-    if (model_change !== null || reasoning_effort_change !== null || explicit_effort) {
-      if (model_change !== null) {
-        state.current_model = model_change;
-        established.model = model_change;
-      }
-      if (reasoning_effort_change !== null || explicit_effort) {
-        state.current_reasoning_effort = reasoning_effort_change;
-        established.reasoning_effort = reasoning_effort_change;
-      }
+    if (change !== null) {
+      state.current_model = established.model = change.model;
+      state.current_reasoning_effort = established.reasoning_effort = change.reasoning_effort;
       state.observations.push(
         new InMemoryConversationObservation({
           kind: 'model_changed',
@@ -805,7 +769,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
       sender: options.sender,
       recipient: options.recipient,
       recovery_references: options.recovery_references,
-      reasoning_effort_is_set: options.reasoning_effort_is_set,
     });
     return written instanceof PromptDeliveryRefused ? written : new PromptDeliveryInjected();
   }
@@ -847,7 +810,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
       const fate = this._start_turn(state, one_prompt_from(run), held.sender_label, 'queue', {
         ...held,
         recorded_messages: run,
-        reasoning_effort_is_set: false,
         recovery_references: [],
       });
       if (fate instanceof PromptDeliveryRefused)

@@ -67,7 +67,7 @@ test('deferral pauses proposal slots and moves the Ticket to its Manager backlog
   );
   const detail: Record<string, unknown>[] = [{ id: ticket.id }],
     managers: Record<string, unknown>[] = [{ id }];
-  await add_work_attention(db, undefined, detail, managers);
+  await add_work_attention(db, detail, managers);
   expect(managers[0]!.ticket_needs).toEqual({ agent_approval: 1 });
   db.write((sql) => {
     tickets.set_ticket_backlog(sql, ticket.id, {
@@ -81,7 +81,7 @@ test('deferral pauses proposal slots and moves the Ticket to its Manager backlog
       [ticket.id],
     );
   });
-  await add_work_attention(db, undefined, detail, managers);
+  await add_work_attention(db, detail, managers);
   expect(detail[0]).toMatchObject({ needs: 'backlog', awaiting_agent_approval: false });
   expect(managers[0]!.ticket_needs).toEqual({ backlog: 1 });
   expect(

@@ -1,4 +1,5 @@
 import type { TicketPresentation } from "../../../../server/tickets/logic/status_presentation.ts";
+import type { ConversationActivity } from "../../../../server/conversation/activity.ts";
 // Maintained by hand. It mirrors server/navigation/views/contracts.ts and server/navigation/contracts.ts.
 export const WIRE_VERSION = 2;
 export const VIEW_WIRE_VERSION = 3;
@@ -153,6 +154,8 @@ export interface SignalBits {
 }
 
 export interface CompleteAttention {
+  /** What the agent is doing now: the one answer every surface draws. */
+  activity: ConversationActivity;
   signal: SignalBits;
   awaiting_answer: boolean;
   last_turn_failed: boolean;

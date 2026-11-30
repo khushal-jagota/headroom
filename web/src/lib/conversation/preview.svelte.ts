@@ -1,11 +1,11 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
-import { machineName, macActivityKnown, type TicketLocale } from "../ticketMachines";
+import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../ticketMachines";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
 import { resolveModelPicker } from "./modelPicker";
-import { hasBackgroundTaskAfterTheTurn } from "./transcript";
+import { askWaitingFor, waitingWords } from "./dockPresentation";
 import { preselectedValue } from "./composer";
 
 export type ConversationPreviewSource = {
@@ -38,15 +38,15 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     return { ...query, enabled: current.visible && target !== null && (current.conversationId === null
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
-  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === "macos" }));
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === "macos" }));
+  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
+  const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
   const backends = createQuery(() => {
     const current = source();
     // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
-    const unreachableMac = current.locale === "macos" && (health.isError || !macActivityKnown(health.data));
+    const unreachableMachine = current.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data));
     return {
       ...(current.target?.kind === "ticket" ? queries.ticketBackends(current.target.id) : queries.backends()),
-      enabled: current.visible && current.target !== null && !unreachableMac
+      enabled: current.visible && current.target !== null && !unreachableMachine
     };
   });
   const drivers = createQuery(() => queries.drivers());
@@ -75,8 +75,8 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   });
 
   const status = $derived(reader?.status ?? null);
-  const unknownMac = $derived(source().locale === "macos" && (health.isError || !macActivityKnown(health.data)));
-  const running = $derived(!unknownMac && status?.authority === "current" && status.turn_running === true);
+  const unknownMachine = $derived(source().locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
+  const running = $derived(!unknownMachine && (status?.activity === "working" || status?.activity === "waiting_for_you"));
   const modelLabel = $derived.by(() => {
     const values = source().conversationId === null ? start.data : record.data;
     if (!values) return "";
@@ -86,12 +86,13 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
       backends: backends.data ?? [] }).face;
   });
   const activity = $derived.by(() => {
-    if (unknownMac) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
+    if (unknownMachine) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
     if (source().conversationId === null) return "Idle";
     if (!status) return reader?.trouble ? "Activity unknown" : null;
-    if (status.authority !== "current") return "Activity unknown";
-    if (status.pending_permission || status.pending_user_input) return "Waiting for you";
-    if (running || hasBackgroundTaskAfterTheTurn(status)) return "Working";
+    if (status.activity === null) return "Activity unknown";
+    if (status.activity === "waiting_for_you") return waitingWords(askWaitingFor(status));
+    if (status.activity === "working" || status.activity === "background") return "Working";
+    if (status.activity === "starting") return "Setting up";
     return "Idle";
   });
   return {

@@ -17,10 +17,10 @@ import { read_unresolved_turns } from '../../deploy_interruptions/capture.ts';
 import * as custody from './child_custody.ts';
 import { SUPERVISED_CHILD_GENERATION_PREFIX } from '../../child_custody.ts';
 import {
-  release_worker_step_claim,
   read_ticket,
   automated_maintenance_suppression_reason,
 } from '../../../tickets/data/index.ts';
+import { apply_worker_step_event } from '../../../tickets/data/worker_step.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
@@ -1242,11 +1242,14 @@ export class ConversationStore
   conversations_due_for_automatic_compaction(options: {
     due_at_or_before: number;
     activity_after: number;
+    /** Ask about this conversation only. */
+    conversation_id?: string;
   }): readonly string[] {
     return this.database.read((sql) =>
       sql
         .all<{ conversation_id: string }>(
           'SELECT conversation_id FROM conversations WHERE latest_agent_activity_at IS NOT NULL ' +
+            'AND (? IS NULL OR conversation_id=?) ' +
             'AND latest_agent_activity_at<=? AND latest_agent_activity_at>? ' +
             'AND latest_agent_activity_sequence>automatic_compaction_attempted_through_sequence ' +
             "AND NOT EXISTS (SELECT 1 FROM tickets WHERE tickets.conversation_id=conversations.conversation_id AND tickets.stage='done') " +
@@ -1254,6 +1257,8 @@ export class ConversationStore
             "WHERE conversation_id=conversations.conversation_id AND kind='token_usage' AND sequence > COALESCE((SELECT sequence FROM conversation_events WHERE conversation_id=conversations.conversation_id AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1 OFFSET 1),0) ORDER BY sequence DESC LIMIT 1)>=? " +
             'ORDER BY latest_agent_activity_at,conversation_id',
           [
+            options.conversation_id ?? null,
+            options.conversation_id ?? null,
             options.due_at_or_before,
             options.activity_after,
             AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS,
@@ -1633,11 +1638,12 @@ export class ConversationStore
     for (const pending of tx.all<{ ticket_id: string; claim_revision: number }>(
       "SELECT d.ticket_id,d.claim_revision FROM worker_step_dispatch_intents d JOIN tickets t ON t.id=d.ticket_id WHERE d.state='prepared' AND t.worker_step_claim='out' AND t.worker_step_claim_revision=d.claim_revision",
     )) {
-      release_worker_step_claim(tx, pending.ticket_id, {
-        expected_claim: 'out',
-        expected_claim_revision: pending.claim_revision,
-        now: this.integer_now(),
-      });
+      apply_worker_step_event(
+        tx,
+        pending.ticket_id,
+        { kind: 'opener_not_sent', claim_revision: pending.claim_revision },
+        this.integer_now(),
+      );
     }
     const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
       (turn) =>

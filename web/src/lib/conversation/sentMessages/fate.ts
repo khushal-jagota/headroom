@@ -12,8 +12,7 @@ import { messageContentOf, type HeldPrompt, type MessagePiece, type OwnerSendBod
   type SentMessagePiece } from "../wire";
 import type { PendingAttachment } from "../videoUploads/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
-import type { ConversationBackendKey } from "../wire";
-import { fateSentence } from "../composer";
+import { fateSentence, type RunSelection } from "../composer";
 import { queuedMessageLabel } from "../heldPrompts";
 import { SEND_DEADLINE_MILLISECONDS } from "../outgoing";
 
@@ -31,13 +30,6 @@ export type SentMessageFate =
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
   | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
   | { kind: "uncertain"; heldPromptId?: string };
-
-export type SentMessagePicks = {
-  model: string | null;
-  reasoningEffort: string | null;
-  effortIsSet?: boolean;
-  backendKey?: ConversationBackendKey | null;
-};
 
 export type SentMessage = {
   messageId: string;
@@ -63,8 +55,8 @@ export type SentMessage = {
   attachmentNames?: readonly string[];
   /** A Queue send made while a turn ran. It waits in the tray until the server places it. */
   queueWhilePending?: boolean;
-  /** What the person picked, so that a send again from the thread runs on it. */
-  picks?: SentMessagePicks;
+  /** What the person picked, whole, so that a send again from the thread runs on it. */
+  runSelection?: RunSelection;
   /** Files still on their way. Their upload pieces join the content when it goes. */
   uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */

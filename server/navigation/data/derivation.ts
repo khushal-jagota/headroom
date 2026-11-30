@@ -6,6 +6,7 @@ import { SCHEMA_VERSION } from '../contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { compact } from '../logic/json.ts';
 import { derive_ticket_status } from '../../tickets/logic/status_presentation.ts';
+import { ticket_locale_answer } from '../../tickets/logic/locale.ts';
 import {
   currentAttention,
   effectiveCompletion,
@@ -166,6 +167,7 @@ export function derive(
         'machine_id',
       ])
         value[key] = t[key];
+      value.locale = ticket_locale_answer(String(t.locale));
       Object.assign(value, {
         ticket_status: 'errored',
         integrity_error: { reason: safeReason(t.integrity_error_reason) },
@@ -221,6 +223,7 @@ export function derive(
       'machine_id',
     ])
       value[key] = t[key];
+    value.locale = ticket_locale_answer(String(t.locale));
     if (version < 7) value.priority = t.priority;
     Object.assign(value, {
       ticket_status: status,

@@ -4,13 +4,13 @@ import type { ServerMoveNotice } from '../executor/wire.generated.ts';
 import type { ResourceProvider } from '../resource_versions/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { WriteAdmission } from './write_admission.ts';
-import type { MacUpdateServiceContract } from './updates/mac/contracts.ts';
+import type { MachineUpdateServiceContract } from './updates/machine/contracts.ts';
 import type { StreamCloseSink } from '../core/http/live_streams/records.ts';
 
 /** One server owns updates, metrics readers, Ticket scratch, and environment routes. */
 export interface EnvironmentRuntime {
   /** Scripted hosts can omit environment services. The real composition requires this instance. */
-  readonly mac_updates?: MacUpdateServiceContract;
+  readonly machine_updates?: MachineUpdateServiceContract;
   /** Startup and bounded retry probe; holds the installer lock during orphan recovery. */
   recover_update_pause?(): void | Promise<void>;
   /** Only an admitted waiting release can supply a prefetched screen snapshot. */

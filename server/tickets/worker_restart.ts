@@ -14,6 +14,7 @@ import type { WorkerStepStartResult } from '../runtime/worker_step_readiness_loo
 import * as conversation_start from '../runtime/conversation_start.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import * as tickets_data from './data/index.ts';
+import { apply_worker_step_event } from './data/worker_step.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as locale_configuration from './locale_configuration.ts';
 import { stage_ownership_mode } from './logic/machine.ts';
@@ -36,17 +37,14 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
     });
   if (
     stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'worker' &&
-    !sql.get(
-      "SELECT 1 FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status IN ('uncertain','refused','discarded') LIMIT 1",
-      [ticket_id],
-    )
+    !decision_messages.has_note_without_outcome(sql, ticket_id)
   ) {
     throw new PlannerError('validation', 'only a Worker-owned Stage has a worker step to restart', {
       ticket_id,
       stage: ticket.stage,
     });
   }
-  if (!locale_configuration.mac_is_present(sql, now_ms(), ticket.machine_id)) {
+  if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     const destination = read_machine(sql, ticket.machine_id);
     throw new PlannerError(
       'validation',
@@ -140,12 +138,19 @@ export async function restart_worker(
       // old source and an errored claim so cleanup still gates its replacement.
       database.write((sql) => {
         finish_recipient_lifecycle(sql, target, generation);
-        tickets_data.mark_worker_step_claim_errored(sql, ticket_id, {
-          expected_claim: ticket.worker_step_claim,
-          expected_claim_revision: ticket.worker_step_claim_revision,
-          now: options.now(),
-          error_reason: `Restart failed. Retry restart: ${error instanceof Error ? error.message : String(error)}`,
-        });
+        apply_worker_step_event(
+          sql,
+          ticket_id,
+          {
+            kind: 'failed',
+            expected: {
+              claim: ticket.worker_step_claim,
+              revision: ticket.worker_step_claim_revision,
+            },
+            reason: `Restart failed. Retry restart: ${error instanceof Error ? error.message : String(error)}`,
+          },
+          options.now(),
+        );
       });
       throw error;
     }
@@ -180,20 +185,18 @@ export function _unlink_give_back_the_claim_and_write_configuration(
   )
     return;
   if (options.recover_after_failure === false) {
-    tickets_data.mark_worker_step_claim_errored(sql, ticket_id, {
-      expected_claim: ticket.worker_step_claim,
-      expected_claim_revision: ticket.worker_step_claim_revision,
-      now: options.now,
-      error_reason:
-        'Restart failed after the old Worker stopped. Retry restart before this Ticket can start again.',
-    });
-  } else if (ticket.worker_step_claim === 'out' || ticket.worker_step_claim === 'errored') {
-    tickets_data.release_worker_step_claim(sql, ticket_id, {
-      expected_claim: ticket.worker_step_claim,
-      expected_claim_revision: ticket.worker_step_claim_revision,
-      now: options.now,
-    });
-  }
+    apply_worker_step_event(
+      sql,
+      ticket_id,
+      {
+        kind: 'failed',
+        expected: { claim: ticket.worker_step_claim, revision: ticket.worker_step_claim_revision },
+        reason:
+          'Restart failed after the old Worker stopped. Retry restart before this Ticket can start again.',
+      },
+      options.now,
+    );
+  } else apply_worker_step_event(sql, ticket_id, { kind: 'released_for_restart' }, options.now);
   if (options.killed_conversation_id !== null) {
     tickets_data.clear_ticket_conversation_link(sql, ticket_id, {
       expected_conversation_id: options.killed_conversation_id,

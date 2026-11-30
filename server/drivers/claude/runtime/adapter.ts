@@ -68,7 +68,7 @@ import {
   claude_selection_transition,
   is_live_reasoning_effort,
 } from '../models.ts';
-import { selection_target } from '../../../conversation/logic/selection_target.ts';
+import type { SelectionChange } from '../../../conversation/logic/run_choice.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { TurnInFlight, same_turn, settle_parked_asks, stop_waiting_for_steers } from './turn.ts';
 import {
@@ -96,10 +96,8 @@ interface PromptOptions {
   sender_content: MessageContent;
   sender_message_count?: number;
   mode: PromptDeliveryMode;
-  model_change: string | null;
-  reasoning_effort_change: string | null;
+  selection_change: SelectionChange | null;
   automatic_compaction?: boolean;
-  reasoning_effort_is_set?: boolean;
 }
 type UserContentBlock = Exclude<SDKUserMessage['message']['content'], string>[number];
 type Base64ImageSource = Extract<
@@ -281,10 +279,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
    * prompt) meets the same rule here, against the session this child actually runs. */
   private effort_to_apply(options: PromptOptions): EffortLevel | null {
     const current = { model: this.session_model, reasoning_effort: this.session_reasoning_effort };
-    const target = selection_target(
-      { ...options, reasoning_effort_is_set: options.reasoning_effort_is_set ?? false },
-      current,
-    );
+    const target = options.selection_change ?? current;
     const plan = claude_selection_transition({
       current,
       target,

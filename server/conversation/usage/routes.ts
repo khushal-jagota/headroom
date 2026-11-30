@@ -13,6 +13,7 @@ import { presentProviderLimits, type MachineUsageLimits } from './providerLimits
 import { datetime_json } from '../snapshot/presentation.ts';
 import { list_machines } from '../../machines/data.ts';
 import { is_record as object } from '../../core/records.ts';
+import { read_backend_card, read_card_account } from '../backend_state.ts';
 
 interface QueryIssue {
   type: string;
@@ -147,12 +148,32 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
               });
             const observation = state.read_usage(backend_key, machine.machine_id);
             if (observation === null) continue;
+            // The card owns the account. The copy kept with the figures only says whose they are.
+            const { account, card } = services.database.read((sql) => ({
+              account: read_card_account(sql, machine.machine_id, backend_key),
+              card: read_backend_card(sql, machine.machine_id, backend_key),
+            }));
+            const current = account ?? observation;
+            const previous =
+              account !== null &&
+              observation.account_label !== null &&
+              observation.account_label !== account.account_label
+                ? observation.account_label
+                : null;
             readings.push({
               machine_id: machine.machine_id,
               machine_name: machine.name,
               backend_key,
-              account_label: observation.account_label,
-              account_detail: observation.account_detail,
+              account_label: current.account_label,
+              account_detail: current.account_detail,
+              previous_account_label: previous,
+              card_read_at: card.read_at ? datetime_json(card.read_at) : null,
+              card_refresh_failure: card.refresh_failure
+                ? {
+                    failed_at: datetime_json(card.refresh_failure.failed_at),
+                    reason: card.refresh_failure.reason,
+                  }
+                : null,
               limits: presentProviderLimits(observation),
             });
           }

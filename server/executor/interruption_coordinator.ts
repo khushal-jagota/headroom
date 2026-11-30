@@ -84,7 +84,7 @@ function answers_the_agent_may_not_have(
   }
   return lines.join(' ') || null;
 }
-export function close_run_and_record_mac_process_interruption(
+export function close_run_and_record_machine_process_interruption(
   database: Database,
   reference: ChildReference,
   replaced_by: string,

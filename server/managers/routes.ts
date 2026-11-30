@@ -28,11 +28,11 @@ import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import {
+  named_choice,
   parse_owner_send_body,
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { video_send_admission } from '../conversation/video_send_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -211,7 +211,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
       return { response, rows: response.managers };
     });
-    await add_work_attention(database, services.conversationSystem, [], result.rows);
+    await add_work_attention(database, [], result.rows);
     return result.response;
   });
   app.get<{ Params: { item_id: string } }>(
@@ -234,7 +234,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       ...workspace,
       conversation_history: conversation_start.read_manager_conversation_history(database, id),
     };
-    await add_work_attention(database, services.conversationSystem, result.tickets, [result]);
+    await add_work_attention(database, result.tickets, [result]);
     return {
       ...result,
       artifacts: await list_artifact_entries(services.config.db_path, id),
@@ -268,27 +268,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
-          const current = conversation_start.read_agent_conversation(
-            database,
-            item.manager_agent_key,
-          );
-          const overrides = {
-            backend_key:
-              body.backend_key === null ? null : require_conversation_backend_key(body.backend_key),
-            model: body.model,
-            reasoning_effort: body.reasoning_effort,
-            reasoning_effort_is_set: body.provided_fields.has('reasoning_effort'),
-          };
-          if (
-            current !== null &&
-            overrides.backend_key !== null &&
-            overrides.backend_key !== item.manager_launch_configuration.employee_backend
-          )
-            throw new PlannerError(
-              'validation',
-              'an existing Manager conversation cannot change backend',
-              { conversation_id: current, backend_key: overrides.backend_key },
-            );
           const admission = video_send_admission(
             database,
             services.config.db_path,
@@ -318,7 +297,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
               admission,
               conversation_id: body.conversation_id,
               created_conversation_id: conversation_start.new_conversation_id(),
-              runs_under: overrides,
+              named_choice: named_choice(body),
               owner_read_through_sequence: body.owner_read_through_sequence,
               sender_message_id: body.sender_message_id,
               sent_at_unix_milliseconds: body.sent_at_unix_milliseconds,

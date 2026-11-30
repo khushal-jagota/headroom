@@ -10,6 +10,7 @@ import { register_machine } from '../machines/executor_credentials.ts';
 import { worker_resolve } from '../runtime/conversation_start.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
+import * as worker_step from '../tickets/data/worker_step.ts';
 import * as blocks from '../core/ticket_blocks.ts';
 import {
   fixture,
@@ -285,27 +286,20 @@ test('a_claim_release_does_not_fire_once_the_ticket_has_moved_on', () => {
     t = create(db),
     claimed = claim(db, t.id)!;
   expect(claimed).not.toBeNull();
-  expect(
+  const not_sent = (time: number) =>
     db.write((tx) =>
-      data.release_worker_step_claim(tx, t.id, {
-        expected_claim: claimed.worker_step_claim,
-        expected_claim_revision: claimed.worker_step_claim_revision,
-        now,
-      }),
-    ),
-  ).toBe(true);
+      worker_step.apply_worker_step_event(
+        tx,
+        t.id,
+        { kind: 'opener_not_sent', claim_revision: claimed.worker_step_claim_revision },
+        time,
+      ),
+    );
+  expect(not_sent(now)).not.toBeNull();
   const reclaimed = claim(db, t.id, now + 5)!;
   expect(reclaimed.ticket_status).toBe(claimed.ticket_status);
   expect(reclaimed.worker_step_claim_revision).not.toBe(claimed.worker_step_claim_revision);
-  expect(
-    db.write((tx) =>
-      data.release_worker_step_claim(tx, t.id, {
-        expected_claim: claimed.worker_step_claim,
-        expected_claim_revision: claimed.worker_step_claim_revision,
-        now: now + 6,
-      }),
-    ),
-  ).toBe(false);
+  expect(not_sent(now + 6)).toBeNull();
   expect(read(db, t.id).ticket_status).toBe('agent_owned');
 });
 test('auto_approval_old_data_and_multi_field_edit', () => {
@@ -351,17 +345,32 @@ test('worker model overrides use the named destination rather than the legacy Ma
       [ORIGINAL_MAC_MACHINE_ID, 'original-model'],
       [grant.machine_id, 'remote-model'],
     ])
-      tx.run('INSERT INTO machine_backend_snapshots VALUES (?,?,?)', [
-        machine_id,
-        'codex',
-        JSON.stringify({ models_complete: true, available_models: [{ model_id }] }),
-      ]);
+      tx.run(
+        'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
+        [
+          machine_id,
+          'codex',
+          JSON.stringify({ models_complete: true, available_models: [{ model_id }] }),
+        ],
+      );
   });
   const options = { workspace_folder: '/synthetic' };
-  expect(() => worker_resolve(db, ticket, { model: 'original-model' }, options)).toThrow(
-    'not offered by codex on Build host',
-  );
-  expect(worker_resolve(db, ticket, { model: 'remote-model' }, options)).toMatchObject({
+  expect(() =>
+    worker_resolve(
+      db,
+      ticket,
+      { ...data.ticket_run_choice(ticket), model: 'original-model' },
+      options,
+    ),
+  ).toThrow('not offered by codex on Build host');
+  expect(
+    worker_resolve(
+      db,
+      ticket,
+      { ...data.ticket_run_choice(ticket), model: 'remote-model' },
+      options,
+    ),
+  ).toMatchObject({
     model: 'remote-model',
   });
 });
@@ -434,34 +443,43 @@ test('Consequences remains a reviewed report and preserves final approval replay
   expect(read(db, ticket.id).workflow).toEqual(historical);
 });
 
-// Gap: receipt failures can arrive after a replacement proposal, and delivery-only
-// status changes must produce a matching workspace body/version without a Ticket edit.
-test('old decision failures preserve a newer proposal and version unresolved feedback', () => {
+// Gap: an opener's outcome can arrive after a newer step took the claim, and an uncertain note
+// must produce a matching workspace body and version without a Ticket edit.
+test('a late opener outcome changes only its own claim and versions unresolved feedback', () => {
   const db = fixture();
-  const first = propose(db, create(db), 'First proposal');
-  const newer = propose(db, first, 'Replacement proposal');
-  const mark = (revision: number | null) =>
-    db.write((tx) =>
-      data.mark_worker_step_claim_errored(tx, newer.id, {
-        expected_claim: newer.worker_step_claim,
-        expected_claim_revision: newer.worker_step_claim_revision,
-        decision_delivery: true,
-        decision_proposal_revision: revision,
-        error_reason: 'late receipt',
-        now,
-      }),
-    );
-  expect(mark(first.pending_proposal_revision)).toBe(false);
-  expect(mark(null)).toBe(false);
-  db.write((tx) => data.mark_ticket_errored(tx, newer.id, { now, error_reason: 'Existing error' }));
-  expect(read(db, newer.id).ticket_status).toBe('awaiting_approval');
+  const ticket = create(db);
+  const first = claim(db, ticket.id)!;
+  db.write((tx) =>
+    worker_step.apply_worker_step_event(
+      tx,
+      ticket.id,
+      { kind: 'opener_not_sent', claim_revision: first.worker_step_claim_revision },
+      now,
+    ),
+  );
+  const newer = claim(db, ticket.id)!;
+  const late = db.write((tx) =>
+    worker_step.apply_worker_step_event(
+      tx,
+      ticket.id,
+      {
+        kind: 'opener',
+        claim_revision: first.worker_step_claim_revision,
+        outcome: { kind: 'uncertain' },
+      },
+      now,
+    ),
+  );
+  expect(late).toBeNull();
+  expect(read(db, ticket.id).worker_step_claim_revision).toBe(newer.worker_step_claim_revision);
+  expect(read(db, ticket.id).worker_step_claim).toBe('out');
   const resources = new TicketWorkspaceResources();
   const capture = () =>
     db.read((sql) => {
       const snapshot = resources.capture(
         sql,
         {} as FastifyRequest,
-        `/api/tickets/${newer.id}/workspace`,
+        `/api/tickets/${ticket.id}/workspace`,
       )!;
       return {
         revision: snapshot.revision,
@@ -469,20 +487,26 @@ test('old decision failures preserve a newer proposal and version unresolved fee
       };
     });
   const before = capture();
-  db.write((tx) =>
-    tx.run("UPDATE ticket_decision_messages SET delivery_status='uncertain' WHERE ticket_id=?", [
-      newer.id,
-    ]),
-  );
+  // The note travelled in an opener whose outcome the ledger holds as uncertain.
+  db.write((tx) => {
+    tx.run(
+      "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id='conv_note',sender_message_id='opener|decision|'||decision_id WHERE ticket_id=?",
+      [ticket.id],
+    );
+    tx.run(
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('conv_note:opener','ticket',?,'conv_note','{}','{}','uncertain','attempt')",
+      [ticket.id],
+    );
+  });
   const unresolved = capture();
   expect(unresolved.revision).not.toEqual(before.revision);
   expect(unresolved.body.unresolved_decision_feedback).toEqual([
     expect.objectContaining({ status: 'uncertain', message: expect.any(String) }),
   ]);
   db.write((tx) =>
-    tx.run("UPDATE ticket_decision_messages SET delivery_status='delivered' WHERE ticket_id=?", [
-      newer.id,
-    ]),
+    tx.run(
+      "UPDATE recipient_deliveries SET state='delivered' WHERE submission_id='conv_note:opener'",
+    ),
   );
   const resolved = capture();
   expect(resolved.revision).not.toEqual(unresolved.revision);

@@ -1,7 +1,48 @@
 import Foundation
 
 struct Principal: Codable, Hashable, Sendable { let kind: String; let id: String }
-struct ConversationSignal: Codable, Sendable { let working: Bool; let messageForOwner: Bool }
+/// What a conversation's agent is doing now. The server decides it; a screen only picks
+/// words and marks for it.
+enum ConversationActivity: String, Codable, Sendable {
+    case starting, working, waitingForYou = "waiting_for_you", background, idle, failed
+    /// The agent holds work: a screen shows it as busy.
+    var holdsWork: Bool { self != .idle && self != .failed }
+}
+/// A conversation's mark: what its agent is doing, and whether a message waits for the owner.
+struct ConversationSignal: Codable, Equatable, Sendable {
+    let activity: ConversationActivity
+    let messageForOwner: Bool
+    var working: Bool { activity.holdsWork }
+    init(activity: ConversationActivity, messageForOwner: Bool) {
+        self.activity = activity
+        self.messageForOwner = messageForOwner
+    }
+    private enum CodingKeys: String, CodingKey { case working, messageForOwner, activity }
+    private enum RowKeys: String, CodingKey { case conversationSignal, conversationActivity }
+    /// The wire's signal carries only `working`; a saved signal also carries its activity.
+    /// Without an activity, as from an older server, `working` reads as working or idle.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        messageForOwner = try c.decode(Bool.self, forKey: .messageForOwner)
+        if let saved = try? c.decodeIfPresent(ConversationActivity.self, forKey: .activity) { activity = saved }
+        else { activity = try c.decode(Bool.self, forKey: .working) ? .working : .idle }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(working, forKey: .working)
+        try c.encode(messageForOwner, forKey: .messageForOwner)
+        try c.encode(activity, forKey: .activity)
+    }
+    /// A row's `conversation_signal`, read with the `conversation_activity` the server sends
+    /// beside it. An older server sends no activity, or this build cannot name it: the signal
+    /// alone then decides.
+    static func row(from decoder: Decoder) throws -> ConversationSignal? {
+        let c = try decoder.container(keyedBy: RowKeys.self)
+        guard let signal = try c.decodeIfPresent(ConversationSignal.self, forKey: .conversationSignal) else { return nil }
+        guard let activity = try? c.decodeIfPresent(ConversationActivity.self, forKey: .conversationActivity) else { return signal }
+        return ConversationSignal(activity: activity, messageForOwner: signal.messageForOwner)
+    }
+}
 struct PageFacts: Codable, Sendable {
     let matchCount: Int
     let returnCount: Int
@@ -61,7 +102,6 @@ struct ManagerSummary: Codable, Identifiable, Sendable {
     let awaitingAnswer: Bool
     let awaitingApproval: Bool
     let awaitingAgentApproval: Bool
-    let agentState: String
     let conversationSignal: ConversationSignal?
 }
 
@@ -93,9 +133,11 @@ struct MachineCatalog: Decodable, Sendable {
 }
 
 enum TicketMachine {
+    /// A Ticket on an external machine. An older home still sends `macos` for it.
+    static func isExternal(_ locale: String?) -> Bool { locale == "external" || locale == "macos" }
     static func name(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) { return machine.name }
-        switch locale { case "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
+        switch locale { case "external", "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
     }
     /** The SF Symbol for the machine's own icon. A machine not yet read shows the neutral server. */
     static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
@@ -109,7 +151,7 @@ enum TicketMachine {
     static func activityUnknown(_ locale: String?, health: ExecutorHealth?) -> Bool {
         switch locale {
         case "vps": false
-        case "macos": health?.activityKnown != true
+        case "external", "macos": health?.activityKnown != true
         default: true
         }
     }
@@ -121,7 +163,7 @@ enum TicketMachine {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) {
             return "Current activity on \(machine.name) is unknown."
         }
-        return locale == "macos" ? "Current activity on the remote machine is unknown." : "Current activity is unknown."
+        return isExternal(locale) ? "Current activity on the remote machine is unknown." : "Current activity is unknown."
     }
     static func accessibilityLabel(_ title: String, locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = [], health: ExecutorHealth?) -> String {
         let machine = ", runs on " + name(locale, machineId: machineId, machines: machines)
@@ -130,7 +172,11 @@ enum TicketMachine {
         return title + machine + (activityUnknown(locale, health: health) ? ", " + activity : "")
     }
     static func signal(_ signal: ConversationSignal?, locale: String?, health: ExecutorHealth?, completed: Bool = false) -> ConversationSignal? {
-        signal.map { ConversationSignal(working: $0.working && !completed && !activityUnknown(locale, health: health), messageForOwner: $0.messageForOwner) }
+        // A completed Ticket, or a machine whose activity is unknown, never shows as busy.
+        signal.map { signal in
+            let masked = signal.working && (completed || activityUnknown(locale, health: health))
+            return ConversationSignal(activity: masked ? .idle : signal.activity, messageForOwner: signal.messageForOwner)
+        }
     }
 }
 extension TicketSummary {
@@ -165,6 +211,6 @@ extension TicketSummary {
         awaitingAgentApproval = try required(Bool.self, .awaitingAgentApproval, broken: false)
         assigned = try required(Bool.self, .assigned, broken: false)
         agentState = try required(String.self, .agentState, broken: "errored")
-        conversationSignal = try c.decodeIfPresent(ConversationSignal.self, forKey: .conversationSignal)
+        conversationSignal = try ConversationSignal.row(from: decoder)
     }
 }

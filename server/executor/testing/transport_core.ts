@@ -19,7 +19,7 @@ import { BackendStateStore } from '../../conversation/backend_state.ts';
 import type { VpsExecutor } from '../vps_transport.ts';
 import type { WireValue } from '../contracts.ts';
 import type { BackendEventMethod, EnvelopeKind } from '../wire.generated.ts';
-import type { MacRemoteChild } from '../vps_remote_child.ts';
+import type { MachineRemoteChild } from '../vps_remote_child.ts';
 import { native_message_content } from '../backend_events.ts';
 import { as_object, decode_json } from '../protocol.ts';
 
@@ -216,7 +216,8 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
     killing = core.kill('withdraw');
     await until(
       () =>
-        (core.conversations.get('withdraw')!.child as MacRemoteChild).initial_delivery_cancelled,
+        (core.conversations.get('withdraw')!.child as MachineRemoteChild)
+          .initial_delivery_cancelled,
     );
     release.resolve();
     const fate = await sending;
@@ -229,7 +230,7 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
     await until(() => commands('withdraw', 'stop').length === 1);
     await report((await poll()).commands);
     await submit([stopped(commands('withdraw', 'stop')[0]!)]);
-    assert.deepEqual(rows("SELECT stop_state FROM mac_runs WHERE conversation_id='withdraw'"), [
+    assert.deepEqual(rows("SELECT stop_state FROM machine_runs WHERE conversation_id='withdraw'"), [
       ['closed'],
     ]);
     assert.deepEqual(
@@ -350,8 +351,9 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
       await submit([stored(b, 'turn_ended', { ending: 'completed' })]);
       await until(() => commands('other', 'write_prompt').length === 2);
       assert.equal(
-        rows("SELECT 1 FROM mac_inbox_positions WHERE conversation_id='ordinary' AND sequence>2")
-          .length,
+        rows(
+          "SELECT 1 FROM machine_inbox_positions WHERE conversation_id='ordinary' AND sequence>2",
+        ).length,
         0,
       );
     } finally {
@@ -397,7 +399,7 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
       .send('rebind', text_message_content('changed model'), {
         sender_label: 'Owner',
         sender_message_id: 'same-reservation',
-        model_change: 'fixture-new',
+        selection_change: { model: 'fixture-new', reasoning_effort: null },
       })
       .then(() => {
         rebound = true;

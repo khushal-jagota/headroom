@@ -25,7 +25,7 @@ export function same_message(message: Message, other: object, held = false): boo
     'sender',
     'recipient',
     'recovery_references',
-    ...(held ? ['model_change', 'reasoning_effort_change', 'reasoning_effort_is_set'] : []),
+    ...(held ? ['selection_change'] : []),
   ] as (keyof Message)[];
   return fields.every((key) =>
     isDeepStrictEqual(message[key], (other as Partial<Message>)[key] ?? null),

@@ -59,7 +59,7 @@
     ComposerRunSelection,
     ComposerRunSelectionIntent
   } from "../../lib/conversation/runControls/contracts";
-  import type { ConversationSendOutcome, RunValues } from "../../lib/conversation/composer";
+  import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
   import { pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
@@ -108,7 +108,7 @@
     userInputNote = null,
     permissionAvailable = true,
     userInputAvailable = true,
-    current = { model: null, reasoningEffort: null },
+    current = { backendKey: null, model: null, reasoningEffort: null },
     readError = null,
     onRetryModelChoices,
     onPreviewRunSelection,
@@ -174,7 +174,7 @@
     /** What this conversation's own backend offers. */
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
-    onPreviewRunSelection?: (selection: ComposerRunSelection, backend?: ConversationBackendKey) => void;
+    onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
     /** Every backend this machine reported, each with its own catalog. What the rail
      *  chooses from before a conversation exists; empty is a caller that has not read
@@ -206,7 +206,7 @@
     onSend: (
       content: SentMessagePiece[],
       mode: PromptDeliveryMode,
-      picked: RunValues,
+      runSelection: RunSelection | null,
       context?: ComposerSendContext
     ) => Promise<ConversationSendOutcome>;
     onStop?: () => void;
@@ -242,19 +242,13 @@
   });
   $effect(() => { writeComposerDraft(draftKey, text); });
   let deliveryMode = $state<PromptDeliveryMode>("steer");
-  let runSelection = $state<ComposerRunSelection>({
-    pickedBackend: null,
-    pickedModel: null,
-    pickedReasoningEffort: null
-  });
-  let providerSelections: Partial<Record<ConversationBackendKey, ComposerRunSelection>> = {};
+  let runSelection = $state<ComposerRunSelection>(null);
   let runSelectionDraftKey = untrack(() => draftKey);
   $effect(() => {
     const key = draftKey;
     if (key === untrack(() => runSelectionDraftKey)) return;
     runSelectionDraftKey = key;
-    providerSelections = {};
-    runSelection = {pickedBackend: null, pickedModel: null, pickedReasoningEffort: null};
+    runSelection = null;
   });
   let inputElement = $state<HTMLTextAreaElement | null>(null);
   // Counted rather than flagged: a message waiting for its video leaves the box free (its
@@ -436,7 +430,7 @@
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
   let shownPlaceholder = $derived(composerPlaceholderFor({ askWaiting, mode: runControlsView.deliveryMode, running, base: placeholder }));
   $effect(() => {
-    const selection = runSelection;
+    const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
   });
   // --- the catalog token being written ----------------------------------------------------
@@ -501,11 +495,11 @@
     one: ComposerRunSelection,
     other: ComposerRunSelection
   ): boolean {
+    if (one === null || other === null) return one === other;
     return (
-      one.pickedBackend === other.pickedBackend
-      && one.pickedModel === other.pickedModel
-      && one.pickedReasoningEffort === other.pickedReasoningEffort
-      && one.effortIsSet === other.effortIsSet
+      one.backendKey === other.backendKey
+      && one.model === other.model
+      && one.reasoningEffort === other.reasoningEffort
     );
   }
 
@@ -525,10 +519,7 @@
       pendingFiles,
       pendingVideos,
       attachmentOrder,
-      pickedModel: runSelection.pickedModel,
-      pickedReasoningEffort: runSelection.pickedReasoningEffort,
-      pickedBackend: runSelection.pickedBackend,
-      effortIsSet: runSelection.effortIsSet,
+      runSelection,
       compositionRevision
     };
   }
@@ -540,35 +531,19 @@
     pendingFiles = [...draft.pendingFiles];
     pendingVideos = [...(draft.pendingVideos ?? [])];
     rememberDraftVideo(localStorageKey, pendingVideos);
-    runSelection = {
-      ...runSelection,
-      pickedModel: draft.pickedModel,
-      pickedBackend: draft.pickedBackend ?? null,
-      pickedReasoningEffort: draft.pickedReasoningEffort,
-      effortIsSet: draft.effortIsSet
-    };
+    // A send stored in this tab before picks were whole has no run selection.
+    runSelection = draft.runSelection ?? null;
     compositionRevision = draft.compositionRevision;
   }
 
   function applyRunSelectionIntent(intent: ComposerRunSelectionIntent): void {
-    let next = applyComposerRunSelectionIntent(runControlsInput, intent);
-    if (intent.intent === "choose_backend" && !conversationExists) {
-      const previousBackend = runSelection.pickedBackend ?? backendKey;
-      if (previousBackend) providerSelections[previousBackend] = { ...runSelection };
-      next = providerSelections[intent.backendKey] ?? next;
-      next = {...next, pickedBackend: intent.backendKey};
-    }
+    const next = applyComposerRunSelectionIntent(runControlsInput, intent);
     const changed = !sameRunSelection(runSelection, next);
     if (changed) {
       runSelection = next;
       recordDraftChange();
     }
-    if (
-      intent.intent === "choose_model"
-      || intent.intent === "choose_reasoning_effort"
-    ) {
-      returnFocusToTheField();
-    }
+    if (intent.intent === "choose_model") returnFocusToTheField();
   }
 
   async function send(): Promise<void> {
@@ -588,7 +563,7 @@
     if ((!trimmed && pendingImages.length === 0 && pendingFiles.length === 0 && pendingVideos.length === 0) || inputDisabled) return;
     const capturedRetryContext = restoredSendContext;
     const capturedMode = runControlsView.deliveryMode;
-    const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunValues);
+    const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunSelection);
     // A send with files waits for them, and one behind a send still in this tab waits its turn.
     // Both go to the ledger now and are sent in order; the box is free at once.
     const waits = (attempt.draftBeforeSend.pendingVideos?.length ?? 0) > 0 || queuedSends.length > 0;
@@ -617,7 +592,7 @@
       if (!destroyed && !inputDisabled) returnFocusToTheField();
     });
     if (waiting) {
-      const outcome = await onSend([...attempt.content], capturedMode, attempt.carriedRunValues,
+      const outcome = await onSend([...attempt.content], capturedMode, attempt.carriedRunSelection,
         { ...waiting.context, wait: true, uploads: waiting.uploads, attempt });
       if (outcome === "refused" && !destroyed) await restoreRefusedAttempt(attempt);
       return;
@@ -634,7 +609,7 @@
       outcome = await onSend(
         [...attempt.content],
         capturedMode,
-        attempt.carriedRunValues,
+        attempt.carriedRunSelection,
         capturedRetryContext ?? undefined
       );
     } finally {
@@ -675,10 +650,6 @@
     },
     chooseModel: (model, reasoningEffort) =>
       applyRunSelectionIntent({ intent: "choose_model", model, reasoningEffort }),
-    chooseReasoningEffort: (reasoningEffort) => applyRunSelectionIntent({
-      intent: "choose_reasoning_effort",
-      reasoningEffort
-    }),
     chooseDeliveryMode: (mode) => { deliveryMode = mode; },
     send: () => void send(),
     stop: () => onStop?.()

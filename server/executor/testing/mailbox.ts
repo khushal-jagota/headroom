@@ -9,7 +9,7 @@ import { is_shutdown_business_cancellation } from '../../conversation/shutdown.t
 import type { StallSource } from '../../stalls/contracts.ts';
 import * as data from '../data/mailbox.ts';
 import type { WireTypes } from '../wire.generated.ts';
-import { MacPresenceService, no_update_check } from '../vps_presence.ts';
+import { MachinePresenceService, no_update_check } from '../vps_presence.ts';
 import { ChangeSignal } from '../../core/changes/index.ts';
 import { UpdateConflict } from '../../environments/updates/attempts.ts';
 import { ExecutorValidationError, decode_value } from '../protocol.ts';
@@ -75,7 +75,7 @@ let race_statements: Statement[] | undefined,
   race_applied = false,
   race_check = false,
   unrelated_invalidated = false;
-let presence: MacPresenceService | undefined,
+let presence: MachinePresenceService | undefined,
   presence_mode = '';
 let callback_release: (() => void) | undefined;
 let callback_gate: Promise<void> | undefined;
@@ -302,7 +302,7 @@ function callback_error(): void {
   if (kind === 'sqlite') database.read((sql) => sql.get('SELECT * FROM missing_fixture_table'));
 }
 function presence_owner(): void {
-  presence = new MacPresenceService(facade, mailbox, {
+  presence = new MachinePresenceService(facade, mailbox, {
     changes,
     machine_id,
     application_revision: 'fixture',
@@ -573,7 +573,7 @@ async function execute(action: Action): Promise<unknown> {
     case 'presence_cold': {
       const private_db = createDatabase(action.path);
       let touched = 0;
-      const cold = new MacPresenceService(
+      const cold = new MachinePresenceService(
         {
           read(work) {
             touched++;

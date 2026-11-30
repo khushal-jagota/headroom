@@ -1,4 +1,5 @@
-import type { TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
+import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
+import { EXTERNAL_LOCALE } from "../ticketMachines";
 import type { TicketValue, WorkerSetup, TicketRecord, GoalRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
@@ -20,17 +21,15 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with its Worker setup beside them. */
-function ticketSignal(knowledge: ConversationKnowledge | undefined, workerSetup: WorkerSetup | null): Partial<ConversationSignal> {
-  return workerSetup === null ? signal(knowledge) : {...signal(knowledge),setting_up:true};
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
+  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
 }
-/** A Manager's or the Chief's own conversation state. A Ticket's comes from the server.
- *  Unknown runtime never becomes an idle fact. */
+/** A Manager's state, from its conversation's activity as the server decides it. Unknown
+ *  runtime never becomes an idle fact. */
 function conversationAgentState(knowledge: ConversationKnowledge | undefined): AgentState | null {
-  const working=value(knowledge?.working), failed=value(knowledge?.last_turn_failed);
-  if (working === true) return 'working';
-  if (failed === true) return 'errored';
-  return working === false && failed === false ? 'idle' : null;
+  const activity=knowledge?.activity;
+  return activity && activity.state !== 'unknown' ? supervisor_agent_state(activity.value) : null;
 }
 /** What the server decided about a Ticket, copied as sent. Every Ticket the view sends carries it. */
 function decided(row: object): TicketPresentation {
@@ -85,7 +84,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     if('integrity_error' in row) {
       const parent=row.manager_kind==='chief' ? null : row.manager_id;
-      return [{id:record.id,machine_id:row.machine_id,locale:row.locale === 'macos' ? 'macos' as const : 'vps' as const,created_at:row.created_at,terminal:false,title:row.title,stage:row.stage,worker_type:row.worker_type,
+      return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : 'vps' as const,created_at:row.created_at,terminal:false,title:row.title,stage:row.stage,worker_type:row.worker_type,
         ticket_status:'errored',is_backlogged:row.is_backlogged,blocked:false,integrity_error:row.integrity_error,
         activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:signal(knowledge),
         awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
@@ -95,9 +94,9 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     const parent=row.manager_kind==='chief' ? null : row.manager_id;
     const workerSetup=row.worker_setup ?? null;
-    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === "macos" ? "macos" as const : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
+    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
-      activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,workerSetup),worker_setup:workerSetup,
+      activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
       ...decided(row),
       gating_field:row.gating_field,recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,

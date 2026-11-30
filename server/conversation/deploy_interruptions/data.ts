@@ -10,6 +10,7 @@ import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import * as tickets from '../../tickets/data/index.ts';
+import { apply_worker_step_event } from '../../tickets/data/worker_step.ts';
 import { claim_matches, combine_capture_states, matches_occurrence } from './logic/rules.ts';
 import { interruption_identity } from './identity.ts';
 import type {
@@ -177,13 +178,17 @@ export function import_captured_turns(
           stage: ticket.stage,
         })
       ) {
-        tickets.mark_worker_step_claim_errored(tx, turn.owner_id, {
-          expected_claim: 'out',
-          expected_claim_revision: turn.claim_revision!,
+        apply_worker_step_event(
+          tx,
+          turn.owner_id,
+          {
+            kind: 'failed',
+            expected: { claim: 'out', revision: turn.claim_revision! },
+            reason: options.claim_error_reason,
+            notify_supervisor: false,
+          },
           now,
-          error_reason: options.claim_error_reason,
-          notify_supervisor: false,
-        });
+        );
       }
     }
     tx.run('INSERT INTO deploy_interruptions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
@@ -323,11 +328,20 @@ export function fail_recovery_claims(
     [conversation_id, turn_number],
   )) {
     if (row.restored_claim_revision === null && options.notify_supervisor === false) continue;
-    tickets.mark_worker_step_claim_errored(tx, row.owner_id, {
-      ...options,
-      expected_claim: row.restored_claim_revision !== null ? 'out' : 'errored',
-      expected_claim_revision: row.restored_claim_revision ?? row.claim_revision + 1,
-    });
+    apply_worker_step_event(
+      tx,
+      row.owner_id,
+      {
+        kind: 'failed',
+        expected: {
+          claim: row.restored_claim_revision !== null ? 'out' : 'errored',
+          revision: row.restored_claim_revision ?? row.claim_revision + 1,
+        },
+        reason: options.error_reason,
+        notify_supervisor: options.notify_supervisor,
+      },
+      options.now,
+    );
   }
 }
 export function settle_delivery(
@@ -366,11 +380,12 @@ export function settle_delivery(
           "d.owner_kind='ticket' AND x.restored_claim_revision IS NOT NULL",
         [conversation_id, fact.turn_number],
       ))
-        tickets.release_worker_step_claim(tx, claim.owner_id, {
-          expected_claim: 'out',
-          expected_claim_revision: claim.restored_claim_revision,
-          now: options.now,
-        });
+        apply_worker_step_event(
+          tx,
+          claim.owner_id,
+          { kind: 'recovery_resumed_user_stage', claim_revision: claim.restored_claim_revision },
+          options.now,
+        );
     } else
       fail_recovery_claims(tx, conversation_id, fact.turn_number, {
         now: options.now,
@@ -439,7 +454,7 @@ export function recovery_blocker(
     !(
       options.allow_restored &&
       !sql.get(
-        'SELECT 1 FROM mac_runs AS r LEFT JOIN mac_executor_presence AS p ON p.machine_id=r.machine_id ' +
+        'SELECT 1 FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id ' +
           "WHERE r.conversation_id=? AND r.stop_state!='closed' AND r.executor_incarnation " +
           'IS NOT p.executor_incarnation',
         [conversation_id],
@@ -544,11 +559,16 @@ export function admit_recovery(
       [reference.interruption_id, conversation_id],
     );
     if (!restored || restored.restored_claim_revision !== null) continue;
-    let revision = tickets.restore_interrupted_worker_step_claim(tx, row.owner_id!, {
-      conversation_id,
-      expected_claim_revision: row.claim_revision! + 1,
+    let revision = apply_worker_step_event(
+      tx,
+      row.owner_id!,
+      {
+        kind: 'recovery_restored',
+        conversation_id,
+        expected_revision: row.claim_revision! + 1,
+      },
       now,
-    });
+    );
     if (revision === null) {
       const prior = tx.get<{ restored_claim_revision: number }>(
         'SELECT x.restored_claim_revision FROM deploy_interruption_deliveries x JOIN ' +
@@ -589,7 +609,7 @@ export function recovery_claim_revisions(
 }
 
 /** A rewritten never-ran prompt closes its Mac interruption and restores only the exact errored claim. */
-export function close_mac_interruption_of_turn(
+export function close_machine_interruption_of_turn(
   tx: TransactionSql,
   conversation_id: string,
   turn_number: number | bigint,
@@ -611,10 +631,15 @@ export function close_mac_interruption_of_turn(
       [' ' + outcome, row.interruption_id],
     );
     if (row.owner_kind === 'ticket' && row.owner_id !== null && row.claim_revision !== null)
-      tickets.restore_interrupted_worker_step_claim(tx, row.owner_id, {
-        conversation_id,
-        expected_claim_revision: row.claim_revision + 1,
+      apply_worker_step_event(
+        tx,
+        row.owner_id,
+        {
+          kind: 'recovery_restored',
+          conversation_id,
+          expected_revision: row.claim_revision + 1,
+        },
         now,
-      });
+      );
   }
 }

@@ -59,6 +59,7 @@ import {
 import { TurnInFlight, same_turn } from './turn.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
+import type { SelectionChange } from '../../../conversation/logic/run_choice.ts';
 import {
   plan_entries,
   tool_call_started,
@@ -127,10 +128,8 @@ interface PromptOptions {
   sender_content: MessageContent;
   sender_message_count?: number;
   mode: PromptDeliveryMode;
-  model_change: string | null;
-  reasoning_effort_change: string | null;
+  selection_change: SelectionChange | null;
   automatic_compaction?: boolean;
-  reasoning_effort_is_set?: boolean;
 }
 function same_generation(
   one: CodexLoginGeneration | null,
@@ -300,7 +299,14 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         approvalsReviewer: 'user',
         sandbox: 'danger-full-access',
         developerInstructions: resolved_start.role_materials?.role_text,
-        config: { 'features.wake_on_agent_messages': false },
+        // Codex pins the request effort when the thread starts or resumes. An effort sent only
+        // with a turn reaches the model as a later note and leaves the pinned default in force.
+        config: {
+          'features.wake_on_agent_messages': false,
+          ...(resolved_start.reasoning_effort === null
+            ? {}
+            : { model_reasoning_effort: resolved_start.reasoning_effort }),
+        },
       });
       const cursor = options.vendor_session_cursor;
       const method = cursor === null ? 'thread/start' : 'thread/resume';
@@ -363,11 +369,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     } catch (error) {
       throw new B.PromptWriteRefused(text(error));
     }
-    const model = options.model_change ?? this.model;
-    const effort =
-      options.reasoning_effort_change === null && !options.reasoning_effort_is_set
-        ? this.reasoning_effort
-        : options.reasoning_effort_change;
+    const { model, reasoning_effort: effort } = options.selection_change ?? {
+      model: this.model,
+      reasoning_effort: this.reasoning_effort,
+    };
     const turn = new TurnInFlight(token, this.stderr_next_turn, this.login_generation());
     this.turn = turn;
     let invocation: CatalogInvocation | null;
@@ -383,7 +388,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         const command = invocation.name.split('_')[0]!;
         if (options.sender_content.length !== 1)
           throw new B.PromptWriteRefused(`/${command} cannot carry attachments`);
-        if (options.model_change !== null || options.reasoning_effort_change !== null)
+        if (options.selection_change !== null)
           throw new B.PromptWriteRefused(`/${command} cannot change the model or reasoning effort`);
         if (invocation.name.startsWith('goal_') && this.thread_is_ephemeral)
           throw new B.PromptWriteRefused('Codex goals are unavailable on an ephemeral thread');

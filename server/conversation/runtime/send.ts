@@ -88,7 +88,6 @@ async function send_owned(
   options: SendOptions,
 ): Promise<PromptDeliveryFate> {
   const mode = options.mode ?? PromptDeliveryMode.queue;
-  state.last_touched_monotonic = host.monotonic_now();
   const boundary = await state.lock.run(() => {
     if (options.owner_read_through_sequence != null) {
       if (options.sender?.kind !== 'owner')
@@ -112,9 +111,7 @@ async function send_owned(
     sender_message_id: options.sender_message_id ?? `message_${randomUUID()}`,
     sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
     snapshot_sent_at_unix_milliseconds: 0,
-    model_change: options.model_change ?? null,
-    reasoning_effort_change: options.reasoning_effort_change ?? null,
-    reasoning_effort_is_set: options.reasoning_effort_is_set ?? false,
+    selection_change: options.selection_change ?? null,
     owner_read_through_sequence: boundary,
     acknowledge_owner_on_failure:
       options.acknowledge_owner_on_failure ?? options.owner_read_through_sequence == null,

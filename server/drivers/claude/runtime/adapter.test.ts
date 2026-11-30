@@ -275,9 +275,7 @@ async function live_child(
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      model_change: null,
-      reasoning_effort_change,
-      reasoning_effort_is_set: true,
+      selection_change: { model: 'haiku', reasoning_effort: reasoning_effort_change },
     });
   return {
     child,
@@ -308,8 +306,7 @@ it('applies a live effort change and refuses a change only a fresh child can car
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      model_change: 'opus',
-      reasoning_effort_change: null,
+      selection_change: { model: 'opus', reasoning_effort: 'high' },
     }),
   ).rejects.toBeInstanceOf(NeedsRebind);
   expect(apply_reasoning_effort).toHaveBeenCalledTimes(1);
@@ -480,8 +477,7 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
     sender_label: 'Owner',
     sender_content: content,
     mode: 'send_now',
-    model_change: null,
-    reasoning_effort_change: null,
+    selection_change: null,
     automatic_compaction: true,
   });
   await child.steer(token, content, { sender_label: 'Owner' });
@@ -894,10 +890,10 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
 it.each(['owned-first', 'background-first'] as const)(
   'native cancellation reaches refused SDK work and preserves catalog results (%s)',
   async (order) => {
-    const { MacRunnerEvents } = await import('../../../executor/mac/runner/events.ts');
-    const { MacSourceWork } = await import('../../../executor/mac/runner/source_work.ts');
-    const { MacChildState } = await import('../../../executor/mac/runner/state.ts');
-    const { dispatch_command } = await import('../../../executor/mac/runner/commands.ts');
+    const { MachineRunnerEvents } = await import('../../../executor/machine/runner/events.ts');
+    const { MachineSourceWork } = await import('../../../executor/machine/runner/source_work.ts');
+    const { MachineChildState } = await import('../../../executor/machine/runner/state.ts');
+    const { dispatch_command } = await import('../../../executor/machine/runner/commands.ts');
     const { FifoLock } = await import('../../../conversation/runtime/state.ts');
     const frames = JSON.parse(
       readFileSync(
@@ -935,15 +931,15 @@ it.each(['owned-first', 'background-first'] as const)(
       lock: new FifoLock(),
       open_tool_calls: new Set(),
       background_task_ids: new Set(),
-    } as unknown as import('../../../executor/mac/runner/contracts.ts').MacRunningChild;
-    const state = new MacChildState();
-    const sources = new MacSourceWork(state, () => false);
+    } as unknown as import('../../../executor/machine/runner/contracts.ts').MachineRunningChild;
+    const state = new MachineChildState();
+    const sources = new MachineSourceWork(state, () => false);
     const children = { get: () => child, is_retiring: () => false };
-    sink = new MacRunnerEvents({
+    sink = new MachineRunnerEvents({
       state,
       sources,
       native_children:
-        children as unknown as import('../../../executor/mac/runner/contracts.ts').MacNativeChildrenContract,
+        children as unknown as import('../../../executor/machine/runner/contracts.ts').MachineNativeChildrenContract,
       publication: { add: async () => {} },
       live: null,
       supports_agent_turns: () => true,
@@ -953,13 +949,13 @@ it.each(['owned-first', 'background-first'] as const)(
       incarnation: 'inc',
       state,
       native_children: children,
-    } as unknown as import('../../../executor/mac/runner/command_contracts.ts').MacCommandDependencies;
+    } as unknown as import('../../../executor/machine/runner/command_contracts.ts').MachineCommandDependencies;
     const dispatch = (command: import('../../../executor/wire.generated.ts').ChildCommand) =>
       dispatch_command(
         dependencies,
         command,
         new Map(),
-        {} as import('../../../executor/mac/runner/command_contracts.ts').MacCommandWork,
+        {} as import('../../../executor/machine/runner/command_contracts.ts').MachineCommandWork,
         () => {},
       );
     try {

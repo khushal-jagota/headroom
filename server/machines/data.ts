@@ -2,7 +2,7 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID, legacy_machine_id } from '../execution_identity.ts';
-import type { TicketLocale } from '../tickets/contracts.ts';
+import type { LegacyTicketLocale, TicketLocale } from '../tickets/contracts.ts';
 import { MACHINE_ICONS, MACHINE_COLORS, type Machine } from './contracts.ts';
 
 export function read_machine(sql: ReadSql, machine_id: string): Machine {
@@ -25,13 +25,13 @@ export function list_machines(sql: ReadSql): Machine[] {
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
-  locale: TicketLocale | null,
+  locale: LegacyTicketLocale | null,
 ): { machine_id: string; locale: TicketLocale } {
   const selected = machine_id ?? legacy_machine_id(locale ?? 'vps');
   read_machine(sql, selected);
   if (locale !== null && selected !== legacy_machine_id(locale))
     throw new PlannerError('validation', 'machine_id and locale name different destinations');
-  return { machine_id: selected, locale: selected === HOME_MACHINE_ID ? 'vps' : 'macos' };
+  return { machine_id: selected, locale: selected === HOME_MACHINE_ID ? 'vps' : 'external' };
 }
 
 export function edit_machine(

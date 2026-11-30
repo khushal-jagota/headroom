@@ -1,5 +1,6 @@
 import type { PendingVideo } from "../../../lib/conversation/videoUploads/contracts";
-import type { RunValues } from "../../../lib/conversation/composer";
+import type { RunSelection } from "../../../lib/conversation/composer";
+import type { ComposerRunSelection } from "../../../lib/conversation/runControls/contracts";
 import {
   pendingImagesAsPieces,
   restoredPendingImages,
@@ -20,16 +21,13 @@ export type ComposerDraft = Readonly<{
   pendingImages: readonly PendingConversationImage[];
   pendingFiles: readonly PendingConversationFile[];
   pendingVideos?: readonly PendingVideo[];
-  pickedModel: string | null;
-  pickedReasoningEffort: string | null;
-  pickedBackend?: RunValues["backendKey"];
-  effortIsSet?: boolean;
+  runSelection: ComposerRunSelection;
   compositionRevision: number;
 }>;
 
 export type ComposerSendAttempt = Readonly<{
   content: readonly SentMessagePiece[];
-  carriedRunValues: RunValues;
+  carriedRunSelection: RunSelection | null;
   draftBeforeSend: ComposerDraft;
   draftAfterSend: ComposerDraft;
 }>;
@@ -48,10 +46,7 @@ function snapshotDraft(draft: ComposerDraft): ComposerDraft {
     pendingImages: [...draft.pendingImages],
     pendingFiles: [...draft.pendingFiles],
     pendingVideos: [...(draft.pendingVideos ?? [])],
-    pickedModel: draft.pickedModel,
-    pickedReasoningEffort: draft.pickedReasoningEffort,
-    ...(draft.pickedBackend === undefined ? {} : {pickedBackend: draft.pickedBackend}),
-    effortIsSet: draft.effortIsSet,
+    runSelection: draft.runSelection,
     compositionRevision: draft.compositionRevision
   };
 }
@@ -92,10 +87,7 @@ function draftEquals(one: ComposerDraft, other: ComposerDraft): boolean {
     && samePendingFiles(one.pendingFiles, other.pendingFiles)
     && (one.pendingVideos ?? []).length === (other.pendingVideos ?? []).length
     && (one.pendingVideos ?? []).every((video, index) => video === other.pendingVideos?.[index])
-    && one.pickedModel === other.pickedModel
-    && one.pickedReasoningEffort === other.pickedReasoningEffort
-    && one.pickedBackend === other.pickedBackend
-    && one.effortIsSet === other.effortIsSet
+    && one.runSelection === other.runSelection
   );
 }
 
@@ -110,7 +102,7 @@ function sentText(content: readonly SentMessagePiece[]): string {
 
 export function beginComposerSend(
   draft: ComposerDraft,
-  carriedRunValues: RunValues
+  carriedRunSelection: RunSelection | null
 ): ComposerSendAttempt {
   const draftBeforeSend = snapshotDraft(draft);
   const trimmedText = draftBeforeSend.text.trim();
@@ -127,14 +119,12 @@ export function beginComposerSend(
     pendingImages: [],
     pendingFiles: [],
     pendingVideos: [],
-    pickedModel: null,
-    ...(draftBeforeSend.pickedBackend === undefined ? {} : {pickedBackend: null}),
-    pickedReasoningEffort: null,
+    runSelection: null,
     compositionRevision: draftBeforeSend.compositionRevision
   };
   return {
     content,
-    carriedRunValues: { ...carriedRunValues },
+    carriedRunSelection,
     draftBeforeSend,
     draftAfterSend
   };
@@ -172,10 +162,7 @@ export function restoreRefusedComposerSend(
       pendingImages: restoredImages.images,
       pendingFiles: restoredFiles.files,
       pendingVideos: attempt.draftBeforeSend.pendingVideos ?? [],
-      pickedModel: attempt.draftBeforeSend.pickedModel,
-      pickedReasoningEffort: attempt.draftBeforeSend.pickedReasoningEffort,
-      ...(attempt.draftBeforeSend.pickedBackend === undefined ? {} : {pickedBackend: attempt.draftBeforeSend.pickedBackend}),
-      effortIsSet: attempt.draftBeforeSend.effortIsSet,
+      runSelection: attempt.draftBeforeSend.runSelection,
       compositionRevision: attempt.draftAfterSend.compositionRevision
     },
     nextImageId: restoredImages.nextId,

@@ -5,7 +5,11 @@ import { machine_backend_ids, machine_driver_kinds } from './machine_drivers.ts'
 import type { Database } from '../core/database/contracts.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { inspect } from 'node:util';
-import { save_machine_model_list } from '../conversation/backend_state.ts';
+import {
+  keep_backend_card_failure,
+  read_backend_card,
+  save_machine_model_list,
+} from '../conversation/backend_state.ts';
 import type { BackendSnapshot, SnapshotOptions } from '../conversation/snapshot/contracts.ts';
 import type { RemoteCatalogSource } from '../conversation/model_resolution/contracts.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
@@ -13,16 +17,18 @@ import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/con
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_executor_wait } from './vps_mailbox.ts';
 import type { SqliteCommandMailbox } from './vps_mailbox.ts';
-import type { MacPresenceService } from './vps_presence.ts';
+import type { MachinePresenceService } from './vps_presence.ts';
 import { MODEL_LIST_LIMIT_SECONDS, CATALOG_CLEANUP_SECONDS } from './configuration.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import { decode_json, ExecutorValidationError } from './protocol.ts';
 
 export const MACHINE_AWAY_DIAGNOSIS = 'The machine is away.';
+/** A plain read of a card older than this asks its machine again, in the background. */
+export const CARD_REREAD_AFTER_MS = 60_000;
 export interface CatalogRunAuthority {
   owns_conversation(conversation_id: string): boolean;
 }
-type Presence = Pick<MacPresenceService, 'current_identity' | 'is_present' | 'machine_id'>;
+type Presence = Pick<MachinePresenceService, 'current_identity' | 'is_present' | 'machine_id'>;
 type Mailbox = Pick<
   SqliteCommandMailbox,
   'put_model_list_request' | 'wait_result' | 'withdraw_waiting'
@@ -108,7 +114,13 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
       const answer = this.answer(backend_key, kept);
       return { ...answer, diagnoses: [...answer.diagnoses, MACHINE_AWAY_DIAGNOSIS] };
     }
-    if (kept !== null && !refresh) return kept;
+    if (kept !== null && !refresh) {
+      // The saved card answers now. An old one is read again, so a sign-in or an update made
+      // outside Panels reaches the card without a forced refresh.
+      if (!this.tasks.has(backend_key) && this.card_is_old(backend_key))
+        this.start_read(backend_key, false);
+      return kept;
+    }
     let active = this.tasks.get(backend_key);
     if (active && refresh && !active.refresh) {
       try {
@@ -125,10 +137,23 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
       return await observe_executor_wait(pending.promise, signal);
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? cancelled();
-      if (pending.controller.signal.aborted && !this.closed)
+      if (pending.controller.signal.aborted && !this.closed) {
+        // A reconnect replaced this read. Its replacement answers.
+        const next = this.tasks.get(backend_key);
+        if (next !== undefined && next !== pending)
+          return await observe_executor_wait(next.promise, signal);
         return this.answer(backend_key, this.retained(backend_key));
+      }
       throw error;
     }
+  }
+  /** No answer and no failed attempt within the window. A failing machine is asked once a window. */
+  private card_is_old(backend_key: BackendInstanceId): boolean {
+    const { read_at, refresh_failure } = this.database.read((sql) =>
+      read_backend_card(sql, this.machine_id, backend_key),
+    );
+    const last_asked = Math.max(read_at?.getTime() ?? 0, refresh_failure?.failed_at.getTime() ?? 0);
+    return Date.now() - last_asked >= CARD_REREAD_AFTER_MS;
   }
   private start_read(backend_key: BackendInstanceId, refresh: boolean): CatalogRead {
     this.admit();
@@ -155,6 +180,7 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
   ): Promise<BackendSnapshot> {
     let command_id: string | null = null;
     let timed_out = false;
+    let failure = 'The machine gave no card.';
     let cleanup: CatalogCleanup | null = null;
     const start_cleanup = () => (cleanup ??= this.begin_cleanup());
     signal.addEventListener('abort', start_cleanup, { once: true });
@@ -170,6 +196,7 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
       aborted(signal);
       if (result === null) {
         timed_out = true;
+        failure = 'The machine did not answer in time.';
       } else if (result.model_list !== null && result.model_list !== undefined) {
         const snapshot = this.decode(JSON.stringify(result.model_list));
         if (snapshot.backend_key !== backend_key)
@@ -178,7 +205,12 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
       }
     } catch (error) {
       if (!is_os_error(error) && !(error instanceof ExecutorValidationError)) throw error;
-      console.warn(`The Mac's ${backend_key} model list was not read: ${inspect(error)}`);
+      failure = is_os_error(error)
+        ? 'The machine could not be reached.'
+        : "The machine's answer could not be read.";
+      console.warn(
+        `Machine ${this.machine_id}: the ${backend_key} model list was not read: ${inspect(error)}`,
+      );
     } finally {
       signal.removeEventListener('abort', start_cleanup);
       if (command_id !== null && (timed_out || signal.aborted)) {
@@ -205,6 +237,11 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
       } else if (cleanup !== null) this.finish_cleanup(cleanup);
     }
     aborted(signal);
+    // The last card stays, marked as failed. It is never presented as a fresh reading.
+    this.admit();
+    this.database.write((tx) =>
+      keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
+    );
     return this.answer(backend_key, this.retained(backend_key));
   }
   private begin_cleanup(): CatalogCleanup {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { conversationPreview } from "../lib/conversation/preview.svelte";
+  import { activity_holds_work } from "../../../server/conversation/activity.ts";
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../lib/conversation/transcript";
   import ManagerGoalPreview from "./goals/ManagerGoalPreview.svelte";
@@ -7,7 +8,7 @@
   import { skipPreviewTabStops } from "../lib/previewTabOrder";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";
-  import { machineName as resolveMachineName, unknownActivityText, macActivityKnown, macPresenceLabel, macTicketActivityLabel } from "../lib/ticketMachines";
+  import { machineName as resolveMachineName, unknownActivityText, machineActivityKnown, machinePresenceLabel, machineTicketActivityLabel, EXTERNAL_LOCALE } from "../lib/ticketMachines";
   import type { ConversationSignal } from "../lib/conversationSignal";
   import { tick } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -34,16 +35,16 @@
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
-  // A Worker being prepared is a Ticket fact, often before any conversation; a live turn outranks it.
-  let workerSetup = $derived(preview.activity === "Working" ? null : currentWorker?.worker_setup ?? null);
+  // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
+  let workerSetup = $derived(preview.status?.activity && activity_holds_work(preview.status.activity) ? null : currentWorker?.worker_setup ?? null);
   let activity = $derived(preview.activity === "Working" ? elapsed.seconds !== null ? `Working · ${formatDuration(elapsed.seconds)}` : preview.activity
     : workerSetup ? "Setting up" : preview.activity);
-  const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === "macos"}));
+  const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
-  let unknownMac = $derived(worker?.locale === "macos" && (health.isError || !macActivityKnown(health.data)));
-  let macHealth = $derived(health.isError ? undefined : health.data);
-  let stageSentence = $derived(unknownMac ? (worker ? macTicketActivityLabel(macHealth, worker, machineName) : null) ?? macPresenceLabel(macHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`
+  let unknownMachine = $derived(worker?.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
+  let externalMachineHealth = $derived(health.isError ? undefined : health.data);
+  let stageSentence = $derived(unknownMachine ? (worker ? machineTicketActivityLabel(externalMachineHealth, worker, machineName) : null) ?? machinePresenceLabel(externalMachineHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`
     : currentWorker ? workspaceWorkerStageSentence(currentWorker) : "");
   let recapText = $derived(currentWorker ? currentWorker.recap ?? "" : recap);
   let recapIdentity = $derived(recapTarget ? `${recapTarget.kind}:${recapTarget.id}` : null);
@@ -179,7 +180,7 @@
     </div>
   {/if}
   {#if !worker && goals.length}<div class="manager-goals" style:max-height={goalsMaxHeight===null?undefined:`${goalsMaxHeight}px`} data-manager-goals><ManagerGoalPreview {goals} {onDismiss}/></div>{/if}
-  {#if worker && stageSentence}<div class="doing" data-machine-stage-unknown={unknownMac ? "true" : undefined}>{stageSentence}</div>{/if}
+  {#if worker && stageSentence}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}>{stageSentence}</div>{/if}
 </div>
 <style>
   /* Staging's preview, on the rail's float surface (a fill and a soft shadow, no ring): where it

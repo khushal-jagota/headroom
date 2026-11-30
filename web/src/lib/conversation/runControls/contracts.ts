@@ -1,4 +1,4 @@
-import type { RunValues } from "../composer";
+import type { RunSelection, RunValues } from "../composer";
 import type {
   BackendModel,
   BackendSnapshot,
@@ -7,12 +7,14 @@ import type {
 import type { ModelPickerView } from "../modelPicker";
 import type { DriverPresentation } from "../../drivers/contracts";
 
+/** What the person has picked in the composer, as the picker holds it while they edit.
+ *  Null: nothing picked. A null model is a backend switched to before a conversation exists,
+ *  with no model chosen on it yet; the effort only counts with a model. */
 export type ComposerRunSelection = Readonly<{
-  pickedBackend: ConversationBackendKey | null;
-  pickedModel: string | null;
-  pickedReasoningEffort: string | null;
-  effortIsSet?: boolean;
-}>;
+  backendKey: ConversationBackendKey;
+  model: string | null;
+  reasoningEffort: string | null;
+}> | null;
 
 export type ComposerRunControlsInput = Readonly<{
   selection: ComposerRunSelection;
@@ -46,12 +48,12 @@ export type ComposerRunControlsInput = Readonly<{
 
 export type ComposerRunSelectionIntent =
   | { intent: "choose_backend"; backendKey: ConversationBackendKey }
-  | { intent: "choose_model"; model: string; reasoningEffort: string | null }
-  | { intent: "choose_reasoning_effort"; reasoningEffort: string };
+  | { intent: "choose_model"; model: string; reasoningEffort: string | null };
 
 export type ComposerRunControlsView = Readonly<{
   normalizedSelection: ComposerRunSelection;
-  carriedRunValues: RunValues;
+  /** The whole pick a send from here carries, or null for none. */
+  carriedRunSelection: RunSelection | null;
   disabled: boolean;
   picker: ModelPickerView;
   readError?: string | null;
@@ -81,7 +83,6 @@ export type ComposerRunControlsView = Readonly<{
 export type ComposerRunControlIntents = Readonly<{
   chooseBackend: (backendKey: ConversationBackendKey) => void;
   chooseModel: (model: string, reasoningEffort: string | null) => void;
-  chooseReasoningEffort: (reasoningEffort: string) => void;
   chooseDeliveryMode: (mode: import("../wire").PromptDeliveryMode) => void;
   send: () => void;
   stop: () => void;

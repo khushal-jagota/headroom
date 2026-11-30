@@ -5,10 +5,9 @@ import { validate_launch_defaults } from '../worker_settings/service.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
-import type {
-  ConversationStartOverrides,
-  ConversationStartValues,
-} from '../runtime/logic/conversation_start_resolution.ts';
+import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
+import type { RunChoice } from '../conversation/logic/run_choice.ts';
+import { read_conversation_run_choice } from '../conversation/record/data/run_choice.ts';
 import { read_manager } from './data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
@@ -32,33 +31,35 @@ export function validate_launch_configuration(
       : agent_machine_id(sql, { kind: 'manager', id: manager_id }),
   );
 }
-export function manager_reuse_overrides(
+/**
+ * A Manager's saved choice, changed since its conversation started, rides the next message the
+ * owner did not pick for. A steer into the running turn carries no change.
+ */
+export function manager_reuse_pick(
   sql: ReadSql,
   manager_id: string,
   conversation_id: string,
   values: ConversationStartValues | null,
-  overrides: ConversationStartOverrides,
+  pick: RunChoice | null,
   steer_current_turn: boolean,
-): ConversationStartOverrides {
+): RunChoice | null {
   const item = read_manager(sql, manager_id).item;
-  if (!item.launch_configuration_is_explicit || values === null || steer_current_turn)
-    return overrides;
-  const current = sql.get<{
-    backend_key: string;
-    model: string | null;
-    reasoning_effort: string | null;
-  }>('SELECT backend_key,model,reasoning_effort FROM conversations WHERE conversation_id=?', [
-    conversation_id,
-  ]);
-  if (current === undefined) return overrides;
-  return {
-    ...overrides,
-    ...(current.backend_key === values.backend_key ? {} : { backend_key: values.backend_key }),
-    ...(current.model === values.model ? {} : { model: values.model }),
-    ...(current.reasoning_effort === values.reasoning_effort
-      ? {}
-      : { reasoning_effort: values.reasoning_effort, reasoning_effort_is_set: true }),
-  };
+  if (
+    pick !== null ||
+    !item.launch_configuration_is_explicit ||
+    values === null ||
+    steer_current_turn
+  )
+    return pick;
+  const running = read_conversation_run_choice(sql, conversation_id);
+  if (running === null || running.backend_key !== values.backend_key) return null;
+  return running.model === values.model && running.reasoning_effort === values.reasoning_effort
+    ? null
+    : {
+        backend_key: values.backend_key,
+        model: values.model,
+        reasoning_effort: values.reasoning_effort,
+      };
 }
 
 export function parse_launch_configuration(raw: unknown): ManagerLaunchConfiguration {
