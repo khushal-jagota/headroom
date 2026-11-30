@@ -231,6 +231,38 @@ import UIKit
         XCTAssertFalse(session.readingsAreStale)
         XCTAssertNil(session.readError)
     }
+    /// Holder readings are unversioned, so a good read leaves the resource flagged stale.
+    /// The page must still show them as current, and show the note only for a lag or a failure.
+    func testHolderReadingsAreStaleOnlyWhenBehindOrFailed() async throws {
+        GoalProtocol.state.reset(try goal())
+        let api = client()
+        let session = PageSession.holder(.chief, api: api, resources: ResourceOwner(api: api))
+        await session.refresh()
+        XCTAssertEqual(session.readings?.revision, 4)
+        XCTAssertFalse(session.readingsAreStale)
+        GoalProtocol.state.setReadings(revision: 3)
+        await session.refresh()
+        XCTAssertEqual(session.readings?.revision, 3)
+        XCTAssertTrue(session.readingsAreStale, "The page revision is ahead of the readings")
+        GoalProtocol.state.setReadings(revision: 9, fails: true)
+        await session.refresh()
+        XCTAssertTrue(session.readingsAreStale, "The last read failed")
+        GoalProtocol.state.setReadings(revision: 9)
+        await session.refresh()
+        XCTAssertFalse(session.readingsAreStale)
+    }
+    /// A fixed 8 pt gap left 90 bars in a phone-width plot with no width at all.
+    func testManyBarsKeepAWidthAndWeekKeepsItsGaps() {
+        let width = 284.0
+        for count in [7, 30, 90] {
+            let gaps = GoalChartPresentation.barGaps(width: width, count: count)
+            let bar = (width - gaps.bars * Double(count - 1)) / Double(count)
+            XCTAssertGreaterThan(bar, 1, "\(count) bars")
+        }
+        let week = GoalChartPresentation.barGaps(width: width, count: 7)
+        XCTAssertEqual(week.bars, 8)
+        XCTAssertEqual(week.series, 2)
+    }
     func testUncertainManualWriteRetriesExactIdentityAndDoesNotRegressState() async throws {
         GoalProtocol.state.reset(try goal())
         let editor = GoalManualEditor(measureID: "m", cumulative: true, api: client())
@@ -509,7 +541,8 @@ private final class GoalProtocolState: @unchecked Sendable {
             return (200, Data("{\"conversation_id\":\"\(expected)\",\"fate\":\"injected\"}".utf8))
         }
         if path == "/api/managers/holder-test/page/readings" || path == "/api/chief/page/readings" {
-            return (200, Data("{\"goal_id\":\"holder-test\",\"revision\":\(holderRevision),\"status\":\"neutral\",\"status_date\":\"2026-11-05\",\"next_refresh_at\":1794000000,\"values\":[],\"sources\":[],\"charts\":{}}".utf8))
+            if readingsFail { throw URLError(.timedOut) }
+            return (200, Data("{\"goal_id\":\"holder-test\",\"revision\":\(min(holderRevision, readingsRevision)),\"status\":\"neutral\",\"status_date\":\"2026-11-05\",\"next_refresh_at\":1794000000,\"values\":[],\"sources\":[],\"charts\":{}}".utf8))
         }
         if path == "/api/managers/holder-test/page" || path == "/api/chief/page" {
             if request.httpMethod == "PATCH" {
