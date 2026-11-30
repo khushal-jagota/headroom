@@ -17,6 +17,7 @@
   import { belongsInHeldQueue, heldQueuePosition, transcriptOutgoing, TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/transcriptOutgoing";
   import type { PendingComposerSend } from "../../lib/conversation/videoUploads/localSends";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
+  import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
   import { askShape, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import type { OutgoingMessage } from "../../lib/conversation/outgoing";
@@ -342,7 +343,9 @@
     belongsInHeldQueue(message) && !acknowledgedMessageIds.has(message.messageId)).sort((left, right) =>
     heldQueuePosition(left) - heldQueuePosition(right)));
   const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
-  const transcriptHidden = $derived(!hasNewOutgoing && (!placementReady || reader !== null && ['loading', 'placing', 'error'].includes(reader.entryPhase)));
+  /** Whether the conversation is known to hold anything before the new sends. */
+  const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
+  const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
   const sendActions: TranscriptSendActions = {
     running: () => running,
     canSteer: () => supportsSteer && ask === null && userInput === null,

@@ -29,3 +29,14 @@ Still missing: `snapshot_flow.py` needs a `release.json` in the rehearsal root. 
 - `claude_mcp_launch_check.mjs` launches Claude through the candidate's Agent SDK with an MCP server and counts the processes while the session stays open.
 - `desktop_compare.py` compares a tested and a published signed desktop ZIP. Only `package.json` (the version) may differ inside `app.asar`.
 - `browser_check.mjs` skips WebSocket routes in its retry-frame probe.
+
+## Added for the 30 Nov release (candidate af56fa72c, "Make Panels fast")
+
+- Run each copy home in its own `systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0`, outside the live and executor services, so a memory spike in the copy cannot reach them. Live's staged snapshot step took 22 to 28 s on the copy with or without the cap.
+- `attention_timing.ts` times, on a stopped copy, the attention reconcile that a start runs only when dispatch is on, twice, and the kept-attention check over every conversation. A copy runs with dispatch off, so its own starts skip this work. Add the first reconcile to the measured downtime.
+- `owner_sends.py` sends one owner message each to the Chief, a Manager and the largest Ticket, as the web app does, and reads each outcome after 5 s and 60 s. On a copy with no machine, "pending" is expected.
+- `native_live_probe.mjs` sends the native page chart readings with and without `part`, and opens `/api/live` as builds 15, 16 and 17, with and without a compression offer. Run it through `run_probe_server.mjs` with `PROBE_CHECKOUT` set to the checkout. Its setup writes a page with one chart, so `part` has charts to split.
+- `live_updater_paths.py` lists the paths that live's update, lifecycle and Mac runtime code names, and reports which are absent from the candidate tree. Name each absent path: build outputs and runtime state are expected.
+- `old_page_watch.mjs` now lists only open sockets. It listed closed ones before, so its list grew on each retry.
+- Start long-running Node scripts as a tracked background task with `exec`, so that the recorded PID is the node process and not a wrapper.
+- `bc` is not on VPS 1. Time with Python.
