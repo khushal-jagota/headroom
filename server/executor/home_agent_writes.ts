@@ -533,7 +533,7 @@ export class AgentWrites {
     disposition: WireValue<'AcceptanceReceipt'>['disposition'],
   ): WireValue<'AcceptanceReceipt'> {
     const previous = tx.get<{ result_json: string; submission_id: string; disposition: string }>(
-      'SELECT * FROM mac_inbox_positions WHERE sender_id=? AND conversation_id=?',
+      'SELECT * FROM machine_inbox_positions WHERE sender_id=? AND conversation_id=?',
       [envelope.sender_id, envelope.conversation_id],
     );
     if (!previous || previous.submission_id !== envelope.submission_id)

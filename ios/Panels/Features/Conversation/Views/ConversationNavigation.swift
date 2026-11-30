@@ -269,7 +269,7 @@ private struct ConversationSurface: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             header
-            if isPage, model.machineLocale == "macos" {
+            if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {

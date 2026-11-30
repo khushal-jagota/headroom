@@ -41,7 +41,7 @@ export class ExecutorStore {
           stop_state: string;
           current_incarnation: string | null;
         }>(
-          'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM mac_runs AS r LEFT JOIN mac_executor_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? ORDER BY r.rowid',
+          'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? ORDER BY r.rowid',
           [this.machine_id],
         )
         .map(
@@ -76,7 +76,7 @@ export class ExecutorStore {
   unresolved_runs_of_replaced_incarnations(): readonly ChildReference[] {
     return this.database.read((sql) =>
       sql.all<ChildReference>(
-        "SELECT r.executor_incarnation,r.child_id,r.conversation_id FROM mac_runs AS r LEFT JOIN mac_executor_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? AND r.stop_state<>'closed' AND r.executor_incarnation IS NOT p.executor_incarnation ORDER BY r.rowid",
+        "SELECT r.executor_incarnation,r.child_id,r.conversation_id FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? AND r.stop_state<>'closed' AND r.executor_incarnation IS NOT p.executor_incarnation ORDER BY r.rowid",
         [this.machine_id],
       ),
     );
@@ -124,7 +124,7 @@ export class ExecutorStore {
         return;
       }
       const retained = tx.get<{ stop_state: string }>(
-        'SELECT stop_state FROM mac_runs WHERE conversation_id=?',
+        'SELECT stop_state FROM machine_runs WHERE conversation_id=?',
         [child.conversation_id],
       );
       if (retained && retained.stop_state !== 'closed')
@@ -137,7 +137,7 @@ export class ExecutorStore {
         [child.conversation_id],
       )!;
       tx.run(
-        "INSERT INTO mac_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state,machine_id) VALUES(?,?,?,?,?,?,0,'open',?) ON CONFLICT(conversation_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,child_id=excluded.child_id,principal_kind=excluded.principal_kind,principal_id=excluded.principal_id,machine_id=excluded.machine_id,turn_number=excluded.turn_number,delivery_uncertain=0,stop_state='open'",
+        "INSERT INTO machine_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state,machine_id) VALUES(?,?,?,?,?,?,0,'open',?) ON CONFLICT(conversation_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,child_id=excluded.child_id,principal_kind=excluded.principal_kind,principal_id=excluded.principal_id,machine_id=excluded.machine_id,turn_number=excluded.turn_number,delivery_uncertain=0,stop_state='open'",
         [
           child.conversation_id,
           child.executor_incarnation,
@@ -192,13 +192,13 @@ export function close_child_in_transaction(
   if (has_closed_child_assignment(tx, child)) return;
   if (
     !tx.get(
-      'SELECT stop_state FROM mac_runs WHERE conversation_id=? AND executor_incarnation=? AND child_id=?',
+      'SELECT stop_state FROM machine_runs WHERE conversation_id=? AND executor_incarnation=? AND child_id=?',
       [child.conversation_id, child.executor_incarnation, child.child_id],
     )
   )
     throw new ExecutorValidationError('Machine run does not match this child');
   tx.run(
-    "UPDATE mac_runs SET stop_state='closed' WHERE conversation_id=? AND executor_incarnation=? AND child_id=?",
+    "UPDATE machine_runs SET stop_state='closed' WHERE conversation_id=? AND executor_incarnation=? AND child_id=?",
     [child.conversation_id, child.executor_incarnation, child.child_id],
   );
   tx.run(

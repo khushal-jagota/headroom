@@ -103,7 +103,7 @@ describe('in-process boundaries absent from the four comparison endpoints', () =
     await system.send('example', words('first'), { sender_label: 'owner' });
     await system.send('example', words('next'), {
       sender_label: 'owner',
-      model_change: 'other',
+      selection_change: { model: 'other', reasoning_effort: null },
       sender_message_id: 'next',
     });
     system.arm_backend_write_failure('example');
@@ -119,7 +119,7 @@ describe('in-process boundaries absent from the four comparison endpoints', () =
     expect(
       await system.send('example', words('next'), {
         sender_label: 'owner',
-        model_change: 'other',
+        selection_change: { model: 'other', reasoning_effort: null },
         sender_message_id: 'next',
       }),
     ).toEqual(new PromptDeliveryRefused({ refusal_reason: 'write_to_backend_failed' }));
@@ -139,8 +139,7 @@ describe('in-process boundaries absent from the four comparison endpoints', () =
     await system.send('example', words('first'), { sender_label: 'owner' });
     await system.send('example', words('change'), {
       sender_label: 'owner',
-      reasoning_effort_is_set: true,
-      reasoning_effort_change: null,
+      selection_change: { model: 'model', reasoning_effort: null },
       sender_message_id: 'change',
     });
     const [held] = await system.held_prompts('example');

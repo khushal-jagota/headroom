@@ -19,9 +19,9 @@ import type {
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
-import { MacPresenceService } from './home_presence.ts';
+import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
-import { MacRuns } from './home_runs.ts';
+import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 
@@ -61,8 +61,8 @@ const answer: WireValue<'ChildCommand'> = {
 test('run startup refuses missing conversations before effects', async () => {
   const { database, reads, writes } = observe(fixture());
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MacPresenceService(database, mailbox, { changes: new ChangeSignal() });
-  const runs = new MacRuns(database, presence, mailbox);
+  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(database, presence, mailbox);
   const lease = vi.spyOn(presence, 'current_identity');
   try {
     await expect(runs.resume_replacement_drains()).rejects.toThrow(
@@ -88,8 +88,8 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
   const { database: real, core } = setup();
   const { database, reads, writes } = observe(real);
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MacPresenceService(database, mailbox, { changes: new ChangeSignal() });
-  const runs = new MacRuns(database, presence, mailbox);
+  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(database, presence, mailbox);
   const emit = vi.spyOn(core, 'emit_answer');
   const unused = async () => {
     throw new Error('No other core callback belongs to answer admission');
@@ -133,7 +133,7 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
 async function remote_fixture(early_result = false) {
   const { for_every_built_in_backend, registry_of_factories } =
     await import('../drivers/testing/registry.ts');
-  const { MacRemoteChild } = await import('./home_remote_child.ts');
+  const { MachineRemoteChild } = await import('./home_remote_child.ts');
   const { Deferred } = await import('../core/deferred.ts');
   const { RetainedBackendRun } = await import('../conversation/backends/contracts.ts');
   const reference = { ...answer.child, conversation_id: 'core' };
@@ -159,7 +159,7 @@ async function remote_fixture(early_result = false) {
     wait_prompt_result(command, options) {
       return runs.wait_prompt_result(command, options);
     },
-    mac_is_present: () => present,
+    machine_is_present: () => present,
     deliver_steer(command) {
       return steer(command);
     },
@@ -188,10 +188,12 @@ async function remote_fixture(early_result = false) {
   });
   let retained_pending: WireValue<'ChildCommand'> | null = null;
   let retained_turn: WireValue<'TurnToken'> = { conversation_id: 'core', turn_number: 0 };
-  const proxy = new MacRemoteChild(reference, commands, skill_snapshot);
+  const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
   const factory = Object.assign(() => proxy, {
     recover: () =>
-      new MacRemoteChild(reference, commands, skill_snapshot, { pending_prompt: retained_pending }),
+      new MachineRemoteChild(reference, commands, skill_snapshot, {
+        pending_prompt: retained_pending,
+      }),
     retained_runs: () => [
       new RetainedBackendRun({
         reference,
@@ -209,8 +211,8 @@ async function remote_fixture(early_result = false) {
     },
   });
   const mailbox = new SqliteCommandMailbox(f.database);
-  const presence = new MacPresenceService(f.database, mailbox, { changes: new ChangeSignal() });
-  const runs = new MacRuns(f.database, presence, mailbox);
+  const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   await f.start();
   expect(
@@ -485,8 +487,8 @@ test('a native no-turn refusal crosses the steer barrier and leaves a newer turn
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = setup();
   const mailbox = new SqliteCommandMailbox(f.database);
-  const presence = new MacPresenceService(f.database, mailbox, { changes: new ChangeSignal() });
-  const runs = new MacRuns(f.database, presence, mailbox);
+  const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   try {
     await f.start();
@@ -813,8 +815,8 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
   );
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MacPresenceService(database, mailbox, { changes: new ChangeSignal() });
-  const runs = new MacRuns(database, presence, mailbox);
+  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(database, presence, mailbox);
   const factory = runs.as_factory();
   const f = setup({
     restart_of: database,
@@ -909,7 +911,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     poll_loop = run_poll_loop();
     const ticket = create(f.database, { now: 100 });
     f.database.write((tx) => {
-      tx.run("UPDATE tickets SET locale='macos',machine_id=? WHERE id=?", [
+      tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
         ORIGINAL_MAC_MACHINE_ID,
         ticket.id,
       ]);
@@ -964,8 +966,8 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
 test('attachment answers refuse old or unknown executor identity before any native answer', async () => {
   const { database } = observe(fixture());
   const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MacPresenceService(database, mailbox, { changes: new ChangeSignal() });
-  const runs = new MacRuns(database, presence, mailbox);
+  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(database, presence, mailbox);
   const identity = vi.spyOn(presence, 'current_identity');
   const command: WireValue<'ChildCommand'> = {
     ...answer,
@@ -1150,7 +1152,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
     // Recovery wins the local receipt race before the retained native observer writes.
     restarted.store.append_events('core', [
       refused_row(
-        decode_recipient_message(payload),
+        f.database.read((sql) => decode_recipient_message(sql, 'core', payload)),
         'queue',
         PromptDeliveryRefusalReason.write_to_backend_failed,
       ),

@@ -24,7 +24,7 @@ export function list_machines(sql: ReadSql): Machine[] {
 
 /** The stored locale is derived from the machine. Installed iPhone builds still read it. */
 export function ticket_locale(machine_id: string): TicketLocale {
-  return machine_id === HOME_MACHINE_ID ? 'vps' : 'macos';
+  return machine_id === HOME_MACHINE_ID ? 'vps' : 'external';
 }
 
 /** Where a new Ticket runs: the named machine, or the home. */

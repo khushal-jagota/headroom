@@ -39,7 +39,7 @@ import type {
   InstallerOperations,
   MachineUpdateState,
   UpdateInterruption,
-  MacUpdateOperations,
+  MachineUpdateOperations,
   PublishedUpdate,
   ReleaseStaging,
   UpdateAttempt,
@@ -68,7 +68,7 @@ export interface UpdateServiceOptions {
   service_unit: string;
   staging: ReleaseStaging;
   installer: InstallerOperations;
-  mac: MacUpdateOperations;
+  machine_updates: MachineUpdateOperations;
   write_admission?: WriteAdmission;
   /** A reason no update may start now, such as a running server move, or null. */
   install_refusal?: () => string | null;
@@ -317,7 +317,7 @@ export class UpdateService {
           mac_attempt_id: current.mac_attempt_id ?? current.attempt_id,
           release: { ...current.release, mac: published.mac },
         }));
-        await this.options.mac.prepare(repaired.release);
+        await this.options.machine_updates.prepare(repaired.release);
         if (!this.active(incarnation)) return;
       }
     }
@@ -338,7 +338,7 @@ export class UpdateService {
     this.ready = release;
     this.options.changes.emit();
     try {
-      await this.options.mac.prepare(release);
+      await this.options.machine_updates.prepare(release);
     } catch (error) {
       if (this.active(incarnation))
         console.warn('Machine archive preparation did not complete', error);
@@ -348,8 +348,9 @@ export class UpdateService {
     this.refresh_available();
     const attempt = this.attempts.read();
     const available = this.ready_release();
-    const machines = this.options.mac.machine_states();
-    const available_machines = available === null ? [] : this.options.mac.machine_states(available);
+    const machines = this.options.machine_updates.machine_states();
+    const available_machines =
+      available === null ? [] : this.options.machine_updates.machine_states(available);
     const interruption =
       available === null
         ? { stops_agents: false, agents: [], machine_ids: [] }
@@ -434,7 +435,9 @@ export class UpdateService {
         release.mac === null && release.linux_executor == null
           ? null
           : randomUUID().replaceAll('-', ''),
-      extra: { interruption: this.interruption(this.options.mac.machine_states(release)) },
+      extra: {
+        interruption: this.interruption(this.options.machine_updates.machine_states(release)),
+      },
     });
     // New sends wait from the press. The next status read already shows the pause.
     this.options.write_admission?.close('update', 'sends_closed');
@@ -454,9 +457,9 @@ export class UpdateService {
   ): { attempt: UpdateAttempt; machine: MachineUpdateState } {
     this.require_running();
     this.options.runtime.assert_database_owned();
-    this.options.mac.retry_machine(machine_id, attempt_id);
+    this.options.machine_updates.retry_machine(machine_id, attempt_id);
     const attempt = this.attempts.read();
-    const machine = this.options.mac
+    const machine = this.options.machine_updates
       .machine_states()
       .find((value) => value.machine_id === machine_id);
     if (attempt === null || machine === undefined)
@@ -571,7 +574,7 @@ export class UpdateService {
       const staged = staged_app_path(this.options.current_root, attempt.to_sha);
       if (!statSync(staged, { throwIfNoEntry: false })?.isDirectory())
         throw new Error('the staged release is missing');
-      await this.options.mac.prepare_home?.(attempt.release);
+      await this.options.machine_updates.prepare_home?.(attempt.release);
       if (!this.active(incarnation)) return;
       const database_bytes = database_file_bytes(this.options.database);
       const steps_pending = await this.options.installer.node_schema_steps_pending(

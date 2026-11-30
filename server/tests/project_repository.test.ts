@@ -1,5 +1,5 @@
 // Gap: lower workspace and wire tests do not prove Project repository storage, home conversation
-// workspace preparation from Project records, or remote MacRuns StartRun repository propagation.
+// workspace preparation from Project records, or remote MachineRuns StartRun repository propagation.
 // Reuses ticket_fixture and a temporary bare Git remote without launching a provider process.
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
@@ -7,9 +7,9 @@ import { configure_conversation_start, worker_resolve } from '../runtime/convers
 import { createProject, readProject, updateProject } from '../projects/data/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import { MacPresenceService } from '../executor/home_presence.ts';
+import { MachinePresenceService } from '../executor/home_presence.ts';
 import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
-import { MacRuns } from '../executor/home_runs.ts';
+import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { create, fixture, fixture_path, now } from './ticket_fixture.ts';
@@ -44,7 +44,7 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   expect(cleared.default_branch).toBeNull();
 });
 
-test('MacRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {
+test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {
   const database = fixture();
   const db_path = fixture_path(database);
   configure_conversation_start(database, { db_path, workspace_root: dirname(db_path) });
@@ -77,12 +77,12 @@ test('MacRuns populates StartRun.workspace_repository from the Ticket effective 
   );
 
   const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
-  const presence = new MacPresenceService(database, mailbox, {
+  const presence = new MachinePresenceService(database, mailbox, {
     changes: new ChangeSignal(),
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     application_revision: 'synthetic',
   });
-  const runs = new MacRuns(database, presence, mailbox);
+  const runs = new MachineRuns(database, presence, mailbox);
   const incarnation = '11111111-1111-4111-8111-111111111111';
   await presence.accept_lease({
     identity: {

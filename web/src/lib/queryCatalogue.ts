@@ -2,7 +2,7 @@ import type { ExecutorHealth } from "./ticketMachines";
 import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
-import { macUpdateInProgress } from "./machines/macUpdateStatus";
+import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
 import { resourceQuery } from "./resourceVersions/query";
@@ -87,7 +87,7 @@ export const queries = {
     ...jsonQuery<ExecutorHealth>(["executor-health", machineId],
       `/api/executor/health?machine_id=${encodeURIComponent(machineId)}`),
     refetchInterval: (state: {state: {data?: {body: ExecutorHealth}}}) =>
-      macUpdateInProgress(state.state.data?.body.update) ? MACHINE_HEALTH_POLL_MS : false,
+      machineUpdateInProgress(state.state.data?.body.update) ? MACHINE_HEALTH_POLL_MS : false,
     retry: false
   }),
 

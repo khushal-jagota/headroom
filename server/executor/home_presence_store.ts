@@ -46,7 +46,7 @@ export function read_presence(
     refusal_json: string | null;
   }>(
     'SELECT executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,' +
-      'continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json FROM mac_executor_presence WHERE machine_id=?',
+      'continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json FROM machine_presence WHERE machine_id=?',
     [machine_id],
   );
   if (!row) return null;
@@ -80,7 +80,7 @@ export function current_incarnation(
 ): string | null {
   return (
     sql.get<{ executor_incarnation: string | null }>(
-      'SELECT executor_incarnation FROM mac_executor_presence WHERE machine_id=?',
+      'SELECT executor_incarnation FROM machine_presence WHERE machine_id=?',
       [machine_id],
     )?.executor_incarnation ?? null
   );
@@ -139,7 +139,7 @@ export function accept_lease_in_transaction(
     refusal: null,
   };
   tx.run(
-    'INSERT INTO mac_executor_presence(machine_id,executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json) VALUES (?,?,?,?,?,?,?,?,?) ' +
+    'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json) VALUES (?,?,?,?,?,?,?,?,?) ' +
       'ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,identity_json=excluded.identity_json,last_contact_at_ms=excluded.last_contact_at_ms,last_lease_at_ms=excluded.last_lease_at_ms,continuous_since_ms=excluded.continuous_since_ms,going_to_sleep_at_ms=excluded.going_to_sleep_at_ms,lease_json=excluded.lease_json,refusal_json=excluded.refusal_json',
     [
       machine_id,
@@ -189,7 +189,7 @@ export function record_refusal(
   )
     return false;
   tx.run(
-    'INSERT INTO mac_executor_presence(machine_id,last_contact_at_ms,refusal_json) VALUES (?,?,?) ON CONFLICT(machine_id) DO UPDATE SET last_contact_at_ms=MAX(COALESCE(last_contact_at_ms,0),excluded.last_contact_at_ms),refusal_json=excluded.refusal_json',
+    'INSERT INTO machine_presence(machine_id,last_contact_at_ms,refusal_json) VALUES (?,?,?) ON CONFLICT(machine_id) DO UPDATE SET last_contact_at_ms=MAX(COALESCE(last_contact_at_ms,0),excluded.last_contact_at_ms),refusal_json=excluded.refusal_json',
     [machine_id, value.refused_at_ms, JSON.stringify(as_object(value, 'ExecutorRefusal'))],
   );
   return true;
@@ -201,7 +201,7 @@ export function record_contact(
   machine_id: string = ORIGINAL_MAC_MACHINE_ID,
 ): void {
   tx.run(
-    'INSERT INTO mac_executor_presence(machine_id,last_contact_at_ms) VALUES (?,?) ON CONFLICT(machine_id) DO UPDATE SET last_contact_at_ms=MAX(COALESCE(last_contact_at_ms,0),excluded.last_contact_at_ms)',
+    'INSERT INTO machine_presence(machine_id,last_contact_at_ms) VALUES (?,?) ON CONFLICT(machine_id) DO UPDATE SET last_contact_at_ms=MAX(COALESCE(last_contact_at_ms,0),excluded.last_contact_at_ms)',
     [machine_id, at_ms],
   );
 }

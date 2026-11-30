@@ -454,7 +454,7 @@ export function recovery_blocker(
     !(
       options.allow_restored &&
       !sql.get(
-        'SELECT 1 FROM mac_runs AS r LEFT JOIN mac_executor_presence AS p ON p.machine_id=r.machine_id ' +
+        'SELECT 1 FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id ' +
           "WHERE r.conversation_id=? AND r.stop_state!='closed' AND r.executor_incarnation " +
           'IS NOT p.executor_incarnation',
         [conversation_id],
@@ -609,7 +609,7 @@ export function recovery_claim_revisions(
 }
 
 /** A rewritten never-ran prompt closes its Mac interruption and restores only the exact errored claim. */
-export function close_mac_interruption_of_turn(
+export function close_machine_interruption_of_turn(
   tx: TransactionSql,
   conversation_id: string,
   turn_number: number | bigint,

@@ -11,7 +11,7 @@ import type {
 } from '../../conversation/contracts.ts';
 import type { MessageContent } from '../../conversation/message_content.ts';
 import { MessageToOwnerEventPayload } from '../../conversation/events.ts';
-import { MacInbox } from '../home_inbox.ts';
+import { MachineInbox } from '../home_inbox.ts';
 import { InboxStore } from '../data/inbox.ts';
 import { FileStaging } from '../home_files.ts';
 import { open_child_assignment } from '../data/child_custody.ts';
@@ -51,7 +51,7 @@ const runs = {
     throw new Error('no stop in this proof');
   },
 };
-const inbox = new MacInbox(
+const inbox = new MachineInbox(
   new InboxStore(database, new FileStaging(spec.path)),
   new TestClock('2025-10-09T08:53:20+00:00'),
   runs,
@@ -92,7 +92,7 @@ const rows = () =>
   database.read((sql) => ({
     positions: sql
       .all<{ result_json: string }>(
-        'SELECT sender_id,conversation_id,sequence,submission_id,disposition,result_json FROM mac_inbox_positions ORDER BY sender_id,conversation_id',
+        'SELECT sender_id,conversation_id,sequence,submission_id,disposition,result_json FROM machine_inbox_positions ORDER BY sender_id,conversation_id',
       )
       .map((row) => ({ ...row, result_json: JSON.parse(row.result_json) })),
     blockers: sql

@@ -170,7 +170,7 @@ export interface InstallerOperations {
   }): string[];
   launch(attempt_id: string, command: readonly string[]): Promise<void>;
 }
-export interface MacUpdateOperations {
+export interface MachineUpdateOperations {
   machine_states(release?: PublishedUpdate | null): MachineUpdateState[];
   retry_machine(machine_id: string, attempt_id: string): void;
   prepare(release: PublishedUpdate): Promise<void>;

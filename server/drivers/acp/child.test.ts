@@ -188,17 +188,14 @@ function scripted(
     },
     prompt(
       text = 'hello',
-      change: { model_change: string | null; reasoning_effort_change: string | null } = {
-        model_change: null,
-        reasoning_effort_change: null,
-      },
+      selection_change: { model: string; reasoning_effort: string | null } | null = null,
     ) {
       const content = text_message_content(text);
       return child.write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
-        ...change,
+        selection_change,
       });
     },
   };
@@ -305,7 +302,7 @@ test('a model taken before its effort was refused is put back before the prompt 
     vendor_session_cursor: null,
   });
   const refused = await peer
-    .prompt('hello', { model_change: 'deep', reasoning_effort_change: 'xhigh' })
+    .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
     .catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(PromptWriteRefused);
   expect(
@@ -345,7 +342,7 @@ test('a refused effort whose model cannot be put back refuses with the agent’s
     vendor_session_cursor: null,
   });
   const refused = await peer
-    .prompt('hello', { model_change: 'deep', reasoning_effort_change: 'xhigh' })
+    .prompt('hello', { model: 'deep', reasoning_effort: 'xhigh' })
     .catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(PromptWriteRefused);
   expect((refused as Error).message).toBe('xhigh is not offered');

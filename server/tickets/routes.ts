@@ -207,7 +207,6 @@ export function write_create_ticket(
     employee_backend,
     employee_launch_model,
     employee_launch_reasoning_effort,
-    reasoning_effort_is_set: 'employee_launch_reasoning_effort' in raw,
     blocked_by_ticket_ids,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),

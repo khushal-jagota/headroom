@@ -15,12 +15,15 @@ import type { ConversationMessageFiles } from '../../../conversation/message_fil
 import type { CodexServerMessageHandler } from './client.ts';
 import { CodexRequestRejected, CodexWireFailed } from './client.ts';
 import { CodexAppServerBackendChild } from './adapter.ts';
+import { codex_selection_transition } from '../models.ts';
+import { codex_driver } from '../driver.ts';
 import type { CodexClient } from './adapter.ts';
 import { Deferred } from '../../../core/deferred.ts';
 
 async function setup(
   message_files = {} as ConversationMessageFiles,
   start_agent_turn?: B.BackendEventSink['start_agent_turn'],
+  started: { reasoning_effort?: string | null; vendor_session_cursor?: string | null } = {},
 ) {
   let handler!: CodexServerMessageHandler;
   let next = 0;
@@ -34,7 +37,7 @@ async function setup(
     async stop() {},
     async request(method, params) {
       calls.push([method, params]);
-      if (method === 'thread/start') {
+      if (method === 'thread/start' || method === 'thread/resume') {
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
@@ -67,7 +70,7 @@ async function setup(
     conversation_id: 'conversation',
     backend_key: parse_backend_instance_id('codex'),
     model: 'test-model',
-    reasoning_effort: 'low',
+    reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
     workspace_folder: '/tmp',
     access: ConversationAccess.full,
     role_materials: null,
@@ -83,19 +86,57 @@ async function setup(
       return client;
     },
   });
-  await child.start(start, { vendor_session_cursor: null });
+  await child.start(start, { vendor_session_cursor: started.vendor_session_cursor ?? null });
   const token = { conversation_id: 'conversation', turn_number: 1 };
   const prompt = () =>
     child.write_prompt(token, text_message_content('hello'), {
       sender_label: 'Owner',
       sender_content: text_message_content('hello'),
       mode: PromptDeliveryMode.queue,
-      model_change: null,
-      reasoning_effort_change: null,
+      selection_change: null,
     });
   const reply = (id: number, result: unknown) => pending.get(id)!.resolve(result);
   return { child, client, handler, report, calls, token, prompt, reply, pending };
 }
+
+// Risk: a thread starts on Codex's default effort, which Codex pins, so the chosen effort only
+// reaches the model as a later "Juice" note (the "Why Codex Workers report juice 2" diagnosis).
+// Gap: no test read the thread/start parameters.
+test.each([
+  ['a new thread', null, 'thread/start'],
+  ['a resumed thread', 'thread', 'thread/resume'],
+])(
+  '%s starts with its chosen reasoning effort, and none when none is chosen',
+  async (_name, cursor, method) => {
+    for (const reasoning_effort of ['low', null]) {
+      const state = await setup(undefined, undefined, {
+        reasoning_effort,
+        vendor_session_cursor: cursor,
+      });
+      const [, params] = state.calls.find(([called]) => called === method)!;
+      expect(params).toMatchObject({ model: 'test-model' });
+      expect((params as { config: Record<string, unknown> }).config.model_reasoning_effort).toBe(
+        reasoning_effort ?? undefined,
+      );
+      await state.child.stop();
+    }
+  },
+);
+
+// Risk: an effort picked mid-conversation never applies, because Codex keeps the thread's
+// pinned effort for every later turn (checked live: a turn that asked for high echoed medium).
+// Gap: Codex used the generic turn-scoped plan, which applied every change on the next turn.
+test('an effort change needs a fresh Codex child, and a model change does not', () => {
+  const plan = (target: { model: string; reasoning_effort: string | null }) =>
+    codex_selection_transition({
+      current: { model: 'terra', reasoning_effort: 'medium' },
+      target,
+      session_capabilities: codex_driver.capabilities,
+    }).type;
+  expect(plan({ model: 'terra', reasoning_effort: 'high' })).toBe('restart_session');
+  expect(plan({ model: 'terra', reasoning_effort: null })).toBe('restart_session');
+  expect(plan({ model: 'sol', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
+});
 
 // Existing post-request failure coverage does not distinguish local input failure from a send.
 test('missing prompt input refuses before any native start and leaves no active turn', async () => {
@@ -112,8 +153,7 @@ test('missing prompt input refuses before any native start and leaves no active 
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
-        model_change: null,
-        reasoning_effort_change: null,
+        selection_change: null,
       }),
     ).rejects.toBeInstanceOf(B.PromptWriteRefused);
     expect(begin).not.toHaveBeenCalled();
@@ -140,8 +180,7 @@ test('invalid native command input refuses before a native command starts', asyn
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
-        model_change: null,
-        reasoning_effort_change: null,
+        selection_change: null,
       }),
     ).rejects.toBeInstanceOf(B.PromptWriteRefused);
     expect(begin).not.toHaveBeenCalled();

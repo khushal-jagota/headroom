@@ -6,8 +6,9 @@ import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { snapshot_for_wire } from '../executor/backend_snapshot.ts';
+import { decode_machine_snapshot } from '../executor/catalog_relay.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
-import type { BackendSnapshot } from './snapshot/contracts.ts';
+import type { BackendCardRead, BackendSnapshot } from './snapshot/contracts.ts';
 import type {
   BackendUsageAccount,
   BackendUsageResult,
@@ -35,6 +36,9 @@ export class BackendStateStore {
     machine_id = HOME_MACHINE_ID,
   ): CachedBackendUsage | null {
     return this.database.read((sql) => backend_card_state(sql).read_usage(backend_key, machine_id));
+  }
+  read_card(backend_key: BackendInstanceId, machine_id = HOME_MACHINE_ID): BackendCardRead {
+    return this.database.read((sql) => read_backend_card(sql, machine_id, backend_key));
   }
 
   read_machine_capabilities(
@@ -203,12 +207,19 @@ export function save_machine_model_list(
   tx: TransactionSql,
   machine: string,
   snapshot: BackendSnapshot,
+  read_at = new Date(),
 ): void {
+  // Each save is the machine's answer, so it records the read time and clears a failure.
   tx.run(
-    'INSERT INTO machine_backend_snapshots VALUES (?,?,?) ' +
-      'ON CONFLICT(machine_id,backend_key) DO UPDATE SET snapshot_json=excluded.snapshot_json ' +
-      'WHERE snapshot_json != excluded.snapshot_json',
-    [machine, snapshot.backend_key, JSON.stringify(snapshot_for_wire(snapshot))],
+    'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json,read_at,refresh_failure_json) ' +
+      'VALUES (?,?,?,?,NULL) ON CONFLICT(machine_id,backend_key) DO UPDATE SET ' +
+      'snapshot_json=excluded.snapshot_json,read_at=excluded.read_at,refresh_failure_json=NULL',
+    [
+      machine,
+      snapshot.backend_key,
+      JSON.stringify(snapshot_for_wire(snapshot)),
+      read_at.toISOString(),
+    ],
   );
   if (!snapshot.models_complete) return;
   const offered = new Set<string>();
@@ -227,6 +238,60 @@ export function save_machine_model_list(
         row.model_id,
       ]);
   }
+}
+/**
+ * A read that the machine did not answer keeps the last card and marks it. A machine with no card
+ * yet has nothing to mark: its empty card already says that nothing was read.
+ */
+export function keep_backend_card_failure(
+  tx: TransactionSql,
+  machine: string,
+  backend_key: BackendInstanceId,
+  reason: string,
+  failed_at = new Date(),
+): void {
+  tx.run(
+    'UPDATE machine_backend_snapshots SET refresh_failure_json=? WHERE machine_id=? AND backend_key=?',
+    [JSON.stringify({ failed_at: failed_at.toISOString(), reason }), machine, backend_key],
+  );
+}
+export function read_backend_card(
+  sql: ReadSql,
+  machine: string,
+  backend_key: BackendInstanceId,
+): BackendCardRead {
+  const row = sql.get<{ read_at: string | null; refresh_failure_json: string | null }>(
+    'SELECT read_at,refresh_failure_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
+    [machine, backend_key],
+  );
+  const failure = row?.refresh_failure_json ? JSON.parse(row.refresh_failure_json) : null;
+  return {
+    read_at: row?.read_at ? new Date(row.read_at) : null,
+    refresh_failure: failure
+      ? { failed_at: new Date(failure.failed_at), reason: String(failure.reason) }
+      : null,
+  };
+}
+/**
+ * The account a machine's card names now: the one source of a backend's account on every
+ * screen. Null when the machine has no card. The detail is a plan line only for a confirmed
+ * sign-in. Otherwise it is a warning, not a plan.
+ */
+export function read_card_account(
+  sql: ReadSql,
+  machine: string,
+  backend_key: BackendInstanceId,
+): BackendUsageAccount | null {
+  const row = sql.get<{ snapshot_json: string }>(
+    'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
+    [machine, backend_key],
+  );
+  if (!row) return null;
+  const identity = decode_machine_snapshot(row.snapshot_json).identity;
+  return {
+    account_label: identity?.account_label ?? null,
+    account_detail: identity?.status === 'authenticated' ? identity.detail : null,
+  };
 }
 export function offered_model_ids(
   sql: ReadSql,
@@ -356,5 +421,7 @@ export function backend_card_state(sql: ReadSql) {
       };
     },
     read_disabled_models: (backend_key: BackendInstanceId) => disabled_models(sql, backend_key),
+    read_card: (backend_key: BackendInstanceId, machine_id = HOME_MACHINE_ID) =>
+      read_backend_card(sql, machine_id, backend_key),
   };
 }

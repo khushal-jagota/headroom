@@ -119,7 +119,7 @@ export async function recheck_worker_cleanup(
         last_lease_at_ms: number | null;
         executor_incarnation: string;
       }>(
-        'SELECT lease_json,last_lease_at_ms,executor_incarnation FROM mac_executor_presence WHERE machine_id=?',
+        'SELECT lease_json,last_lease_at_ms,executor_incarnation FROM machine_presence WHERE machine_id=?',
         [row.machine_id],
       );
       let lease: WireValue<'LeaseRequest'> | null = null;
@@ -331,7 +331,7 @@ export async function confirm_killed_source(
         lease_json: string | null;
         last_lease_at_ms: number | null;
       }>(
-        'SELECT executor_incarnation,lease_json,last_lease_at_ms FROM mac_executor_presence WHERE machine_id=?',
+        'SELECT executor_incarnation,lease_json,last_lease_at_ms FROM machine_presence WHERE machine_id=?',
         [ticket.machine_id],
       );
       if (require_fresh) {
@@ -366,7 +366,7 @@ export async function confirm_killed_source(
         ),
         run:
           sql.get(
-            'SELECT executor_incarnation,child_id,stop_state FROM mac_runs WHERE conversation_id=?',
+            'SELECT executor_incarnation,child_id,stop_state FROM machine_runs WHERE conversation_id=?',
             [id],
           ) ?? null,
       };

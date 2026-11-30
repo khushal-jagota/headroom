@@ -44,7 +44,7 @@ import {
   MAX_COMMAND_OUTCOME_REPORT_BYTES,
   MAX_ITEM_BATCH_BYTES,
   MAX_MAILBOX_POLL_BYTES,
-  MAX_MAC_UPDATE_RESPONSE_BYTES,
+  MAX_MACHINE_UPDATE_RESPONSE_BYTES,
   EXECUTOR_HANDOVER_CLOSE_PATH,
 } from './configuration.ts';
 
@@ -729,7 +729,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       const { endpoint, updates } = await updates_for(request);
       let bytes: Uint8Array;
       try {
-        bytes = await body(request, MAX_MAC_UPDATE_RESPONSE_BYTES);
+        bytes = await body(request, MAX_MACHINE_UPDATE_RESPONSE_BYTES);
       } catch (error) {
         if (error instanceof BodyTooLarge)
           throw new HttpError(413, 'Machine update report exceeds its size limit');

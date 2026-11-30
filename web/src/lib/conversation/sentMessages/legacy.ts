@@ -7,7 +7,7 @@
 import type { PendingAttachment } from "../videoUploads/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import type { PromptDeliveryMode } from "../wire";
-import { recalled, sentMessagePieceFrom } from "./store";
+import { recalled, runSelectionEntry, sentMessagePieceFrom } from "./store";
 import type { SentMessage, SentMessageFate } from "./fate";
 import { NOT_DELIVERED } from "./fate";
 
@@ -87,10 +87,7 @@ function oldMessage(entry: unknown, conversationId: string | null, extra: Partia
     },
     ...(typeof held.displayMessageId === "string" ? { displayMessageId: held.displayMessageId } : {}),
     ...(held.queueWhilePending === true ? { queueWhilePending: true } : {}),
-    picks: { model: typeof held.pickedModel === "string" ? held.pickedModel : null,
-      reasoningEffort: typeof held.pickedReasoningEffort === "string" ? held.pickedReasoningEffort : null,
-      ...(typeof held.effortIsSet === "boolean" ? { effortIsSet: held.effortIsSet } : {}),
-      ...(typeof held.pickedBackend === "string" ? { backendKey: held.pickedBackend } : {}) },
+    ...runSelectionEntry(held),
     ...extra
   };
 }
@@ -112,8 +109,9 @@ function composerEntries(key: string): SentMessage[] {
         content, senderLabel: "owner", mode, sentAtUnixMilliseconds: sentAt,
         request: { conversation_id: context.expectedConversationId ?? null, sender_label: "owner", mode,
           sender_message_id: context.messageId, sent_at_unix_milliseconds: sentAt },
-        picks: { model: attempt.carriedRunValues.model, reasoningEffort: attempt.carriedRunValues.reasoningEffort,
-          ...(attempt.carriedRunValues.effortIsSet === undefined ? {} : { effortIsSet: attempt.carriedRunValues.effortIsSet }) },
+        // An attempt saved by an earlier build carries its pick as loose run values.
+        ...runSelectionEntry({ runSelection: attempt.carriedRunSelection ?? undefined,
+          picks: (attempt as { carriedRunValues?: unknown }).carriedRunValues }),
         ...(context.queueWhilePending ? { queueWhilePending: true } : {}),
         uploads, composerAttempt: attempt,
         ...(entry.resumeAfterUpdate ? { resumeAfterUpdate: true } : {}),

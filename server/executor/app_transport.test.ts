@@ -19,7 +19,7 @@ import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import type { MacUpdateServiceContract } from '../environments/updates/mac/contracts.ts';
+import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
 import { issue_original_credential } from '../machines/executor_credentials.ts';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -27,8 +27,8 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { EXECUTOR_HANDOVER_CLOSE_PATH } from './configuration.ts';
 import { HomeExecutorRegistry } from './registry.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
-import { MacHttpClient } from './mac/transport/http.ts';
-import { read_bounded } from './mac/transport/sessions.ts';
+import { MachineHttpClient } from './machine/transport/http.ts';
+import { read_bounded } from './machine/transport/sessions.ts';
 import { prove_prompt_input_delivery } from './testing/prompt_input_delivery.ts';
 
 // A trial's accepted report precedes the supervisor's final keep decision.
@@ -47,7 +47,7 @@ test('only an explicit credentialed close commits the original executor handover
   const unexpected = () => {
     throw new Error('No archive or preparation belongs to this proof');
   };
-  const service: MacUpdateServiceContract = {
+  const service: MachineUpdateServiceContract = {
     machine_states: () => [],
     retry_machine: unexpected,
     for_machine: () => service,
@@ -57,7 +57,7 @@ test('only an explicit credentialed close commits the original executor handover
     status: () => null,
     archive: unexpected,
     prefetch_archive: unexpected,
-    report: vi.fn((report: Parameters<MacUpdateServiceContract['report']>[0]) => ({
+    report: vi.fn((report: Parameters<MachineUpdateServiceContract['report']>[0]) => ({
       request_id: report.request_id,
       target_revision: report.application_revision,
       phase: report.phase,
@@ -395,7 +395,7 @@ test('machine code on the home account reaches executor routes, and only those, 
   };
   // The machine's server memory proves its identity probe also goes over the local link.
   const server_link = new MachineServerLink(join(dirname(path), 'machine'), socket_path);
-  const client = new MacHttpClient(socket_path, 'test-executor', identity, { server_link });
+  const client = new MachineHttpClient(socket_path, 'test-executor', identity, { server_link });
   const lease = {
     identity,
     process_id: 1,

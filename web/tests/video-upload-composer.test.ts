@@ -15,11 +15,11 @@ function video(): PendingVideo {
 }
 function draft(attachment?: PendingVideo, text = "captured words"): ComposerDraft {
   return {text, pendingImages: [], pendingFiles: [], pendingVideos: attachment ? [attachment] : [],
-    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], pickedModel: "first-model", pickedReasoningEffort: "high", compositionRevision: 3};
+    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
 }
 /** A composer send waiting in the ledger, as the conversation makes it. */
 function entry(attachment?: PendingVideo, messageId = "first", sentAt = 1): SentMessage {
-  const attempt = beginComposerSend(draft(attachment), {model: "first-model", reasoningEffort: "high"});
+  const attempt = beginComposerSend(draft(attachment), {backendKey: "codex", model: "first-model", reasoningEffort: "high"});
   return {messageId, restored: false, conversationId: null, content: attempt.content.filter(piece => piece.piece === "text"),
     senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: sentAt, composerAttempt: attempt,
     ...(attachment ? {uploads: [attachment]} : {}), fate: {kind: "waiting"},
@@ -59,7 +59,7 @@ describe("video attachment send intent", () => {
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
     await ledger.pump(); expect(ids()).toEqual([]);
     // Later edits are another draft and cannot change the queued snapshot.
-    const laterDraft = {...draft(), text: "later words", pickedModel: "another-model"};
+    const laterDraft = {...draft(), text: "later words", runSelection: {backendKey: "codex", model: "another-model", reasoningEffort: null}};
     expect(laterDraft.text).not.toBe(first.composerAttempt!.draftBeforeSend.text);
     attachment.phase = "ready";
     await ledger.pump();

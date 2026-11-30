@@ -78,7 +78,7 @@ test('holds retain overwritten inodes through a later conflict and both director
     expect(await readFile(second_source, 'utf8')).toBe('changed source');
     expect(await readFile(second_target, 'utf8')).toBe('old');
     expect(flushes).toBe(2);
-    expect(database.read((sql) => sql.all('SELECT * FROM mac_inbox_positions'))).toEqual([]);
+    expect(database.read((sql) => sql.all('SELECT * FROM machine_inbox_positions'))).toEqual([]);
   } finally {
     await target_parent.close();
     await source_parent.close();

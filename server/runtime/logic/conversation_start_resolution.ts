@@ -1,6 +1,5 @@
-/** Pure resolution of Worker, Chief, and Manager launch layers. */
-import type { BackendInstanceId } from '../../drivers/core/identity.ts';
-import { PlannerError } from '../../core/contracts.ts';
+/** What Worker, Chief and Manager conversations start with, around the choice `run_choice.ts` owns. */
+import type { RunChoice } from '../../conversation/logic/run_choice.ts';
 import { ConversationRoleMaterials, FLOOR_DEFAULT_ACCESS } from '../../conversation/contracts.ts';
 import type { ConversationAccess, WorkspacePathPolicy } from '../../conversation/contracts.ts';
 const ROLE_DIRECTIVE_PREFIX =
@@ -29,31 +28,7 @@ export function manager_role_text(shared_workspace_folder: string): string {
     )
   );
 }
-export interface ConversationStartConfiguration {
-  backend_key: BackendInstanceId;
-  model: string;
-  reasoning_effort: string | null;
-}
-export interface ConversationStartOverrides {
-  backend_key?: BackendInstanceId | null;
-  model?: string | null;
-  reasoning_effort?: string | null;
-  reasoning_effort_is_set?: boolean;
-}
-export const NO_CONVERSATION_START_OVERRIDES: Readonly<ConversationStartOverrides> = Object.freeze({
-  backend_key: null,
-  model: null,
-  reasoning_effort: null,
-  reasoning_effort_is_set: false,
-});
-export function overrides_for_existing_conversation(
-  overrides: ConversationStartOverrides,
-): ConversationStartOverrides {
-  return overrides.backend_key != null && overrides.model == null
-    ? { ...overrides, backend_key: null }
-    : overrides;
-}
-export interface ConversationStartValues extends ConversationStartConfiguration {
+export interface ConversationStartValues extends RunChoice {
   role_materials: ConversationRoleMaterials;
   workspace_folder: string;
   access: ConversationAccess;
@@ -90,42 +65,16 @@ export function manager_role_materials(
     ],
   });
 }
-function with_overrides(
-  base: ConversationStartConfiguration,
-  overrides: ConversationStartOverrides,
-): ConversationStartConfiguration {
-  if (overrides.backend_key != null && overrides.backend_key !== base.backend_key) {
-    if (overrides.model == null)
-      throw new PlannerError(
-        'validation',
-        "a start on a different backend has to name that backend's model",
-        { backend_key: overrides.backend_key },
-      );
-    return {
-      backend_key: overrides.backend_key,
-      model: overrides.model,
-      reasoning_effort: overrides.reasoning_effort ?? null,
-    };
-  }
-  return {
-    backend_key: base.backend_key,
-    model: overrides.model ?? base.model,
-    reasoning_effort:
-      overrides.reasoning_effort == null && !overrides.reasoning_effort_is_set
-        ? base.reasoning_effort
-        : (overrides.reasoning_effort ?? null),
-  };
-}
+/** The resolved choice is `run_choice.ts`'s answer; these add what each role starts with. */
 export function resolve_manager_conversation_start(o: {
   manager_id: string;
-  launch_configuration: ConversationStartConfiguration;
-  overrides?: ConversationStartOverrides;
+  choice: RunChoice;
   workspace_folder: string;
   shared_workspace_folder: string;
   machine_id: string;
 }): ConversationStartValues {
   return {
-    ...with_overrides(o.launch_configuration, o.overrides ?? NO_CONVERSATION_START_OVERRIDES),
+    ...o.choice,
     role_materials: manager_role_materials(o.manager_id, o.shared_workspace_folder),
     workspace_folder: o.workspace_folder,
     access: FLOOR_DEFAULT_ACCESS,
@@ -135,18 +84,13 @@ export function resolve_manager_conversation_start(o: {
 }
 export function resolve_worker_conversation_start(o: {
   ticket_id: string;
-  worker_type_launch_defaults: ConversationStartConfiguration;
-  ticket_last_chosen: ConversationStartConfiguration | null;
-  overrides?: ConversationStartOverrides;
+  choice: RunChoice;
   workspace_folder: string;
   workspace_path_policy?: WorkspacePathPolicy;
   machine_id: string;
 }): ConversationStartValues {
   return {
-    ...with_overrides(
-      o.ticket_last_chosen ?? o.worker_type_launch_defaults,
-      o.overrides ?? NO_CONVERSATION_START_OVERRIDES,
-    ),
+    ...o.choice,
     role_materials: worker_conversation_role_materials(o.ticket_id),
     workspace_folder: o.workspace_folder,
     workspace_path_policy: o.workspace_path_policy ?? 'home_relative',
@@ -155,14 +99,13 @@ export function resolve_worker_conversation_start(o: {
   };
 }
 export function resolve_agent_conversation_start(o: {
-  chief_launch_defaults: ConversationStartConfiguration;
-  overrides?: ConversationStartOverrides;
+  choice: RunChoice;
   workspace_folder: string;
   shared_workspace_folder: string;
   machine_id: string;
 }): ConversationStartValues {
   return {
-    ...with_overrides(o.chief_launch_defaults, o.overrides ?? NO_CONVERSATION_START_OVERRIDES),
+    ...o.choice,
     role_materials: chief_conversation_role_materials(o.shared_workspace_folder),
     workspace_folder: o.workspace_folder,
     access: FLOOR_DEFAULT_ACCESS,

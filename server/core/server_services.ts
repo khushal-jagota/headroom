@@ -351,9 +351,9 @@ export class ServerServices {
     this.assert_startup_open();
     const executor = this.executor.value;
     if (executor) {
-      if (!environments?.mac_updates)
+      if (!environments?.machine_updates)
         throw new Error('Configured executor requires the invocation Mac update service.');
-      executor.bind_updates(environments.mac_updates);
+      executor.bind_updates(environments.machine_updates);
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
     }

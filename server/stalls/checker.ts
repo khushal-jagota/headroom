@@ -69,7 +69,7 @@ export class StallChecker {
     const { records, waits, open_findings, destinations } = this.database.read((sql) => {
       const records = new Map(
         sql
-          .all<{ machine_id: string }>('SELECT machine_id FROM mac_executor_presence')
+          .all<{ machine_id: string }>('SELECT machine_id FROM machine_presence')
           .map((row) => [row.machine_id, read_stall_presence(sql, row.machine_id)]),
       );
       if (!records.has(ORIGINAL_MAC_MACHINE_ID)) records.set(ORIGINAL_MAC_MACHINE_ID, null);

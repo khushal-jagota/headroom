@@ -18,7 +18,7 @@ test('ambient non-temp database paths cannot open a database or resolve a home',
   const refusal = /Tests can only use databases/;
   try {
     expect(() =>
-      agent_resolve_from_sql({} as ReadSql, undefined, { db_path: path, workspace_root: null }),
+      agent_resolve_from_sql({} as ReadSql, null, { db_path: path, workspace_root: null }),
     ).toThrow(refusal);
     expect(() => createDatabase(process.env.PLAN_DB_PATH!)).toThrow(refusal);
     expect(() => createReadAccess(process.env.PLAN_DB_PATH!)).toThrow(refusal);

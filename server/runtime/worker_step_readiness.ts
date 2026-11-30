@@ -2,7 +2,6 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
-import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { stage_definition, stage_ownership_mode, gating_field } from '../tickets/logic/machine.ts';
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
@@ -41,24 +40,18 @@ export function worker_step_blocker(
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;
   }
-  let model = ticket.employee_launch_model;
-  let backend = ticket.employee_backend;
-  if (model === null && ticket.worker_type !== null) {
-    const defaults = configured_worker_type_registry().require(ticket.worker_type).worker_profile;
-    model = defaults.default_model;
-    backend = defaults.default_backend;
-  }
+  const model = ticket.employee_launch_model;
+  const backend = ticket.employee_backend;
+  if (model === null) return 'the Ticket has no saved model';
   if (known_conversation_backend_key(backend) === undefined)
     return `the backend ${backend} is not available in this build`;
-  if (model !== null) {
-    const row = sql.get<{
-      enabled: number;
-    }>('SELECT enabled FROM backend_model_enablement WHERE backend_key=? AND model_id=?', [
-      backend,
-      model,
-    ]);
-    if (row && !row.enabled) return `the model ${model} is disabled`;
-  }
+  const row = sql.get<{
+    enabled: number;
+  }>('SELECT enabled FROM backend_model_enablement WHERE backend_key=? AND model_id=?', [
+    backend,
+    model,
+  ]);
+  if (row && !row.enabled) return `the model ${model} is disabled`;
   return null;
 }
 export function is_ready_for_worker_step(

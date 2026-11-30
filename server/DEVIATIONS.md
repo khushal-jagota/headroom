@@ -347,7 +347,7 @@ file contains the same private ownership data as the final marker, so the Ticket
 
 The Manager accepted this rule on November 15, 2026. After a successful native
 Stop and failed durable publication, TypeScript retains the successful Stop and retries
-only publication through `MacRunner.stop_and_publish`. It does not call native Stop again.
+only publication through `MachineRunner.stop_and_publish`. It does not call native Stop again.
 
 ## Native first-home installation
 

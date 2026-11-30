@@ -16,7 +16,7 @@ Before record initialization, startup loads the registry and asks it for `open_r
 
 Registry `configure` binds every endpoint to the same core, start-admission gate, and update barrier. A destination added later receives the same bindings and starts before `ensure` returns it. Endpoint `start` loads durable presence/mailbox state and resumes replacement drains, late-steer watches, and never-ran prompt delivery. A fresh child registered before a VPS crash receives its owed prompt on the original turn. Interruption closure and exact claim restoration follow the committed prompt. Ticket catalog reads select `catalog_for(ticket.machine_id)` while Home uses local snapshots.
 
-Durable items enter through `MacInbox`. Ordered receipts, replay, assignment authority, canonical writes, answer application, and file publication share the existing write door. A refused domain effect can roll back its savepoint while the outer refusal receipt commits. Runtime predictions are restored before the global publication finalizer, so rolled-back events do not escape through the live tail or Signal.
+Durable items enter through `MachineInbox`. Ordered receipts, replay, assignment authority, canonical writes, answer application, and file publication share the existing write door. A refused domain effect can roll back its savepoint while the outer refusal receipt commits. Runtime predictions are restored before the global publication finalizer, so rolled-back events do not escape through the live tail or Signal.
 
 A graceful server restart retains each admitted relayed write through its final receipt. After a forced kill, generic writes without a committed final receipt remain unconfirmed and are never executed again.
 
@@ -55,7 +55,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/update` | Strict typed update report with current health |
 | WebSocket | `/api/executor/connect` | Refuse the obsolete transport before upgrade |
 
-`ComposedEnvironmentRuntime.mac_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route selects the requested destination and keeps the original Mac's native-build generation adjustment exclusive to that destination. The default production backend/environment dependency table remains a supplier-owned gate.
+`ComposedEnvironmentRuntime.machine_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route selects the requested destination and keeps the original Mac's native-build generation adjustment exclusive to that destination. The default production backend/environment dependency table remains a supplier-owned gate.
 
 ## Stop and recovery ownership
 
@@ -92,9 +92,9 @@ Required nullable fields stay required. Schema defaults supply optional fields. 
 
 | Open source family | Runtime consumer | Boundary |
 | --- | --- | --- |
-| `QueuedEnvelope.payload`, selected by `kind` | `MacInbox` and `decode_envelope_payload` | Decode selected items individually, then join their writer and receipt |
+| `QueuedEnvelope.payload`, selected by `kind` | `MachineInbox` and `decode_envelope_payload` | Decode selected items individually, then join their writer and receipt |
 | `BackendEvent.arguments`, selected by `method` | `decode_event_arguments` and the conversation core | Construct existing event classes before their selected core operation |
-| `CommandOutcome.result` | `MacRemoteChild`, `MacRuns`, and mailbox settlement | Interpret prompt, steer, answer, error, and stop outcomes |
+| `CommandOutcome.result` | `MachineRemoteChild`, `MachineRuns`, and mailbox settlement | Interpret prompt, steer, answer, error, and stop outcomes |
 | `AcceptanceReceipt.result` | Canonical agent writes and inbox replay | Preserve the original result and delivery fate with its receipt |
 | `CliWrite.arguments` | `home_agent_writes.ts` | Select the existing canonical writer and its source argument contract |
 

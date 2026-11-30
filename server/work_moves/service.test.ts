@@ -128,7 +128,7 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   const kill = vi.spyOn(system, 'kill');
   database.write((tx) =>
     tx.run(
-      "UPDATE mac_executor_presence SET identity_json=json_set(identity_json,'$.supports_work_moves',json('false')) WHERE machine_id=?",
+      "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.supports_work_moves',json('false')) WHERE machine_id=?",
       [ORIGINAL_MAC_MACHINE_ID],
     ),
   );
@@ -145,14 +145,12 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(registry.work_move_source).not.toHaveBeenCalled();
   database.write((tx) =>
     tx.run(
-      "UPDATE mac_executor_presence SET identity_json=json_set(identity_json,'$.supports_work_moves',json('true')) WHERE machine_id=?",
+      "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.supports_work_moves',json('true')) WHERE machine_id=?",
       [ORIGINAL_MAC_MACHINE_ID],
     ),
   );
   database.write((tx) =>
-    tx.run('UPDATE mac_executor_presence SET last_lease_at_ms=0 WHERE machine_id=?', [
-      HOME_MACHINE_ID,
-    ]),
+    tx.run('UPDATE machine_presence SET last_lease_at_ms=0 WHERE machine_id=?', [HOME_MACHINE_ID]),
   );
   expect(
     await move_work(services, {
@@ -162,7 +160,7 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   ).toMatchObject({ moved: false, error: expect.any(String) });
   expect(registry.work_move_source).not.toHaveBeenCalled();
   database.write((tx) =>
-    tx.run('UPDATE mac_executor_presence SET last_lease_at_ms=? WHERE machine_id=?', [
+    tx.run('UPDATE machine_presence SET last_lease_at_ms=? WHERE machine_id=?', [
       Number.MAX_SAFE_INTEGER,
       HOME_MACHINE_ID,
     ]),

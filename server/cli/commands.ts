@@ -664,7 +664,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('page', 'Read and edit the page documents of Managers and the Chief.', 'data');
+  group('page', 'Read, edit, and preview the pages of Managers, the Chief, and goals.', 'data');
   command('page edit', 'Replace a Manager or Chief page from a JSON object {page}.', [
     option('manager_id', '--manager <MANAGER_ID>', text, {
       description: "Edit this Manager's own page document.",
@@ -676,6 +676,26 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_input(),
     json_output(),
   ]);
+  command(
+    'page preview',
+    'Render a Manager, Chief or goal page as the owner sees it, as desktop and phone PNGs.',
+    [
+      option('manager_id', '--manager <MANAGER_ID>', text, {
+        description: "Render this Manager's page.",
+      }),
+      option('chief', '--chief', boolean, {
+        default: false,
+        description: 'Render the Chief page.',
+      }),
+      option('goal_id', '--goal <GOAL_ID>', text, {
+        description: "Render this goal's page.",
+      }),
+      option('out', '--out <DIR>', text, {
+        description: 'Save the images in this folder. Default: TMPDIR.',
+      }),
+      json_output(),
+    ],
+  );
   command('page schema', 'Show the page edit envelope, document schema, and examples.', [
     json_output(),
   ]);

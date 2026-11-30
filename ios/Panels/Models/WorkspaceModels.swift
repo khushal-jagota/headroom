@@ -133,9 +133,11 @@ struct MachineCatalog: Decodable, Sendable {
 }
 
 enum TicketMachine {
+    /// A Ticket on an external machine. An older home still sends `macos` for it.
+    static func isExternal(_ locale: String?) -> Bool { locale == "external" || locale == "macos" }
     static func name(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) { return machine.name }
-        switch locale { case "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
+        switch locale { case "external", "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
     }
     /** The SF Symbol for the machine's own icon. A machine not yet read shows the neutral server. */
     static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
@@ -149,7 +151,7 @@ enum TicketMachine {
     static func activityUnknown(_ locale: String?, health: ExecutorHealth?) -> Bool {
         switch locale {
         case "vps": false
-        case "macos": health?.activityKnown != true
+        case "external", "macos": health?.activityKnown != true
         default: true
         }
     }
@@ -161,7 +163,7 @@ enum TicketMachine {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) {
             return "Current activity on \(machine.name) is unknown."
         }
-        return locale == "macos" ? "Current activity on the remote machine is unknown." : "Current activity is unknown."
+        return isExternal(locale) ? "Current activity on the remote machine is unknown." : "Current activity is unknown."
     }
     static func accessibilityLabel(_ title: String, locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = [], health: ExecutorHealth?) -> String {
         let machine = ", runs on " + name(locale, machineId: machineId, machines: machines)

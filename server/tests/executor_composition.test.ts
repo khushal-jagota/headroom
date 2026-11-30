@@ -23,7 +23,7 @@ import { HomeExecutor } from '../executor/home_transport.ts';
 import { LocaleBackendChildFactory } from '../executor/routing.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
-import { MacRemoteChild } from '../executor/home_remote_child.ts';
+import { MachineRemoteChild } from '../executor/home_remote_child.ts';
 import { ExecutorStore } from '../executor/data/runs.ts';
 import { compose_production_backends } from '../lifecycle/production_bindings.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
@@ -37,8 +37,8 @@ import {
   create_test_environment_runtime,
 } from '../environments/testing/composition.ts';
 import type { StallSource } from '../stalls/contracts.ts';
-import { MacUpdateService } from '../environments/updates/mac/service.ts';
-import type { MacUpdateServiceContract } from '../environments/updates/mac/contracts.ts';
+import { MachineUpdateService } from '../environments/updates/machine/service.ts';
+import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
 import { write_bindings } from '../conversation/start_admission/index.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -101,7 +101,7 @@ function retained_fixture() {
       now: 100,
     });
     tx.run(
-      'INSERT INTO mac_executor_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
+      'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
       [
         ORIGINAL_MAC_MACHINE_ID,
         incarnation,
@@ -144,7 +144,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
   let registry!: HomeExecutorRegistry;
   let context!: ConversationCompositionContext,
     bound!: ReturnType<typeof compose_production_backends>;
-  let mac_updates!: MacUpdateServiceContract;
+  let machine_updates!: MachineUpdateServiceContract;
   const local_source: StallSource = {
     tracked_waits: () => [
       {
@@ -196,12 +196,12 @@ test('configured restart adopts before reconciliation and Mac locality never sel
       createBackendServices: () => bound.http,
       async createEnvironments(current) {
         const runtime = await create_test_environment_runtime(current);
-        mac_updates = runtime.mac_updates;
+        machine_updates = runtime.machine_updates;
         return runtime;
       },
     });
     expect(core.runtime_turn('kept')?.token.turn_number).toBe(1);
-    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MacRemoteChild);
+    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MachineRemoteChild);
     expect(endpoint.presence.is_present()).toBe(false);
     expect(bound.http.machine_catalog(ORIGINAL_MAC_MACHINE_ID)).toBe(endpoint.catalog);
     expect(bound.http.machine_backends?.(ORIGINAL_MAC_MACHINE_ID)).toBe(endpoint.backend_controls);
@@ -209,9 +209,9 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     expect(sources).toContain(local_source);
     expect(sources).toHaveLength(4);
     expect(endpoint.mailbox.start_admission).toBe(core.start_admission);
-    expect(mac_updates).toBeInstanceOf(MacUpdateService);
-    expect(endpoint.updates).toBe(mac_updates);
-    const check = vi.spyOn(mac_updates, 'check');
+    expect(machine_updates).toBeInstanceOf(MachineUpdateService);
+    expect(endpoint.updates).toBe(machine_updates);
+    const check = vi.spyOn(machine_updates, 'check');
     expect(endpoint.presence.update_check?.()).toEqual({
       schema_version: 1,
       target: null,
@@ -229,7 +229,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     ]);
     expect(named).toBe(same_named);
     expect(named.mailbox.start_admission).toBe(core.start_admission);
-    expect(named.updates).toBe(mac_updates.for_machine(named_machine));
+    expect(named.updates).toBe(machine_updates.for_machine(named_machine));
     expect(named.updates).not.toBe(endpoint.updates);
     expect(bound.http.machine_catalog(named_machine)).toBe(named.catalog);
     expect(bound.http.machine_backends?.(named_machine)).toBe(named.backend_controls);
@@ -282,7 +282,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
         event_sink: { async report() {} },
         message_files: endpoint.message_files,
       }),
-    ).toBeInstanceOf(MacRemoteChild);
+    ).toBeInstanceOf(MachineRemoteChild);
     const unconfigured = compose_production_backends(
       { ...context, config: { ...context.config, executor_id: null }, executor: null },
       {
@@ -517,7 +517,7 @@ test('production constructs its real executor and reconciles that executor inven
       executor_process_current: true,
     });
     expect(core.runtime_turn('kept')?.token.turn_number).toBe(1);
-    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MacRemoteChild);
+    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MachineRemoteChild);
     expect(local).not.toHaveBeenCalled();
   } finally {
     await server?.close({ deadline: performance.now() / 1000 + 5 });

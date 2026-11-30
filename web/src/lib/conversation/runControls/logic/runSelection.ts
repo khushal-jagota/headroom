@@ -27,8 +27,8 @@ type ActiveCatalog = Readonly<{
 }>;
 
 function activeCatalog(input: ComposerRunControlsInput): ActiveCatalog {
-  const switchedBackend =
-    !input.conversationExists && input.selection.pickedBackend !== null;
+  const switchedBackend = !input.conversationExists
+    && input.selection !== null && input.selection.backendKey !== input.backendKey;
   if (!switchedBackend) {
     return {
       models: input.models,
@@ -38,7 +38,7 @@ function activeCatalog(input: ComposerRunControlsInput): ActiveCatalog {
     };
   }
   const snapshot = input.backends.find(
-    (candidate) => candidate.backend_key === input.selection.pickedBackend
+    (candidate) => candidate.backend_key === input.selection?.backendKey
   );
   return {
     models: snapshot?.available_models ?? [],
@@ -53,7 +53,7 @@ function shownBackend(
 ): ConversationBackendKey | null {
   return input.conversationExists
     ? input.backendKey
-    : (input.selection.pickedBackend ?? input.backendKey);
+    : (input.selection?.backendKey ?? input.backendKey);
 }
 
 /** What a running turn can do with a new message. Steer is only offered to a turn that
@@ -82,12 +82,15 @@ export function effectiveDeliveryMode(
 }
 
 function submitProjection(
-  input: ComposerRunControlsInput
+  input: ComposerRunControlsInput,
+  pickNeedsModel: boolean
 ): ComposerRunControlsView["submit"] {
   const sending = input.sendsInFlight > 0 && !input.running;
   const mode = effectiveDeliveryMode(input);
   const words = sending
     ? "On its way"
+    : pickNeedsModel
+    ? "Choose a model first"
     : input.askWaiting === "answers"
       ? "Send this as your answer"
       : !input.running
@@ -98,7 +101,8 @@ function submitProjection(
   return {
     active: input.hasSendableContent,
     sending,
-    disabled: input.inputDisabled || !input.hasSendableContent,
+    // A backend picked without a model is not a choice: sending would run on another one.
+    disabled: input.inputDisabled || !input.hasSendableContent || pickNeedsModel,
     title: words,
     ariaLabel: words
   };
@@ -108,41 +112,31 @@ export function resolveComposerRunControls(
   input: ComposerRunControlsInput
 ): ComposerRunControlsView {
   const catalog = activeCatalog(input);
-  const pickedModel = input.selection.pickedModel;
+  const selection = input.selection;
+  const backendKey = shownBackend(input);
+  // The current values belong to the conversation's own backend. A backend switched to
+  // shows what it would start on.
+  const current = backendKey === input.backendKey ? input.current : { model: null, reasoningEffort: null };
   const shownModel =
-    pickedModel
-    ?? preselectedValue(input.current.model, catalog.startsOnModel)
-    ?? "";
-  const pickedReasoningEffort = input.selection.pickedReasoningEffort;
-  const shownEffort = input.selection.effortIsSet ? pickedReasoningEffort ?? "" :
-    pickedReasoningEffort
-    ?? preselectedValue(
-      input.current.reasoningEffort,
-      catalog.startsOnReasoningEffort
-    )
-    ?? "";
-  const normalizedSelection: ComposerRunSelection = {
-    ...input.selection,
-    pickedModel,
-    pickedReasoningEffort
-  };
+    selection?.model
+    ?? preselectedValue(current.model, catalog.startsOnModel);
+  // A chosen model comes with its effort, and a null one is the model's default. Otherwise
+  // the effort shown is the one in force.
+  const shownEffort = selection?.model != null
+    ? selection.reasoningEffort
+    : preselectedValue(current.reasoningEffort, catalog.startsOnReasoningEffort);
 
   return {
-    normalizedSelection,
-    carriedRunValues: {
-      model: input.conversationExists
-        ? pickedModel
-        : (pickedModel ?? catalog.startsOnModel),
-      reasoningEffort: pickedReasoningEffort,
-      backendKey: input.conversationExists
-        ? null
-        : input.selection.pickedBackend,
-      ...(input.selection.effortIsSet === undefined ? {} : {effortIsSet: input.selection.effortIsSet})
-    },
+    normalizedSelection: selection,
+    // A pick is whole: what the picker shows, all of it. A backend switched to with no model
+    // to run it on carries nothing.
+    carriedRunSelection: selection === null || backendKey === null || !shownModel
+      ? null
+      : { backendKey, model: shownModel, reasoningEffort: shownEffort || null },
     disabled: input.inputDisabled,
     readError: input.readError,
     picker: resolveModelPicker({
-      backendKey: shownBackend(input),
+      backendKey,
       drivers: input.drivers,
       model: shownModel || null,
       reasoningEffort: shownEffort || null,
@@ -158,7 +152,7 @@ export function resolveComposerRunControls(
       models: catalog.models,
       backendEffortOptions: catalog.effortOptions
     },
-    submit: submitProjection(input),
+    submit: submitProjection(input, selection !== null && !shownModel),
     // While an ask waits the turn is paused on the person, not working: the composer's last
     // control is Send, and the way to end the turn is the ask's own last row.
     showStop: input.running && input.askWaiting === null,
@@ -181,26 +175,12 @@ export function applyComposerRunSelectionIntent(
       ) {
         return input.selection;
       }
-      return {
-        ...input.selection,
-        pickedBackend: intent.backendKey,
-        pickedModel: null,
-        pickedReasoningEffort: null
-      };
-    case "choose_model":
-      return {
-        ...input.selection,
-        pickedModel: intent.model,
-        pickedReasoningEffort: intent.reasoningEffort,
-        effortIsSet: true,
-
-      };
-    case "choose_reasoning_effort":
-      return {
-        ...input.selection,
-        pickedReasoningEffort: intent.reasoningEffort,
-        effortIsSet: true
-      };
+      return { backendKey: intent.backendKey, model: null, reasoningEffort: null };
+    case "choose_model": {
+      const backendKey = shownBackend(input);
+      if (backendKey === null) return input.selection;
+      return { backendKey, model: intent.model, reasoningEffort: intent.reasoningEffort };
+    }
   }
 }
 

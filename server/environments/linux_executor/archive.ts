@@ -15,7 +15,7 @@ import {
   MAC_RUNTIME_MANIFEST_NAME,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
   MAX_MAC_RUNTIME_MANIFEST_BYTES,
-} from '../updates/mac/configuration.ts';
+} from '../updates/machine/configuration.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from './configuration.ts';
 import type { LinuxExecutorArchiveApproval, LinuxExecutorArchiveOperations } from './contracts.ts';
 

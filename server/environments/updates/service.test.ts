@@ -82,7 +82,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       prepare: () => [],
       launch: async () => {},
     },
-    mac: {
+    machine_updates: {
       machine_states: (offer) => [
         {
           ...machine,

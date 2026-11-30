@@ -14,17 +14,17 @@ export const CHIEF_MESSAGE_TIMEOUT_SECONDS = 10;
 export const CHIEF_MESSAGE_PREFIX = '[Panels watchdog]';
 export const STALL_ALARM_PUSH_TAG = 'panels-stall-alarm';
 export const KIND_SENTENCES: Readonly<Record<TrackedWaitKind, string>> = {
-  mac_items_not_moving: "the machine's events are not reaching the home",
-  mac_command_unfetched: 'the machine has not fetched a command',
-  mac_stop_unproven: 'a stop on the machine is not confirmed',
-  mac_replacement_pending:
+  machine_items_not_moving: "the machine's events are not reaching the home",
+  machine_command_unfetched: 'the machine has not fetched a command',
+  machine_stop_unproven: 'a stop on the machine is not confirmed',
+  machine_replacement_pending:
     "the restarted machine has not finished sending this conversation's events",
-  mac_turn_silent: 'a turn on the machine has gone silent',
-  mac_lease_failing: "the machine's leases are not accepted",
-  mac_item_still_saving: 'an event from the machine is still saving',
+  machine_turn_silent: 'a turn on the machine has gone silent',
+  machine_lease_failing: "the machine's leases are not accepted",
+  machine_item_still_saving: 'an event from the machine is still saving',
   vps_save_retrying: 'a conversation save keeps failing',
   vps_save_failed: 'a save failed for good, so Panels stopped this work until a restart',
-  mac_cancel_retirement: 'retiring an agent on the machine after a failed cancel is stuck',
+  machine_cancel_retirement: 'retiring an agent on the machine after a failed cancel is stuck',
   vps_replacement_retiring:
     "ending the restarted machine's interrupted turn and sending its recovery prompt is stuck",
 };

@@ -1,26 +1,26 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 
 export const TRACKED_WAIT_KINDS = [
-  'mac_items_not_moving',
-  'mac_command_unfetched',
-  'mac_stop_unproven',
-  'mac_replacement_pending',
-  'mac_turn_silent',
-  'mac_lease_failing',
-  'mac_item_still_saving',
+  'machine_items_not_moving',
+  'machine_command_unfetched',
+  'machine_stop_unproven',
+  'machine_replacement_pending',
+  'machine_turn_silent',
+  'machine_lease_failing',
+  'machine_item_still_saving',
   'vps_save_retrying',
   'vps_save_failed',
-  'mac_cancel_retirement',
+  'machine_cancel_retirement',
   'vps_replacement_retiring',
 ] as const;
 export type TrackedWaitKind = (typeof TRACKED_WAIT_KINDS)[number];
-export const PAUSED_WHILE_MAC_AWAY: ReadonlySet<TrackedWaitKind> = new Set([
-  'mac_items_not_moving',
-  'mac_command_unfetched',
-  'mac_stop_unproven',
-  'mac_replacement_pending',
-  'mac_turn_silent',
-  'mac_cancel_retirement',
+export const PAUSED_WHILE_MACHINE_AWAY: ReadonlySet<TrackedWaitKind> = new Set([
+  'machine_items_not_moving',
+  'machine_command_unfetched',
+  'machine_stop_unproven',
+  'machine_replacement_pending',
+  'machine_turn_silent',
+  'machine_cancel_retirement',
 ]);
 export interface TrackedWait {
   readonly machine_id?: string | null;

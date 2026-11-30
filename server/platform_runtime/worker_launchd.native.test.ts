@@ -19,7 +19,7 @@ import { BackendCommands } from '../conversation/snapshot/commands.ts';
 import {
   darwin_worker_process_birth,
   darwin_worker_process_info,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import { DarwinWorkerProcesses } from './darwin/worker_processes.ts';
 import { WORKER_SWEEP_LIMIT_NOTICE } from './darwin/launchd/configuration.ts';
 import type { WorkerProcess } from '../worker_supervision/contracts.ts';

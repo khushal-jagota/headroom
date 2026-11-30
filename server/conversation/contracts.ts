@@ -12,6 +12,7 @@ import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { DriverRegistry } from '../drivers/core/registry.ts';
 import type { MessageContent } from './message_content.ts';
+import type { SelectionChange } from './logic/run_choice.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 export const ConversationAccess = { full: 'full' } as const;
 export type ConversationAccess = (typeof ConversationAccess)[keyof typeof ConversationAccess];
@@ -321,9 +322,8 @@ export interface SendOptions {
   sender_label: string;
   owner_read_through_sequence?: number | null;
   mode?: PromptDeliveryMode;
-  model_change?: string | null;
-  reasoning_effort_change?: string | null;
-  reasoning_effort_is_set?: boolean;
+  /** The whole model and effort the message asks for, or null to keep what runs. */
+  selection_change?: SelectionChange | null;
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
   /** A resend of a refused (or unconfirmed) message names that row's sequence; the

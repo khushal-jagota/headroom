@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { macho_arm64, paths } from '../../executor/mac/packaging/build.ts';
+import { macho_arm64, paths } from '../../executor/machine/packaging/build.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import { resolved_path } from '../paths.ts';
 import type { DarwinNodeRuntimeContract, ReleaseExecution } from './contracts.ts';

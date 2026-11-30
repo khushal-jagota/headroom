@@ -9,26 +9,26 @@ import type { BackendChild } from '../../conversation/backends/contracts.ts';
 import { FifoLock } from '../../conversation/runtime/state.ts';
 import type { HomeExecutor } from '../home_transport.ts';
 import type { ChildCommand, ChildReference } from '../wire.generated.ts';
-import { ExecutorPaths } from '../mac/configuration.ts';
-import { FilesService } from '../mac/files.ts';
-import { MacInputs } from '../mac/inputs.ts';
-import { MacCommandService } from '../mac/runner/service.ts';
-import type { MacCommandDependencies } from '../mac/runner/command_contracts.ts';
-import type { MacRunningChild } from '../mac/runner/contracts.ts';
-import { MacFileTransport } from '../mac/transport/files.ts';
-import type { MacHttpClient } from '../mac/transport/http.ts';
+import { ExecutorPaths } from '../machine/configuration.ts';
+import { FilesService } from '../machine/files.ts';
+import { MachineInputs } from '../machine/inputs.ts';
+import { MachineCommandService } from '../machine/runner/service.ts';
+import type { MachineCommandDependencies } from '../machine/runner/command_contracts.ts';
+import type { MachineRunningChild } from '../machine/runner/contracts.ts';
+import { MachineFileTransport } from '../machine/transport/files.ts';
+import type { MachineHttpClient } from '../machine/transport/http.ts';
 
 export async function prove_prompt_input_delivery(
   endpoint: HomeExecutor,
-  client: MacHttpClient,
+  client: MachineHttpClient,
   reference: ChildReference,
   root: string,
 ): Promise<void> {
   const started = performance.now();
   const paths = new ExecutorPaths(join(realpathSync(root), 'prompt-machine'));
   const files = new FilesService();
-  const transport = new MacFileTransport(client, files);
-  const inputs = new MacInputs(transport, files, paths, (error) => {
+  const transport = new MachineFileTransport(client, files);
+  const inputs = new MachineInputs(transport, files, paths, (error) => {
     throw error;
   });
   const store = new ConversationMessageFiles(paths.message_files_anchor);
@@ -104,8 +104,8 @@ export async function prove_prompt_input_delivery(
     active_turn: null,
     lock: new FifoLock(),
     native: { write_prompt },
-  } as unknown as MacRunningChild;
-  const commands = new MacCommandService({
+  } as unknown as MachineRunningChild;
+  const commands = new MachineCommandService({
     incarnation: reference.executor_incarnation,
     native_children: { get: () => child, is_retiring: () => false },
     journal: { finish: async () => {}, mark_outputs_published: async () => {} },
@@ -117,7 +117,7 @@ export async function prove_prompt_input_delivery(
         inputs.download_inputs(value, AbortSignal.any([signal, AbortSignal.timeout(2000)])),
     },
     now_ms: Date.now,
-  } as unknown as MacCommandDependencies);
+  } as unknown as MachineCommandDependencies);
   try {
     expect(await commands.run(command)).toMatchObject({ disposition: 'succeeded' });
     expect(write_prompt).toHaveBeenCalledOnce();

@@ -20,10 +20,10 @@ import { FileUpdateAttemptStore, attempt_path } from './updates/attempts.ts';
 import { UpdateService, installed_update_root } from './updates/service.ts';
 import { create_update_routes } from './updates/routes.ts';
 import type {
-  MacUpdateComposition,
-  MacUpdateCompositionContext,
-  MacUpdateServiceContract,
-} from './updates/mac/contracts.ts';
+  MachineUpdateComposition,
+  MachineUpdateCompositionContext,
+  MachineUpdateServiceContract,
+} from './updates/machine/contracts.ts';
 import { load_metrics_config, store_path } from './vps_metrics/configuration.ts';
 import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
@@ -43,7 +43,7 @@ export interface EnvironmentOperations {
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
   staging: ReleaseStaging;
   installer: InstallerOperations;
-  create_mac(context: MacUpdateCompositionContext): MacUpdateComposition;
+  create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
   collector: CollectorFactory | null;
   collect_status(config: Config, options: StatusOptions): Promise<VpsStatusSnapshot>;
   /** The release host for another platform's server package, when one is configured. */
@@ -51,7 +51,7 @@ export interface EnvironmentOperations {
 }
 /** The concrete composition exposes its existing Mac service for executor routes. */
 export interface ComposedEnvironmentRuntime extends EnvironmentRuntime {
-  readonly mac_updates: MacUpdateServiceContract;
+  readonly machine_updates: MachineUpdateServiceContract;
 }
 export async function createEnvironmentRuntime(
   context: TestCompositionContext,
@@ -102,7 +102,7 @@ export async function createEnvironmentRuntime(
     emit_change: () => changes.emit(),
   });
   let updates: UpdateService;
-  const mac = operations.create_mac({
+  const machine_updates = operations.create_machine({
     root: join(data_directory, 'mac-updates'),
     platform_for: (machine_id) =>
       context.database.read((sql) => executor_platform(sql, machine_id)),
@@ -152,7 +152,7 @@ export async function createEnvironmentRuntime(
     service_unit: operations.service_unit ?? '',
     staging: operations.staging,
     installer: operations.installer,
-    mac: mac.operations,
+    machine_updates: machine_updates.operations,
     write_admission,
     install_refusal: () => move.coordinator.update_refusal(),
     // A test-mode server must never instantiate a provider transport.
@@ -169,7 +169,7 @@ export async function createEnvironmentRuntime(
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
   return {
-    mac_updates: mac.service,
+    machine_updates: machine_updates.service,
     /** Reopen writes that an update marker holds after its attempt ended without its installer. */
     async recover_update_pause() {
       if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
@@ -224,7 +224,7 @@ export async function createEnvironmentRuntime(
         const actuals = [
           () => metrics.settled(),
           () => updates.settled(),
-          () => mac.service.settled(),
+          () => machine_updates.service.settled(),
           () => move.coordinator.settled(),
         ];
         for (const actual of actuals) {
@@ -272,7 +272,7 @@ export async function createEnvironmentRuntime(
       Promise.all([
         metrics.settled(),
         updates.settled(),
-        mac.service.settled(),
+        machine_updates.service.settled(),
         move.coordinator.settled(),
         starting?.catch(() => {}),
       ]).then(() => {}),

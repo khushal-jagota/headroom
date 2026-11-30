@@ -14,7 +14,7 @@ import { RealClock } from '../../core/clock.ts';
 import { ChangeSignal } from '../../core/changes/index.ts';
 import { createApp } from '../../app.ts';
 import { UpdateConflict } from '../../environments/updates/attempts.ts';
-import type { MacUpdateServiceContract } from '../../environments/updates/mac/contracts.ts';
+import type { MachineUpdateServiceContract } from '../../environments/updates/machine/contracts.ts';
 import { HomeExecutor } from '../home_transport.ts';
 import { HomeExecutorRegistry } from '../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
@@ -67,8 +67,8 @@ endpoint.runs.conversations = {
   stop_interrupted_remote_child: unexpected,
 };
 const reports: unknown[] = [];
-const services = new Map<string, { platform: string; service: MacUpdateServiceContract }>();
-function service_for(machine_id: string): MacUpdateServiceContract {
+const services = new Map<string, { platform: string; service: MachineUpdateServiceContract }>();
+function service_for(machine_id: string): MachineUpdateServiceContract {
   const platform = database.read((sql) =>
     sql.get<{ platform: string }>(
       'SELECT platform FROM machine_executor_credentials WHERE machine_id=?',
@@ -77,7 +77,7 @@ function service_for(machine_id: string): MacUpdateServiceContract {
   )!.platform;
   const kept = services.get(machine_id);
   if (kept?.platform === platform) return kept.service;
-  const service: MacUpdateServiceContract = {
+  const service: MachineUpdateServiceContract = {
     machine_states: () => [],
     retry_machine: unexpected,
     for_machine: service_for,

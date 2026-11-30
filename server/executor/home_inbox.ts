@@ -33,7 +33,7 @@ import { AgentWrites } from './home_agent_writes.ts';
 import { now_ms } from './clock.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { is_record as is_json_object } from './../core/records.ts';
-import { MAC_ITEM_RETRY_LATER_SECONDS, MAX_ITEM_BATCH_ITEMS } from './configuration.ts';
+import { MACHINE_ITEM_RETRY_LATER_SECONDS, MAX_ITEM_BATCH_ITEMS } from './configuration.ts';
 
 export { InboxStore, MissingFiles, PublishedFiles } from './data/inbox.ts';
 export type PublishFiles = () => Promise<PublishedFiles | null>;
@@ -42,7 +42,7 @@ type Receipt = WireValue<'AcceptanceReceipt'>;
 type Envelope = WireValue<'QueuedEnvelope'>;
 type Participant = RecordCommitParticipant<Json>;
 /** Source-shaped core admission. The real core binds these methods in the retained-run slice. */
-export interface MacInboxConversations {
+export interface MachineInboxConversations {
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
     arguments_: DecodedBackendEvent,
@@ -99,12 +99,12 @@ async function lock_by(
     after_release?.();
   };
 }
-export class MacInbox {
+export class MachineInbox {
   readonly store: InboxStore;
   readonly clock: Clock;
   readonly runs: InboxRuns;
   readonly agent_writes: AgentWrites;
-  conversations!: MacInboxConversations;
+  conversations!: MachineInboxConversations;
   private readonly conversation_locks = new Map<string, FifoLock>();
   private readonly publication_guards = new Map<string, FifoLock>();
   private readonly still_settling = new Map<string, Promise<Receipt>>();
@@ -154,7 +154,7 @@ export class MacInbox {
     batch: WireValue<'ItemBatch'>,
     identity: ExecutorIdentity,
   ): Promise<WireValue<'ItemBatchReply'>> {
-    const deadline = performance.now() / 1000 + MAC_ITEM_RETRY_LATER_SECONDS;
+    const deadline = performance.now() / 1000 + MACHINE_ITEM_RETRY_LATER_SECONDS;
     const receipts: Receipt[] = [];
     for (const item of batch.items) {
       const envelope = item.envelope;
@@ -236,7 +236,7 @@ export class MacInbox {
   ): Promise<Receipt> {
     this.admit();
     const deadline =
-      options.retry_later_at ?? performance.now() / 1000 + MAC_ITEM_RETRY_LATER_SECONDS;
+      options.retry_later_at ?? performance.now() / 1000 + MACHINE_ITEM_RETRY_LATER_SECONDS;
     return this.own(
       (async () => {
         this.store.require_envelope(envelope, identity);
@@ -292,7 +292,7 @@ export class MacInbox {
       }
       this.admit();
       const wait = WAITS.track(
-        'mac_item_still_saving',
+        'machine_item_still_saving',
         `${id}:${envelope.sender_id}:${envelope.sequence}`,
         {
           detail: `Saving item ${envelope.sequence} from the machine`,
@@ -360,7 +360,7 @@ export class MacInbox {
     return this.own(
       this.answer_item(
         envelope,
-        options.retry_later_at ?? performance.now() / 1000 + MAC_ITEM_RETRY_LATER_SECONDS,
+        options.retry_later_at ?? performance.now() / 1000 + MACHINE_ITEM_RETRY_LATER_SECONDS,
         () => this.record_refusal(envelope, identity, refusal),
       ),
     );
