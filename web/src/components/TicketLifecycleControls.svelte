@@ -59,7 +59,6 @@
     {/if}
     <Button {variant} class="text-action" disabled={busy} data-worker-cleanup-recheck onclick={() => void recheckCleanup()}>Recheck Worker cleanup</Button>
   </div>
-  {#if !terminal && ticket.is_backlogged}<p class="hint">Automatic work is paused. Messages and approvals remain available.</p>{/if}
   {#if cleanupNote}<p class="hint" role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
   {#if error}<ErrorLine {error} />{/if}
 </div>

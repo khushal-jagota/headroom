@@ -56,6 +56,8 @@ export type WorkspaceRail = {
 };
 
 export const workspaceCardGroupKey = workItemTicketGroupKey;
+/** The sidebar and the Manager and Chief pages name a Ticket with no status "Other". */
+export const workspaceGroupLabel = (key: string, label: string): string => key === "empty" ? "Other" : label;
 function railGroups(
   cards: readonly WorkItemTicketFacts[],
   sidebarPresentation = false
@@ -63,7 +65,7 @@ function railGroups(
   const groups = sidebarPresentation ? workItemWorkGroups(cards) : workItemTicketGroups(cards);
   return groups.map((group) => ({
     key: group.key,
-    label: sidebarPresentation && group.key === "empty" ? "Other" : group.label,
+    label: sidebarPresentation ? workspaceGroupLabel(group.key, group.label) : group.label,
     defaultCollapsed: group.quiet,
     cards: group.tickets
   }));
@@ -75,8 +77,7 @@ export function workspaceGroups(cards: readonly WorkspaceTicket[]): WorkspaceTic
 
 export function railTicketEligible(card: WorkItemTicketFacts): boolean {
   if(card.integrity_error) return true;
-  return !card.is_backlogged && (card.ticket_status === "awaiting_approval" || (!card.blocked && card.ticket_status !== "blocked"))
-    && card.stage !== "done";
+  return !card.is_backlogged && card.stage !== "done";
 }
 
 /** Keep survivors in their presented order, then append arrivals and re-entries. */

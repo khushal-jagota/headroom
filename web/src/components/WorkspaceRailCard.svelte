@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
-  import { slide } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   const navigation=navigationApplication();
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
@@ -14,7 +11,7 @@
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import type { ConversationSignal } from "../lib/conversationSignal";
-  import WorkerRow from "./WorkerRow.svelte";
+  import TicketGroups from "./TicketGroups.svelte";
   import type {GoalResponse} from "../lib/goals/contracts";
   import {worstGoal} from "../lib/goals/railPresentation";
   import {workspaceAddress} from "../lib/workspaceAddress";
@@ -30,28 +27,10 @@
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
   let tagGoal = $derived(worstGoal(goals));
-  // Hidden rails have no measurable height. Svelte's slide reads "auto" as NaN there.
-  function groupSlide(node: HTMLElement) {
-    if (!node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
-    return slide(node, { duration: focusSlideMs(), easing: cubicOut });
-  }
-  const inputs = new Map<string, ReturnType<typeof createRailPreviewInput>>();
-  function input(ticket?: WorkItemTicketFacts) {
-    const key = ticket?.id ?? "head";
-    let controller = inputs.get(key);
-    if (!controller) {
-      controller = createRailPreviewInput((target, immediate) => { const fresh = ticket && groups.flatMap((group) => group.cards).find((row) => row.id === ticket.id); if (fresh) onWorkerHover(target, fresh, immediate); else if (!ticket) onHover(target, immediate); }, onLeave);
-      inputs.set(key, controller);
-    }
-    return controller;
-  }
-  $effect(() => {
-    const present = new Set(groups.flatMap((group) => group.cards.map((ticket) => ticket.id)));
-    for (const [key, controller] of inputs) {
-      if (key !== "head" && !present.has(key)) { controller.dispose(); inputs.delete(key); }
-    }
-  });
-  onDestroy(() => { for (const controller of inputs.values()) controller.dispose(); });
+  // The header's preview input. Each Ticket row's input lives in TicketGroups.
+  const head = createRailPreviewInput((target, immediate) => onHover(target, immediate), () => onLeave());
+  const input = () => head;
+  onDestroy(() => head.dispose());
 </script>
 <div class="manager-card-slot">
 <section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-goal-status={tagGoal?.status} class:chief class:selected class:has-tickets={groups.length > 0} data-manager={chief ? undefined : id}>
@@ -64,16 +43,7 @@
     </button>
   </div>
   {#if beforeGroups}{@render beforeGroups()}{/if}
-  {#each focusVisibleGroups(groups, railFocus.on) as group (group.key)}
-    <!-- Every group is named over its rows in one quiet heading (no count in the rail).
-         A heading never outranks its rows: the rows that need the person are the bright ones. -->
-    <div class="bucket workspace-ticket-bucket" transition:groupSlide data-bucket-key={group.key} data-tone={["awaiting_approval", "awaiting_answer", "assigned", "errored"].includes(group.key) ? "attention" : "quiet"}>
-      <div class="bucket-label" data-rail-motion={`heading:${id}:${group.key}`}>{group.label}</div>
-      {#each group.cards as ticket (ticket.id)}
-        <WorkerRow agentHold={ticket} approval={ticket.awaiting_approval ? "owner" : ticket.awaiting_agent_approval ? "agent" : null} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id} class="worker-row" active={ticket.id === selectedTicketId} data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`} onclick={() => { if (input(ticket).click()) onTicket(ticket.id); }} onpointerenter={(event: PointerEvent) => {event.stopPropagation(); input(ticket).pointerEnter(event);}} onpointerleave={(event: PointerEvent) => input(ticket).leave(event)} onpointerdown={(event: PointerEvent) => input(ticket).down(event)} onpointermove={(event: PointerEvent) => input(ticket).move(event)} onpointerup={() => input(ticket).end()} onpointercancel={() => input(ticket).cancel()} onfocus={(event: FocusEvent) => input(ticket).focus(event)} onblur={(event: FocusEvent) => input(ticket).leave(event)} />
-      {/each}
-    </div>
-  {/each}
+  <TicketGroups {id} {groups} {selectedTicketId} {onTicket} {onWorkerHover} {onLeave} />
 </section>
 </div>
 <style>
@@ -101,7 +71,7 @@
   .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:var(--rail-bubble-pad) var(--rail-bubble-pad) calc(var(--rail-bubble-pad) + 6px); border:0; isolation:isolate; z-index:1; }
   /* A header with nothing under it (the Chief with no goals or Tickets) ends at the same 4px as it begins. */
   .manager-card:not(.has-tickets):not(:has(:global(.goals-rail))) { padding-bottom:var(--rail-bubble-pad); }
-  .identity, .bucket-label, .bucket :global(.worker-row), :global(.manager-card > .goals-rail) { position:relative; z-index:1; }
+  .identity, :global(.manager-card > .goals-rail) { position:relative; z-index:1; }
   .identity { box-sizing:border-box; display:flex; flex-direction:column; padding:var(--rail-head-pad) var(--rail-pad); border-radius:var(--radius-md); cursor:pointer; }
   /* The eyebrow's small line sits higher than a name, so its 3px of room is inside the fill: the fill keeps 4px from the card's top and the words stay where they were. */
   .identity:has(:global(.manager-eyebrow)) { padding-top:calc(var(--rail-head-pad) + 3px); }
@@ -118,9 +88,7 @@
   /* A Manager's name is bright under staging's condition alone: an unread message for you, the
      pointer on its header, or its own page open. Being inside it (one of its items open) has
      no mark of its own: only the open item is lit (owner). */
-  .item-head :global(.stage-mark--current-running),
-  .bucket[data-tone="quiet"] :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
-  .bucket :global(.worker-row:focus-visible) { outline:none; }
+  .item-head :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
   :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-moving), :global(.approved-rail .bucket-label.rail-moving), :global(.approved-rail .manager-card.rail-moving) { position:relative; z-index:1; transition:none; background:none; outline:none; }
   :global(.approved-rail .manager-card.rail-moving:where(.selected)) { z-index:2; }
   :global(.approved-rail .rail-travelling), :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-travelling) { z-index:2; }

@@ -126,7 +126,7 @@ struct TicketView: View {
                 }
             }
             if detail.isBacklogged {
-                Text("Backlogged. Automatic work is paused.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("Backlogged.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             }
         }
     }

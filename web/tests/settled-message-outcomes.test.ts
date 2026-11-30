@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyConversationFeed, feedWithCommittedEvents } from "../src/lib/conversation/feed";
 import { latestMessageOutcomes, type MessageOutcomeEvent } from "../src/lib/conversation/messageOutcome";
-import { fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
+import { conversationSendOutcomeOfFate, fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
 import { transcriptRows } from "../src/lib/conversation/transcript";
 import { workspaceAttentionGroups } from "../src/lib/workspaceRail";
 import { ticketFacts } from "./support/screenReadings";
@@ -37,6 +37,16 @@ describe("message-specific settlement", () => {
   it("reports intentional suppression with its reason", () => {
     expect(fateSentence({ fate: "suppressed", reason: "proposal_revision_changed" }))
       .toBe("not sent · proposal_revision_changed");
+  });
+
+  it("tells the composer to move on only when home holds the message", () => {
+    // The composer empties on accepted and gives the words back on the other two.
+    for (const fate of [{ fate: "accepted" }, { fate: "started" }, { fate: "queued", queue_position: 1 }, { fate: "injected" }] as const) {
+      expect(conversationSendOutcomeOfFate(fate)).toBe("accepted");
+    }
+    expect(conversationSendOutcomeOfFate({ fate: "refused", refusal_reason: "model_resolution_failed" })).toBe("refused");
+    expect(conversationSendOutcomeOfFate({ fate: "suppressed", reason: "proposal_revision_changed" })).toBe("refused");
+    expect(conversationSendOutcomeOfFate({ fate: "uncertain" })).toBe("uncertain");
   });
 
   it("provides a readable model refusal before its persisted detail arrives", () => {

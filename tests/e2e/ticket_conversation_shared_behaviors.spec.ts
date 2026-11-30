@@ -190,11 +190,15 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
       const pending = transcript.locator('[data-conversation-outgoing]').filter({ hasText: words });
       await expect(pending).toBeVisible();
       await expect(queue).toHaveCount(0);
-      await expect(field).toHaveValue('');
+      // Until the send answers, the box holds the words greyed and takes no keys.
+      await expect(field).toHaveValue(words);
+      await expect(field).toBeDisabled();
       await captureSuccess(page, `ticket-${mode === 'queue' ? 'idle-send' : mode}.png`);
     } finally {
       release.resolve();
     }
+    await expect(field).toHaveValue('');
+    await expect(field).toBeEnabled();
     const answered = await response;
     const messageId = answered.request().postDataJSON().sender_message_id;
     expect(await answered.json()).toMatchObject({ conversation_id: conversationId, fate: 'accepted', message_id: messageId });
@@ -211,10 +215,11 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   }), { times: 1 });
   await field.fill(failed);
   await send.click();
-  const failure = transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed });
-  await expect(failure.locator('[data-conversation-status-next]')).toHaveText('Not delivered. The agent did not receive it.');
-  await expect(failure.getByRole('button', { name: 'Try Again' })).toBeVisible();
-  await expect(failure.getByRole('button', { name: 'Edit' })).toBeVisible();
+  // A refused send gives its words back to the box, with the reason under it.
+  await expect(field).toHaveValue(failed);
+  await expect(field).toBeEnabled();
+  await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The agent did not receive it.');
+  await expect(transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed })).toHaveCount(0);
   await captureSuccess(page, 'ticket-failed-send.png');
 });
 
