@@ -339,16 +339,6 @@ strong {
   }
 }
 
-/* --- Panel --------------------------------------------------------------- */
-
-.panel {
-  background: var(--surface-2);
-  border: var(--border-hairline) solid var(--border-color);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--space-4);
-}
-
-
 /* --- Markdown ------------------------------------------------------------ */
 
 /* Markdown is rendered in tickets, previews, and conversation turns. Keep the
