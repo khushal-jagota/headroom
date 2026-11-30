@@ -170,6 +170,38 @@ test('a truly failed upload steps out', async ({ signalServer, newContext }) => 
   await expect(failed).toHaveCount(0);
 });
 
+test('a Review reply whose file is gone can be tried and edited from the thread', async ({ signalServer, newContext }) => {
+  const page = await chiefPage(signalServer, await newContext(), 'review-gone');
+  await page.route(BYTES, route => route.abort('connectionreset'));
+  await page.goto(`${signalServer.base}/#/review`);
+  const chief = page.locator('[data-review-chief-composer]');
+  await chief.locator('input[type=file]').setInputFiles({ name: 'gone.png', mimeType: 'image/png', buffer: Buffer.alloc(40_000, 3) });
+  await chief.locator('[data-review-reply]').fill('V1 from Review with a file');
+  await chief.locator('[data-review-send]').click();
+  // Review keeps the words greyed while the reply waits. It is sent once the tab saved it.
+  await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('V1 from Review'));
+  // The reload finds no copy of the bytes, so the reply steps out in the conversation's line.
+  await page.evaluate(() => new Promise<void>(done => {
+    const request = indexedDB.deleteDatabase('panels-attachment-update-handoff');
+    request.onsuccess = request.onerror = request.onblocked = () => done();
+  }));
+  await page.goto(`${signalServer.base}/#/workspace/chief-of-staff`);
+  await page.reload();
+  await page.locator('[data-conversation-input]').waitFor();
+  if (await page.locator('[data-conversation-expand]').isVisible()) await openConversationLayer(page);
+  const reply = message(page, 'V1 from Review with a file');
+  // Try Again says plainly that the file has to be selected again.
+  await reply.locator('[data-conversation-upload-retry]').click();
+  await expect(reply).toContainText('The file has to be selected again');
+  await page.screenshot({ path: test.info().outputPath('review-reply-try-again.png') });
+  // Edit puts the words in the conversation's box, which takes the file again.
+  await reply.locator('[data-conversation-upload-edit]').click();
+  await expect(page.locator('[data-conversation-input]')).toHaveValue('V1 from Review with a file');
+  await expect(page.getByText('Select gone.png again before sending.')).toBeVisible();
+  await expect(reply).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('review-reply-edit.png') });
+});
+
 test('a file attached while the pane loads is accepted', async ({ signalServer, newContext }) => {
   await post(signalServer, '/api/test/signals/loading/start');
   await bindConversation(signalServer, 'agent', 'chief_of_staff', 'loading');

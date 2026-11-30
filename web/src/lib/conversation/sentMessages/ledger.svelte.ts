@@ -49,6 +49,8 @@ export const NOT_SAVED_NOTE = "The file could not be saved in this browser. It w
  *  the message steps out of the line. */
 export const UPLOAD_RETRY_WAITS_MILLISECONDS = [2_000, 5_000, 10_000, 20_000] as const;
 const ASK_AFTER_NO_ANSWER_MILLISECONDS = 5_000;
+/** Try Again on a message whose file is gone: only Edit can bring the file back. */
+export const SELECT_THE_FILE_AGAIN_NOTE = "The file has to be selected again. Press Edit, attach the file, then send.";
 export const FILE_GONE_NOTE = "The file was not kept after the page closed. Edit the message to attach it again.";
 
 export class SentMessageLedger {
