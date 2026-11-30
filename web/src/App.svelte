@@ -8,7 +8,8 @@
   import { onMount, tick } from "svelte";
   import { recoverSavedReviewDecisions } from "./lib/review/decision";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
-  import { connectionStatus, startChangeStream, stopChangeStream } from "./lib/changeStream";
+  import { startChangeStream, stopChangeStream } from "./lib/changeStream";
+  import { connectionStatus } from "./lib/liveSocket";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import type { WorkspaceAddress } from "./lib/workspaceAddress";
   import type { UsageTab } from "./lib/usageAddress";

@@ -1,18 +1,17 @@
 /**
- * A conversation that could not open at first says nothing once it has.
+ * A conversation whose tail is refused at open shows its trouble mark and no note, and the mark
+ * goes once the reader's own retry has drawn the transcript.
  *
- * The risk is the note "Conversation disconnected" staying in the composer after the reader's
- * own retry has drawn the transcript, which makes a healthy conversation look broken. Only a
- * real live socket against a refusing server shows it: while the server upgrades a stored view it refuses
- * the tail subscription. A note that came from something else, such as
- * a refused stop, is not the open's to clear.
+ * The risk is a connection note staying in the composer after the open recovered, which makes a
+ * healthy conversation look broken. Only a real live socket against a refusing server shows it.
+ * A note that came from something else, such as a refused stop, stays.
  */
 import { expect, test, WAIT_MS } from './support/fixtures.ts';
 import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
 import { refuseLiveSubscriptions } from './support/live_socket.ts';
 
 for (const laterNoteDuringOutage of [false, true]) {
-  test(`the disconnected note leaves when the open recovers${laterNoteDuringOutage ? ', but a later refusal stays' : ''}`, async ({ signalServer, newContext }) => {
+  test(`a refused open leaves no note and its mark goes when it recovers${laterNoteDuringOutage ? ', but a later refusal stays' : ''}`, async ({ signalServer, newContext }) => {
     const context = await newContext({ viewport: { width: 1280, height: 800 } });
     const id = `open-recovery-${laterNoteDuringOutage}`;
     const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Open recovery' });
@@ -30,8 +29,8 @@ for (const laterNoteDuringOutage of [false, true]) {
     await openConversationLayer(page);
 
     const note = page.locator('[data-conversation-error]');
-    await expect(note).toContainText('Conversation disconnected', { timeout: WAIT_MS });
-    await expect(page.locator('[data-conversation-connection]')).toHaveCount(1);
+    await expect(page.locator('[data-conversation-connection]')).toHaveCount(1, { timeout: WAIT_MS });
+    await expect(note).toHaveCount(0);
     if (laterNoteDuringOutage) {
       // Stop is refused while the tail is still down: a note the open did not leave.
       await page.locator('[data-conversation-stop]').click({ timeout: WAIT_MS });

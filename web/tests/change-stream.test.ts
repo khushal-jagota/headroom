@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startChangeStream, stopChangeStream } from "../src/lib/changeStream";
 import { queryClient } from "../src/lib/queryClient";
 import { get } from "svelte/store";
-import { connectionStatus } from "../src/lib/changeStream";
-import { STREAM_SILENCE_MS } from "../src/lib/updates/config";
+import { connectionStatus, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
 // The page's own window events. `window` is the test's global object, so these stand in for it.
@@ -144,11 +143,18 @@ describe("contentless change stream refresh", () => {
     expect(get(connectionStatus)).toBe("connecting");
     first.ready();
     expect(get(connectionStatus)).toBe("connected");
-    // The drop shows the card in the same tick, and the probe for the record starts at once.
+    // The drop shows the card in the same tick, and the one probe for the record starts at once.
     first.drop();
     expect(get(connectionStatus)).toBe("unreachable");
     expect(probe).toHaveBeenCalledWith("/api/meta", expect.objectContaining({ cache: "no-store" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(probe).toHaveBeenCalledTimes(1);
+    // A reopen that fails before it is ready waits the slower pace and asks the server nothing more.
     await vi.advanceTimersByTimeAsync(1_000);
+    FakeWebSocket.current.drop();
+    expect(get(connectionStatus)).toBe("unreachable");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(probe).toHaveBeenCalledTimes(1);
     FakeWebSocket.current.ready();
     expect(get(connectionStatus)).toBe("connected");
     // The operating system's word that there is no network wins, and the return reopens the socket.
@@ -163,7 +169,9 @@ describe("contentless change stream refresh", () => {
     expect(FakeWebSocket.current).not.toBe(beforeReturn);
   });
 
-  it("treats a socket with no frame for 37.5 s as lost, and each frame moves the deadline", async () => {
+  // Distinct risk: the silence limit follows the heartbeat that the server announces in its ready
+  // frame, so the page and the server cannot disagree about it.
+  it("treats a socket with no frame for 2.5 announced heartbeats as lost, and each frame moves the deadline", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
     stubWindowEvents();
@@ -171,11 +179,12 @@ describe("contentless change stream refresh", () => {
     vi.stubGlobal("document", stubPageDocument());
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true })));
     const older = await startOpen();
-    older.ready();
-    await vi.advanceTimersByTimeAsync(STREAM_SILENCE_MS - 1);
+    older.open();
+    older.serve(null, "ready", { heartbeat_ms: 10_000 });
+    await vi.advanceTimersByTimeAsync(24_999);
     expect(get(connectionStatus)).toBe("connected");
     older.heartbeat();
-    await vi.advanceTimersByTimeAsync(STREAM_SILENCE_MS - 1);
+    await vi.advanceTimersByTimeAsync(24_999);
     expect(older.closed).toBe(false);
     expect(get(connectionStatus)).toBe("connected");
     await vi.advanceTimersByTimeAsync(1);
@@ -200,6 +209,9 @@ describe("contentless change stream refresh", () => {
     await observer.refetch();
     updates.mockClear();
     const socket = await startOpen();
+    // A subscriber that subscribes again at once, as every feed does, must not reopen the socket.
+    const resubscribe = (): void => { subscribeLive({ kind: "navigation" }, { frame: () => {}, lost: resubscribe }); };
+    resubscribe();
     socket.open();
     socket.drop(4001);
     await vi.advanceTimersByTimeAsync(0);

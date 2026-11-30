@@ -20,6 +20,7 @@ export const LIVE_BACKPRESSURE_CLOSE_CODE = 1013;
 /** Any other frame that breaks the contract after `ready` closes the socket as a drop. */
 export const LIVE_PROTOCOL_CLOSE_CODE = 1008;
 
+/** The one heartbeat: the socket's heartbeat frame, the feeds' keep-alive wake and the notification stream. The ready frame announces it. */
 export const LIVE_HEARTBEAT_MS = 15_000;
 export const LIVE_FIRST_FRAME_MS = 10_000;
 /** The navigation view request alone can be 128 KiB. */

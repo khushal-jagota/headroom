@@ -11,17 +11,20 @@ class Source {
   static all: Source[] = [];
   closed = false;
   readonly url: string;
-  constructor(feed: { params?: Record<string, string> }, private subscriber: { frame(event: string, data: unknown): void; lost(refusal: { status: number; detail: unknown } | null): void }) {
+  constructor(feed: { params?: Record<string, string> }, private subscriber: { frame(event: string, data: unknown): void; lost(loss: 'dropped' | 'ended' | { status: number; detail: unknown }): void }) {
     this.url = `/tail?${new URLSearchParams(feed.params)}`;
     Source.all.push(this);
   }
   close() { this.closed = true; }
   send(name: string, value: unknown) { this.subscriber.frame(name, value); }
-  /** The subscription ended without a status: a drop or a plain end. */
-  onerror = () => this.subscriber.lost(null);
+  /** The server ended this feed without a status. */
+  onerror = () => this.subscriber.lost('ended');
+  /** The socket dropped. */
+  drop() { this.subscriber.lost('dropped'); }
   refuse(status: number, detail: unknown) { this.subscriber.lost({ status, detail }); }
 }
 vi.mock('../src/lib/liveSocket', () => ({
+  LIVE_FEED_RETRY_MS: 1500,
   subscribeLive: (feed: { params?: Record<string, string> }, subscriber: ConstructorParameters<typeof Source>[1]) => {
     const source = new Source(feed, subscriber);
     return () => source.close();
@@ -205,6 +208,28 @@ it('publishes unknown runtime status when an established stream fails', async ()
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(snapshot().page)));
   expect(await reader.load()).toBe(true);
   expect(reader.trouble).toBe(true); // A successful page does not repair the tail.
+});
+
+// Distinct risk: a dropped socket is the connection card's to report. The tail must not raise its
+// own trouble, and it must subscribe again at once from where it got to, with no timer.
+it('subscribes again at once after a drop, from its coverage, without trouble', async () => {
+  const reader = await start();
+  reader.status = { ...reader.status!, turn_running: true };
+  Source.all.at(-1)!.drop();
+  expect(reader.trouble).toBe(false);
+  expect(reader.status?.authority).toBe('unknown');
+  expect(Source.all).toHaveLength(2);
+  expect(new URL(Source.all[1].url, 'https://panels.test').searchParams.get('after')).toBe('1');
+  Source.all[1].send('snapshot', snapshot());
+  expect(reader.status?.authority).toBe('current');
+  // A drop before the first snapshot keeps the first connect waiting for the next socket.
+  const fresh = new ConversationViewReader('c', 'focus', true); readers.push(fresh);
+  const connected = fresh.connect();
+  Source.all.at(-1)!.drop();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fresh.trouble).toBe(false);
+  Source.all.at(-1)!.send('snapshot', snapshot()); await connected;
+  expect(fresh.entryPhase).toBe('placing');
 });
 
 it('keeps every held scope when a reconnect brings a snapshot of the same conversation', async () => {

@@ -17,7 +17,7 @@
   } from "../../lib/conversation/userInput";
   import type { Snippet } from "svelte";
   import { onDestroy, untrack } from "svelte";
-  import ComposerField from "./ComposerField.svelte";
+  import DraftComposer from "./DraftComposer.svelte";
   import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
   import type { PendingAttachment, UploadDestination } from "../../lib/conversation/videoUploads/contracts";
   import { clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/videoUploads/uploads";
@@ -317,7 +317,7 @@
       {@const attachmentDraft = standaloneDrafts[question.question_id]}
       {#if attachmentDraft}
       <div class="other">
-        <ComposerField
+        <DraftComposer
           draftKey={`answer:${uploadDestination.id}:${request.requestId}:${question.question_id}`} {uploadDestination}
           bind:uploads={attachmentDraft.uploads}
           bind:images={attachmentDraft.images}

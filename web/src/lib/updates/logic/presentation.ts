@@ -1,5 +1,5 @@
 import { UPDATE_CONFIRMATION_MS } from "../config";
-import type { ConnectionStatus } from "../../changeStream";
+import type { ConnectionStatus } from "../../liveSocket";
 import type { UpdateStatus, MachineUpdateState } from "../contracts";
 
 /** What the one update card shows. `null` is no card. */
