@@ -8,7 +8,7 @@ import { Gauge } from './components/gauge';
 import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor } from './components/goal-indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars, comparisonColor } from './components/bar-chart';
-import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasCountAxis, missingReadingText, readChartPreference, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, observationDetails, seriesKey, allocationData } from './presentation';
+import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasCountAxis, missingReadingText, readChartPreference, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
 import './theme.css';
 
 const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--text-muted)' };
@@ -39,10 +39,6 @@ function Comparison({ block, data, headline, supporting = false }: { block: Char
   </div>;
 }
 
-function CategoryNotes({ headline, projection, range }: { headline: ReturnType<typeof chartHeadline>; projection?: ChartProjection; range: string }) {
-  const details = observationDetails(headline, projection, range);
-  return details.length ? <details className="observation-details caption"><summary>Observation details</summary><ul>{details.map(detail => <li key={detail}>{detail}</li>)}</ul></details> : null;
-}
 
 export function GoalChart({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false }: GoalChartProps) {
   const [preferences, setPreferences] = useState(() => {
@@ -68,6 +64,10 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
   const title = block.title ?? 'Reading';
   const hasRange = !chatSnapshot && (!!block.binding || !!block.ranges?.length || !!block.measure_id && (block.kind === 'line' || block.kind === 'bar') || (block.kind === 'line' || block.kind === 'bar') && !block.stacked);
   const indicator = block.kind === 'allocation' || block.kind === 'time-budget';
+  // A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
+  // No readings is missing data; all zeros is a real reading.
+  const readings = data.flatMap(datum => Object.entries(datum.values).filter(([key, reading]) => key !== 'target' && reading !== undefined));
+  const quiet = !chatSnapshot && (block.kind === 'line' || block.kind === 'bar') && readings.every(([, reading]) => reading === 0) ? readings.length ? '0 in this range' : 'No data yet' : null;
 
   function preference(patch: Partial<typeof preferences>) {
     setActive(null);
@@ -126,18 +126,22 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : counter(visible.value)}
       status={<>{block.kind === 'allocation' && visible.value !== undefined ? <><span style={{ color: C.blue }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
-      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{plot}<CategoryNotes headline={visible} projection={projection} range={drawn} /></SupportingMetric></section>;
+      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{plot}</SupportingMetric></section>;
   }
+  if (quiet) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>
+    <div className="metric-top"><h2>{title}</h2>{rangeOnTop && hasRange && range}</div>
+    <p className="caption chart-empty-note">{quiet}</p>
+    {!rangeOnTop && hasRange && <div className="chart-range-footer">{range}</div>}
+  </article>;
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
     <div className="metric-top"><h2>{title}</h2>{rangeOnTop && hasRange && range}</div>
     {!chatSnapshot && block.kind !== 'gauge' && !indicator && <div className="headline">
       {block.kind === 'progress' && <div className="caption">Completed</div>}
       <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={value ?? 'missing'}>{counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
-      {block.stacked ? <div className="comparison composition-summary">{authoredSeries.length} {block.total_label ?? 'categories'}</div> : <Comparison block={block} data={data} headline={headline} />}
-      <CategoryNotes headline={headline} projection={projection} range={drawn} />
+      {!block.stacked && <Comparison block={block} data={data} headline={headline} />}
     </div>}
     {plot}
-    {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}<CategoryNotes headline={headline} projection={projection} range={drawn} /></>}
+    {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}</>}
     {block.caption && <div className="caption">{block.caption}</div>}
   </article>;
 }

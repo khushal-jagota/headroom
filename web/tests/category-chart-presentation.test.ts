@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CategoryChartProjection, CategoryChartRange, CategoryChartSummary, CategoryChartValue, ChartBlock } from '../src/lib/goals/contracts';
-import { allocationData, categoryDetails, chartData, chartHeadline, chartTone, comparisonText, formatAxisTick, hasCountAxis, selectedSeries } from '../src/lib/charts/presentation';
+import { allocationData, chartData, chartHeadline, chartTone, comparisonText, formatAxisTick, hasCountAxis, selectedSeries } from '../src/lib/charts/presentation';
 import { AllocationCard, ProgressCard, TimeBudgetCard } from '../src/lib/charts/components/goal-indicators';
 import { GoalChart } from '../src/lib/charts/GoalChart';
 
@@ -91,43 +91,24 @@ describe('category chart projection adapters', () => {
     const pointsChart: ChartBlock = { ...chart, unit: '%', difference_unit: 'pp', comparison_decimals: 1 };
     expect(comparisonText(pointsChart, 45, 50, undefined, summary(reading(45, true), reading(50), -5, false, null))).toBe('5.0 pp below target');
     expect(comparisonText(pointsChart, 45, 50, undefined, summary(reading(45), reading(50), -5, false, null))).toBe('5.0 pp below target');
-    expect(categoryDetails(partial)).toContain('Provider returned a partial interval.');
-    expect(categoryDetails(partial).join(' ')).toContain('1 missing date: 2026-10-28');
     expect(comparisonText(chart, 0.45, undefined, undefined, { ...partial, comparison: null, difference: null })).toBe('');
     expect(chartData(chart, [], 'all')).toEqual([]);
     expect(chartHeadline(chart, [], null, undefined).value).toBeUndefined();
   });
 
-  it('keeps comparisons concise and exact query bounds in accessible inspection details', () => {
+  it('keeps comparisons concise and draws no observation details', () => {
     const source = projection({ ...dateRange, summary: summary(reading(0.45, true), reading(0.5), -0.05, false, null) });
     source.dataset_results = [retainedResult()];
-    const details = categoryDetails(source.ranges[0].summary, source);
-    expect(details.join(' ')).toContain('no supplied start restriction');
-    expect(details.join(' ')).not.toContain('all earlier records');
     source.ranges[0].summary.actual.reasons = ['Provider returned a partial interval.', 'The query covers only part of 2026-10-29.'];
     for (const placement of ['primary', 'supporting'] as const) {
       const markup = renderToStaticMarkup(createElement(GoalChart, {
         block: { ...chart, placement }, values: [], projection: source, narrow: true, preferenceKey: `coverage-${placement}`,
       }));
-      const inspection = markup.match(/<details\b[\s\S]*?<\/details>/)?.[0];
-      expect(inspection).toContain('<summary>Observation details</summary>');
-      expect(inspection).toContain('Provider returned a partial interval.');
-      expect(inspection).toContain('no supplied start restriction');
-      expect(inspection).toContain('2026-10-29T18:00:00.000Z');
-      const visible = markup.replace(/<details\b[\s\S]*?<\/details>/g, '');
-      expect(visible.match(/0.05 below target/g)).toHaveLength(1);
-      expect(visible).not.toContain('Partial difference:');
-      expect(visible).not.toContain('Provider returned');
-      expect(visible).not.toContain('The query covers');
-      expect(visible).not.toContain('2026-10-29T18:00:00.000Z');
-      if (placement === 'supporting') {
-        const header = markup.match(/<button class="support-summary"[\s\S]*?<\/button>/)?.[0];
-        expect(header).not.toContain('<details');
-        expect(markup.indexOf('<details')).toBeGreaterThan(markup.indexOf('</button>'));
-      }
+      expect(markup).not.toContain('<details');
+      expect(markup).not.toContain('Observation details');
+      expect(markup.match(/0.05 below target/g)).toHaveLength(1);
+      expect(markup).not.toContain('Provider returned');
     }
-    source.dataset_results[0].query_start_at = Date.parse('2026-10-29T10:00:00Z') / 1000;
-    expect(categoryDetails(source.ranges[0].summary, source).join(' ')).toContain('2026-10-29T10:00:00.000Z');
   });
 
   it('uses whole count ticks and preserves distinct fractional ticks for amounts and ratios', () => {
@@ -150,7 +131,7 @@ describe('category chart projection adapters', () => {
     expect([0, 0.25, 0.5, 0.75, 1].map(value => formatAxisTick(chart, value))).toEqual(['0', '0.25', '0.5', '0.75', '1']);
     expect(formatAxisTick({ ...chart, unit: '%' }, 0.025)).toBe('0.025%');
     expect(formatAxisTick({ ...chart, format: { prefix: '€' }, stacked: true }, 0.25)).toBe('€0.25');
-    expect(formatAxisTick({ ...chart, unit: 'tickets' }, 1000)).toBe('1000');
+    expect(formatAxisTick({ ...chart, unit: 'tickets' }, 1000)).toBe('1k');
   });
 
   it('uses supplied allocation totals and excludes former snapshot members', () => {
@@ -214,7 +195,7 @@ it('compares unknown scalar category values across all indicator readouts', () =
   for (const kind of ['progress', 'time-budget', 'gauge'] as const) {
     const markup = renderToStaticMarkup(createElement(GoalChart, { block: { ...chart, kind }, values: [], projection: source, narrow: false, preferenceKey: `unknown-${kind}` }));
     expect(markup).not.toContain('Coverage unavailable');
-    expect(markup).toContain('Actual source coverage: unknown.');
+    expect(markup).not.toContain('Observation details');
     if(kind==='progress')expect(markup).toContain('var(--accent-done)');
     if(kind==='gauge')expect(markup).toContain('On target');
   }

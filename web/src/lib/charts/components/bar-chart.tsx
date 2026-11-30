@@ -117,7 +117,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   // The key stands above the plot, under the title, so it is read before the bars and is
   // never the part a scrolled card leaves below the fold.
   return <>
-    {showLegend && <SeriesLegend series={entries} inset={legendInset} />}
+    {/* A stacked chart always names its parts. */}
+    {(showLegend || block.stacked) && <SeriesLegend series={entries} inset={legendInset} />}
     {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
         whole of it, axis labels included, reads in one glance with the words around it. */}
     <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 176 : 242) }}>

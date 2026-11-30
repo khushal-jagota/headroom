@@ -158,7 +158,6 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {GoalChart} from '../src/lib/charts/GoalChart';
 import {Gauge} from '../src/lib/charts/components/gauge';
 import {gaugeArc,gaugePoint} from '../src/lib/charts/lib/gauge-geometry';
-import {observationDetails} from '../src/lib/charts/presentation';
 
 it('preserves the dial endpoints, bounded sweep, and target coordinates across both path precisions',()=>{
  const empty='M 20.302 79.698 A 42 42 0 0 1 20.302 79.698';
@@ -207,7 +206,6 @@ it('compares retained scalar values through reference paths, sums and corrected 
  expect(data.map(item=>item.comparisons?.actual)).toEqual([true,false,true]);
  const selected=chartHeadline(target,data,'2026-10-28');
  expect(selected).toMatchObject({value:0,target:5,coverage_status:'partial'});
- expect(observationDetails(selected).join(' ')).toContain('2026-10-28T06:11:26.000Z');
  for(const direction of ['atleast','atmost'] as const){
   expect(chartTone({...target,direction},selected.value,selected.target,undefined,undefined,selected.coverage_status)).toBe(direction==='atmost'?'good':'bad');
  }
@@ -233,14 +231,13 @@ it('preserves formula verdicts with unknown actual or expected source coverage',
  expect(comparisonText(formula,8,5,current.point)).toBe('€3.00 above target');
 });
 
-it('compares partial readings across number, progress, budget and gauge while preserving raw details',()=>{
+it('compares partial readings across number, progress, budget and gauge',()=>{
  const partial:MeasureValue={...value('2026-10-29',8),coverage_status:'partial',coverage_reasons:['Only part of this date was queried.'],query_start_at:Date.parse('2026-10-29T06:00:00Z')/1000,query_end_at:Date.parse('2026-10-29T21:04:10Z')/1000};
  for(const kind of ['number','progress','time-budget','gauge'] as const){
   const markup=renderToStaticMarkup(createElement(GoalChart,{block:{...chart,kind,target:5},values:[partial],narrow:false,preferenceKey:`scalar-${kind}`}));
   expect(markup).not.toContain('Partial reading');
   expect(markup).not.toContain('Partial difference:');
-  expect(markup).toContain('Source coverage for 2026-10-29: partial.');
-  expect(markup).toContain('2026-10-29T21:04:10.000Z');
+  expect(markup).not.toContain('Observation details');
   if(kind==='number'||kind==='progress')expect(markup).toContain('var(--accent-done)');
   if(kind==='gauge')expect(markup).toContain('On target');
   if(kind==='time-budget')expect(markup).toContain('Over budget');
@@ -248,8 +245,7 @@ it('compares partial readings across number, progress, budget and gauge while pr
  const supporting=renderToStaticMarkup(createElement(GoalChart,{block:{...chart,kind:'number',placement:'supporting',target:5},values:[{...partial,coverage_status:'unknown'}],narrow:true,preferenceKey:'unknown-support'}));
  expect(supporting).not.toContain('Coverage unavailable');
  expect(supporting).toContain('€3.00 above target');
- expect(supporting).toContain('Source coverage for 2026-10-29: unknown.');
- expect(supporting).toContain('<summary>Observation details</summary>');
+ expect(supporting).not.toContain('Observation details');
 });
 
 
@@ -269,7 +265,7 @@ it('separates word units while preserving authored suffixes and numeric formatti
   expect(formatReading(literal,2)).toBe(`2.0${suffix}`);
   expect(formatTrimmedReading(literal,2)).toBe(`2${suffix}`);
  }
- expect(formatAxisTick(units,1000)).toBe('1000');
+ expect([1000,600000,1500000,-2500].map(value=>formatAxisTick(units,value))).toEqual(['1k','600k','1.5M','-2.5k']);
  expect(formatAxisTick({...units,format:{prefix:'€',decimals:2}},2500)).toBe('€2.5k exception events');
  expect(formatAxisTick({...units,format:{prefix:'€',suffix:''}},2500)).toBe('€2.5k');
  expect(formatReading({...units,format:{prefix:'€',decimals:2}},-2.5)).toBe('€-2.50 exception events');
@@ -304,4 +300,18 @@ it('opens the worst goal and ignores neutral goals in the status tag',()=>{
  expect(goalTagLabel('bad')).toBe('Off track');
  expect(goalTagLabel('attention')).toBe('At risk');
  expect(goalTagLabel('good')).toBe('On track');
+});
+
+it('draws a chart with no readings or only zeros as one line and names the parts of a stacked chart',()=>{
+ const authored=(values:(number|null)[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
+ const draw=(block:ChartBlock)=>renderToStaticMarkup(createElement(GoalChart,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`}));
+ const cases:[ChartBlock,string][]=[[authored([[0,0],[0,0]]),'0 in this range'],[{...authored([[0,null]]),kind:'line',stacked:false},'0 in this range'],[{...authored([[null,null]]),kind:'line',stacked:false},'No data yet'],[{...chart,measure_id:undefined,series:[]},'No data yet']];
+ for(const [block,line] of cases){
+  const markup=draw(block);
+  expect(markup).toContain(line);
+  expect(markup).not.toMatch(/<canvas|<svg|class="headline"/);
+ }
+ const filled=draw(authored([[3,0],[1,2]]));
+ expect(filled).not.toMatch(/No data yet|0 in this range/);
+ expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
 });

@@ -104,7 +104,7 @@
 </div>
 
 <style>
-  /* Blocks of one page keep the block rhythm: 32px between them. */
+  /* Blocks of one page keep the block rhythm: 32px between them, except consecutive text. */
   .blocks {
     display: flex;
     flex-direction: column;
@@ -119,6 +119,10 @@
     font-size: var(--type-body);
     font-weight: var(--weight-body);
     line-height: var(--leading-body);
+  }
+  /* A text block that follows a text block sits 8px below it, so a list reads as a list. */
+  .text + .text {
+    margin-top: calc(var(--space-2) - var(--page-block-gap));
   }
   .text :global(p) {
     white-space: pre-wrap;
