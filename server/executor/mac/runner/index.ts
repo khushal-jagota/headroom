@@ -20,7 +20,7 @@ import type {
   WorkerCleanupUncertainty,
 } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
-import { snapshot_cleanup } from '../cleanup_reconciliation.ts';
+import { snapshot_cleanup, stopped_sources } from '../cleanup_reconciliation.ts';
 import type { ExecutorCleanupSnapshot } from '../cleanup_contracts.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import { MailboxRunCancelled } from '../mailbox/contracts.ts';
@@ -252,6 +252,9 @@ export class MacRunner implements MacRunnerContract {
     if (
       !snapshot.sources.some(
         (item) => same_reference(item.source, source) && item.ticket_id === ticket_id,
+      ) &&
+      !(await stopped_sources(this.options.cleanup.read_commands)).some((item) =>
+        same_reference(item, source),
       )
     )
       return {
