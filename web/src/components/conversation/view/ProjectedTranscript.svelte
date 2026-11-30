@@ -1,7 +1,7 @@
 <script lang="ts">
   import { MessageExits } from '../../../lib/conversation/messageExits';
-  import { reconcileDisplaySlots, isMessageRow, type MessageDisplaySlot } from '../../../lib/conversation/displaySlots';
-  import type { OutgoingMessage } from '../../../lib/conversation/outgoing';
+  import { reconcileDisplaySlots, isMessageRow, viewSlotItem, type MessageDisplaySlot } from '../../../lib/conversation/displaySlots';
+  import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
   import ProjectedMessage from './ProjectedMessage.svelte';
   import { transcriptHistoryEdges, rowForBody } from '../../../lib/conversation/view/presentation';
   import { summarizeToolRun } from '../../../lib/conversation/toolCallPresentation';
@@ -22,9 +22,8 @@
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import { TURN_STOPPED_STATUS, ASK_CARD_CONTEXT, askShownByItsCard, backgroundTasksAfterTheTurn, backgroundWorkSentence, type AskCardReading } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
-    destinationName, reader, models, ownSenderLabel, outgoingMessages = [], acknowledgedMessageIds = new Set<string>(), withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
-      outgoingMessages?: readonly OutgoingMessage[];
-      acknowledgedMessageIds?: ReadonlySet<string>;
+    destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+      outgoingMessages?: readonly SentMessage[];
       withdrawnDisplayIds?: ReadonlySet<string>;
       onStopDrawingMessage?: (id:string)=>Promise<void>|void;
       onSendAgain?: (id:string)=>Promise<void>|void;
@@ -88,7 +87,7 @@
   const displaySlots = $derived.by(() => {
     exitRevision;
     if (ledgerConversation !== reader.id) { ledger = []; previousDisplay = []; ledgerConversation = reader.id; }
-    const next = reconcileDisplaySlots(ledger, items, outgoingMessages, acknowledgedMessageIds, withdrawnDisplayIds, reader.coverage);
+    const next = reconcileDisplaySlots(ledger, items, viewSlotItem, outgoingMessages, withdrawnDisplayIds, reader.coverage);
     // A confirmed queue destination transfers the display slot immediately. It is
     // not a dismissal, so retaining a fading transcript copy would draw it twice.
     const previous = previousDisplay.filter(slot => !withdrawnDisplayIds.has(slot.key));

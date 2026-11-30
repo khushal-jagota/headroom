@@ -30,7 +30,7 @@ import type { StallSource } from '../stalls/contracts.ts';
 import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
-import { execution_unavailable_reason } from '../tickets/locale_configuration.ts';
+import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { readProject } from '../projects/data/index.ts';
 import { now_ms } from './clock.ts';
@@ -222,7 +222,7 @@ export class MacRuns {
       !supports_executor_versions(identity.protocol_version, identity.spool_format_version)
     )
       throw new BackendSpawnFailed(
-        this.database.read((sql) => execution_unavailable_reason(sql, 'macos')),
+        this.database.read((sql) => machine_unavailable_reason(this.machine_id, sql)),
       );
     const owner = this.require_current_owner(start);
     const child = {
@@ -240,7 +240,9 @@ export class MacRuns {
     const actor = identity.get('PLAN_ACTOR');
     if (actor === 'worker') {
       if (principal?.kind !== 'ticket' || worker_ticket_id(start) !== principal.id)
-        throw new BackendSpawnFailed("Mac runs require the Ticket's current conversation identity");
+        throw new BackendSpawnFailed(
+          "Machine runs require the Ticket's current conversation identity",
+        );
       return { kind: 'ticket', id: principal.id };
     }
     if (actor === 'chief') {
@@ -538,7 +540,7 @@ export class MacRuns {
   private async retire_after_failed_cancel(reference: ChildReference): Promise<void> {
     const conversations = this.require_conversations();
     const wait = WAITS.track('mac_cancel_retirement', reference.child_id, {
-      detail: 'Retiring a Mac child whose cancel failed',
+      detail: 'Retiring an agent whose cancel failed',
       conversation_id: reference.conversation_id,
     });
     try {
@@ -553,7 +555,7 @@ export class MacRuns {
       } catch (error) {
         if (is_shutdown_business_cancellation(error)) throw error;
         console.warn(
-          `A Mac child whose cancel failed did not stop: conversation=${reference.conversation_id}`,
+          `A machine agent whose cancel failed did not stop: conversation=${reference.conversation_id}`,
           error,
         );
         return;
@@ -714,7 +716,7 @@ export class MacRuns {
       drain.resolve();
       this.retire_child(reference);
       const wait = WAITS.track('vps_replacement_retiring', reference.conversation_id, {
-        detail: "A replaced Mac process's turn is not yet interrupted and recovered",
+        detail: "A replaced machine process's turn is not yet interrupted and recovered",
         conversation_id: reference.conversation_id,
       });
       try {
@@ -764,7 +766,7 @@ export class MacRuns {
         if (!failure_logged) {
           failure_logged = true;
           console.error(
-            `The run of a replaced Mac process failed to ${step}, retrying: conversation=${reference.conversation_id}`,
+            `The run of a replaced machine process failed to ${step}, retrying: conversation=${reference.conversation_id}`,
             error,
           );
         }
@@ -832,7 +834,7 @@ export class ReplacementStallSource implements StallSource {
         wait_key: row.conversation_id,
         conversation_id: row.conversation_id,
         machine_id: null,
-        detail: "A replaced Mac process's items are still draining",
+        detail: "A replaced machine process's items are still draining",
         started_at_ms: row.replaced_at_ms,
       }));
   }

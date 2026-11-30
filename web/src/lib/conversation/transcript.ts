@@ -25,7 +25,7 @@ import type {
 import { messageContentOf } from "./wire";
 import type { CredentialRequestRowBody } from './view/contracts';
 import type { ConversationFeed } from "./feed";
-import { isMessageOutcome, latestMessageOutcomes } from "./messageOutcome";
+import { AGENT_DID_NOT_CONFIRM, isMessageOutcome, isMessageOutcomeRowKind, latestMessageOutcomes, type MessageOutcomeRowKind } from "./messageOutcome";
 import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -183,6 +183,12 @@ export type TranscriptRow =
   | { key: string; kind: "turn_stopped"; sequence: number; createdAt: number }
   /** Agent text that is still arriving. Replaced by its row, never kept beside it. */
   | { key: string; kind: "streaming_agent_message"; sequence: number; createdAt: number; text: string };
+
+/** A row that answers for one sent message. */
+export type PromptRow = Extract<TranscriptRow, { kind: MessageOutcomeRowKind }>;
+export function isPromptRow(row: TranscriptRow): row is PromptRow {
+  return isMessageOutcomeRowKind(row.kind);
+}
 
 const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   no_such_conversation: "there is no such conversation to send to",
@@ -388,7 +394,7 @@ export function promptOutcomeStatus(
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
     return row.kind === "prompt_uncertain"
-      ? { tone: "warning", title: "The agent did not confirm receipt.", detail: null }
+      ? { tone: "warning", title: AGENT_DID_NOT_CONFIRM, detail: null }
       : { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the agent could not receive the message";

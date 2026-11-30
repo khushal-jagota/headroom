@@ -295,7 +295,7 @@ export class MacInbox {
         'mac_item_still_saving',
         `${id}:${envelope.sender_id}:${envelope.sequence}`,
         {
-          detail: `Saving Mac item ${envelope.sequence}`,
+          detail: `Saving item ${envelope.sequence} from the machine`,
           conversation_id: id,
         },
       );
@@ -462,7 +462,7 @@ export class MacInbox {
           refusal = new PlannerError('validation', error.message);
         else {
           console.error(
-            `Saving a Mac item failed, so it is refused unless already recorded: conversation=${envelope.conversation_id} sender=${envelope.sender_id} sequence=${envelope.sequence} submission=${envelope.submission_id} kind=${envelope.kind}:`,
+            `Saving a machine item failed, so it is refused unless already recorded: conversation=${envelope.conversation_id} sender=${envelope.sender_id} sequence=${envelope.sequence} submission=${envelope.submission_id} kind=${envelope.kind}:`,
             error,
           );
           refusal = new PlannerError(

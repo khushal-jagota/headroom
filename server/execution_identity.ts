@@ -27,8 +27,9 @@ export class ProtocolRefused extends ExecutorValidationError {
     this.name = 'ProtocolRefused';
   }
 }
-export const MAC_NEEDS_UPDATE = 'Mac needs update';
-export const MAC_VERSION_INCOMPATIBLE = 'Mac version is incompatible';
+/** A refusal reason completes a sentence that starts with the machine's name. */
+export const NEEDS_UPDATE = 'needs an update';
+export const VERSION_INCOMPATIBLE = 'has an incompatible version';
 function is_integer(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value);
 }
@@ -43,8 +44,8 @@ export function refusal_reason_for_versions(
   spool_format_version: number,
 ): string {
   return protocol_version < PROTOCOL_VERSION || spool_format_version < SPOOL_FORMAT_VERSION
-    ? MAC_NEEDS_UPDATE
-    : MAC_VERSION_INCOMPATIBLE;
+    ? NEEDS_UPDATE
+    : VERSION_INCOMPATIBLE;
 }
 export function valid_uuid(text: string): boolean {
   let hex = text.replaceAll('urn:', '').replaceAll('uuid:', '');

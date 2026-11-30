@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { TicketLocale } from "../../lib/ticketMachines";
   import type { MachineIcon } from "../../lib/machines/contracts";
-  let { locale, icon = locale === "macos" ? "laptop" : "server" }: { locale?: TicketLocale; icon?: MachineIcon } = $props();
+  // The machine's own icon. A machine not yet read shows the neutral server.
+  let { icon = "server" }: { icon?: MachineIcon } = $props();
 </script>
 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
   {#if icon === "laptop"}<path d="M5 4h14v12H5zM2 20l3-4h14l3 4H2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />

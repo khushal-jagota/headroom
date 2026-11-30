@@ -110,7 +110,7 @@ Publication never changes Tailscale Serve. A separate manual workflow restores t
 - Do the slow work before the press: download, check, and unpack while Headroom keeps working.
 - The installer depends on nothing it replaces: host Node, its own copy of its code, and its own service job.
 - Data is restorable only until the new app is proven.
-- Every attempt ends, and nothing waits for the Mac.
+- Every attempt ends, and nothing waits for another machine.
 
 ## Development checkouts
 

@@ -65,7 +65,7 @@ export function presence_waits(
       kind: 'mac_items_not_moving',
       wait_key: items_wait_key(conversation_id, progress.oldest_sequence),
       conversation_id,
-      detail: `The Mac has not delivered item ${progress.oldest_sequence}`,
+      detail: `The machine has not delivered item ${progress.oldest_sequence}`,
       started_at_ms: progress.first_seen_at_ms,
     }));
   const contact_since_ms = contact_since(record, now_ms, previous);
@@ -78,7 +78,7 @@ export function presence_waits(
     contact_since_ms !== null &&
     (contact_unanswered(record) || previous.open_findings.has(MAC_LEASE_FAILING_FINDING_KEY))
   ) {
-    let detail = 'The Mac keeps making contact, but its leases are not accepted';
+    let detail = 'The machine keeps making contact, but its leases are not accepted';
     if (record.refusal) detail += ` (${record.refusal.reason})`;
     waits.push({
       kind: 'mac_lease_failing',

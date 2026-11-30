@@ -115,7 +115,7 @@ describe("the update card resolver", () => {
 
   it("says the Mac is offline, not that Panels is unreachable, when the network is gone", () => {
     expect(updatePresentation({ ...base, connection: "offline", status: at("updating") })).toEqual({ state: "offline", dimmed: true });
-    expect(updateCard("offline", undefined).word).toBe("This Mac is offline");
+    expect(updateCard("offline", undefined).word).toBe("This device is offline");
   });
 });
 

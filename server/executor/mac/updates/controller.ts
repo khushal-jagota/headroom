@@ -438,7 +438,7 @@ export class MacUpdateController {
     } catch (error) {
       this.signal.throwIfAborted();
       if (replaced.signal.aborted) return;
-      const detail = Array.from(`Mac runtime installation failed: ${String(error)}`)
+      const detail = Array.from(`Machine runtime installation failed: ${String(error)}`)
         .slice(0, settings.MAX_MAC_UPDATE_DETAIL_CHARACTERS)
         .join('');
       if (retryable_download(error)) {

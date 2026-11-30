@@ -68,10 +68,9 @@ async function create_directory(options: MacNativeChildrenOptions, path: string)
   try {
     await options.files.close_directory(handle);
   } catch (error) {
-    const failure = Object.assign(
-      new ServerLifecycleError('Mac workspace directory cleanup failed.'),
-      { cause: error },
-    );
+    const failure = Object.assign(new ServerLifecycleError('Workspace directory cleanup failed.'), {
+      cause: error,
+    });
     options.on_failure(failure);
     throw failure;
   }
@@ -115,7 +114,7 @@ async function mapped_workspace(
     return workspace;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
-    throw new BackendSpawnFailed(`Mac workspace unavailable: ${workspace_failure(error)}`);
+    throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
 interface LocalizedFolder {
@@ -153,7 +152,7 @@ async function localize_ticket_folder(
     }
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
-    throw new BackendSpawnFailed(`Mac Ticket worktree unavailable: ${workspace_failure(error)}`);
+    throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
   }
   const link = served_ticket_link(ticket_id, '<relative-path>');
   const role_text = managed
@@ -193,7 +192,7 @@ async function supervisor_home(
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(
-      `Mac ${owner.kind === 'chief' ? 'Chief' : 'Manager'} home unavailable: ${workspace_failure(error)}`,
+      `${owner.kind === 'chief' ? 'Chief' : 'Manager'} home unavailable: ${workspace_failure(error)}`,
     );
   }
 }

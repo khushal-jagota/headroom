@@ -210,7 +210,7 @@ struct TicketMachineLabel: View {
             if selectable {
                 PanelsSelectableText(name, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
             } else { Text(name) }
-        } icon: { Image(systemName: locale == "macos" ? "laptopcomputer" : "server.rack") }
+        } icon: { Image(systemName: TicketMachine.symbol(machineId: machineId, machines: store.machines)) }
             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
             .accessibilityLabel("Runs on \(name)")
     }
