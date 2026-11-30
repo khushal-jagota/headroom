@@ -12,7 +12,9 @@
  * target comes from a thread that is still small, and the message rides down with the pane
  * and then jumps up. Only real layout and the real dock animation show this.
  */
-import { expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
+import { writeFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { bindConversation, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
 import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
 
 type Frame = { count: number; lastTop: number; beforeLastTop: number };
@@ -71,7 +73,56 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
   });
 }
 
-type DockedFrame = { time: number; shown: boolean; top: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
+type DockedFrame = { time: number; visible: boolean; shown: boolean; top: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
+
+/**
+ * Reads the newest sent message on every frame from now on. `visible` says whether the thread
+ * itself is drawn: its pane is not at rest, its transcript is not hidden, and it has height.
+ */
+async function startReadingFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const frames: DockedFrame[] = [];
+    (window as any).__dockedFrames = frames;
+    const start = performance.now();
+    // Earlier sends can still carry the outgoing mark, and a taller composer can show one of them.
+    const earlier = new Set([...document.querySelectorAll('[data-conversation-outgoing]')].map((element) => element.getAttribute('data-conversation-outgoing')));
+    // Read after the frame is painted. In the frame itself, this reader can run before the page's
+    // own position write, and then it sees a layout that the page corrects before it draws.
+    // A read that comes after the next frame began shows that frame, so it is dropped.
+    let latestFrame = 0;
+    const read = (frameTime: number) => {
+      latestFrame = frameTime;
+      if (frameTime - start < 3000) requestAnimationFrame(read);
+      setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
+    };
+    const capture = (time: number) => {
+      const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
+      const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
+      const region = thread?.closest('.conversation-transcript-region') as HTMLElement | null;
+      const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].filter((element) => !earlier.has(element.getAttribute('data-conversation-outgoing'))).at(-1);
+      const box = sent?.getBoundingClientRect();
+      const threadTop = thread?.getBoundingClientRect().top ?? 0;
+      frames.push({
+        time,
+        visible: !!thread && !!region && getComputedStyle(region).visibility !== 'hidden' && thread.getClientRects().length > 0 && thread.clientHeight > 0,
+        shown: !!box && !!thread && box.top >= thread.getBoundingClientRect().top && box.top < thread.getBoundingClientRect().bottom,
+        top: box ? box.top : NaN,
+        fromThreadTop: box ? box.top - threadTop : NaN,
+        paneHeight: pane?.getBoundingClientRect().height ?? NaN,
+        threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
+      });
+    };
+    requestAnimationFrame(read);
+  });
+}
+
+async function readFrames(page: Page, testInfo: any): Promise<DockedFrame[]> {
+  const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
+  // Written beside the test's other output, so a run keeps the trace whether it passes or fails.
+  writeFileSync(testInfo.outputPath('frames.json'), JSON.stringify(all));
+  await testInfo.attach('frames.json', { path: testInfo.outputPath('frames.json'), contentType: 'application/json' });
+  return all;
+}
 
 /**
  * Sets up a conversation with history, optionally at rest (docked) and with a running turn (steer),
@@ -121,44 +172,12 @@ async function sendAndReadFrames(
   }
   // The composer takes a moment to grow to the draft's height before the send is read.
   if (lines > 1) await page.waitForTimeout(600);
-  await page.evaluate(() => {
-    const frames: DockedFrame[] = [];
-    (window as any).__dockedFrames = frames;
-    const start = performance.now();
-    // Earlier sends can still carry the outgoing mark, and a taller composer can show one of them.
-    const earlier = new Set([...document.querySelectorAll('[data-conversation-outgoing]')].map((element) => element.getAttribute('data-conversation-outgoing')));
-    // Read after the frame is painted. In the frame itself, this reader can run before the page's
-    // own position write, and then it sees a layout that the page corrects before it draws.
-    // A read that comes after the next frame began shows that frame, so it is dropped.
-    let latestFrame = 0;
-    const read = (frameTime: number) => {
-      latestFrame = frameTime;
-      if (frameTime - start < 3000) requestAnimationFrame(read);
-      setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
-    };
-    const capture = (time: number) => {
-      const thread = document.querySelector('[data-conversation-thread]') as HTMLElement | null;
-      const pane = document.querySelector('[data-conversation-pane]') as HTMLElement | null;
-      const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].filter((element) => !earlier.has(element.getAttribute('data-conversation-outgoing'))).at(-1);
-      const box = sent?.getBoundingClientRect();
-      const threadTop = thread?.getBoundingClientRect().top ?? 0;
-      frames.push({
-        time,
-        shown: !!box && !!thread && box.top >= thread.getBoundingClientRect().top && box.top < thread.getBoundingClientRect().bottom,
-        top: box ? box.top : NaN,
-        fromThreadTop: box ? box.top - threadTop : NaN,
-        paneHeight: pane?.getBoundingClientRect().height ?? NaN,
-        threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
-      });
-    };
-    requestAnimationFrame(read);
-  });
+  await startReadingFrames(page);
   if (steer) await page.locator('[data-conversation-send]').click();
   else if (lines > 1) await page.keyboard.press('Enter');
   else await send('Okay, I will do that.');
   await page.waitForTimeout(3200);
-  const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
-  await testInfo.attach('frames.json', { body: JSON.stringify(all), contentType: 'application/json' });
+  const all = await readFrames(page, testInfo);
   const first = all.findIndex((frame) => frame.shown);
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
   const frames = all.slice(first);
@@ -205,3 +224,74 @@ for (const [name, pane, steer] of [['open pane', 'open', false], ['open pane, st
     expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: `lines-${pane}-${steer}`, pane, steer, lines: 8 }));
   });
 }
+
+/**
+ * The Chief page always loads with its conversation at rest, so its thread was never placed.
+ * A send from the dock then opens it. The thread must first show at its newest line, with the
+ * sent message in view, and nothing may move down after that. Before the fix, the first frame
+ * showed the top of the thread and the view slid thousands of pixels down. Only a pane that
+ * mounted at rest shows this, which the Ticket cases above never do.
+ */
+test('a send from a dock that was never opened starts at the newest line', async ({ signalServer, newContext }, testInfo) => {
+  const context = await newContext({ viewport: { width: 1280, height: 800 } });
+  const conversation = 'send-motion-chief-never-opened';
+  await post(signalServer, `/api/test/signals/${conversation}/start`);
+  await bindConversation(signalServer, 'agent', 'chief_of_staff', conversation);
+  for (let turn = 1; turn <= 10; turn++) {
+    if (turn > 1) await post(signalServer, '/api/chief/conversation/send', { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
+    await post(signalServer, `/api/test/signals/${conversation}/message`, { kind: 'chief', id: 'chief', label: 'Chief of Staff', text: `Reply number ${turn}. `.repeat(120) });
+    await post(signalServer, `/api/test/signals/${conversation}/finish`);
+  }
+  const page = await openPage(context, signalServer, '#/workspace/chief-of-staff', '[data-conversation-state="rest"]');
+  await page.waitForTimeout(1500);
+  await startReadingFrames(page);
+  const field = page.locator('[data-conversation-input]');
+  await field.click();
+  await field.fill('Okay, I will do that.');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(3200);
+  const all = await readFrames(page, testInfo);
+  const firstVisible = all.findIndex((frame) => frame.visible);
+  expect(firstVisible, 'the thread shows').toBeGreaterThanOrEqual(0);
+  expect(all[firstVisible].shown, 'the first frame of the thread shows the sent message').toBe(true);
+  expectOneSlideUp(all.slice(firstVisible));
+});
+
+/**
+ * A send in a conversation that is already open, in the Full lens, on a long thread, right after
+ * the conversation was opened again from another page. The owner reported a send in an open
+ * conversation that went to the top and came back down. It did not reproduce (30 probed cases,
+ * listed in the Ticket's evidence), so this case guards the one open path no other case here
+ * takes: a long Full thread placed by an open from another page, with the send right after it.
+ */
+test('a send right after opening from another page slides up once (Full)', async ({ signalServer, newContext }, testInfo) => {
+  const context = await newContext({ viewport: { width: 1280, height: 800 } });
+  await context.addInitScript(() => window.localStorage.setItem('panels.conversation.lens', 'full'));
+  const long = await createTicketConversation(signalServer, { conversationId: 'send-motion-full-long', title: 'Long Full thread' });
+  const other = await createTicketConversation(signalServer, { conversationId: 'send-motion-full-other', title: 'Another page' });
+  for (let turn = 1; turn <= 12; turn++) {
+    if (turn > 1) await post(signalServer, `/api/tickets/${long}/conversation/send`, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
+    await post(signalServer, '/api/test/signals/send-motion-full-long/message', { kind: 'ticket', id: long, label: 'Long Full thread', text: `Reply number ${turn}. `.repeat(80) });
+    await post(signalServer, '/api/test/signals/send-motion-full-long/finish');
+  }
+  await post(signalServer, '/api/test/signals/send-motion-full-other/message', { kind: 'ticket', id: other, label: 'Another page', text: 'A short reply.' });
+  await post(signalServer, '/api/test/signals/send-motion-full-other/finish');
+  const page = await openPage(context, signalServer, `#/workspace/${long}`, `[data-screen="ticket"][data-ticket-id="${long}"]`);
+  await openConversationLayer(page);
+  for (const ticket of [other, long]) {
+    await page.evaluate((id) => { location.hash = `#/workspace/${id}`; }, ticket);
+    await page.waitForSelector(`[data-screen="ticket"][data-ticket-id="${ticket}"]`, { timeout: WAIT_MS });
+    if (await page.locator('[data-conversation-state="rest"]').count()) await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
+    await page.waitForTimeout(1200);
+  }
+  await startReadingFrames(page);
+  const field = page.locator('[data-conversation-input]');
+  await field.click();
+  await field.fill('Okay, I will do that.');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(3200);
+  const all = await readFrames(page, testInfo);
+  const first = all.findIndex((frame) => frame.shown);
+  expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
+  expectOneSlideUp(all.slice(first));
+});
