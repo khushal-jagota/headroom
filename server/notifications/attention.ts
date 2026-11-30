@@ -198,6 +198,84 @@ export function replay_conversation_attention(
     })(),
   );
 }
+/**
+ * The version of the rules in `fold_events`. Change it whenever the fold changes, so each
+ * kept checkpoint is replayed once from the history by the new rules.
+ */
+export const ATTENTION_RULES_VERSION = 1;
+type StoredHead = Omit<AttentionHead, 'database_file'>;
+interface StoredSnapshot extends Omit<
+  ConversationAttentionSnapshot,
+  'pending_permission_ask_ids' | 'pending_user_input_request_ids'
+> {
+  pending_permission_ask_ids: string[];
+  pending_user_input_request_ids: string[];
+}
+function stored_head(head: AttentionHead): StoredHead {
+  const { database_file: _, ...stored } = head;
+  return stored;
+}
+/**
+ * Resume from the checkpoint a previous server process kept, or null when it does not fit.
+ * Panels only appends events, so the checkpoint plus the events after its head equals a full
+ * replay, as long as the event at its head is still the same event.
+ */
+function resume_from_checkpoint(
+  sql: ReadSql,
+  conversation_id: string,
+  head: AttentionHead,
+): ConversationAttentionSnapshot | null {
+  const row = sql.get<{ rules_version: number; head: string; snapshot: string }>(
+    'SELECT rules_version,head,snapshot FROM conversation_attention_checkpoints WHERE conversation_id=?',
+    [conversation_id],
+  );
+  if (!row || row.rules_version !== ATTENTION_RULES_VERSION) return null;
+  let kept: StoredHead, stored: StoredSnapshot;
+  try {
+    kept = JSON.parse(row.head) as StoredHead;
+    stored = JSON.parse(row.snapshot) as StoredSnapshot;
+  } catch {
+    // A damaged checkpoint is only a lost shortcut: the full replay answers instead.
+    return null;
+  }
+  if (
+    kept.latest_sequence > head.latest_sequence ||
+    kept.created_at !== head.created_at ||
+    kept.error_acknowledged_through_sequence !== head.error_acknowledged_through_sequence
+  )
+    return null;
+  if (kept.latest_sequence > 0) {
+    const event = sql.get<{ kind: string; payload: string; created_at: number }>(
+      'SELECT kind,payload,created_at FROM conversation_events WHERE conversation_id=? AND sequence=?',
+      [conversation_id, kept.latest_sequence],
+    );
+    if (
+      !event ||
+      event.kind !== kept.last_kind ||
+      event.created_at !== kept.last_created_at ||
+      createHash('sha256').update(event.payload).digest('base64') !== kept.last_payload_digest
+    )
+      return null;
+  }
+  const events = sql.all<{ sequence: number; kind: string; payload: string; created_at: number }>(
+    `SELECT sequence,kind,payload,created_at FROM conversation_events
+     WHERE conversation_id=? AND sequence>? ORDER BY sequence`,
+    [conversation_id, kept.latest_sequence],
+  );
+  return fold_events(
+    {
+      ...stored,
+      owner_read_through_sequence: head.owner_read_through_sequence,
+      pending_permission_ask_ids: new Set(stored.pending_permission_ask_ids),
+      pending_user_input_request_ids: new Set(stored.pending_user_input_request_ids),
+    },
+    events.map((event) => ({
+      sequence: event.sequence,
+      created_at: event.created_at,
+      payload: { ...JSON.parse(event.payload), kind: event.kind } as AttentionEvent,
+    })),
+  );
+}
 /** Current attention from the kept state, replaying the history only when it is stale. */
 export function conversation_attention_snapshot(
   sql: ReadSql,
@@ -209,9 +287,68 @@ export function conversation_attention_snapshot(
   const kept = kept_attention.get(key);
   if (kept && same_head(kept.head, head))
     return { ...kept.snapshot, owner_read_through_sequence: head.owner_read_through_sequence };
-  const snapshot = replay_conversation_attention(sql, conversation_id, head)!;
+  const snapshot =
+    resume_from_checkpoint(sql, conversation_id, head) ??
+    replay_conversation_attention(sql, conversation_id, head)!;
   kept_attention.set(key, { snapshot, head });
   return snapshot;
+}
+/**
+ * Write the conversation's current attention as its checkpoint, in the caller's transaction,
+ * so the next server process starts from it. A checkpoint at the current head stays as it is.
+ */
+export function keep_attention_checkpoint(tx: TransactionSql, conversation_id: string): void {
+  const snapshot = conversation_attention_snapshot(tx, conversation_id);
+  const head = attention_head(tx, conversation_id);
+  if (snapshot && head) write_checkpoint(tx, head, snapshot);
+}
+function write_checkpoint(
+  tx: TransactionSql,
+  head: AttentionHead,
+  snapshot: ConversationAttentionSnapshot,
+): void {
+  if (snapshot.latest_sequence !== head.latest_sequence) return;
+  const body = JSON.stringify(stored_head(head));
+  const current = tx.get<{ rules_version: number; head: string }>(
+    'SELECT rules_version,head FROM conversation_attention_checkpoints WHERE conversation_id=?',
+    [snapshot.conversation_id],
+  );
+  if (current?.rules_version === ATTENTION_RULES_VERSION && current.head === body) return;
+  const stored: StoredSnapshot = {
+    ...snapshot,
+    pending_permission_ask_ids: [...snapshot.pending_permission_ask_ids],
+    pending_user_input_request_ids: [...snapshot.pending_user_input_request_ids],
+  };
+  tx.run(
+    `INSERT INTO conversation_attention_checkpoints(conversation_id,rules_version,head,snapshot)
+     VALUES(?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
+     rules_version=excluded.rules_version,head=excluded.head,snapshot=excluded.snapshot`,
+    [snapshot.conversation_id, ATTENTION_RULES_VERSION, body, JSON.stringify(stored)],
+  );
+}
+/**
+ * True when the kept attention of the conversation equals a full replay of its history.
+ * A false answer means a kept state is wrong: see `correct_kept_attention`.
+ */
+export function kept_attention_matches_replay(sql: ReadSql, conversation_id: string): boolean {
+  const kept = conversation_attention_snapshot(sql, conversation_id);
+  const replayed = replay_conversation_attention(sql, conversation_id);
+  if (kept === null || replayed === null) return kept === replayed;
+  const comparable = (snapshot: ConversationAttentionSnapshot) =>
+    Object.entries({
+      ...snapshot,
+      pending_permission_ask_ids: [...snapshot.pending_permission_ask_ids].sort(),
+      pending_user_input_request_ids: [...snapshot.pending_user_input_request_ids].sort(),
+    }).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify(comparable(kept)) === JSON.stringify(comparable(replayed));
+}
+/** Drop the kept attention of one conversation, so its next use replays the history. */
+export function forget_kept_attention(tx: TransactionSql, conversation_id: string): void {
+  tx.run('DELETE FROM conversation_attention_checkpoints WHERE conversation_id=?', [
+    conversation_id,
+  ]);
+  for (const key of kept_attention.keys())
+    if (key.endsWith(`\0${conversation_id}`)) kept_attention.delete(key);
 }
 function attention_of(snapshot: ConversationAttentionSnapshot): ConversationAttention {
   return {
@@ -224,9 +361,12 @@ function attention_of(snapshot: ConversationAttentionSnapshot): ConversationAtte
     occurred_at: snapshot.occurred_at,
   };
 }
-/** Advances a snapshot with the events just written, and keeps the result for the next write. */
+/**
+ * Advances a snapshot with the events just written, and keeps the result for the next write
+ * and, as a checkpoint in the same transaction, for the next server process.
+ */
 export function advance_conversation_attention(
-  sql: ReadSql,
+  sql: TransactionSql,
   snapshot: ConversationAttentionSnapshot,
   written: readonly AttentionEventRecord[],
   options: { owner_read_through_sequence: number; occurred_at: number },
@@ -236,8 +376,10 @@ export function advance_conversation_attention(
     owner_read_through_sequence: options.owner_read_through_sequence,
   };
   const head = attention_head(sql, snapshot.conversation_id);
-  if (head && head.latest_sequence === advanced.latest_sequence)
+  if (head && head.latest_sequence === advanced.latest_sequence) {
     kept_attention.set(kept_key(head, snapshot.conversation_id), { snapshot: advanced, head });
+    write_checkpoint(sql, head, advanced);
+  }
   return {
     ...attention_of(advanced),
     occurred_at: Math.max(advanced.occurred_at, options.occurred_at),
