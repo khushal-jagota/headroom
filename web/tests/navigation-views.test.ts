@@ -1,5 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
 import {applyFrame} from '../src/lib/navigation/views/applyFrame';
+import {rescopeFromSnapshots} from '../src/lib/navigation/views/rescopeFrame';
 import {createNavigationPresentationCache,navigationReviewPresentation,navigationWorkingAgentCount} from '../src/lib/navigation/presentation';
 import {WORK_ITEM_TICKET_GROUPS} from '../src/lib/workItemPresentation';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
@@ -300,6 +301,17 @@ describe('bounded navigation owner',()=>{
       expect(owner.getRequest().windows.reduce((n,w)=>n+w.limit,0)).toBeLessThanOrEqual(256);
 
     }finally{owner.dispose();}
+  });
+});
+
+// Page previews answer scope changes from HTTP snapshots. A frame the page refuses leaves the Tickets box empty.
+describe('rescope from two snapshots',()=>{
+  it('moves the page to the new view and holds exactly the new rows',()=>{
+    const before=snapshot({scope_generation:1} as ViewRequest,'3','one');
+    const after=snapshot({scope_generation:5} as ViewRequest,'4','two');
+    after.content.records=[{kind:'project',id:'q',value:{name:'two'}}] as typeof after.content.records;
+    const applied=applyFrame(before,rescopeFromSnapshots(before,after));
+    expect(applied).toEqual(after);
   });
 });
 
