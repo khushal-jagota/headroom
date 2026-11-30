@@ -128,6 +128,8 @@ struct MachineCatalog: Decodable, Sendable {
         let machineId: String
         let name: String
         var icon: String? = nil
+        /// Whether the machine is connected now. An older server does not say.
+        var available: Bool? = nil
     }
     let machines: [Machine]
 }

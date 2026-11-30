@@ -117,30 +117,91 @@ struct UsageSource: Sendable {
     let state: String
     let issues: [String]
 }
-struct UsageBackends: Decodable, Sendable {
-    let backends: [UsageBackend]
-    /// The backends that report allowance usage, in card order. An older server does not
-    /// say, so a backend with a recorded allowance counts.
-    var reporting: [UsageBackend] { backends.filter { $0.reportsAllowanceUsage ?? ($0.cachedUsage != nil) } }
+/// `GET /api/conversation/usage/limits`: every machine's saved allowance figures, each with the
+/// card it belongs to, and each machine's last allowance read that did not succeed.
+struct MachineUsageLimits: Decodable, Sendable {
+    let readings: [Reading]
+    let failures: [Failure]
+    struct Reading: Decodable, Sendable, Identifiable {
+        var id: String { machineId + ":" + backendKey }
+        let machineId: String
+        let machineName: String
+        let backendKey: String
+        /// The account the machine's card names now.
+        let accountLabel: String?
+        /// The account the figures were read for, when the card now names another.
+        let previousAccountLabel: String?
+        /// When the machine last answered for the card.
+        let cardReadAt: String?
+        /// The last card read since then that the machine did not answer.
+        let cardRefreshFailure: CardRefreshFailure?
+        let limits: Limits
+    }
+    struct CardRefreshFailure: Decodable, Sendable { let failedAt: String; let reason: String }
+    struct Limits: Decodable, Sendable { let checkedAt: String; let windows: [Window] }
+    struct Window: Decodable, Sendable {
+        let id: String
+        let label: String
+        let usedPercent: Double
+        let resetsAt: String?
+    }
+    struct Failure: Decodable, Sendable, Identifiable {
+        var id: String { machineId + ":" + backendKey }
+        let machineId: String
+        let machineName: String
+        let backendKey: String
+        /// `unavailable`, `unauthenticated` or `failed`.
+        let outcome: String
+    }
+    var backendKeys: [String] {
+        var seen = Set<String>()
+        return (readings.map(\.backendKey) + failures.map(\.backendKey)).filter { seen.insert($0).inserted }
+    }
 }
-struct UsageBackend: Decodable, Sendable, Identifiable {
-    var id: String { backendKey }
-    let backendKey: String
-    let installed: Bool
-    let version: String?
-    let cachedUsage: AllowanceUsage?
-    let diagnoses: [String]
-    var reportsAllowanceUsage: Bool? = nil
-}
-struct AllowanceUsage: Decodable, Sendable {
-    let observedAt: String
-    let windows: [AllowanceWindow]
-}
-struct AllowanceWindow: Decodable, Sendable {
-    let kind: String
-    let usedPercent: Double
-    let resetsAt: String
-    let modelId: String?
+
+/// The one line every screen says about a backend card, worded as on the web
+/// (`web/src/lib/conversation/backendCardLine.ts` and `web/src/lib/usage/machineLimits.ts`).
+enum BackendCardLine {
+    /// "14:02" today, "Nov 29, 14:02" before today, in the phone's time zone.
+    static func readTime(_ text: String, now: Date = .now, calendar: Calendar = .current) -> String {
+        guard let date = UsagePresentation.date(text) else { return text }
+        return calendar.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+    /// "new@example.com · Read at 14:02", leaving out what the card does not know.
+    static func line(_ reading: MachineUsageLimits.Reading, now: Date = .now) -> String {
+        [reading.accountLabel, reading.cardReadAt.map { "Read at \(readTime($0, now: now))" }]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    /// A sentence when the last card read failed, and one when the figures are the previous account's.
+    static func notices(_ reading: MachineUsageLimits.Reading, backend: String, now: Date = .now) -> [String] {
+        var notices: [String] = []
+        if reading.cardRefreshFailure != nil {
+            let shown = reading.cardReadAt.map { "Showing the reading from \(readTime($0, now: now))." } ?? "No reading yet."
+            notices.append("\(backend) on \(reading.machineName) could not be read just now. \(shown)")
+        }
+        if let previous = reading.previousAccountLabel {
+            notices.append("\(backend) on \(reading.machineName) now signs in as \(reading.accountLabel ?? "another account"). These figures are from \(previous).")
+        }
+        return notices
+    }
+    /// "Codex on Mac 1: not signed in. Showing figures from 2h 5m ago."
+    static func failure(_ failure: MachineUsageLimits.Failure, backend: String, readings: [MachineUsageLimits.Reading], now: Date = .now) -> String {
+        let words = ["unauthenticated": "not signed in", "failed": "could not reach the provider"][failure.outcome] ?? "limits are not available"
+        let good = readings.first { $0.machineId == failure.machineId && $0.backendKey == failure.backendKey }
+        let figures = good == nil ? "No figures yet."
+            : UsagePresentation.date(good!.limits.checkedAt).map { "Showing figures from \(duration(now.timeIntervalSince($0))) ago." } ?? "Showing its last figures."
+        return "\(backend) on \(failure.machineName): \(words). \(figures)"
+    }
+    /// "2d 3h", "4h 5m" or "6m", as on the web.
+    static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = Int(max(0, seconds) / 60)
+        let days = minutes / 1440, hours = minutes % 1440 / 60, rest = minutes % 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(rest)m" }
+        return "\(rest)m"
+    }
 }
 
 extension APIClient {
@@ -158,37 +219,44 @@ extension APIClient {
         guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
         return UsageSummary(wire, days: days)
     }
-    func usageBackends() async throws -> UsageBackends { try await get("/api/conversation/backends") }
-}
-
-struct UsageBackendRefresh: Decodable, Sendable {
-    let backends: [UsageBackend]
-    let usageOutcomes: [UsageRefreshOutcome]
-    func failure(_ catalog: DriverCatalog?) -> String? {
-        let failures = usageOutcomes.filter { $0.outcome == "failed" }.map {
-            $0.detail ?? "\(DriverCatalog.label($0.backendKey, in: catalog)) limits could not be refreshed."
-        }
-        return failures.isEmpty ? nil : failures.joined(separator: " ")
-    }
-}
-struct UsageRefreshOutcome: Decodable, Sendable {
-    let backendKey: String
-    let outcome: String
-    let detail: String?
+    func usageLimits() async throws -> MachineUsageLimits { try await get("/api/conversation/usage/limits") }
 }
 
 extension APIClient {
-    func refreshUsageBackends() async throws -> UsageBackendRefresh {
-        let (data, response) = try await usageRefreshRequest("/api/conversation/backends/refresh")
+    /// Asks one machine for fresh cards and allowance figures. The server keeps what it read,
+    /// and a backend that failed shows in the limits read, so the answer itself is not needed.
+    func refreshUsageBackends(machineId: String) async throws {
+        let (data, response) = try await usageRefreshRequest("/api/conversation/backends/refresh", query: [.init(name: "machine_id", value: machineId)])
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(UsageBackendRefresh.self, from: data)
+    }
+    /// Refreshes every available machine at once. An unavailable machine is not asked and keeps
+    /// its last figures, so it is only named. Returns one notice per machine that was not read.
+    func refreshEveryMachine() async -> [String] {
+        let machines: [MachineCatalog.Machine]
+        do { machines = (try await get("/api/machines") as MachineCatalog).machines }
+        catch { return [ServerReadFailure.note(error) ?? error.localizedDescription] }
+        let asked = machines.filter { $0.available ?? true }
+        var notices = machines.filter { !($0.available ?? true) }.map { "\($0.name) is unavailable, so its last observation stays." }
+        let errors = await withTaskGroup(of: (Int, String?).self) { group in
+            for (index, machine) in asked.enumerated() {
+                group.addTask {
+                    do { try await self.refreshUsageBackends(machineId: machine.machineId); return (index, nil) }
+                    catch { return (index, "\(machine.name): \(ServerReadFailure.note(error) ?? error.localizedDescription)") }
+                }
+            }
+            var errors: [(Int, String?)] = []
+            for await result in group { errors.append(result) }
+            return errors.sorted { $0.0 < $1.0 }.compactMap(\.1)
+        }
+        notices += errors
+        return notices
     }
     func refreshRecordedUsage() async throws {
         let (data, response) = try await usageRefreshRequest("/api/conversation/usage/rates/refresh")
         try Self.validate(response, data: data)
     }
-    private func usageRefreshRequest(_ path: String) async throws -> (Data, URLResponse) {
-        var request = try self.request(try url(path))
+    private func usageRefreshRequest(_ path: String, query: [URLQueryItem] = []) async throws -> (Data, URLResponse) {
+        var request = try self.request(try url(path, query: query))
         request.httpMethod = "POST"
         request.timeoutInterval = 120
         return try await self.data(for: request)
@@ -213,7 +281,7 @@ enum UsagePresentation {
 }
 
 enum UsageResources {
-    static let backends = ResourceRegistration<UsageBackends>(key: "/api/conversation/backends", versioned: false)
+    static let limits = ResourceRegistration<MachineUsageLimits>(key: "/api/conversation/usage/limits", versioned: false)
     // Only the current selection is retained. A local day can be 23 or 25 hours.
     final class CachedSummary {
         let days: Int

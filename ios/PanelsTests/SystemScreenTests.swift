@@ -102,9 +102,30 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertNil(DriverCatalog.composerBackend(nil, in: nil), "With neither, the composer mark stays clear")
         let minimal = try APIClient.decoder().decode(DriverCatalog.self, from: Data(#"{"drivers":[]}"#.utf8))
         XCTAssertNil(minimal.defaultBackendInstanceId)
-        // Usage lists the backends the server says report allowance usage, in card order.
-        let usage = try APIClient.decoder().decode(UsageBackends.self, from: Data(#"{"backends":[{"backend_key":"plain","installed":true,"version":null,"cached_usage":null,"diagnoses":[],"reports_allowance_usage":false},{"backend_key":"second","installed":true,"version":null,"cached_usage":null,"diagnoses":[],"reports_allowance_usage":true},{"backend_key":"first","installed":false,"version":null,"cached_usage":null,"diagnoses":[],"reports_allowance_usage":true}]}"#.utf8))
-        XCTAssertEqual(usage.reporting.map(\.backendKey), ["second", "first"])
+    }
+    // Risk: the phone refreshes only the home machine, or presents an old card as fresh.
+    // Gap: nothing on the phone read the card's read time, failure or previous account.
+    func testLimitsReadEveryMachineAndSayWhenACardIsOld() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MachineContractStub.self]
+        let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
+        MachineContractStub.refreshed.removeAll()
+        let notices = await client.refreshEveryMachine()
+        XCTAssertEqual(Set(MachineContractStub.refreshed), ["home", "mac-1"], "Every available machine is asked, not only the home one")
+        XCTAssertEqual(notices, ["Mac 2 is unavailable, so its last observation stays."])
+        let limits = try await client.usageLimits()
+        XCTAssertEqual(limits.backendKeys, ["codex", "claude"])
+        let now = try XCTUnwrap(UsagePresentation.date("2026-11-30T15:00:00Z"))
+        let stale = try XCTUnwrap(limits.readings.first)
+        let readAt = BackendCardLine.readTime("2026-11-30T14:02:00Z", now: now)
+        XCTAssertEqual(BackendCardLine.line(stale, now: now), "new@example.com · Read at \(readAt)")
+        XCTAssertEqual(BackendCardLine.notices(stale, backend: "Codex", now: now), [
+            "Codex on Mac 1 could not be read just now. Showing the reading from \(readAt).",
+            "Codex on Mac 1 now signs in as new@example.com. These figures are from old@example.com.",
+        ])
+        XCTAssertEqual(BackendCardLine.notices(limits.readings[1], backend: "Codex", now: now), [], "A fresh card says nothing more")
+        XCTAssertEqual(BackendCardLine.failure(try XCTUnwrap(limits.failures.first), backend: "Claude", readings: limits.readings, now: now),
+                       "Claude on Mac 1: not signed in. No figures yet.")
     }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
         let signal = ConversationSignal(activity: .working, messageForOwner: true)
@@ -135,17 +156,12 @@ final class SystemScreenTests: XCTestCase {
         }
         XCTAssertThrowsError(try APIClient.decoder().decode(TicketSummary.self, from: Data(#"{"id":"healthy-but-incomplete"}"#.utf8)))
     }
-    // Gap: GET-only tests cannot prove explicit refresh reaches the server's provider
-    // read door, or that a partial HTTP-200 failure remains visible. In-memory transport.
-    func testExplicitRefreshUsesPostAndPreservesPartialFailure() async throws {
+    // Gap: GET-only tests cannot prove explicit refresh reaches the server's rates
+    // refresh door. In-memory transport. Allowance refresh is in the limits test above.
+    func testExplicitRecordedRefreshUsesPost() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [UsageRefreshStub.self]
         let client = APIClient(baseURL: URL(string: "https://usage.invalid")!, session: URLSession(configuration: config))
-        let result = try await client.refreshUsageBackends()
-        XCTAssertEqual(result.backends.first?.cachedUsage?.observedAt, "2026-10-22T19:21:07Z")
-        XCTAssertEqual(result.failure(nil), "Claude read failed; previous limits retained.")
-        // An older server does not say which backends report usage; a recorded allowance counts.
-        XCTAssertEqual(UsageBackends(backends: result.backends).reporting.map(\.backendKey), ["codex"])
         try await client.refreshRecordedUsage()
     }
     func testCapacityReadingsDoNotConfusePerCoreCPUOrMissingMemoryWithZero() {
@@ -230,8 +246,6 @@ private final class UsageRefreshStub: URLProtocol, @unchecked Sendable {
         XCTAssertNil(request.url?.query)
         let body: String
         switch request.url!.path {
-        case "/api/conversation/backends/refresh":
-            body = #"{"backends":[{"backend_key":"codex","installed":true,"version":null,"cached_usage":{"observed_at":"2026-10-22T19:21:07Z","windows":[]},"diagnoses":[]}],"usage_outcomes":[{"backend_key":"codex","outcome":"succeeded","detail":null},{"backend_key":"claude","outcome":"failed","detail":"Claude read failed; previous limits retained."}]}"#
         case "/api/conversation/usage/rates/refresh": body = #"{"sources":[]}"#
         default: XCTFail("Unexpected refresh path"); body = "{}"
         }
@@ -248,7 +262,13 @@ private let currentBackendsJSON = #"{"backends":[{"backend_key":"plain","install
 // Current server-shaped data; retains unpriced and partial-source evidence.
 private let currentUsageJSON = #"{"contractVersion":5,"readAt":"2026-10-26T00:30:00Z","timeZone":"Europe/London","sinceDay":"2026-10-20","untilDay":"2026-10-26","buckets":[{"day":"2026-10-26","provider":"codex","model":"test","totals":{"uncachedInputTokens":10,"cachedInputTokens":20,"cacheCreationTokens":5,"outputTokens":10,"reasoningTokens":4},"costUsd":1.5,"costSource":"modelPriced","records":2,"unpricedRecords":1}],"sources":[{"fingerprint":{"hostId":"vps","provider":"codex","resolvedHomePath":"/example","volumeId":"one"},"status":"partial","message":"Read in progress"}],"pricing":{"status":"cached","source":"rates","fetchedAt":null},"scanDurationMs":1}"#
 
+// The server's every-machine limits read: one card whose last read failed after an account
+// switch, one fresh card, and one backend that has no figures.
+private let machineLimitsJSON = #"{"readings":[{"machine_id":"mac-1","machine_name":"Mac 1","backend_key":"codex","account_label":"new@example.com","account_detail":null,"previous_account_label":"old@example.com","card_read_at":"2026-11-30T14:02:00Z","card_refresh_failure":{"failed_at":"2026-11-30T14:59:00Z","reason":"timed out"},"limits":{"checkedAt":"2026-11-30T13:00:00Z","windows":[{"id":"five_hour","kind":"session","label":"5 hours","usedPercent":40,"resetsAt":"2026-11-30T17:00:00Z"}]}},{"machine_id":"home","machine_name":"VPS 1","backend_key":"codex","account_label":"me@example.com","account_detail":null,"previous_account_label":null,"card_read_at":"2026-11-30T14:58:00Z","card_refresh_failure":null,"limits":{"checkedAt":"2026-11-30T14:58:00Z","windows":[]}}],"failures":[{"machine_id":"mac-1","machine_name":"Mac 1","backend_key":"claude","outcome":"unauthenticated","detail":null,"failed_at":"2026-11-30T14:59:00Z"}]}"#
+
 private final class MachineContractStub: URLProtocol, @unchecked Sendable {
+    static let lock = NSLock()
+    nonisolated(unsafe) static var refreshed: [String] = []
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "machine.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -267,6 +287,15 @@ private final class MachineContractStub: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual(value, ["ticket_id": "t_mac"])
             } else { XCTAssertEqual(request.httpMethod, "GET") }
             body = remote ? #"{"backends":[{"backend_key":"codex","installed":true,"available_models":[],"reasoning_effort_options":[],"default_model_id":"mac-model"}]}"# : currentBackendsJSON
+        case "/api/machines":
+            body = #"{"machines":[{"machine_id":"home","name":"VPS 1","available":true},{"machine_id":"mac-1","name":"Mac 1","available":true},{"machine_id":"mac-2","name":"Mac 2","available":false}]}"#
+        case "/api/conversation/backends/refresh":
+            XCTAssertEqual(request.httpMethod, "POST")
+            let machine = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems?.first { $0.name == "machine_id" }?.value
+            Self.lock.withLock { Self.refreshed.append(machine ?? "") }
+            body = #"{"backends":[],"usage_outcomes":[]}"#
+        case "/api/conversation/usage/limits":
+            body = machineLimitsJSON
         case "/api/conversation/usage/summary":
             XCTAssertEqual(request.httpMethod, "GET")
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!

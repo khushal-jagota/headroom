@@ -6,13 +6,20 @@ struct UsageView: View {
     @State private var metric = "Limits"
     @State private var days = 1
     @State private var provider = "All"
-    private var backendResource: ResourceHandle<UsageBackends> { store.resources.handle(UsageResources.backends) }
+    private var limitsResource: ResourceHandle<MachineUsageLimits> { store.resources.handle(UsageResources.limits) }
     private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(UsageResources.summary(days: days)) }
     private var summary: UsageSummary? { summaryResource.value.map { UsageSummary($0, days: days) } }
-    private var backends: [UsageBackend] { backendResource.value?.reporting ?? [] }
+    private var machineLimits: MachineUsageLimits? { limitsResource.value }
+    /// Providers with limits on any machine, then providers with recorded use.
+    private var providers: [String] {
+        var seen = Set<String>()
+        return ((machineLimits?.backendKeys ?? []) + (summary?.providers.compactMap(\.provider) ?? [])).filter { seen.insert($0).inserted }
+    }
     @State private var refreshError: String?
-    private var error: String? { refreshError ?? (metric == "Limits" ? backendResource.error : summaryResource.error) }
-    private var loading: Bool { metric == "Limits" ? backendResource.value == nil : summary == nil }
+    /// Machines this refresh could not ask, named so their last figures are not taken as new.
+    @State private var machineNotices: [String] = []
+    private var error: String? { refreshError ?? (metric == "Limits" ? limitsResource.error : summaryResource.error) }
+    private var loading: Bool { metric == "Limits" ? machineLimits == nil : summary == nil }
     @State private var refreshing = false
     private let metrics = ["Limits", "Tokens", "Cost"]
     private var selectedMetrics: UsageMetrics? {
@@ -25,15 +32,15 @@ struct UsageView: View {
                 Picker("Usage", selection: $metric) { ForEach(metrics, id: \.self) { Text($0) } }.accessibleSegmentedPicker().disabled(refreshing)
                 Picker("Provider", selection: $provider) {
                     Text("All").tag("All")
-                    ForEach(backends) { Text(store.backendLabel($0.backendKey)).tag($0.backendKey) }
+                    ForEach(providers, id: \.self) { Text(store.backendLabel($0)).tag($0) }
                 }
             }.listRowBackground(PanelsTheme.raised)
-            if loading && summary == nil && backends.isEmpty { RingSpinner("Reading usage…") }
+            if loading { RingSpinner("Reading usage…") }
             if metric == "Limits" { limits } else { recorded }
             if let error { Section { LoadErrorView(message: error) { await refresh() } } }
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
-        .resourceDemand(backendResource, active: metric == "Limits")
+        .resourceDemand(limitsResource, active: metric == "Limits")
         .resourceDemand(summaryResource, active: metric != "Limits")
         .panelsRefreshable { await refresh() }
         .toolbar {
@@ -54,32 +61,43 @@ struct UsageView: View {
     }
 
     private var limits: some View {
-        ForEach(backends.filter { provider == "All" || $0.backendKey == provider }) { backend in
-            Section {
-                if let usage = backend.cachedUsage, !usage.windows.isEmpty {
-                    ForEach(Array(usage.windows.enumerated()), id: \.offset) { _, window in
+        let readings = (machineLimits?.readings ?? []).filter { provider == "All" || $0.backendKey == provider }
+        let failures = (machineLimits?.failures ?? []).filter { provider == "All" || $0.backendKey == provider }
+        return Group {
+            let notices = machineNotices + failures.map { BackendCardLine.failure($0, backend: store.backendLabel($0.backendKey), readings: machineLimits?.readings ?? []) }
+            if !notices.isEmpty {
+                Section {
+                    ForEach(notices, id: \.self) { MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted) }
+                }.listRowBackground(PanelsTheme.raised)
+            }
+            ForEach(readings) { reading in
+                let backend = store.backendLabel(reading.backendKey)
+                Section {
+                    let line = BackendCardLine.line(reading)
+                    if !line.isEmpty { MoreSelectableText(line, style: .footnote, color: PanelsTheme.muted) }
+                    ForEach(BackendCardLine.notices(reading, backend: backend), id: \.self) {
+                        MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted)
+                    }
+                    ForEach(reading.limits.windows, id: \.id) { window in
                         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                             HStack {
-                                MoreSelectableText(window.kind == "five_hour" ? "5 hours" : "7 days", weight: .medium)
+                                MoreSelectableText(window.label, weight: .medium)
                                 Spacer()
                                 MoreSelectableText("\(window.usedPercent.formatted(.number.precision(.fractionLength(0))))% used", weight: .semibold, monospacedDigits: true)
                             }
                             ProgressView(value: UsagePresentation.fraction(window.usedPercent)).tint(PanelsTheme.accent)
-                            if let model = window.modelId { MoreSelectableText(model, style: .footnote) }
-                            if let reset = UsagePresentation.date(window.resetsAt) {
+                            if let reset = window.resetsAt.flatMap(UsagePresentation.date) {
                                 MoreSelectableText("Resets \(reset.formatted(date: .abbreviated, time: .shortened))", style: .footnote, color: PanelsTheme.muted)
                             }
                         }.padding(.vertical, PanelsTheme.Space.xs)
                     }
-                    if let date = UsagePresentation.date(usage.observedAt) {
+                    if reading.limits.windows.isEmpty { MoreSelectableText("No recorded allowance", color: PanelsTheme.muted) }
+                    if let date = UsagePresentation.date(reading.limits.checkedAt) {
                         MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: PanelsTheme.faint)
                     }
-                } else {
-                    MoreSelectableText(backend.installed ? "No recorded allowance" : "Not installed", color: PanelsTheme.muted)
-                }
-                ForEach(backend.diagnoses, id: \.self) { MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted) }
-            } header: { MoreSelectableText(store.backendLabel(backend.backendKey), style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }
-            .listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText("\(backend) on \(reading.machineName)", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }
+                .listRowBackground(PanelsTheme.raised)
+            }
         }
     }
 
@@ -154,30 +172,29 @@ struct UsageView: View {
         Haptics.light()
         defer { refreshing = false }
         let client = store.client
-        async let allowanceRead = client.refreshUsageBackends()
+        // Every available machine refreshes at once, as on the web. One that fails keeps its last card.
+        async let allowanceRead = client.refreshEveryMachine()
         async let recordedRead: Void = client.refreshRecordedUsage()
         var failures: [String] = []
-        do {
-            let result = try await allowanceRead
-            guard store.baseURL == client.baseURL else { return }
-            if let failure = result.failure(store.drivers) { failures.append(failure) }
-        } catch { if let note = ServerReadFailure.note(error) { failures.append(note) } }
+        let notices = await allowanceRead
+        guard store.baseURL == client.baseURL else { return }
         do {
             try await recordedRead
         } catch { if let note = ServerReadFailure.note(error) { failures.append(note) } }
         guard store.baseURL == client.baseURL else { return }
-        store.resources.invalidate([backendResource.key, summaryResource.key])
-        async let backends: Void = backendResource.refresh()
+        store.resources.invalidate([limitsResource.key, summaryResource.key])
+        async let limits: Void = limitsResource.refresh()
         async let summary: Void = summaryResource.refresh()
-        _ = await (backends, summary)
-        if let failure = backendResource.error ?? summaryResource.error { failures.append(failure) }
+        _ = await (limits, summary)
+        if let failure = limitsResource.error ?? summaryResource.error { failures.append(failure) }
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
+        machineNotices = notices
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
-        if failures.isEmpty { Haptics.success() } else { Haptics.error() }
+        if failures.isEmpty && notices.isEmpty { Haptics.success() } else { Haptics.error() }
     }
     @MainActor private func load() async {
-        if metric == "Limits" { await backendResource.refresh() }
+        if metric == "Limits" { await limitsResource.refresh() }
         else { await summaryResource.refresh() }
-        refreshError = backendResource.error ?? summaryResource.error
+        refreshError = limitsResource.error ?? summaryResource.error
     }
 }
