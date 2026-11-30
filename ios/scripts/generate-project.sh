@@ -24,5 +24,5 @@ if isinstance(value, str):
         raise SystemExit('Expected exactly one generated push capability')
     project.write_text(source.replace(old, 'SystemCapabilities = { com.apple.Push = { enabled = 1; }; };'))
 elif value != {'com.apple.Push': {'enabled': True}}:
-    raise SystemExit('Unexpected push capability dictionary')
+    raise SystemExit(f'Unexpected push capability dictionary: {value!r}')
 PY
