@@ -8,7 +8,7 @@ import { read_machine } from '../../machines/data.ts';
 import { read_presence } from '../../executor/vps_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import {
-  MAC_AWAY_DIAGNOSIS,
+  MACHINE_AWAY_DIAGNOSIS,
   empty_machine_snapshot,
   decode_machine_snapshot,
 } from '../../executor/catalog_relay.ts';
@@ -80,7 +80,7 @@ export class BackendPickerResources implements ResourceProvider {
             : { can_sign_in: false, reports_allowance_usage: false };
       const answer =
         this.runtime.machine_backends !== undefined && !present
-          ? { ...saved, diagnoses: [...saved.diagnoses, MAC_AWAY_DIAGNOSIS] }
+          ? { ...saved, diagnoses: [...saved.diagnoses, MACHINE_AWAY_DIAGNOSIS] }
           : saved;
       return snapshot_json(
         answer,

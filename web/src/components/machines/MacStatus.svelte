@@ -26,7 +26,7 @@
       {#if update.detail}<span class="mac-contact">{update.detail}</span>{/if}
     {/if}
     {#if refusal}
-      <span class="mac-status-title">{refusal.reason}</span>
+      <span class="mac-status-title">{name} {refusal.reason}</span>
       {#if refusal.peer_identity}<span class="mac-version">{name}: {macVersionDescription(refusal.peer_identity)}</span>{/if}
       <span class="mac-version">Server: {macVersionDescription(refusal.server_identity)}</span>
       <span class="mac-contact">Last refusal: {new Date(refusal.refused_at_ms).toLocaleString()}. {name} is not connected.</span>

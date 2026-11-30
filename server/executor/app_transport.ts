@@ -368,7 +368,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       const endpoint = await services.registry.ensure(machine_id);
       endpoint.record_contact();
       const updates = services.registry.update_service_for(machine_id);
-      if (!updates) throw new HttpError(503, 'Mac update service unavailable');
+      if (!updates) throw new HttpError(503, 'Machine update service unavailable');
       return { endpoint, updates };
     };
     const work =
@@ -764,7 +764,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         bytes = await body(request, MAX_MAC_UPDATE_RESPONSE_BYTES);
       } catch (error) {
         if (error instanceof BodyTooLarge)
-          throw new HttpError(413, 'Mac update report exceeds its size limit');
+          throw new HttpError(413, 'Machine update report exceeds its size limit');
         throw error;
       }
       let report: WireTypes['MacUpdateReport'];

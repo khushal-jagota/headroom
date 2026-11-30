@@ -73,7 +73,7 @@ Recap requests follow the same hierarchy. The owner can request any agent. Chief
 ## Code
 
 - `server/core/authority/logic.ts`: the rule, the own-record check, and who may hold a review.
-- `server/core/authority/intake.ts`: checks requests and Mac commands against the target and relation at intake.
+- `server/core/authority/intake.ts`: checks requests and machine commands against the target and relation at intake.
 - `server/core/authority/service.ts`: supplies the database facts for the rank rule.
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.

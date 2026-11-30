@@ -1225,7 +1225,7 @@
   conversationExists={started}
   backends={pickerBackends}
   workspaceFolder={view?.workspace_path_policy === "executor_default"
-    ? "Panels workspace (Mac)" : view?.workspace_folder ?? null}
+    ? `Panels workspace on ${destinationName}` : view?.workspace_folder ?? null}
   {reader}
   acknowledgedMessageIds={committedMessageIds}
   transcriptLoading={ownerLoading || opening || (reader?.loading === true && reader.status === null)}

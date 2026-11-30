@@ -876,7 +876,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Destination from panels machine list. Default: the home.',
     }),
     option('locale', '--locale <CHOICE>', choice(['vps', 'macos']), {
-      description: 'Legacy name for the original home or the Mac.',
+      description: 'Legacy name for the original home or the original external machine.',
     }),
     json_output(),
   ]);

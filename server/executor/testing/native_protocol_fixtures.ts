@@ -158,7 +158,7 @@ export function native_wire_fixtures(): WireTypes {
     idle_children_stopped: false,
   };
   const refusal: WireTypes['ExecutorRefusal'] = {
-    reason: 'Mac needs update',
+    reason: 'needs an update',
     peer_identity: null,
     server_identity: identity,
     refused_at_ms: 100,

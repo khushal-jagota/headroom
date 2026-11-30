@@ -33,10 +33,10 @@ describe("an owner send the server refused", () => {
 
   it("names the offline Mac when the Ticket's machine cannot run it, and only then", async () => {
     // The server's execution-admission envelope, as the rig's offline Mac Ticket answers it.
-    const message = "Mac Tickets cannot start: no compatible Mac executor has leased yet";
+    const message = "Waiting for Build host";
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "validation", message,
       detail: { ticket_id: "t_1", locale: "macos", machine_locale: "vps" } } }), { status: 400 }));
-    expect(theMachineIsOfflineRefusal(await failedSend())).toEqual({ reason: "The Mac is offline", detail: message });
+    expect(theMachineIsOfflineRefusal(await failedSend())).toEqual({ reason: "The machine is offline", detail: message });
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "validation", message: "unknown agent backend" } }), { status: 400 }));
     expect(theMachineIsOfflineRefusal(await failedSend())).toBeNull();
   });

@@ -4,7 +4,7 @@ import { BackendSpawnFailed, RetainedBackendRun } from '../../conversation/backe
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { execution_unavailable_reason } from '../../tickets/locale_configuration.ts';
+import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../vps_presence_store.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
@@ -103,8 +103,8 @@ export class ExecutorStore {
       if (current !== child.executor_incarnation)
         throw new BackendSpawnFailed(
           current !== null
-            ? 'The Mac executor process changed before this child was assigned'
-            : execution_unavailable_reason(tx, 'macos'),
+            ? 'The machine process changed before this agent was assigned'
+            : machine_unavailable_reason(this.machine_id, tx),
         );
       const existing = tx.get<{
         conversation_id: string;
@@ -130,7 +130,7 @@ export class ExecutorStore {
       if (retained && retained.stop_state !== 'closed')
         throw new PlannerError(
           'validation',
-          'An unresolved Mac run already owns this conversation',
+          'An unresolved machine run already owns this conversation',
         );
       const turn = tx.get<{ turn_number: string }>(
         "SELECT CAST(COALESCE(MAX(turn_number),0) AS TEXT) AS turn_number FROM conversation_lifecycle_facts WHERE conversation_id=? AND kind='turn' AND status<>'intent'",
@@ -196,7 +196,7 @@ export function close_child_in_transaction(
       [child.conversation_id, child.executor_incarnation, child.child_id],
     )
   )
-    throw new ExecutorValidationError('Mac run does not match this child');
+    throw new ExecutorValidationError('Machine run does not match this child');
   tx.run(
     "UPDATE mac_runs SET stop_state='closed' WHERE conversation_id=? AND executor_incarnation=? AND child_id=?",
     [child.conversation_id, child.executor_incarnation, child.child_id],
