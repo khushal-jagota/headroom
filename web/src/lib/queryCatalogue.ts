@@ -2,6 +2,7 @@ import type { ExecutorHealth } from "./ticketMachines";
 import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
+import { macUpdateInProgress } from "./machines/macUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
 import { resourceQuery } from "./resourceVersions/query";
@@ -54,11 +55,14 @@ export function manifestWorkerTypeIsUnknown(error: unknown): boolean {
 export const queries = {
   workMoves: () => jsonQuery<import("../../../server/work_moves/contracts").WorkMoveStatus>(["work-moves"], "/api/work-moves"),
   workMoveOperations: () => ({
-    ...jsonQuery<import("../../../server/work_moves/contracts").WorkMoveOperationsResponse>(["work-move-operations"], "/api/work-moves/operations"),
+    ...versionedJsonQuery<import("../../../server/work_moves/contracts").WorkMoveOperationsResponse>(["work-move-operations"], "/api/work-moves/operations"),
     refetchInterval: (state: {state: {data?: {body: import("../../../server/work_moves/contracts").WorkMoveOperationsResponse}}}) =>
       state.state.data?.body.operations.some(operation => operation.finished_at_ms === null) ? WORK_MOVE_POLL_MS : false
   }),
-  machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), refetchInterval: MACHINE_HEALTH_POLL_MS, retry: false}),
+  // No revision: its worker counts come from the conversation system, which a revision cannot
+  // read. It needs no timer either. Presence moves announce a change (server/executor/vps_presence.ts),
+  // so the change check reads it again then, as it does after any other change.
+  machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
   serverMove: () => {
@@ -75,15 +79,21 @@ export const queries = {
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
   ticketBackends: (ticketId: string, context: readonly unknown[] = [], refresh = false) =>
     backendQuery(["ticket", ticketId, "backends", ...context], ticketId, refresh),
+  // No revision: health comes from the executor's presence service, which can read the database
+  // itself and so cannot answer inside the revision check's read. It needs no timer: presence
+  // moves announce a change (server/executor/vps_presence.ts), and the change check reads it
+  // again then. Only a Mac update in progress reports its phases without one, so it polls then.
   executorHealth: (machineId = ORIGINAL_MAC_MACHINE_ID) => ({
     ...jsonQuery<ExecutorHealth>(["executor-health", machineId],
       `/api/executor/health?machine_id=${encodeURIComponent(machineId)}`),
-    refetchInterval: MACHINE_HEALTH_POLL_MS,
-    refetchOnWindowFocus: true,
+    refetchInterval: (state: {state: {data?: {body: ExecutorHealth}}}) =>
+      macUpdateInProgress(state.state.data?.body.update) ? MACHINE_HEALTH_POLL_MS : false,
     retry: false
   }),
 
   // The update status drives the shell's own card, so an old one is never shown from a saved session.
+  // No revision: the status is built from the update service's own reads, which cannot run
+  // inside the revision check's read. The change check reads it again after each change.
   updates: () => ({
     ...jsonQuery<import("./updates/contracts").UpdateStatus>(["updates"], "/api/updates"),
     meta: { resourceBody: true, savedForNextLaunch: false }
@@ -100,7 +110,7 @@ export const queries = {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false
   }),
-  projects: () => jsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
+  projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   managers: () => jsonQuery<ManagersResponse>(["managers"], "/api/managers?detail=full"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(
