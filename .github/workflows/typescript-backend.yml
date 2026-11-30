@@ -32,7 +32,7 @@ jobs:
     # or pushes.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +85,7 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
-          node_modules/.bin/playwright test probe_steer_room
+          PROBE_REPEATS=2 node_modules/.bin/playwright test probe_steer_room
           BROWSER
       - name: Preserve browser evidence
         if: always()

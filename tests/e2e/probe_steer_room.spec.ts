@@ -70,6 +70,7 @@ async function startTrace(page: Page, text: string, ms: number) {
       const deepest = (() => { let best: any = null; for (const e of contentEls) { const r = e.getBoundingClientRect(); const b = r.bottom - tTop; if (!best || b > best.b) best = { b: Math.round(b), d: desc(e) }; } return best; })();
       const msgDocTop = box ? Math.round(box.top - tTop) : null;
       frames.push({
+        outs: [...(thread?.querySelectorAll<HTMLElement>('[data-conversation-outgoing]') ?? [])].map((e) => [e.dataset.conversationOutgoing, Math.round(e.getBoundingClientRect().top - tTop), Math.round(e.getBoundingClientRect().height)]),
         lastEls, deepest, msgDocTop, sh: thread ? thread.scrollHeight : null,
         t: Math.round(t - start),
         vis: !!thread && !!region && getComputedStyle(region).visibility !== 'hidden' && thread.clientHeight > 0,
@@ -214,7 +215,7 @@ async function runCondition(ctx: Ctx, where: string, pane: 'open' | 'docked', co
 for (const [where, lens] of [['ticket-full', 'full']] as const) {
   for (const pane of ['docked'] as const) {
     test(`send remount (${where}, ${pane})`, async ({ signalServer: server, newContext }) => {
-      test.setTimeout(900_000);
+      test.setTimeout(1_500_000);
       const context = await newContext({ viewport: { width: 1280, height: 800 } });
       await context.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [LENS_STORAGE_KEY, lens] as const);
       await holdTheLiveSocket(context);
@@ -224,6 +225,8 @@ for (const [where, lens] of [['ticket-full', 'full']] as const) {
       const route = a.kind === 'chief' ? '#/workspace/chief-of-staff' : `#/workspace/${a.id}`;
       const ready = a.kind === 'chief' ? '[data-conversation-state]' : `[data-screen="ticket"][data-ticket-id="${a.id}"]`;
       const page = await openPage(context, server, route, ready);
+      const throttle = Number(process.env.PROBE_THROTTLE ?? 4);
+      if (throttle > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: throttle });
       await page.waitForTimeout(1500);
       const only = process.env.PROBE_ONLY ? new RegExp(process.env.PROBE_ONLY) : null;
       const repeats = Number(process.env.PROBE_REPEATS ?? 3);
