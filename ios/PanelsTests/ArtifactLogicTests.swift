@@ -34,6 +34,15 @@ final class ArtifactLogicTests: XCTestCase {
                                ("mailto:a@b.example", true), ("tel:123", true), ("slack://open", true), ("vscode://file/a", true)] {
             XCTAssertEqual(ArtifactLink.leavesViewer(URL(string: link)!, baseURL: base), leaves, link)
         }
+        // Only a tap opens an app, email or phone link. A script's `location.href` or
+        // `window.open` to one is blocked; both web view paths ask this one rule.
+        let slack = URL(string: "slack://open")!, outside = URL(string: "https://github.com/o/r")!
+        XCTAssertEqual(ArtifactLink.route(slack, baseURL: base, inPage: true, tapped: false), .blocked, "A script cannot open an app")
+        XCTAssertEqual(ArtifactLink.route(slack, baseURL: base, inPage: true, tapped: true), .outside)
+        XCTAssertEqual(ArtifactLink.route(URL(string: "mailto:a@b.example")!, baseURL: base, inPage: false, tapped: false), .blocked)
+        XCTAssertEqual(ArtifactLink.route(outside, baseURL: base, inPage: true, tapped: false), .outside, "An outside page still goes to Safari")
+        XCTAssertEqual(ArtifactLink.route(outside, baseURL: base, inPage: false, tapped: false), .stay, "A frame keeps its outside content")
+        XCTAssertEqual(ArtifactLink.route(URL(string: "about:blank")!, baseURL: base, inPage: true, tapped: false), .stay)
         XCTAssertEqual(ArtifactLink.screen(URL(string: "#/workspace/t_42", relativeTo: document)!.absoluteURL, baseURL: base), .ticket("t_42"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))

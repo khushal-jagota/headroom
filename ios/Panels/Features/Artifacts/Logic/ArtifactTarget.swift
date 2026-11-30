@@ -78,6 +78,17 @@ enum ArtifactLink {
         return !scheme.isEmpty && !pageSchemes.contains(scheme)
     }
 
+    enum Route: Equatable { case stay, outside, blocked }
+
+    /// What the web view does with a navigation. `inPage` is the page itself or a new window,
+    /// not a frame inside the page. Only a tap opens an app, email or phone link; a script
+    /// cannot. An outside web page goes to Safari, but a frame keeps its outside content.
+    static func route(_ url: URL, baseURL: URL, inPage: Bool, tapped: Bool) -> Route {
+        guard leavesViewer(url, baseURL: baseURL) else { return .stay }
+        if isWeb(url) { return inPage ? .outside : .stay }
+        return tapped ? .outside : .blocked
+    }
+
     static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
     /// The app screen that a link to a Panels page names, such as `/#/workspace/<ticket>`.

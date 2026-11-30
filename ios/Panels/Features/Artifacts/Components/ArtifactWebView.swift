@@ -139,12 +139,12 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-            // The rule covers the page and new windows. A frame inside the page still loads
-            // its outside content, such as a video, unless someone taps an app or email link in it.
-            let isPage = navigationAction.targetFrame?.isMainFrame ?? true
-            if let url = navigationAction.request.url, ArtifactLink.leavesViewer(url, baseURL: baseURL),
-               isPage || (!ArtifactLink.isWeb(url) && navigationAction.navigationType == .linkActivated) {
-                openExternal(url)
+            let route = navigationAction.request.url.map {
+                ArtifactLink.route($0, baseURL: baseURL, inPage: navigationAction.targetFrame?.isMainFrame ?? true,
+                                   tapped: navigationAction.navigationType == .linkActivated)
+            } ?? .stay
+            if route != .stay {
+                if route == .outside, let url = navigationAction.request.url { openExternal(url) }
                 decisionHandler(.cancel)
             } else {
                 decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
@@ -189,8 +189,11 @@ struct ArtifactWebView: UIViewRepresentable {
             // A new window follows the same rule as a link: a Panels page loads here, with Back.
             // A blank, data or blob window has no page to load, so the artifact stays.
             guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
-            if ArtifactLink.leavesViewer(url, baseURL: baseURL) { openExternal(url) }
-            else if ArtifactLink.isWeb(url) { webView.load(navigationAction.request) }
+            switch ArtifactLink.route(url, baseURL: baseURL, inPage: true, tapped: navigationAction.navigationType == .linkActivated) {
+            case .outside: openExternal(url)
+            case .stay where ArtifactLink.isWeb(url): webView.load(navigationAction.request)
+            case .stay, .blocked: break
+            }
             return nil
         }
         private func presenter(for webView: WKWebView) -> UIViewController? {
