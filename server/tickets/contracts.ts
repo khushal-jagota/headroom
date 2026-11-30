@@ -1,5 +1,6 @@
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
+import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
@@ -81,11 +82,7 @@ export interface PendingTicketProposal {
   proposed_by: string;
   created_at: number;
 }
-export interface EmployeeLaunchConfiguration {
-  employee_backend: string;
-  employee_launch_model: string | null;
-  employee_launch_reasoning_effort: string | null;
-}
+export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
   machine_id: string;
   locale: TicketLocale;

@@ -4,6 +4,7 @@ import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import { validate_launch_defaults } from './logic/launch_defaults.ts';
 export { validate_launch_defaults } from './logic/launch_defaults.ts';
 import type { WorkerProfile, WorkerTypeDefinition } from '../worker_types/contracts.ts';
@@ -128,13 +129,7 @@ export function update_worker_launch_defaults(
   );
 }
 export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
-  const row = sql.get<{
-    label: string;
-    employee_backend: string;
-    employee_launch_model: string;
-    employee_launch_reasoning_effort: string | null;
-    recap: string;
-  }>(
+  const row = sql.get<LaunchConfiguration & { label: string; recap: string }>(
     'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap FROM chief_settings WHERE employee_id = ?',
     [CHIEF_SETTINGS_KEY],
   );

@@ -1,3 +1,4 @@
+import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
 export type AnyRecord = Record<string, any>;
@@ -188,7 +189,7 @@ export type TicketFieldApproval = {
   display_label: string;
 };
 
-export type TicketDetail = {
+export type TicketDetail = LaunchConfiguration<string, string | null> & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
@@ -200,9 +201,6 @@ export type TicketDetail = {
   title: string;
   worker_type: string | null;
   workflow?: import("./lifecycle").WorkflowManifest;
-  employee_backend: string;
-  employee_launch_model: string | null;
-  employee_launch_reasoning_effort: string | null;
   employee_configuration_editable: boolean;
   stage: string;
   ceiling: string;
@@ -231,11 +229,7 @@ export type TicketDetail = {
   worker_setup?: import("./navigation/contracts").WorkerSetup | null;
 };
 
-export type EmployeeConfigurationSnapshot = {
-  employee_backend: string;
-  employee_launch_model: string | null;
-  employee_launch_reasoning_effort: string | null;
-};
+export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null>;
 
 export type TicketDeletionResponse = {
   ok: true;
