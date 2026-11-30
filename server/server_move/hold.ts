@@ -1,4 +1,4 @@
-/** A server that starts inside a move keeps its update barrier closed until the move settles. */
+/** A server that starts inside a move keeps its writes sealed until the move settles. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ServerMoveAttempt, ServerMoveHeldMarker } from './contracts.ts';

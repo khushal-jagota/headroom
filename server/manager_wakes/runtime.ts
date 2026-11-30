@@ -168,7 +168,7 @@ export async function deliver_batch(
     ...options,
     observer,
   };
-  const admission = options.conversation_system.workspace_admission?.operation();
+  const admission = options.conversation_system.write_admission?.lease('save');
   try {
     if (admission && !admission.admitted) return false;
     const operation = () => {
@@ -422,7 +422,7 @@ export class ManagerWakeLoop {
     this.options.assert_database_owned();
     if (this.stopped) return Promise.resolve([]);
     if (this.pass) return this.pass;
-    const admission = this.options.conversation_system.workspace_admission?.operation();
+    const admission = this.options.conversation_system.write_admission?.lease('save');
     if (admission && !admission.admitted) {
       admission.release();
       return Promise.resolve([]);

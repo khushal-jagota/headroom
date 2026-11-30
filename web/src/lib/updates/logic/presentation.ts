@@ -139,11 +139,11 @@ export function updateOfferWarnings(status: UpdateStatus, presentation: UpdateCa
 
 /**
  * Whether the update status must poll. Its revision carries every move the server announces.
- * An update in progress can pause the change signal with the server, and an unread or held
- * status has nothing else to bring it back, so those poll.
+ * An update in progress can pause the change signal with the server, and an unread status or a
+ * paused page has nothing else to bring it back, so those poll.
  */
-export function updateNeedsPolling(status: UpdateStatus | undefined, pressed: boolean): boolean {
-  if (!status || pressed || status.writes_admitted === false || status.state === "updating") return true;
+export function updateNeedsPolling(status: UpdateStatus | undefined, pressed: boolean, paused: boolean): boolean {
+  if (!status || pressed || paused || status.state === "updating") return true;
   if (status.attempt && ["waiting", "preparing", "installing"].includes(status.attempt.state)) return true;
   return status.machines.some(machine => machine.state === "waiting" || machine.state === "updating");
 }

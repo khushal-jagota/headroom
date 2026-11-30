@@ -47,7 +47,6 @@ async function start(): Promise<void> {
     undefined,
     undefined,
     undefined,
-    undefined,
     (record) => runtime.record_stream_close(record),
   );
   app.register(create_metrics_routes(runtime) as never, { prefix: '/api' });

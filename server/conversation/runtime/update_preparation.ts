@@ -1,4 +1,4 @@
-/** What an owner update interrupts, and the reopening of work after its trial. */
+/** What an owner update interrupts. */
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import type { ConversationState } from './state.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
@@ -45,20 +45,4 @@ export function update_interrupted_work(
         ),
     ),
   ];
-}
-
-/** A trial app starts with admission closed. This opens it when the installer ends. */
-export function reopen_after_update(host: SqliteProcessConversationSystem): void {
-  host.workspace_admission.reopen();
-}
-
-export async function run_with_workspace_admission(
-  host: SqliteProcessConversationSystem,
-  operation: () => void,
-  options: { require_idle: boolean },
-): Promise<boolean> {
-  return host.workspace_admission.claim(operation, {
-    idle: () => host.workspace_activity() === 'idle',
-    require_idle: options.require_idle,
-  });
 }

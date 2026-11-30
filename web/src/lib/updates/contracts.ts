@@ -14,6 +14,8 @@ export type UpdateAttempt = UpdateAttemptView;
 export type UpdateStatus = {
   /** The server admits ordinary writes, including conversation sends. */
   writes_admitted?: boolean;
+  /** What holds writes paused, or null. */
+  write_pause_reason?: "update" | "move" | null;
   client_versions: readonly ClientIdentity[];
   machines: readonly MachineUpdateState[];
   available_machines: readonly MachineUpdateState[];

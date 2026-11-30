@@ -94,6 +94,8 @@ export interface SaveWaitRegistry {
   ): TrackedSaveRetry;
 }
 export interface ConversationCoreOptions {
+  /** The server's write gate. A conversation system without a server makes its own. */
+  readonly write_admission?: import('../../environments/write_admission.ts').WriteAdmission;
   readonly store: ConversationRecordStore;
   readonly wait_registry?: SaveWaitRegistry;
   readonly backend_registry: DriverRegistry;

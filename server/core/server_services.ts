@@ -7,7 +7,7 @@ import { install_server_link } from '../server_link/http.ts';
 import { startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
-import { UpdateBarrier } from '../environments/update_barrier.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
 import { createAreasRuntime } from '../areas.ts';
@@ -136,7 +136,7 @@ export class ServerServices {
   executor_link: ExecutorLinkListener | undefined;
   video_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
-  readonly update_barrier: UpdateBarrier;
+  readonly write_admission: WriteAdmission;
   private normal_work_timer: ReturnType<typeof setInterval> | undefined;
   private normal_work_release: Promise<void> | undefined;
   #ownership_current = true;
@@ -149,7 +149,10 @@ export class ServerServices {
     this.config = config;
     this.options = options;
     this.lifetime = lifetime;
-    this.update_barrier = new UpdateBarrier(join(dirname(config.db_path), 'update-barrier.json'));
+    // The one write gate. A conversation system that a test host supplies brings its own.
+    this.write_admission =
+      options.conversationSystem?.write_admission ??
+      new WriteAdmission(join(dirname(config.db_path), 'update-barrier.json'));
     // Historical direct children only. Remove after every home starts this release once.
     this.worker_supervision = create_worker_supervision_runtime({
       one_shot_children: lifetime.one_shot_children,
@@ -242,7 +245,7 @@ export class ServerServices {
       one_shot_children,
       child_processes,
       executor,
-      update_barrier: this.update_barrier,
+      write_admission: this.write_admission,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     await areas.prepareRecord(
@@ -466,8 +469,7 @@ export class ServerServices {
       clock,
       signalAuthority: publication,
       conversationSystem,
-      workspaceAdmission: conversationSystem?.workspace_admission,
-      updateBarrier: this.update_barrier,
+      writeAdmission: this.write_admission,
       waitingScreensRoot: environments?.waiting_screens_root,
       streamCloseSink: environments?.stream_close_sink,
       executor,
@@ -478,7 +480,7 @@ export class ServerServices {
     this.assert_startup_open();
     if (executor) {
       if (!core) throw new Error('Configured executor requires the invocation conversation core.');
-      executor.configure(core, app, this.update_barrier);
+      executor.configure(core, app, this.write_admission);
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
@@ -502,7 +504,7 @@ export class ServerServices {
     this.assert_startup_open();
     this.video_cleanup_timer = setInterval(() => {
       if (this.lifetime.isClosing() || this.video_cleanup_work !== undefined) return;
-      this.video_cleanup_work = core.workspace_admission.operation(async (admitted) => {
+      this.video_cleanup_work = core.write_admission.lease('save', async (admitted) => {
         if (admitted) uploads.recover_and_cleanup();
       });
       void this.video_cleanup_work
@@ -515,19 +517,16 @@ export class ServerServices {
     }, CLEANUP_INTERVAL_SECONDS * 1000);
     this.video_cleanup_timer.unref();
     const recovery = Promise.resolve().then(async () => {
-      await core.workspace_admission.operation(
-        async (admitted) => {
-          if (!admitted) return;
-          await notify_chief_of_integrity_faults(
-            context.database,
-            core,
-            context.clock,
-            integrity_issues,
-          );
-          await core.tell_agents_of_background_tasks_lost_at_restart();
-        },
-        { starts: true },
-      );
+      await core.write_admission.lease('send', async (admitted) => {
+        if (!admitted) return;
+        await notify_chief_of_integrity_faults(
+          context.database,
+          core,
+          context.clock,
+          integrity_issues,
+        );
+        await core.tell_agents_of_background_tasks_lost_at_restart();
+      });
       await run_automatic_recovery(core, context.database);
       resume_recipient_deliveries(core);
     });
@@ -559,12 +558,10 @@ export class ServerServices {
       install_server_link(app, () => location);
       return this.listen(app);
     }
-    // A server inside a move starts with its barrier closed, and only the move reopens it.
+    // A server inside a move starts sealed, and only the move reopens it. A server behind an
+    // update marker starts sealed by its write gate.
     const move_hold = startup_move_hold(dirname(this.config.db_path));
-    if (move_hold !== null) {
-      this.update_barrier.move_hold = move_hold;
-      this.update_barrier.close();
-    }
+    if (move_hold !== null) this.write_admission.close('move', 'sealed', move_hold);
     const record_ready = begin_startup_phase('record');
     const { context, integrity_issues } = await this.create_record();
     record_ready();
@@ -584,14 +581,9 @@ export class ServerServices {
     this.assert_startup_open();
     const { app, background } = await this.create_http(context, conversation, environments);
     this.assert_startup_open();
-    await environments?.recover_update_barrier?.();
-    const startup_frozen = this.update_barrier.frozen;
-    if (startup_frozen)
-      conversation.core?.workspace_admission.claim(() => {}, {
-        idle: () => true,
-        require_idle: false,
-      });
-    if (read_home_trial(this.update_barrier, this.config.app_sha)) {
+    await environments?.recover_update_pause?.();
+    const startup_frozen = this.write_admission.writes_closed;
+    if (read_home_trial(this.write_admission, this.config.app_sha)) {
       // Older installers accept the first successful health response. Prepare priority views
       // before listening, after the service selects this release and acquires its database.
       const views_ready = begin_startup_phase('active conversation views');
@@ -609,7 +601,7 @@ export class ServerServices {
         await this.executor.value?.start();
         executor_ready();
         this.assert_startup_open();
-        this.areas.startRecordReplay(conversation.core?.workspace_admission);
+        this.areas.startRecordReplay(this.write_admission);
         this.assert_startup_open();
         const navigation_ready = begin_startup_phase('navigation');
         await this.areas.startNavigationServices();
@@ -648,16 +640,14 @@ export class ServerServices {
       // External installer writes have no application change signal. Probe retained
       // ownership again even when the attempt and marker files do not change.
       const now = performance.now();
-      if (this.update_barrier.frozen && now < next_probe) return;
+      if (this.write_admission.writes_closed && now < next_probe) return;
       next_probe = now + 2000;
       this.normal_work_release = Promise.resolve()
         .then(async () => {
-          const attempt_id = environments?.update_attempt_id?.() ?? '';
-          const was_frozen = this.update_barrier.frozen;
-          this.update_barrier.refresh();
-          if (this.update_barrier.frozen) await environments?.recover_update_barrier?.();
-          if (this.update_barrier.frozen || this.lifetime.isClosing()) return;
-          if (was_frozen) environments?.reopen_update_work?.(attempt_id);
+          // The installer removes its marker at its end, and that reopens the gate.
+          this.write_admission.refresh();
+          if (this.write_admission.writes_closed) await environments?.recover_update_pause?.();
+          if (this.write_admission.writes_closed || this.lifetime.isClosing()) return;
           // Producer startup is one-shot, including a rejected partial start. Orphan
           // recovery remains retryable, but cannot repeatedly await that rejection.
           if (!normal_started && normal_starting === undefined) await release_normal_work();

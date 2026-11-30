@@ -434,7 +434,7 @@ export async function retire_local_workspace(
   let ids: readonly string[] = [];
   try {
     return await run_recipient_lifecycle(`ticket:${ticket_id}`, async () =>
-      host.workspace_admission.operation(async (admitted) => {
+      host.write_admission.lease('save', async (admitted) => {
         if (!admitted) return { reason: 'Owner update in progress' };
         const target = { kind: 'ticket' as const, id: ticket_id };
         const database = host.options.store.start_admission_database;

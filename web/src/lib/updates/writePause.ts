@@ -1,23 +1,44 @@
 import { get, writable } from "svelte/store";
 import type { UpdateStatus } from "./contracts";
 
-export type UpdatePause = { blocked: boolean; openingScreens: boolean };
+/** Why the page holds writes: the server's reason, or this page opening newer screens. */
+export type UpdatePauseReason = "update" | "move" | "screens";
+export type UpdatePause = { blocked: boolean; reason: UpdatePauseReason | null };
 export type UpdateRefusal = "update_in_progress" | "screens_outdated";
+/** What the page does once the server admits its writes again. */
+export type UpdateResume = "reload" | "recover" | null;
 
-/** The update status owns admission. A refusal closes the gap between two status reads. */
+/**
+ * The page's one write pause. The server's admission owns it. A refusal holds it until the next
+ * status read, and the status polls while the page is paused.
+ */
 export function createUpdateWritePause() {
-  const state = writable<UpdatePause>({ blocked: false, openingScreens: false });
-  function observe(status: UpdateStatus | undefined, bootSha: string | null, starting = false): void {
-    if (!status) {
-      if (starting) state.set({ blocked: true, openingScreens: false });
-      return;
+  const state = writable<UpdatePause>({ blocked: false, reason: null });
+  // Publish only a change: the status read that observes the pause also polls from it.
+  function set(blocked: boolean, reason: UpdatePauseReason | null): void {
+    const current = get(state);
+    if (current.blocked !== blocked || current.reason !== reason) state.set({ blocked, reason });
+  }
+  function observe(status: UpdateStatus | undefined, pageBehindServer: boolean, replacingScreens = false): UpdateResume {
+    if (replacingScreens) {
+      set(true, "screens");
+      return null;
     }
-    const openingScreens = Boolean(bootSha && status.app_sha && bootSha !== status.app_sha);
-    const preparing = status.attempt?.state === "preparing" || status.attempt?.state === "installing";
-    state.set({ blocked: starting || preparing || status.writes_admitted === false || openingScreens, openingScreens });
+    // A missing status keeps the pause. The status poll brings the next answer.
+    if (!status) return null;
+    if (status.writes_admitted === false) {
+      set(true, status.write_pause_reason ?? "update");
+      return null;
+    }
+    if (pageBehindServer) {
+      set(true, "screens");
+      return "reload";
+    }
+    set(false, null);
+    return "recover";
   }
   function refuse(code: UpdateRefusal): void {
-    state.set({ blocked: true, openingScreens: code === "screens_outdated" });
+    set(true, code === "screens_outdated" ? "screens" : get(state).reason ?? "update");
   }
   function wait(signal?: AbortSignal | null): Promise<void> {
     if (signal?.aborted) return Promise.reject(signal.reason);

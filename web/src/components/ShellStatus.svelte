@@ -68,7 +68,7 @@
   let textOut = $state(false);
   // The card follows the displayed word, so its text changes with the crossfade.
   const resolvedCard = $derived(displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
-  const card = $derived($releaseState.updateAvailable && connectionState === "connected" && resolvedCard && presentation !== "updating"
+  const card = $derived($releaseState.pageBehindServer && connectionState === "connected" && resolvedCard && presentation !== "updating"
     ? { ...resolvedCard, action: { label: "Refresh", does: "refresh" as const } } : resolvedCard);
   function activate(): void {
     if (!card?.action) return;
@@ -240,7 +240,7 @@
           </span>
           {#if status && presentation !== "unreachable" && presentation !== "offline"}
             {#each updateOfferWarnings(status, presentation) as warning (warning)}<span class="status-detail">{warning}</span>{/each}
-            <MachineRows machines={cardMachines(status, presentation ?? undefined)} retry={connectionState === "connected" && !$releaseState.updateAvailable ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
+            <MachineRows machines={cardMachines(status, presentation ?? undefined)} retry={connectionState === "connected" && !$releaseState.pageBehindServer ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
             {#if actionError}<span role="alert">{actionError}</span>{/if}
           {/if}
           {#if card.track}<span class="status-track" aria-hidden="true"><i></i></span>{/if}

@@ -1,7 +1,7 @@
 /** One polling clock for source scheduling and Goal reconciliation. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import type { WorkspaceAdmission } from '../conversation/workspace_admission.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { SlotParticipant } from './participants.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -11,7 +11,7 @@ export interface SourceScheduleLoopOptions {
   clock: Clock;
   participants: readonly SlotParticipant[];
   assert_database_owned(): void;
-  workspace_admission?: WorkspaceAdmission;
+  write_admission?: WriteAdmission;
 }
 export class SourceScheduleLoop {
   private readonly options: SourceScheduleLoopOptions;
@@ -27,7 +27,7 @@ export class SourceScheduleLoop {
   poll_once(): void {
     this.options.assert_database_owned();
     if (this.stopped) return;
-    const admission = this.options.workspace_admission?.operation();
+    const admission = this.options.write_admission?.lease('save');
     try {
       if (admission && !admission.admitted) return;
       for (const participant of this.options.participants) {

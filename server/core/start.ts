@@ -39,7 +39,7 @@ export type {
 } from '../lifecycle/contracts.ts';
 import { assert_test_database_path } from './test_paths.ts';
 import { ServerServices } from './server_services.ts';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 
 export interface ExecutorCompositionContext {
   readonly database: Database;
@@ -62,7 +62,7 @@ export interface ConversationCompositionContext extends Omit<
   one_shot_children: OwnedOneShotChildren;
   child_processes: OwnedChildProcesses;
   executor?: VpsExecutorRegistry | null;
-  update_barrier?: UpdateBarrier;
+  write_admission: WriteAdmission;
 }
 export interface TestCompositionContext extends ConversationCompositionContext {
   /** Existing original stop only. Test close hooks must never create another budget. */
@@ -210,7 +210,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.video.value?.seal();
       });
       stages.own('preview producer admission', () => areas.sealPreviews());
-      stages.own('workspace admission', () => services.core.value?.workspace_admission.seal());
+      stages.own('write admission', () => services.write_admission.stop());
       stages.own('one-shot admission', () => one_shot_children.seal());
       stages.own('HTTP listener', () => {
         services.app.value?.server.close(() => {});

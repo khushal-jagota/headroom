@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, renameSync, rmSync, statSync } from
 import { join } from 'node:path';
 import { is_object } from '../codec.ts';
 import { read_record_json } from '../attempts.ts';
-import { release_installer_barrier, with_installer_lock } from '../../update_barrier.ts';
+import { release_update_marker, with_installer_lock } from '../../write_admission.ts';
 import { assert_installer_path, PREVIOUS_APP_PREFIX, STAGED_APP_PREFIX } from './configuration.ts';
 import { error_detail, InstallFailed } from './commands.ts';
 import { pin_existing, release_path, select_release, selected_release } from './selection.ts';
@@ -99,7 +99,7 @@ async function roll_back(
         'failed',
         `${reason}. The previous app kept running. Its auxiliary jobs were restored.`,
       );
-      release_installer_barrier(request.data_directory, request.attempt_id);
+      release_update_marker(request.data_directory, request.attempt_id);
       return 1;
     }
     if (previous_moved || new_app_moved) {
@@ -152,7 +152,7 @@ async function roll_back(
     'failed',
     `${reason}, so Panels went back to ${restore_data ? 'the previous version and its data' : 'the previous version'}.${auxiliary_detail ? ' ' + auxiliary_detail : ''}`,
   );
-  release_installer_barrier(request.data_directory, request.attempt_id);
+  release_update_marker(request.data_directory, request.attempt_id);
   return 1;
 }
 export async function install(
@@ -198,7 +198,7 @@ async function install_locked(
       !Object.hasOwn(existing.steps, 'rollback_failed')
     ) {
       // A power loss can separate the durable result from the unlink.
-      release_installer_barrier(request.data_directory, request.attempt_id);
+      release_update_marker(request.data_directory, request.attempt_id);
     }
     io.stderr('This update attempt is not waiting to install; nothing was changed.\n');
     return 2;
@@ -233,7 +233,7 @@ async function install_locked(
       'failed',
       'The update could not start because the downloaded version is missing. The current version kept running.',
     );
-    release_installer_barrier(request.data_directory, request.attempt_id);
+    release_update_marker(request.data_directory, request.attempt_id);
     return 1;
   }
   if (installed_sha(app) !== from_sha) {
@@ -242,7 +242,7 @@ async function install_locked(
       'failed',
       'The update could not start because the installed version is not the one it expected. The current version kept running.',
     );
-    release_installer_barrier(request.data_directory, request.attempt_id);
+    release_update_marker(request.data_directory, request.attempt_id);
     return 1;
   }
   try {
@@ -250,7 +250,7 @@ async function install_locked(
   } catch (error) {
     signal.throwIfAborted();
     record.record('failed', 'failed', `Mac identity refused: ${problem(error)}`);
-    release_installer_barrier(request.data_directory, request.attempt_id);
+    release_update_marker(request.data_directory, request.attempt_id);
     return 1;
   }
 
@@ -324,7 +324,7 @@ async function install_locked(
   }
   if (completion_detail) record.record('auxiliary_restart_failed', undefined, completion_detail);
   record.record('done', 'done', completion_detail);
-  release_installer_barrier(request.data_directory, request.attempt_id);
+  release_update_marker(request.data_directory, request.attempt_id);
   assert_installer_path(request.current_root);
   for (const folder of readdirSync(request.current_root)) {
     const path = join(request.current_root, folder);

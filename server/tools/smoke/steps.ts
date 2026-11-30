@@ -61,7 +61,7 @@ function client(base: string) {
         ),
       });
       const output = await response.text();
-      // This 503 comes from the predecessor's write barrier before the route is invoked.
+      // This 503 comes from the predecessor's write gate before the route is invoked.
       // Releases before e8df15ead send the bare detail body. Later ones mark the paused write.
       if (
         deadline !== null &&

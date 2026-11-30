@@ -1,4 +1,5 @@
 /** Persisted and in-process update contracts. */
+import type { WritePauseReason } from '../write_admission.ts';
 import type {
   UpdateMode,
   UpdateState,
@@ -124,6 +125,8 @@ export interface MachineUpdateMachine {
 export interface UpdateStatus {
   /** Both ordinary writes and new sends are admitted. */
   writes_admitted: boolean;
+  /** What holds writes paused, or null. */
+  write_pause_reason: WritePauseReason | null;
   machines: readonly MachineUpdateState[];
   available_machines: readonly MachineUpdateState[];
   interruption: UpdateInterruption;

@@ -75,13 +75,13 @@ export function createConversationRuntime() {
     prepare_active_views(): Promise<void> {
       return rebuilder.prepare_active(getRuntime().database);
     },
-    start_rebuild(admission?: { readonly closed: boolean }): void {
+    start_rebuild(admission?: { readonly sealed: boolean }): void {
       if (sealed) throw new Error('Conversation record runtime is shut down');
       if (replay_started) throw new Error('Conversation record replay already started');
       const current = getRuntime();
       current.live_tail.views.cleanup_stale_epochs();
       replay_started = true;
-      rebuilder.start(current.database, () => admission?.closed ?? false);
+      rebuilder.start(current.database, () => admission?.sealed ?? false);
     },
     bind_runtime_facts(facts: ConversationViewRuntime['runtime_facts']): void {
       getRuntime().runtime_facts = facts;

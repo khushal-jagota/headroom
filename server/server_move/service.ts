@@ -8,8 +8,7 @@ import { basename, join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { onlineBackup, verifyDatabaseIntegrity } from '../core/database/index.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
@@ -75,10 +74,9 @@ export interface ServerMoveCoordinatorOptions {
   readonly trusted_ingress: ServerMoveIngress | null;
   /** This server's canonical HTTPS origin, which a move must not name as its new address. */
   readonly canonical_origin: string | null;
-  readonly update_barrier: UpdateBarrier;
-  /** An update attempt that is not settled, a live installer lock, or a frozen barrier. */
+  readonly write_admission: WriteAdmission;
+  /** An update attempt that is not settled, a live installer lock, or closed writes. */
   readonly update_running: () => boolean;
-  readonly conversation: () => ConversationSystem | null;
   readonly packages: ServerPackageCache;
   /** One HTTPS JSON read of `<origin><path>`. Null when the path answers 404. */
   readonly probe: (origin: string, path: string) => Promise<unknown>;
@@ -118,21 +116,6 @@ function message(error: unknown): string {
 function conflict(text: string): PlannerError {
   return new PlannerError('revision_conflict', text);
 }
-async function admission_finished(
-  conversation: ConversationSystem | null,
-  signal: AbortSignal,
-): Promise<void> {
-  const admission = conversation?.workspace_admission;
-  if (!admission?.active || signal.aborted) return;
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const unsubscribe = admission.subscribe_operations_finished(resolve);
-  signal.addEventListener('abort', () => resolve(), { once: true });
-  try {
-    await promise;
-  } finally {
-    unsubscribe();
-  }
-}
 
 export class ServerMoveCoordinator {
   private readonly options: ServerMoveCoordinatorOptions;
@@ -143,8 +126,6 @@ export class ServerMoveCoordinator {
   private listed: ChecksumManifest | null = null;
   private complete: ServerMoveFiles | null = null;
   private pausing: Promise<ServerMoveFiles> | null = null;
-  /** The conversation admission this run claimed, so only this run reopens it. */
-  private admission_claimed = false;
   private run_lifetime = new AbortController();
   private pause_timer: ReturnType<typeof setInterval> | undefined;
   private probe_timer: ReturnType<typeof setInterval> | undefined;
@@ -366,27 +347,20 @@ export class ServerMoveCoordinator {
   }
 
   private async make_pause(attempt: ServerMoveAttempt): Promise<ServerMoveFiles> {
-    const { update_barrier: barrier } = this.options;
+    const { write_admission: admission } = this.options;
     const move_id = attempt.move_id;
     const paused_at_ms = this.now();
-    // Writes, machine receipts and uploads are refused from here, and mailbox polls are held.
-    barrier.move_hold = move_id;
-    barrier.close();
-    // New conversation starts and workspace operations stop, as at a frozen startup.
-    this.admission_claimed =
-      this.options.conversation()?.workspace_admission.claim(() => {}, {
-        idle: () => true,
-        require_idle: false,
-      }) ?? false;
+    // Writes, sends, workspace saves, machine receipts and uploads are refused from here, and
+    // mailbox polls are held, as at a frozen startup.
+    admission.close('move', 'sealed', move_id);
     try {
       const drain = AbortSignal.any([
         this.run_lifetime.signal,
         AbortSignal.timeout(SERVER_MOVE_DRAIN_SECONDS * 1000),
       ]);
-      await barrier.drain(drain);
-      await admission_finished(this.options.conversation(), drain);
+      await admission.drain(drain);
       this.run_lifetime.signal.throwIfAborted();
-      if (!barrier.drained || this.options.conversation()?.workspace_admission.active)
+      if (!admission.drained)
         throw new Error(
           `running operations did not finish within ${SERVER_MOVE_DRAIN_SECONDS} seconds`,
         );
@@ -548,12 +522,7 @@ export class ServerMoveCoordinator {
     return true;
   }
   private lift(move_id: string): void {
-    const barrier = this.options.update_barrier;
-    if (barrier.move_hold !== move_id) return;
-    barrier.move_hold = null;
-    barrier.reopen();
-    if (this.admission_claimed) this.options.conversation()?.reopen_after_update();
-    this.admission_claimed = false;
+    this.options.write_admission.reopen('move', move_id);
   }
   private async remove_copy(move_id: string): Promise<void> {
     try {

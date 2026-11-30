@@ -1,7 +1,7 @@
 /** Explicitly composed single-owner notification delivery. No constructor starts it. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import type { WorkspaceAdmission } from '../conversation/workspace_admission.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { APNsAdapter, WebPushAdapter } from './contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
@@ -19,7 +19,7 @@ export interface NotificationLoopOptions {
   canonical_origin: string | null;
   adapter: WebPushAdapter;
   apns_adapter: APNsAdapter | null;
-  workspace_admission?: WorkspaceAdmission;
+  write_admission?: WriteAdmission;
 }
 export class NotificationLoop {
   private readonly options: NotificationLoopOptions;
@@ -49,7 +49,7 @@ export class NotificationLoop {
     return task.finally(() => this.pending.delete(task));
   }
   private async deliver_once(): Promise<number> {
-    const admission = this.options.workspace_admission?.operation();
+    const admission = this.options.write_admission?.lease('save');
     if (admission && !admission.admitted) {
       admission.release();
       return 0;

@@ -35,7 +35,7 @@ import {
   sender_labeled_composed_message_content,
 } from './message_content.ts';
 import type { MessageContent } from './message_content.ts';
-import { WorkspaceAdmission } from './workspace_admission.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import { leading_run_that_can_share_a_turn, one_prompt_from } from './logic/held_line.ts';
 
@@ -185,7 +185,7 @@ function changedMessage(): never {
 
 export class InMemoryConversationSystem implements ConversationSystem {
   private readonly _conversations = new Map<string, ConversationState>();
-  readonly workspace_admission = new WorkspaceAdmission();
+  readonly write_admission = new WriteAdmission(null);
   /** Without a registry, every backend steers, as every built-in does. */
   private readonly backend_registry: DriverRegistry | undefined;
   constructor(backend_registry?: DriverRegistry) {
@@ -194,14 +194,14 @@ export class InMemoryConversationSystem implements ConversationSystem {
 
   has_pending_update_sends(): boolean {
     return (
-      this.workspace_admission.active ||
+      this.write_admission.active ||
       [...this._conversations.values()].some((state) => state.held_prompts.length > 0)
     );
   }
   workspace_activity(): 'idle' | 'busy' | 'unknown' {
-    if (this.workspace_admission.closed) return 'unknown';
+    if (this.write_admission.sealed) return 'unknown';
     if (
-      this.workspace_admission.active ||
+      this.write_admission.active ||
       [...this._conversations.values()].some(
         (state) => state.running_turn !== null || state.held_prompts.length > 0,
       )
@@ -218,21 +218,8 @@ export class InMemoryConversationSystem implements ConversationSystem {
       ),
     ];
   }
-  reopen_after_update(): void {
-    this.workspace_admission.reopen();
-  }
-  async run_with_workspace_admission(
-    operation: () => void,
-    options: { require_idle: boolean },
-  ): Promise<boolean> {
-    return this.workspace_admission.claim(operation, {
-      idle: () => this.workspace_activity() === 'idle',
-      require_idle: options.require_idle,
-    });
-  }
   async start_conversation(request: ConversationStartRequest): Promise<void> {
-    if (this.workspace_admission.closed || this.workspace_admission.starts_closed)
-      throw this.workspace_admission.refusal();
+    if (!this.write_admission.admits('send')) throw this.write_admission.refusal();
     const resolved = resolve_conversation_start_request(request);
     if (this._conversations.has(resolved.conversation_id))
       throw new ConversationAlreadyStarted(resolved.conversation_id);
@@ -259,8 +246,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
     content: MessageContent,
     options: SendOptions,
   ): Promise<PromptDeliveryFate> {
-    if (this.workspace_admission.closed || this.workspace_admission.starts_closed)
-      throw this.workspace_admission.refusal();
+    if (!this.write_admission.admits('send')) throw this.write_admission.refusal();
     require_message_content(content);
     const {
       sender_label,

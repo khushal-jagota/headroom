@@ -46,7 +46,7 @@ import{ChildProcesses}from'./lifecycle/owned_processes.ts';
 import{current_darwin_home}from'./environments/updates/darwin/launch.ts';
 import{create_installer_operations}from'./environments/updates/installation.ts';
 import{FileUpdateAttemptStore,utc_now}from'./environments/updates/attempts.ts';
-import{UpdateBarrier}from'./environments/update_barrier.ts';
+import{WriteAdmission}from'./environments/write_admission.ts';
 const root=process.cwd(),application=fileURLToPath(new URL('../',import.meta.url)),data=join(root,'data'),database=process.env.PLAN_DB_PATH;
 const revision=JSON.parse(readFileSync(join(application,'manifest.json'),'utf8')).app_sha;
 const seed=JSON.parse(readFileSync(join(application,'server/core/database/application_schema.json'),'utf8'));
@@ -73,7 +73,7 @@ const server=createServer(async(req,res)=>{
    const now=utc_now();
    const release={publication_run_id:1,artifact_id:1,proof_artifact_id:2,manifest:input.manifest,archive_sha256:input.archive_sha256,schema_floor:seed.alembicRevision,expires_at:'2099-01-01T00:00:00+00:00',mac:null};
    new FileUpdateAttemptStore(join(data,'update-attempt.json'),()=>{}).create({attempt_id:input.attempt_id,from_sha:revision,to_sha:input.manifest.app_sha,mode:'now',confirm_activity:false,state:'installing',created_at:now,updated_at:now,release,detail:null,deadline_at:null,backup:null,snapshot_required:true,steps:{},mac_attempt_id:null,extra:{}});
-   new UpdateBarrier(join(data,'update-barrier.json')).freeze(input.attempt_id);
+   new WriteAdmission(join(data,'update-barrier.json')).freeze(input.attempt_id);
    const command=ops.prepare({current_root:root,database,data_directory:data,backup_directory:join(data,'backups'),attempt_id:input.attempt_id,service_unit:home.identity.domain+'/'+home.identity.label,health_url:'http://127.0.0.1:'+process.env.PLAN_PORT+'/api/health',health_timeout_seconds:input.attempt_id==='native-rollback'?30:8});
    writeFileSync(join(data,'probe-launch-'+input.attempt_id+'.json'),JSON.stringify({command,app_pid:process.pid,supervisor_pid:process.ppid}));
    res.end(JSON.stringify({prepared:true}));

@@ -9,14 +9,13 @@
   import { recoverSavedReviewDecisions } from "./lib/review/decision";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { connectionStatus, startChangeStream, stopChangeStream } from "./lib/changeStream";
-  import { releaseState, observeRunningAppSha, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
+  import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import type { WorkspaceAddress } from "./lib/workspaceAddress";
   import type { UsageTab } from "./lib/usageAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
-  import { readBootAppSha, requestReleaseReload } from "./lib/releaseMonitor";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
@@ -51,26 +50,27 @@
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
   let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? navigation.presentationFor(displayed).review.items.length : 0);
 
-  const updates = createQuery(() => ({ ...queries.updates(),
+  const pausedForPolling = $derived($updatePause.blocked);
+  const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
-    // attempt that another client started. While an update runs, or the server holds writes,
-    // the change signal can pause with the server, so the read polls until that ends.
-    refetchInterval: (query: {state: {data?: {body: import("./lib/updates/contracts").UpdateStatus}}}) =>
-      updateNeedsPolling(query.state.data?.body, $updateStarting !== null) ? UPDATE_RECOVERY_POLL_MS : false,
-    refetchIntervalInBackground: true, retry: false
-  }));
+    // attempt that another client started. While an update runs, or the page is paused, the
+    // change signal can pause with the server, so the read polls until that ends.
+    const pressed = $updateStarting !== null, paused = pausedForPolling;
+    return { ...queries.updates(),
+      refetchInterval: (query: {state: {data?: {body: import("./lib/updates/contracts").UpdateStatus}}}) =>
+        updateNeedsPolling(query.state.data?.body, pressed, paused) ? UPDATE_RECOVERY_POLL_MS : false,
+      refetchIntervalInBackground: true, retry: false };
+  });
   let updateClock = $state(Date.now());
   $effect(() => {
     const status = updates.data;
     updates.dataUpdatedAt;
-    observeUpdateAdmission(status, readBootAppSha(document), $updateStarting !== null || isUpdateScreenReplacement());
     observeRunningAppSha(status?.app_sha ?? null);
     settleUpdateStarting(status);
     updateClock = Date.now();
-    if (status?.writes_admitted && status.attempt?.state !== "preparing" && status.attempt?.state !== "installing") {
-      if (status.app_sha !== readBootAppSha(document)) requestReleaseReload();
-      else void recoverUpdateWrites(status.app_sha);
-    }
+    const resume = observeUpdateAdmission(status, $releaseState.pageBehindServer, isUpdateScreenReplacement());
+    if (resume === "reload") requestReleaseReload();
+    else if (resume === "recover") void recoverUpdateWrites(status!.app_sha);
   });
   // Advance either deadline even when no more changes arrive from the home.
   $effect(() => {
@@ -79,7 +79,7 @@
     return atUpdateDeadline(deadline, () => { updateClock = Date.now(); });
   });
   const update = $derived(updatePresentation({ status: updates.data, connection: $connectionStatus,
-    pageIsBehind: $releaseState.updateAvailable, starting: $updateStarting !== null, now: updateClock }));
+    pageIsBehind: $releaseState.pageBehindServer, starting: $updateStarting !== null, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
   const routeModule = $derived.by(() => {
     switch (route.name) {
