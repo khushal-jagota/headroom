@@ -219,11 +219,19 @@ function range_bars(
 ): Bar[] {
   if (id !== 'weekly' && id !== 'monthly')
     return days.map((day) => ({ date: day, days: [day], single: true }));
-  const grouped = new Map<string, string[]>();
-  for (const day of days) {
-    const start = period_interval(day, id === 'weekly' ? 'week' : 'month').start_date;
-    grouped.set(start, [...(grouped.get(start) ?? []), day]);
-  }
+  // `days` is consecutive, so a month is its YYYY-MM text and a week counts from the
+  // first day's weekday. No date is parsed per day: this runs for every chart in a read.
+  const grouped = new Map<string, string[]>(),
+    lead = id === 'weekly' && days.length ? (calendar_date(days[0]!).getUTCDay() + 6) % 7 : 0;
+  let start = '';
+  days.forEach((day, index) => {
+    if (id === 'monthly') start = day.slice(0, 8) + '01';
+    else if (index === 0 || (index + lead) % 7 === 0)
+      start = offset_date(day, -((index + lead) % 7));
+    const members = grouped.get(start);
+    if (members) members.push(day);
+    else grouped.set(start, [day]);
+  });
   return [...grouped].map(([start, members]) => {
     const used = reports_every === 'week' ? members.filter(reported) : members;
     return {

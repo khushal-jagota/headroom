@@ -684,6 +684,12 @@ test('weekly and monthly bars combine the days of each calendar period', () => {
     ['2026-10-01', 9],
   ]);
   expect(bars(sum, 'daily')).toHaveLength(30);
+  // A range that starts mid-week still groups by calendar week.
+  const midweek = project(stacked('sum'), results, { first: '2026-09-30', last: '2026-10-29' });
+  expect(bars(midweek, 'weekly').slice(0, 2)).toEqual([
+    ['2026-09-28', null],
+    ['2026-10-05', 5],
+  ]);
   // A daily target compares with a day, never with a week's sum.
   const targeted = project({ ...stacked('sum'), target: 2 }, results, {
     first: '2026-09-28',
