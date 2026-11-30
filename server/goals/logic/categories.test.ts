@@ -446,10 +446,11 @@ test('bounds clip literal calendars and refuse unbounded history', () => {
     ['week', '2026-10-23', '2026-10-29'],
     ['month', '2026-09-30', '2026-10-29'],
     ['all', '2026-10-01', '2026-10-29'],
-    // 30 days, 12 weeks from a Monday, 12 months from the first.
+    // 30 days.
     ['daily', '2026-09-30', '2026-10-29'],
-    ['weekly', '2026-08-10', '2026-10-29'],
-    ['monthly', '2025-11-01', '2026-10-29'],
+    // 12 weeks and 12 months, but no further back than the period of the oldest data.
+    ['weekly', '2026-09-28', '2026-10-29'],
+    ['monthly', '2026-10-01', '2026-10-29'],
   ]);
   expect(category_bounds('0001-01-01', null, '0001-01-01', '0001-01-02')).toEqual(
     ['week', 'month', 'all', 'daily', 'weekly', 'monthly'].map((key) => [
@@ -462,6 +463,14 @@ test('bounds clip literal calendars and refuse unbounded history', () => {
   expect(
     category_bounds('2026-10-29', '2026-10-01', null, null, 'week').map(([key]) => key),
   ).toEqual(['week', 'month', 'all', 'weekly', 'monthly']);
+  expect(
+    category_bounds('2026-10-29', '2020-01-01', null, null, 'week').filter(([key]) =>
+      ['weekly', 'monthly'].includes(key),
+    ),
+  ).toEqual([
+    ['weekly', '2026-08-10', '2026-10-29'],
+    ['monthly', '2025-11-01', '2026-10-29'],
+  ]);
   expect(() => category_bounds('2026-10-29', '2000-01-01', null, null)).toThrow(/narrower/);
   expect(() => category_bounds('2026-10-29', null, '2026-10-30', null)).toThrow(/reversed/);
 });
@@ -675,6 +684,13 @@ test('weekly and monthly bars combine the days of each calendar period', () => {
     ['2026-10-01', 9],
   ]);
   expect(bars(sum, 'daily')).toHaveLength(30);
+  // A daily target compares with a day, never with a week's sum.
+  const targeted = project({ ...stacked('sum'), target: 2 }, results, {
+    first: '2026-09-28',
+    last: '2026-10-29',
+  });
+  expect(selected(targeted, 'weekly').point_summaries[1]!.summary.comparison).toBeNull();
+  expect(selected(targeted, 'daily').point_summaries.at(-2)!.summary.comparison?.value).toBe(2);
   const latest = project(stacked('latest'), results, {
     first: '2026-09-28',
     last: '2026-10-29',

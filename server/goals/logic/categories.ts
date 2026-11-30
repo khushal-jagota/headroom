@@ -176,6 +176,14 @@ export function category_bounds(
     else {
       try {
         first = period_first(key, anchor);
+        // Weekly and Monthly read no further back than the period holding the oldest data.
+        if (key !== 'daily') {
+          const oldest = period_interval(
+            [earliest, anchor].sort()[0]!,
+            key === 'weekly' ? 'week' : 'month',
+          ).start_date;
+          first = [first, oldest].sort().at(-1)!;
+        }
       } catch {
         first = '0001-01-01';
       }
@@ -224,6 +232,19 @@ function range_bars(
       single: false,
     };
   });
+}
+/**
+ * A sum over a week or month has no target to meet: a chart's target is set for one day or
+ * one snapshot. Such a bar keeps its reading and drops the comparison, so no line misleads.
+ */
+function bar_summary(
+  chart: ChartBlock,
+  bar: Bar,
+  latest: boolean,
+  found: CategoryChartSummary,
+): CategoryChartSummary {
+  if (bar.single || latest || chart.kind === 'time-budget') return found;
+  return { ...found, comparison: null, difference: null, meets_expectation: null };
 }
 /** One bar's value, and the date its comparison reads: the day for a day, else the snapshot. */
 function bar_value(
@@ -736,7 +757,10 @@ export function dataset_chart_projection(
       inspections.push(
         ...bars.map((bar) => {
           const [actual, day] = value_of(bar, (item) => day_totals.get(item)!);
-          return { key: bar.date, summary: summary(chart, actual, day) };
+          return {
+            key: bar.date,
+            summary: bar_summary(chart, bar, latest, summary(chart, actual, day)),
+          };
         }),
       );
     }
@@ -922,11 +946,16 @@ export function scalar_inputs_chart_projection(
           const values = binding.inputs.map((item) => [item.key, value_of(bar, item.key)] as const);
           return {
             key: bar.date,
-            summary: scalar_summary(
+            summary: bar_summary(
               chart,
-              binding,
-              new Map(values.map(([input, [actual]]) => [input, actual])),
-              values[0]?.[1][1] ?? null,
+              bar,
+              binding.aggregation === 'latest',
+              scalar_summary(
+                chart,
+                binding,
+                new Map(values.map(([input, [actual]]) => [input, actual])),
+                values[0]?.[1][1] ?? null,
+              ),
             ),
           };
         }),

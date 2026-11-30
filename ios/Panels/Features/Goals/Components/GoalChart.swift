@@ -44,7 +44,7 @@ struct GoalChart: View {
     /// title row is its disclosure button, so its switch heads the chart's open body.
     @ViewBuilder private var rangeSwitch: some View {
         if hasRange {
-            GoalRangeSwitch(choices: choices, selection: Binding(get: { range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
+            GoalRangeSwitch(choices: choices, selection: Binding(get: { projection.kind == "category" ? GoalChartPresentation.categoryRange(projection, range)["id"].string ?? range : range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
         }
     }
     private var color: Color {
