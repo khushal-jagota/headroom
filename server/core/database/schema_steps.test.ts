@@ -329,7 +329,7 @@ it('step 1 brings a baseline database, with either trigger text and with or with
 
     assert.deepEqual(release_steps(path), {
       from_revision: BASELINE_SEED.alembicRevision,
-      to_revision: 'ts_0026_ticket_saved_choice',
+      to_revision: 'ts_0027_dataset_reports_every',
       applied: [
         'ts_0001_open_backend_keys',
         'ts_0002_project_repository',
@@ -357,10 +357,11 @@ it('step 1 brings a baseline database, with either trigger text and with or with
         'ts_0024_backend_card_reads',
         'ts_0025_machine_names',
         'ts_0026_ticket_saved_choice',
+        'ts_0027_dataset_reports_every',
       ],
     });
     assert.deepEqual(state(path), {
-      revision: ['ts_0026_ticket_saved_choice'],
+      revision: ['ts_0027_dataset_reports_every'],
       statements: application_schema_seed.statements,
     });
     const project_reader = createReadAccess(path);

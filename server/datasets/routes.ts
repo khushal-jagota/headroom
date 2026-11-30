@@ -16,8 +16,8 @@ import {
   create_dataset,
   update_dataset,
 } from './data/index.ts';
-import { parse_dimensions, parse_fields } from './logic/validation.ts';
-import type { UpdateDatasetBody } from './contracts.ts';
+import { parse_dimensions, parse_fields, parse_reports_every } from './logic/validation.ts';
+import type { CreateDatasetBody, UpdateDatasetBody } from './contracts.ts';
 function invalid(message: string): never {
   throw new PlannerError('validation', message);
 }
@@ -85,9 +85,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const raw = request.body;
     if (!dictionaryBody(raw, reply)) return;
     const keys = ['project_id', 'source_id', 'name', 'timezone', 'dimensions', 'fields'];
-    if (Object.keys(raw).length !== keys.length || !keys.every((key) => key in raw))
+    if (
+      !keys.every((key) => key in raw) ||
+      Object.keys(raw).some((key) => !keys.includes(key) && key !== 'reports_every')
+    )
       invalid('invalid dataset request');
-    const body = {
+    const body: CreateDatasetBody = {
       project_id: text(raw, 'project_id'),
       source_id: text(raw, 'source_id'),
       name: text(raw, 'name'),
@@ -95,6 +98,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       dimensions: parse_dimensions(raw.dimensions),
       fields: parse_fields(raw.fields),
     };
+    if ('reports_every' in raw) body.reports_every = parse_reports_every(raw.reports_every);
     return services.database.write((sql) => create_dataset(sql, body, services.clock.nowUnix()));
   });
   app.patch<{ Params: { dataset_id: string } }>('/datasets/:dataset_id', async (request, reply) => {
@@ -102,7 +106,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(raw, reply)) return;
     if (
       Object.keys(raw).some(
-        (key) => !['expected_revision', 'name', 'timezone', 'dimensions', 'fields'].includes(key),
+        (key) =>
+          ![
+            'expected_revision',
+            'name',
+            'timezone',
+            'reports_every',
+            'dimensions',
+            'fields',
+          ].includes(key),
       )
     )
       invalid('invalid dataset update');
@@ -110,6 +122,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const body: UpdateDatasetBody = { expected_revision: numeric_value(raw.expected_revision)! };
     if ('name' in raw) body.name = text(raw, 'name');
     if ('timezone' in raw) body.timezone = text(raw, 'timezone');
+    if ('reports_every' in raw) body.reports_every = parse_reports_every(raw.reports_every);
     if ('dimensions' in raw) body.dimensions = parse_dimensions(raw.dimensions);
     if ('fields' in raw) body.fields = parse_fields(raw.fields);
     return services.database.write((sql) =>

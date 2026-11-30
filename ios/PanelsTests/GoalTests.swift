@@ -102,6 +102,19 @@ import UIKit
         XCTAssertEqual(GoalChartPresentation.comparison(block, headline: headline), "5.0 pp below target")
         XCTAssertEqual(GoalChartPresentation.tone(block, headline: headline), "bad")
     }
+    /// Each chart offers what it can draw. A weekly dataset has no Daily, a chart opens on its
+    /// smallest unit, and a Monthly bar is named by its month.
+    func testChartUnitsOfferEachChartsOwnChoices() throws {
+        let stacked = try json(#"{"type":"chart","id":"s","kind":"bar","stacked":true,"placement":"primary","binding":{"kind":"dataset","dataset_id":"d"}}"#)
+        let weekly = try json(#"{"kind":"category","range_choices":["weekly","monthly"],"ranges":[{"id":"monthly","label":"Monthly","axis":"date","series":[{"key":"a","label":"A","points":[{"key":"2026-10-01","label":"2026-10-01","date":"2026-10-01","actual":{"status":"value","value":9}}]}],"summary":{"actual":{"status":"value","value":9},"comparison":null,"difference":null,"meets_expectation":null,"date":null},"point_summaries":[]}]}"#)
+        XCTAssertEqual(GoalChartPresentation.rangeChoices(stacked, projection: weekly).map(\.1), ["Weekly", "Monthly"])
+        XCTAssertEqual(GoalChartPresentation.chosenRange("month", ["weekly", "monthly"]), "weekly")
+        XCTAssertEqual(GoalChartPresentation.chosenRange("week", ["week", "month", "all"]), "week")
+        XCTAssertEqual(GoalChartPresentation.categoryRange(weekly, "weekly")["id"].text, "monthly")
+        XCTAssertEqual(GoalChartPresentation.data(stacked, values: [], range: "monthly", projection: weekly).map(\.label), ["Oct"])
+        let authored = try json(#"{"type":"chart","id":"h","kind":"bar","placement":"primary","series":[{"name":"A","points":[]}]}"#)
+        XCTAssertTrue(GoalChartPresentation.rangeChoices(authored, projection: .null).isEmpty)
+    }
     func testReferenceInterpolationAndCompositionDoNotInventMissingMembers() throws {
         let chart = try json(#"{"type":"chart","id":"x","kind":"allocation","placement":"supporting","series":[{"name":"Build","points":[{"label":"2026-11-01","value":5},{"label":"2026-11-03","value":7}]},{"name":"Read","points":[{"label":"2026-11-01","value":3},{"label":"2026-11-03","value":null}]}],"reference":[{"date":"2026-11-01","value":10},{"date":"2026-11-03","value":20}]}"#)
         XCTAssertEqual(GoalChartPresentation.reference(chart, date: "2026-11-02"), 15)

@@ -4,26 +4,26 @@ import {shownRange} from '../charts/presentation';
 /** One part of a holder page's charts read. See server/goals/views.ts `PagePart`. */
 export type ChartPart=GoalReadingsResponse&{parts?:number;chart_ids?:string[]};
 
-/** The ranges this viewer chose for the page's charts this session. Month needs no word. */
+/** The range each chart shows for this viewer this session. A chart not named opens on its default. */
 export function chosenRanges(preferencePrefix:string):Record<string,string>{
  const chosen:Record<string,string>={};
  try{
   for(let index=0;index<sessionStorage.length;index++){
    const key=sessionStorage.key(index);
    if(!key?.startsWith(preferencePrefix))continue;
-   const range=shownRange(JSON.parse(sessionStorage.getItem(key)??'null')?.range??'month');
-   if(range!=='month')chosen[key.slice(preferencePrefix.length)]=range;
+   const range=shownRange(JSON.parse(sessionStorage.getItem(key)??'null')?.range);
+   if(range)chosen[key.slice(preferencePrefix.length)]=range;
   }
- }catch{/* Storage may be unavailable. Every chart then opens on Month. */}
+ }catch{/* Storage may be unavailable. Every chart then opens on its default. */}
  return chosen;
 }
 
+/** `chart_ranges`, even empty, tells the server that this client reads each chart's own range choices. */
 export function partPath(pagePath:string,part:number,ranges:Record<string,string>):string{
- const chosen=Object.keys(ranges).length?`&ranges=${encodeURIComponent(JSON.stringify(ranges))}`:'';
- return `${pagePath}/readings?part=${part}${chosen}`;
+ return `${pagePath}/readings?part=${part}&chart_ranges=${encodeURIComponent(JSON.stringify(ranges))}`;
 }
 
-const ORDER=['week','month','all'];
+const ORDER=['week','month','all','daily','weekly','monthly'];
 type Merged=GoalReadingsResponse&{covered:Set<string>};
 /** Each merged chart and the part answers it came from, so an unchanged chart keeps its object. */
 const made=new WeakMap<object,{inputs:object[];dataset:string|undefined;merged:ChartProjection}>();

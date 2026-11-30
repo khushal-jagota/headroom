@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CategoryChartProjection, CategoryChartRange, CategoryChartSummary, CategoryChartValue, ChartBlock } from '../src/lib/goals/contracts';
-import { allocationData, chartData, chartHeadline, chartTone, comparisonText, formatAxisTick, hasCountAxis, selectedSeries } from '../src/lib/charts/presentation';
+import { allocationData, chartData, chartHeadline, chartTone, chosenRange, comparisonText, formatAxisTick, hasCountAxis, rangeChoices, selectedSeries } from '../src/lib/charts/presentation';
 import { AllocationCard, ProgressCard, TimeBudgetCard } from '../src/lib/charts/components/goal-indicators';
 import { GoalChart } from '../src/lib/charts/GoalChart';
 
@@ -36,7 +36,7 @@ const dateRange: CategoryChartRange = {
     { key: '2026-10-29', summary: summary(reading(0.55), reading(0.5), 0.05, true, '2026-10-29') },
   ],
 };
-const projection = (range: CategoryChartRange): CategoryChartProjection => ({ kind: 'category', today: '2026-10-29', timezone: 'UTC', ranges: [range], dataset_results: [], measure_values: [] });
+const projection = (range: CategoryChartRange, range_choices: CategoryChartProjection['range_choices'] = ['week', 'month', 'all']): CategoryChartProjection => ({ kind: 'category', today: '2026-10-29', timezone: 'UTC', range_choices, ranges: [range], dataset_results: [], measure_values: [] });
 const retainedResult = (): CategoryChartProjection['dataset_results'][number] => ({
   dataset_id: 'sales', date: '2026-10-29', rows: [], query_start_at: null, query_end_at: Date.parse('2026-10-29T18:00:00Z') / 1000,
   unavailable_reason: null, limitation: 'Partial interval',
@@ -246,4 +246,33 @@ it('keeps indicator counters, legends, and accessible readings consistent withou
     block: { ...block, kind: 'time-budget', format: { suffix: 'h' } }, value: 7,
   }));
   expect(literal).toMatch(/<span[^>]*>7h<\/span>/);
+});
+
+// The switch offers what each chart can draw, in one place: the title row. A weekly
+// dataset offers no Daily, and hand-written points with no ranges have no switch at all.
+describe('chart units', () => {
+  const stacked: ChartBlock = { ...chart, kind: 'bar', stacked: true };
+  const weekly: CategoryChartRange = { ...dateRange, id: 'weekly', label: 'Weekly', series: dateRange.series.map(item => ({ ...item, points: item.points.map((point, index) => ({ ...point, key: ['2026-10-19', '2026-10-26'][index]!, date: ['2026-10-19', '2026-10-26'][index]! })) })), point_summaries: [] };
+  it('offers each chart its own choices and opens on the smallest unit', () => {
+    expect(rangeChoices(stacked, projection(weekly, ['daily', 'weekly', 'monthly']))).toEqual([['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']]);
+    expect(rangeChoices(stacked, projection(weekly, ['weekly', 'monthly'])).map(([id]) => id)).toEqual(['weekly', 'monthly']);
+    expect(chosenRange('month', ['weekly', 'monthly'])).toBe('weekly');
+    expect(chosenRange('monthly', ['daily', 'weekly', 'monthly'])).toBe('monthly');
+    expect(chosenRange('week', ['week', 'month', 'all'])).toBe('week');
+    expect(chosenRange('daily', ['week', 'month', 'all'])).toBe('month');
+    expect(rangeChoices({ type: 'chart', id: 'authored', kind: 'bar', placement: 'primary', series: [{ name: 'A', points: [] }] })).toEqual([]);
+  });
+  it('names a weekly bar by its week and puts the switch in the title row', () => {
+    const data = chartData(stacked, [], 'weekly', projection(weekly, ['weekly', 'monthly']));
+    expect(data.map(item => [item.label, item.axisLabel])).toEqual([['Week of Oct 19', 'Oct 19'], ['Week of Oct 26', 'Oct 26']]);
+    const monthly = chartData(stacked, [], 'monthly', projection({ ...weekly, id: 'monthly' }, ['weekly', 'monthly']));
+    expect(monthly.map(item => [item.label, item.axisLabel])).toEqual([['October 2026', 'Oct'], ['October 2026', 'Oct']]);
+    for (const compact of [false, true]) {
+      const html = renderToStaticMarkup(createElement(GoalChart, { block: stacked, values: [], projection: projection(weekly, ['weekly', 'monthly']), narrow: false, preferenceKey: 'units-test', compact }));
+      const top = html.slice(html.indexOf('class="metric-top"'), html.indexOf('</div>', html.indexOf('aria-label="Time range"')));
+      expect(top).toContain('>Weekly<');
+      expect(top).toContain('>Monthly<');
+      expect(html).not.toContain('>Daily<');
+    }
+  });
 });

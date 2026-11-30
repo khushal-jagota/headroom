@@ -168,6 +168,9 @@
     "ts_0026_ticket_saved_choice": [
       "ts_0025_machine_names"
     ],
+    "ts_0027_dataset_reports_every": [
+      "ts_0026_ticket_saved_choice"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

@@ -35,6 +35,8 @@ Completion and active state are separate. A finished goal stays on its holder's 
 
 Charts read the shared, dated [measures](measures.md). A chart can also bind a retained dataset, or carry an expected-value formula for a target that moves over time. The server does the arithmetic and the browser only draws it. A chart's target describes the chart. It never creates a measurement or completes the goal.
 
+A bound chart with a date axis (a line, or stacked bars) offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per calendar month, over the last 30 days, 12 weeks or 12 months. The server groups the days of each bar: a sum adds them, a latest takes the last snapshot. A dataset that reports once a week offers no Daily, and its weekly bars keep its own report dates. Grouped bars and single readings total a window instead, so they keep Week, Month and All time. Hand-written points keep the ranges their author wrote. On web and iPhone the switch sits in one place, under or beside the chart's title. Older iPhone builds still ask for Week, Month and All time, and the server still answers them.
+
 The charts of a Goal page, and of a Chief or Manager page, come in one read with a revision. The revision moves with the page, the measure and dataset data, and the day in each time zone that the charts use. The browser reads the charts again only when the revision moves. The server keeps the last charts answer of each Chief or Manager page while its revision holds.
 
 Some charts carry manual controls, so the owner can enter a day's value or a running total on the page. Those entries write to a shared manual measure, not to the goal.
@@ -76,7 +78,7 @@ Deletion removes the goal, its page and files, and its own completion and outcom
 - `server/measures/` and `server/datasets/`: the numbers that charts and rules read.
 - `web/src/components/goals/` and `web/src/lib/goals/`: the page, rail, previews, and overview.
 
-_Last verified: 2026-11-23._
+_Last verified: 2026-11-30._
 
 The iPhone shares accepted Goal lists, documents, readings, and holder pages through
 one resource owner. Each mounted page retains its unfinished edits separately.
