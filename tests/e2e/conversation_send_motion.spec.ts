@@ -295,3 +295,57 @@ test('a send right after opening from another page slides up once (Full)', async
   expect(first, 'the sent message shows').toBeGreaterThanOrEqual(0);
   expectOneSlideUp(all.slice(first));
 });
+
+/**
+ * Latest goes to the newest line in one move. Under a send that is still being answered, the
+ * thread keeps room for the answer, and Latest drains that room as it arrives. The move reads
+ * its destination on every frame, so the room it gives back can neither stop it short nor
+ * throw it back. No other browser case clicks Latest.
+ */
+test('Latest goes down to the newest line in one move, draining the answer room', async ({ signalServer, newContext }, testInfo) => {
+  const context = await newContext({ viewport: { width: 1280, height: 800 } });
+  const id = 'send-motion-latest';
+  const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Latest' });
+  for (let turn = 1; turn <= 6; turn++) {
+    if (turn > 1) await post(signalServer, `/api/tickets/${ticket}/conversation/send`, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Latest', text: `Reply number ${turn}. `.repeat(60) });
+    await post(signalServer, `/api/test/signals/${id}/finish`);
+  }
+  const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
+  await openConversationLayer(page);
+  await page.waitForTimeout(1000);
+  // A send whose answer has not come leaves room under it.
+  const field = page.locator('[data-conversation-input]');
+  await field.click();
+  await field.fill('One more thing.');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1500);
+  // The room is drawn only while it has height.
+  const room = () => page.evaluate(() => document.querySelector('[data-conversation-reserved-space]')?.getBoundingClientRect().height ?? 0);
+  await expect.poll(room).toBeGreaterThan(100);
+  await page.locator('[data-conversation-thread]').hover();
+  await page.mouse.wheel(0, -2500);
+  await page.waitForTimeout(800);
+  await page.locator('[data-conversation-jump]').click();
+  await page.evaluate(() => {
+    const frames: { scrollTop: number; max: number }[] = [];
+    (window as any).__latestFrames = frames;
+    const start = performance.now();
+    const read = (time: number) => {
+      const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
+      frames.push({ scrollTop: thread.scrollTop, max: thread.scrollHeight - thread.clientHeight });
+      if (time - start < 1200) requestAnimationFrame(read);
+    };
+    requestAnimationFrame(read);
+  });
+  await page.waitForTimeout(1500);
+  const frames: { scrollTop: number; max: number }[] = await page.evaluate(() => (window as any).__latestFrames);
+  writeFileSync(testInfo.outputPath('latest-frames.json'), JSON.stringify(frames));
+  // Going down only: no frame stands higher than the one before.
+  for (let index = 1; index < frames.length; index++)
+    expect(frames[index].scrollTop, `frame ${index}`).toBeGreaterThanOrEqual(frames[index - 1].scrollTop - 1);
+  // It arrives at the end of the thread, the room is gone, and Latest leaves.
+  expect(frames.at(-1)!.max - frames.at(-1)!.scrollTop).toBeLessThanOrEqual(2);
+  expect(await room()).toBeLessThanOrEqual(1);
+  await expect(page.locator('[data-conversation-jump]')).toHaveCount(0);
+});
