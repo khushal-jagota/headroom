@@ -766,6 +766,15 @@ def main() -> int:
             )
             if status == "assigned":
                 value["ticket_status"] = "empty"
+            # The server sends each Ticket with its decision. This stub states it per proof status.
+            value.update(
+                group={"approval": "awaiting_approval", "agent_approval": "status_awaiting_approval",
+                       "assigned": "assigned"}.get(status, "agent"),
+                awaiting_approval=status == "approval",
+                awaiting_agent_approval=status == "agent_approval",
+                assigned=status == "assigned",
+                agent_state="working" if status == "working" else "idle",
+            )
             records[("ticket", ticket["id"])] = record
             conversation = conversation_record(ticket["id"], 0, 1 if status == "unread" else None)
             conversation["value"]["attention"]["current"]["signal"]["working"] = status == "working"
@@ -776,6 +785,20 @@ def main() -> int:
     def ticket_record(ticket: dict[str, Any], proposal: dict[str, Any] | None) -> dict[str, Any]:
         stage: dict[str, Any] = next((item for item in ticket.get("workflow", {}).get("stages", [])
                       if item["id"] == ticket["stage"]), {})
+        holder = (ticket["ceiling_holder"] if DESIGN_REVIEW or REVIEW_QUEUE
+                  else {"kind": "owner", "id": "owner"})
+        backlogged = ticket.get("is_backlogged", False) if DESIGN_REVIEW else False
+        owner = holder == {"kind": "owner", "id": "owner"}
+        parked = proposal is not None and not backlogged
+        # The server sends each Ticket with its decision. This stub states it for its few shapes.
+        decision = {
+            "group": "backlog" if backlogged else "awaiting_approval" if parked and owner
+            else "status_awaiting_approval" if parked else "agent",
+            "awaiting_approval": parked and owner,
+            "awaiting_agent_approval": parked and not owner,
+            "assigned": False,
+            "agent_state": "idle",
+        }
         return {
             "kind": "ticket",
             "id": ticket["id"],
@@ -814,6 +837,7 @@ def main() -> int:
                 "stage_ownership": "worker",
                 "terminal": stage.get("is_terminal", False),
                 "locale": ticket.get("locale", "vps"),
+                **decision,
             },
         }
 
@@ -1901,7 +1925,7 @@ def main() -> int:
                     identity = "weekly" if manager is None else "build"
                     ticket = tickets[identity]
                     rows = [dict(id=identity, title=ticket["title"], worker_type="coding",
-                                 stage="needs_what_changes", ticket_status="agent_owned", is_backlogged=False,
+                                 stage="needs_what_changes", ticket_status="agent_owned", group="agent", is_backlogged=False,
                                  blocked=False, recap_preview="", activity_at=1, project_id="wren",
                                  project="Wren", manager_id=manager, awaiting_reply=False,
                                  awaiting_answer=False, awaiting_approval=False, awaiting_agent_approval=False,

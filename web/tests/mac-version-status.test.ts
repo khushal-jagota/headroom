@@ -34,12 +34,12 @@ describe("Mac presence", () => {
     expect(macActivityKnown({ mode: "remote", last_contact_at_ms: 1 })).toBe(false);
   });
   it("says what a Mac Ticket is doing while the Mac is away", () => {
-    const working = { locale: "macos" as const, ticket_status: "agent_owned", conversation_signal: { working: true } };
-    const held = { locale: "macos" as const, ticket_status: "agent_owned", conversation_signal: { working: false } };
+    const working = { locale: "macos" as const, group: "agent" as const, conversation_signal: { working: true } };
+    const held = { locale: "macos" as const, group: "agent" as const, conversation_signal: { working: false } };
     expect(macTicketActivityLabel(away("asleep"), working)).toBe("Paused: the machine is away");
     expect(macTicketActivityLabel(away("not_heard_from"), held, "Build host")).toBe("Waiting for Build host");
-    expect(macTicketActivityLabel(away("never"), { locale: "macos", agent_state: "working" })).toBe("Waiting for the machine");
-    expect(macTicketActivityLabel(away("asleep"), { locale: "macos", ticket_status: "owner" })).toBeNull();
+    expect(macTicketActivityLabel(away("never"), { locale: "macos", group: "agent" })).toBe("Waiting for the machine");
+    expect(macTicketActivityLabel(away("asleep"), { locale: "macos", group: "awaiting_approval" })).toBeNull();
     expect(macTicketActivityLabel(away("asleep"), { ...working, locale: "vps" })).toBeNull();
     expect(macTicketActivityLabel(present, working)).toBeNull();
     expect(macTicketActivityLabel(refused, working)).toBe("Mac needs update");
@@ -65,7 +65,7 @@ describe("Mac version evidence", () => {
     expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
   });
   it("shows a Mac Ticket paused while the Mac sleeps, not as an update refusal", () => {
-    const ticket = { locale: "macos" as const, ticket_status: "agent_owned", conversation_signal: { working: true } };
+    const ticket = { locale: "macos" as const, group: "agent" as const, conversation_signal: { working: true } };
     const html = render(MacStatus, { props: { health: { ...away("asleep"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
     expect(html).toContain("Paused: Remote machine is away");
     expect(html).toMatch(/Asleep since \d{2}:\d{2}</);

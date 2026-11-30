@@ -123,7 +123,7 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(TicketMachine.name("macos"), "Remote machine")
     }
     func testBrokenTicketIsDiagnosticWithoutHidingTheRestOfTheList() throws {
-        let json = #"{"id":"broken","title":"Needs repair","worker_type":"removed","stage":"old","ticket_status":"errored","integrity_error":{"reason":"Worker type is missing"},"recap":"Saved recap","conversation_id":"c_saved","is_backlogged":false}"#
+        let json = #"{"id":"broken","title":"Needs repair","worker_type":"removed","stage":"old","ticket_status":"errored","group":"errored","integrity_error":{"reason":"Worker type is missing"},"recap":"Saved recap","conversation_id":"c_saved","is_backlogged":false}"#
         let data = Data(json.utf8)
         let summary = try APIClient.decoder().decode(TicketSummary.self, from: data)
         let child = try APIClient.decoder().decode(ManagerTicket.self, from: data)

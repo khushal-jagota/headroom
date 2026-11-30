@@ -23,7 +23,6 @@ export const railMoveDuration = (distance: number) => Math.round(Math.max(RAIL_M
 /** Rendered structure travels together, including independently discovered messages. */
 export type WorkspaceRailPresentation = {
   rail: WorkspaceRail;
-  handoffRetained?: ReadonlySet<string>;
   settledOpen: boolean;
   goalRails?: GoalRailStructure[];
   /** Keep the closing body mounted while the header acknowledges the click. */
@@ -75,8 +74,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
   // Hover holds structure still, except a goal window its own answer reports as short:
   // the rows it is missing would otherwise wait for the pointer to leave.
   // A released Empty handoff also passes the hover, so its row does not wait in a stale group.
-  let handoffReleased = false;
-  const holding = () => frozen && !handoffReleased && !(read().goalRails ?? []).some((holder) => goalRailWindowShort(holder.window));
+  const holding = () => frozen && !(read().goalRails ?? []).some((holder) => goalRailWindowShort(holder.window));
   let busy = false;
   let disposed = false;
   let manualOpen: boolean | null = null;
@@ -258,7 +256,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
     capturePageRestoration();
     const heldSection = !directFold() ? holdSection() : null;
     present(next);
-    handoffReleased = false;
     await tick();
     if (disposed) return;
     const deferredPageRestoration = flushPageRestoration();
@@ -335,13 +332,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
   }
   function signalsOnly(next: WorkspaceRailPresentation): WorkspaceRailPresentation {
     const current = read();
-    const rail = refreshWorkspaceRailSignals(current.rail, next.rail);
-    const fresh = new Map([next.rail.chiefGroups, ...next.rail.items.map(item=>item.groups), ...next.rail.settledItems.map(item=>item.groups)]
-      .flatMap(groups=>groups.flatMap(group=>group.cards)).map(ticket=>[ticket.id,ticket]));
-    const groups = (value: typeof rail.chiefGroups) => value.map(group=>({...group,cards:group.cards.map(ticket=>
-      next.handoffRetained?.has(ticket.id) ? fresh.get(ticket.id) ?? ticket : ticket)}));
-    return {...current, handoffRetained:next.handoffRetained, rail:{...rail,chiefGroups:groups(rail.chiefGroups),
-      items:rail.items.map(item=>({...item,groups:groups(item.groups)})),settledItems:rail.settledItems.map(item=>({...item,groups:groups(item.groups)}))}};
+    return {...current, rail:refreshWorkspaceRailSignals(current.rail, next.rail)};
   }
 
   async function setSettledOpen(open: boolean): Promise<void> {
@@ -392,12 +383,9 @@ export function createRailMotionController(root: () => HTMLElement | null,
   return {
     // A manual fold never waits for unrelated rail motion or a row hover.
     setSettledOpen(open: boolean) { void setSettledOpen(open); },
-    update(next: WorkspaceRailPresentation, releasedHandoff = false) {
+    update(next: WorkspaceRailPresentation) {
       if (disposed) return;
       pending = next;
-      if (next.handoffRetained?.size) present(signalsOnly(next));
-      // A released handoff moves like any other change, after motion already playing.
-      if (releasedHandoff) handoffReleased = true;
       if (manualOpen !== null) {
         directSettled = activeParents(read()) === activeParents(next) ? next : null;
         if (closingBody) closingBody = signalsOnly(next);

@@ -12,10 +12,11 @@ import { VIEW_CONFIG } from './configuration.ts';
 import {
   GROUPS,
   eligibleForOwnerReview,
-  group,
   messageOwnerIsLive,
   project,
   sectionKey,
+  ticketIsTerminal,
+  ticket_presentation,
 } from './logic.ts';
 import { binaryCompare, sortKey } from './ordering.ts';
 import { canonicalReviewAddress, record, reviewMessageItems } from './review.ts';
@@ -131,12 +132,12 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       const broken = 'integrity_error' in value;
       const childFilter = broken
         ? 'active'
-        : value.stage === 'done'
+        : ticketIsTerminal(value)
           ? 'done'
           : value.is_backlogged
             ? 'backlogged'
             : 'active';
-      const childGroup = group(value, signal, true);
+      const childGroup = ticket_presentation(value, signal).group;
       const rank = parent[0] === 'chief' ? Number(value.created_at) : -Number(value.updated_at);
       const childTitle = parent[0] === 'chief' ? sortKey('', 'binary') : title;
       const childId = parent[0] === 'chief' ? sortKey(id, 'binary') : identityKey;
@@ -149,7 +150,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
               parent,
               grouping,
               filtering,
-              grouped ? GROUPS.indexOf(childGroup as (typeof GROUPS)[number]) : rank,
+              grouped ? GROUPS.indexOf(childGroup) : rank,
               grouped
                 ? sortKey(String(value.title ?? ''), 'base', -Number(value.updated_at))
                 : childTitle,
@@ -159,16 +160,15 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       }
       const parentValue = record(sql, parent);
       const eligible =
-        broken || (!value.is_backlogged && value.stage !== 'done' && !parentValue?.settled);
+        broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled);
       if (eligible) {
-        const railGroup = group(value, signal, true);
-        for (const grouping of ['all', railGroup]) {
+        for (const grouping of ['all', childGroup]) {
           add(
             'rail_tickets',
             parent,
             grouping,
             'all',
-            grouping === 'all' ? GROUPS.indexOf(railGroup as (typeof GROUPS)[number]) : 0,
+            grouping === 'all' ? GROUPS.indexOf(childGroup) : 0,
             sortKey(String(value.title ?? ''), 'base', -Number(value.updated_at)),
           );
         }

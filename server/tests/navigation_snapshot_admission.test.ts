@@ -391,3 +391,52 @@ test('the Live Activity counts one entry per Review card and treats an unavailab
     f.navigation.close();
   }
 });
+
+// Distinct risk: every screen shows the group the view sends with a Ticket, so that group must
+// follow the Ticket's conversation in the same read. Only the real projection and route join the
+// Ticket record with its conversation's attention. Reuses this fixture: no browser or second host.
+test('a Ticket goes out with the group its conversation decides in the same read', async () => {
+  const question = {
+    request_id: 'request-1',
+    questions: [
+      {
+        question_id: 'colour',
+        header: 'Colour',
+        question: 'Which colour?',
+        options: [{ label: 'Blue', description: 'Calm' }],
+        multi_select: false,
+        allow_other: false,
+      },
+    ],
+  };
+  const sent = async (asking: boolean) => {
+    const f = await setup(asking, [], [[1, 'user_input_requested', question]]);
+    try {
+      const request = encodeURIComponent(
+        JSON.stringify({
+          projection_version: 7,
+          scope_generation: 1,
+          locale: 'en-US',
+          selected: { kind: 'ticket', id: f.ticketId },
+          selected_conversation_id: null,
+          review_conversation_ids: [],
+          review_skipped_keys: [],
+          review_priority_keys: [],
+          windows: [],
+        }),
+      );
+      const response = await f.app.inject(`/api/navigation/view/snapshot?view=${request}`);
+      expect(response.statusCode).toBe(200);
+      const record = (response.json() as CurrentViewSnapshot).content.records.find(
+        (row) => row.kind === 'ticket' && row.id === f.ticketId,
+      );
+      return record?.value as Record<string, unknown> | undefined;
+    } finally {
+      await f.app.close();
+      f.navigation.close();
+    }
+  };
+  expect(await sent(true)).toMatchObject({ group: 'awaiting_answer', needs: 'owner_answer' });
+  // The same Ticket ready for its next step, with no ask: it is its Worker's, never Empty.
+  expect(await sent(false)).toMatchObject({ group: 'agent', needs: 'working' });
+});

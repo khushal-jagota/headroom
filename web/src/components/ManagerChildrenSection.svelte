@@ -31,7 +31,7 @@
   let scopedWindow=$derived(navigationWindow(shared,'children',scopeOwner,filter));
   let scopedGroups=$derived(principal.kind!=='chief' && filter==='active');
   let groupPages=$state<Record<string,{anchor:string|null;direction:'before'|'after'}>>({});
-  const activeDefinitions=WORK_ITEM_TICKET_GROUPS.filter(group=>group.key!=='awaiting_reply');
+  const activeDefinitions=WORK_ITEM_TICKET_GROUPS;
   const windowRows=(window:ViewWindow)=>window.members.flatMap(key=>{const row=shared?.ticketsById.get(key.id);return row?[row]:[];});
   // A count arrives before its rows: a group asks for rows only once it knows it has some.
   // An open group with a count and no rows yet is unanswered.

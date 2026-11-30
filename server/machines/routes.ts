@@ -53,14 +53,7 @@ async function machine_views(services: AreaServices): Promise<{ machines: Machin
         ...machine,
         available,
         running_workers: available ? running : null,
-        waiting_tickets: available
-          ? 0
-          : rows.filter(
-              (row) =>
-                row.ticket_status === 'agent_owned' ||
-                row.agent_state === 'working' ||
-                row.agent_state === 'setting_up',
-            ).length,
+        waiting_tickets: available ? 0 : rows.filter((row) => row.group === 'agent').length,
       };
     }),
   };

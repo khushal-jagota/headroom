@@ -246,6 +246,8 @@ export type TicketDeletionResponse = {
 };
 
 export type ManagerWorkspaceTicket = WorkAttention & {
+  /** Where the server placed the Ticket. */
+  group: import("../../../server/tickets/logic/status_presentation").TicketGroup;
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
   conversation_signal?: ConversationSignal;
@@ -318,6 +320,7 @@ export type BoardManager = {
 };
 
 export type BoardCard = WorkAttention & {
+  group: import("../../../server/tickets/logic/status_presentation").TicketGroup;
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
   is_backlogged?: boolean;

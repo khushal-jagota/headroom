@@ -31,6 +31,8 @@ struct NavigationTicket: Sendable {
     let workerType: String?
     let stage: String
     let ticketStatus: String
+    /// Where the server placed the Ticket.
+    let group: String?
     let isBacklogged: Bool
     let blocked: Bool
     let terminal: Bool
@@ -168,8 +170,7 @@ struct NavigationPresentation: Sendable {
             case .ticket(let id, let row):
                 if rawTicketsById[id] == nil { rawTickets.append((id, row)) } else if let index = rawTickets.firstIndex(where: { $0.0 == id }) { rawTickets[index] = (id, row) }
                 rawTicketsById[id] = row
-                if row.integrityError == nil, !row.isBacklogged, row.ticketStatus == "awaiting_approval",
-                   row.ceilingHolder == ViewPrincipal(kind: "owner", id: "owner"),
+                if row.integrityError == nil, row.awaitingApproval == true,
                    let gating = row.gatingField, let proposalField = row.proposalField, let created = row.proposalCreatedAt {
                     let proposal = NavigationReviewProposal(ticketId: id, field: gating, title: row.title, waitingSince: created,
                                                             proposalField: proposalField, proposalRevision: row.proposalRevision ?? 0)
@@ -197,20 +198,18 @@ struct NavigationPresentation: Sendable {
             let project = projectId.flatMap { projects[$0] }
             if row.integrityError != nil {
                 return NavigationTicket(machineId: row.machineId, locale: row.locale, id: id, title: row.title, workerType: row.workerType, stage: row.stage, ticketStatus: "errored",
-                    isBacklogged: row.isBacklogged, blocked: false, terminal: false, createdAt: row.createdAt, activityAt: row.updatedAt,
+                    group: row.group, isBacklogged: row.isBacklogged, blocked: false, terminal: false, createdAt: row.createdAt, activityAt: row.updatedAt,
                     conversationId: row.conversationId, signal: NavigationSignal(facts), awaitingReply: facts?.messageForOwner,
-                    awaitingAnswer: facts?.awaitingAnswer, awaitingApproval: false, awaitingAgentApproval: false, assigned: false,
-                    agentState: "errored", gatingField: nil, recap: row.recap, recapPreview: row.recapPreview,
+                    awaitingAnswer: facts?.awaitingAnswer, awaitingApproval: row.awaitingApproval ?? false, awaitingAgentApproval: row.awaitingAgentApproval ?? false,
+                    assigned: row.assigned ?? false, agentState: row.agentState, gatingField: nil, recap: row.recap, recapPreview: row.recapPreview,
                     manager: manager, managerId: parent, managerTitle: parentRow?.title, projectId: row.projectId, project: project)
             }
-            let owner = row.ceilingHolder == ViewPrincipal(kind: "owner", id: "owner")
-            let parked = row.ticketStatus == "awaiting_approval"
             return NavigationTicket(machineId: row.machineId, locale: row.locale, id: id, title: row.title, workerType: row.workerType, stage: row.stage, ticketStatus: row.ticketStatus,
-                isBacklogged: row.isBacklogged, blocked: row.blocked ?? false, terminal: row.terminal ?? false, createdAt: row.createdAt,
+                group: row.group, isBacklogged: row.isBacklogged, blocked: row.blocked ?? false, terminal: row.terminal ?? false, createdAt: row.createdAt,
                 activityAt: row.updatedAt, conversationId: row.conversationId, signal: NavigationSignal(facts),
                 awaitingReply: facts?.messageForOwner, awaitingAnswer: facts?.awaitingAnswer,
-                awaitingApproval: parked && owner, awaitingAgentApproval: parked && !owner, assigned: row.stageOwnership == "user",
-                agentState: Self.agentState(status: row.ticketStatus, stage: row.stage, facts, settingUp: row.workerSetup != nil),
+                awaitingApproval: row.awaitingApproval ?? false, awaitingAgentApproval: row.awaitingAgentApproval ?? false, assigned: row.assigned ?? false,
+                agentState: row.agentState,
                 gatingField: row.gatingField,
                 recap: row.recap, recapPreview: row.recapPreview, manager: manager, managerId: parent, managerTitle: parentRow?.title,
                 projectId: row.projectId, project: project)
@@ -221,7 +220,7 @@ struct NavigationPresentation: Sendable {
             return NavigationManager(id: id, title: row.title, createdAt: row.createdAt, updatedAt: row.updatedAt, settled: row.settled,
                 projectId: projectId, project: projects[projectId], recap: row.recap ?? "", recapPreview: row.recapPreview ?? "",
                 conversationId: row.conversationId, signal: NavigationSignal(facts), awaitingReply: facts?.messageForOwner,
-                awaitingAnswer: facts?.awaitingAnswer, agentState: Self.agentState(status: nil, stage: nil, facts))
+                awaitingAnswer: facts?.awaitingAnswer, agentState: Self.agentState(facts))
         }
         let chief = chiefRecord.map { NavigationChief(label: $0.label, conversationId: $0.conversationId, signal: NavigationSignal(known($0.conversationId))) }
 
@@ -322,13 +321,12 @@ struct NavigationPresentation: Sendable {
         self.chief = chief
     }
 
-    /// Existing agent-state precedence; unknown runtime never becomes idle.
-    static func agentState(status: String?, stage: String?, _ facts: ConversationKnowledge?, settingUp: Bool = false) -> String? {
+    /// A Manager's own conversation state. A Ticket's comes from the server.
+    /// Unknown runtime never becomes idle.
+    static func agentState(_ facts: ConversationKnowledge?) -> String? {
         let working = facts?.working, failed = facts?.lastTurnFailed
         if working == true { return "working" }
-        if settingUp { return "setting_up" }
-        if status == "errored" { return "errored" }
-        if failed == true && stage != "done" { return "errored" }
-        return working == false && (failed == false || stage == "done") ? "idle" : nil
+        if failed == true { return "errored" }
+        return working == false && failed == false ? "idle" : nil
     }
 }

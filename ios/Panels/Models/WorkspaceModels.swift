@@ -21,6 +21,8 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let workerType: String?
     let stage: String
     let ticketStatus: String
+    /// Where the server placed the Ticket.
+    var group: String?
     let isBacklogged: Bool
     let blocked: Bool?
     let recapPreview: String
@@ -37,11 +39,12 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let assigned: Bool
     var agentState: String
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, workerType, stage, ticketStatus, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, workerType, stage, ticketStatus, group, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, conversationSignal }
 }
 /// A detail read's worker row whose working and unread marks the navigation view keeps current.
 protocol LiveMarkedWorker {
     var id: String { get }
+    var group: String? { get set }
     var agentState: String { get set }
     var conversationSignal: ConversationSignal? { get set }
 }
@@ -136,6 +139,7 @@ extension TicketSummary {
         workerType = try c.decodeIfPresent(String.self, forKey: .workerType)
         stage = try required(String.self, .stage, broken: "")
         ticketStatus = try required(String.self, .ticketStatus, broken: "")
+        group = try c.decodeIfPresent(String.self, forKey: .group)
         isBacklogged = try required(Bool.self, .isBacklogged, broken: false)
         blocked = try c.decodeIfPresent(Bool.self, forKey: .blocked)
         recapPreview = try required(String.self, .recapPreview, broken: issue?.reason ?? "")

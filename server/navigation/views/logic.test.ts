@@ -1,15 +1,30 @@
-// Distinct risk: the need word is the one answer every reader prints. A wrong precedence makes a
-// done or backlogged Ticket read as waiting on the owner. The rule is pure, so a table proves it.
+// Distinct risk: every screen and the CLI show this one rule. A wrong precedence puts a Ticket
+// under the wrong heading everywhere at once. The rule is pure, so a table proves it. The rows
+// marked "was split" are the overlaps where the server, web and iPhone copies disagreed.
 import { expect, test } from 'vitest';
-import { ticket_need } from './logic.ts';
+import { ticket_presentation } from './logic.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 const chief = { kind: 'chief', id: 'chief' };
-const quiet = { signal: { working: false, message_for_owner: false }, awaiting_answer: false };
+const quiet = {
+  signal: { working: false, message_for_owner: false },
+  awaiting_answer: false,
+  last_turn_failed: false,
+};
 const message = { ...quiet, signal: { working: false, message_for_owner: true } };
 const asking = { ...quiet, awaiting_answer: true };
 const working = { ...quiet, signal: { working: true, message_for_owner: false } };
-const live = { stage: 'needs_brief', terminal: false, is_backlogged: false, ceiling_holder: owner };
+const failed = { ...quiet, last_turn_failed: true };
+const live = {
+  stage: 'needs_plan',
+  terminal: false,
+  is_backlogged: false,
+  ceiling_holder: owner,
+  stage_ownership: 'worker',
+  gating_field: 'plan',
+  blocked: false,
+};
+const parkedForAgent = { ...live, ticket_status: 'awaiting_approval', ceiling_holder: chief };
 
 test.each([
   [
@@ -17,18 +32,27 @@ test.each([
     { integrity_error: {}, is_backlogged: true },
     null,
     'errored',
+    'errored',
   ],
   [
     'backlog wins over an owner proposal and a message',
     { ...live, is_backlogged: true, ticket_status: 'awaiting_approval' },
     message,
     'backlog',
+    'backlog',
   ],
-  ['backlog wins over done', { ...live, is_backlogged: true, terminal: true }, null, 'backlog'],
+  [
+    'backlog wins over done',
+    { ...live, is_backlogged: true, terminal: true },
+    null,
+    'backlog',
+    'backlog',
+  ],
   [
     'done wins over an owner proposal and a message',
     { ...live, terminal: true, ticket_status: 'awaiting_approval' },
     message,
+    'done',
     'done',
   ],
   [
@@ -36,21 +60,119 @@ test.each([
     { ...live, stage: 'done', terminal: undefined },
     asking,
     'done',
+    'done',
   ],
-  ['awaiting_approval', { ...live, ticket_status: 'awaiting_approval' }, quiet, 'owner_approval'],
-  ['awaiting_answer', { ...live, ticket_status: 'agent_owned' }, asking, 'owner_answer'],
-  ['assigned', { ...live, ticket_status: 'empty', stage_ownership: 'user' }, quiet, 'owner_stage'],
-  ['awaiting_reply', { ...live, ticket_status: 'empty' }, message, 'owner_reply'],
   [
-    'status_awaiting_approval',
-    { ...live, ticket_status: 'awaiting_approval', ceiling_holder: chief },
+    'owner proposal',
+    { ...live, ticket_status: 'awaiting_approval' },
+    working,
+    'awaiting_approval',
+    'owner_approval',
+  ],
+  [
+    'waiting ask',
+    { ...live, ticket_status: 'agent_owned' },
+    asking,
+    'awaiting_answer',
+    'owner_answer',
+  ],
+  [
+    'user-owned Stage',
+    { ...live, ticket_status: 'empty', stage_ownership: 'user' },
     quiet,
+    'assigned',
+    'owner_stage',
+  ],
+  [
+    'unread message is a row mark in lists, a word in needs',
+    { ...live, ticket_status: 'agent_owned' },
+    message,
+    'agent',
+    'owner_reply',
+  ],
+  ['agent proposal', parkedForAgent, quiet, 'status_awaiting_approval', 'agent_approval'],
+  [
+    'was split: agent proposal while its turn still runs',
+    parkedForAgent,
+    working,
+    'status_awaiting_approval',
     'agent_approval',
   ],
-  ['agent', { ...live, ticket_status: 'empty' }, working, 'working'],
-  ['empty', { ...live, ticket_status: 'empty' }, null, 'ready'],
-  ['blocked', { ...live, ticket_status: 'empty', blocked: true }, null, 'blocked'],
-  ['errored', { ...live, ticket_status: 'errored' }, null, 'errored'],
-])('%s', (_name, value, attention, need) => {
-  expect(ticket_need(value, attention)).toBe(need);
+  [
+    'was split: agent proposal after a failed turn',
+    parkedForAgent,
+    failed,
+    'status_awaiting_approval',
+    'agent_approval',
+  ],
+  [
+    'was split: agent proposal at a user-owned Stage',
+    { ...parkedForAgent, stage_ownership: 'user' },
+    quiet,
+    'status_awaiting_approval',
+    'agent_approval',
+  ],
+  [
+    'blocked outranks a live turn',
+    { ...live, ticket_status: 'blocked', blocked: true },
+    working,
+    'blocked',
+    'blocked',
+  ],
+  ['errored claim', { ...live, ticket_status: 'errored' }, null, 'errored', 'errored'],
+  ['failed last turn', { ...live, ticket_status: 'empty' }, failed, 'errored', 'errored'],
+  [
+    'a live turn outranks a failed one',
+    { ...live, ticket_status: 'agent_owned' },
+    { ...working, last_turn_failed: true },
+    'agent',
+    'working',
+  ],
+  [
+    'step out with an idle turn',
+    { ...live, ticket_status: 'agent_owned' },
+    quiet,
+    'agent',
+    'working',
+  ],
+  [
+    'Worker setting up',
+    { ...live, ticket_status: 'agent_owned', worker_setup: { step: 'clone' } },
+    null,
+    'agent',
+    'working',
+  ],
+  [
+    'ready for its next step belongs to its Worker, not Empty',
+    { ...live, ticket_status: 'empty' },
+    null,
+    'agent',
+    'working',
+  ],
+  [
+    'a Stage with no field to fill stays Empty',
+    { ...live, ticket_status: 'empty', gating_field: null },
+    null,
+    'empty',
+    'ready',
+  ],
+])('%s', (_name, value, attention, group, needs) => {
+  const decided = ticket_presentation(value, attention);
+  expect([decided.group, decided.needs]).toEqual([group, needs]);
+});
+
+test('the approval flags name who holds a parked proposal, and only while it waits', () => {
+  const pick = (value: object) => {
+    const { awaiting_approval, awaiting_agent_approval } = ticket_presentation(value, null);
+    return [awaiting_approval, awaiting_agent_approval];
+  };
+  expect(pick({ ...live, ticket_status: 'awaiting_approval' })).toEqual([true, false]);
+  expect(pick(parkedForAgent)).toEqual([false, true]);
+  expect(pick({ ...live, ticket_status: 'awaiting_approval', is_backlogged: true })).toEqual([
+    false,
+    false,
+  ]);
+  expect(
+    pick({ integrity_error: {}, ticket_status: 'awaiting_approval', ceiling_holder: owner }),
+  ).toEqual([false, false]);
 });

@@ -394,6 +394,7 @@ import SwiftUI
             guard let live = presentation.ticketsById[row.id], let signal = live.signal.conversationSignal else { return row }
             var row = row
             row.conversationSignal = signal
+            if let group = live.group { row.group = group }
             if let state = live.agentState { row.agentState = state }
             return row
         }
