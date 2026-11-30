@@ -7,6 +7,7 @@ xcodegen generate --spec project.yml
 python3 - <<'PY'
 from pathlib import Path
 import json
+import re
 import subprocess
 
 project = Path('Panels.xcodeproj/project.pbxproj')
@@ -23,6 +24,13 @@ if isinstance(value, str):
     if source.count(old) != 1:
         raise SystemExit('Expected exactly one generated push capability')
     project.write_text(source.replace(old, 'SystemCapabilities = { com.apple.Push = { enabled = 1; }; };'))
+elif value == {'com.apple.Push': {'enabled': 'YES'}}:
+    source = project.read_text()
+    pattern = r'SystemCapabilities = \{\s*com\.apple\.Push = \{\s*enabled = (?:YES|"YES");\s*\};\s*\};'
+    source, count = re.subn(pattern, 'SystemCapabilities = { com.apple.Push = { enabled = 1; }; };', source)
+    if count != 1:
+        raise SystemExit('Expected exactly one generated push capability dictionary')
+    project.write_text(source)
 elif value != {'com.apple.Push': {'enabled': True}}:
     raise SystemExit(f'Unexpected push capability dictionary: {value!r}')
 PY
