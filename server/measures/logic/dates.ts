@@ -44,7 +44,15 @@ export function calendar_date(value: unknown): Date {
     throw invalid('invalid measure date');
   return parsed;
 }
+// A process keeps the zone files and Intl data that it started with, so each answer holds.
+const zones = new Map<string, string>();
+const day_formats = new Map<string, Intl.DateTimeFormat>();
+const time_formats = new Map<string, Intl.DateTimeFormat>();
+const midnights = new Map<string, number>();
+const MAX_KEPT_MIDNIGHTS = 16384;
 export function timezone(value: string): string {
+  const known = zones.get(value);
+  if (known !== undefined) return known;
   try {
     if (
       typeof value !== 'string' ||
@@ -62,6 +70,7 @@ export function timezone(value: string): string {
       compatible = canonical.slice('/usr/share/zoneinfo/'.length).replace(/^(?:right|posix)\//, '');
     }
     new Intl.DateTimeFormat('en', { timeZone: compatible }).format();
+    zones.set(value, compatible);
     return compatible;
   } catch {
     throw invalid('invalid measure timezone');
@@ -70,12 +79,17 @@ export function timezone(value: string): string {
 export function local_date(now: number, zone: string): string {
   zone = timezone(zone);
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: zone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(new Date(now * 1000));
+    let format = day_formats.get(zone);
+    if (!format) {
+      format = new Intl.DateTimeFormat('en-US', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      day_formats.set(zone, format);
+    }
+    const parts = format.formatToParts(new Date(now * 1000));
     const get = (key: string) => parts.find((p) => p.type === key)!.value;
     const result = `${get('year').padStart(4, '0')}-${get('month')}-${get('day')}`;
     calendar_date(result);
@@ -116,11 +130,16 @@ export function period_interval(day: string, period: CountPeriod): PeriodInterva
   }
 }
 export function local_midnight(day: string, zone: string): number {
+  const key = day + '|' + zone,
+    known = midnights.get(key);
+  if (known !== undefined) return known;
   let utc = calendar_date(day).getTime();
-  const expected = utc;
-  for (let i = 0; i < 4; i++) {
-    const p = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone(zone),
+  const expected = utc,
+    selected = timezone(zone);
+  let format = time_formats.get(selected);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: selected,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -128,7 +147,11 @@ export function local_midnight(day: string, zone: string): number {
       minute: '2-digit',
       second: '2-digit',
       hourCycle: 'h23',
-    }).formatToParts(new Date(utc));
+    });
+    time_formats.set(selected, format);
+  }
+  for (let i = 0; i < 4; i++) {
+    const p = format.formatToParts(new Date(utc));
     const n = (k: string) => Number(p.find((v) => v.type === k)!.value);
     const represented = new Date(0);
     represented.setUTCFullYear(n('year'), n('month') - 1, n('day'));
@@ -137,5 +160,7 @@ export function local_midnight(day: string, zone: string): number {
     utc += delta;
     if (!delta) break;
   }
+  if (midnights.size >= MAX_KEPT_MIDNIGHTS) midnights.clear();
+  midnights.set(key, utc / 1000);
   return utc / 1000;
 }
