@@ -8,8 +8,8 @@
 import type { SchemaStep } from './contracts.ts';
 
 export const ticket_saved_choice_step: SchemaStep = {
-  revision: 'ts_0024_ticket_saved_choice',
-  previous_revision: 'ts_0023_worker_step_owner',
+  revision: 'ts_0025_ticket_saved_choice',
+  previous_revision: 'ts_0024_backend_card_reads',
   apply(tx) {
     tx.run(
       `UPDATE tickets SET
