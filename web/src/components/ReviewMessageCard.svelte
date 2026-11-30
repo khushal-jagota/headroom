@@ -146,7 +146,7 @@
         <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
-          sendDisabled={markingRead || !composer.ready || !through}
+          clipResize={replyOnly} sendDisabled={markingRead || !composer.ready || !through}
           sending={outcome.sending} result={outcome.result} sendTitle={outcome.note} note={replyOnly ? composer.heldNote : undefined} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
         {#if error || composer.error}<ErrorLine error={error ?? composer.error}/>{/if}

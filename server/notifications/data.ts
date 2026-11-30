@@ -18,6 +18,7 @@ import {
 } from './contracts.ts';
 import {
   conversation_attention,
+  keep_attention_checkpoint,
   NOTHING_WAITING,
   reconcile_attention as reconcile_source_attention,
   TASK_ALERT_IS_CURRENT,
@@ -130,6 +131,10 @@ export function active_subscription_ids(sql: ReadSql): string[] {
     )
     .map((row) => row.subscription_id);
 }
+/**
+ * Deletes notification rows whose Ticket, Manager or agent is gone. Each delete of a subject
+ * forgets its rows itself, so this runs only at start, for rows from before that rule.
+ */
 export function prune_missing_subjects(sql: TransactionSql): void {
   for (const table of [
     'notification_attention_edges',
@@ -146,6 +151,9 @@ export function prune_missing_subjects(sql: TransactionSql): void {
 export function reconcile_attention(sql: TransactionSql): void {
   prune_missing_subjects(sql);
   const conversations = conversation_attention(sql);
+  // The next start resumes each conversation from here.
+  for (const conversation_id of conversations.keys())
+    keep_attention_checkpoint(sql, conversation_id);
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
   for (const row of sql.all<{
     id: string;
@@ -228,7 +236,6 @@ export function queue_deliveries(
   now: number,
   allowed: { edge: EdgeKey; intent: NotificationIntent }[] = [],
 ): number {
-  prune_missing_subjects(sql);
   const preferences = resolved_preferences(sql);
   const subscriptions = active_subscription_ids(sql);
   const rows = sql.all<

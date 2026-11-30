@@ -13,6 +13,8 @@ import type { NavigationRegistry } from './contracts.ts';
 import { compact } from './logic/json.ts';
 import { NavigationUnavailable } from './logic/errors.ts';
 import { SCHEMA_VERSION } from './contracts.ts';
+import { ORDERING_GENERATION } from './logic/json.ts';
+import { navigation_derivation_fingerprint } from './data/derivation_fingerprint.ts';
 
 export class SignalInstallationError extends Error {}
 
@@ -90,6 +92,24 @@ export function installSignal(
   );
   if (actual.length !== ids.size || actual.some((row) => !ids.has(row.conversation_id)))
     throw new SignalInstallationError('Signal snapshot is not the complete conversation set');
+  const keep = stored_list_is_current(tx, version);
+  if (keep) {
+    // Only the conversations whose facts changed are derived again. A new runtime epoch alone
+    // changes no record, because records carry the attention facts and not the epoch.
+    const stored = new Map(
+      tx
+        .all<{ conversation_id: string; attention: string | null }>(
+          'SELECT conversation_id,attention FROM navigation_signal_publications',
+        )
+        .map((row) => [row.conversation_id, row.attention]),
+    );
+    for (const publication of snapshot.values) {
+      if (stored.get(publication.conversation_id) !== compact(publication.attention))
+        dirtyPublication(tx, publication.conversation_id);
+      stored.delete(publication.conversation_id);
+    }
+    for (const conversation_id of stored.keys()) dirtyPublication(tx, conversation_id);
+  }
   tx.run('DELETE FROM navigation_signal_publications');
   for (const publication of snapshot.values) putPublication(tx, publication);
   tx.run(
@@ -103,7 +123,38 @@ export function installSignal(
     ],
   );
   tx.run('UPDATE navigation_meta SET schema_version=? WHERE singleton=1', [SCHEMA_VERSION]);
-  navigation.rebuild(tx);
+  // The dirty rows also hold every source change written while navigation was detached.
+  if (keep) navigation.finalize(tx);
+  else {
+    navigation.rebuild(tx);
+    tx.run('INSERT OR REPLACE INTO navigation_derivation VALUES(1,?)', [
+      navigation_derivation_fingerprint(),
+    ]);
+  }
+}
+
+/**
+ * True when the stored rail list was built by this code and its projection is complete, so a
+ * start can update it instead of building it again from nothing.
+ */
+function stored_list_is_current(tx: TransactionSql, version: number | undefined): boolean {
+  if (version !== SCHEMA_VERSION) return false;
+  if (!tx.get('SELECT 1 FROM navigation_signal_installation WHERE singleton=1')) return false;
+  const stored = tx.get<{ fingerprint: string }>(
+    'SELECT fingerprint FROM navigation_derivation WHERE singleton=1',
+  );
+  if (stored?.fingerprint !== navigation_derivation_fingerprint()) return false;
+  if (!tx.get("SELECT 1 FROM sqlite_master WHERE name='navigation_view_meta'")) return false;
+  const view = tx.get<{ epoch: string; ordering_generation: string }>(
+    'SELECT epoch,ordering_generation FROM navigation_view_meta',
+  );
+  const meta = tx.get<{ epoch: string }>('SELECT epoch FROM navigation_meta WHERE singleton=1');
+  return (
+    view !== undefined &&
+    meta !== undefined &&
+    view.epoch === meta.epoch &&
+    view.ordering_generation === ORDERING_GENERATION
+  );
 }
 
 /** Store the exact producer boundary before the retained navigation finalizer. */

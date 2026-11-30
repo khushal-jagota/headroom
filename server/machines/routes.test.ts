@@ -3,14 +3,14 @@
  */
 import Fastify from 'fastify';
 import { expect, test, vi } from 'vitest';
-import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
+import { advance, create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { OWNER, CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { VpsExecutorRegistry } from '../executor/registry.ts';
 import { routes } from './routes.ts';
 import { authenticate_executor } from './executor_credentials.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 
 test('join command refuses invalid admission before issuance and registers after the grant commits', async () => {
   const database = fixture();
@@ -130,6 +130,43 @@ test('the home identity gets a credential that the server accepts, and a new one
     expect(() => authenticate(first.credential)).toThrow(
       'Executor credential is required or invalid',
     );
+  } finally {
+    await app.close();
+  }
+});
+
+test('machine list counts only live Tickets: a done or backlogged Ticket adds to neither count', async () => {
+  const database = fixture();
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(database),
+  });
+  const live = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const done = advance(database, create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID }));
+  const backlogged = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET is_backlogged=1 WHERE id=?', [backlogged.id]);
+    // The machine list reads these records, which the fixture does not project.
+    for (const ticket of [live, done, backlogged])
+      tx.run("INSERT OR REPLACE INTO navigation_records VALUES ('ticket',?,?)", [
+        ticket.id,
+        JSON.stringify({ ticket_status: 'agent_owned' }),
+      ]);
+  });
+  const app = Fastify();
+  await app.register(routes, {
+    database,
+    config,
+    clock: buildClock(config),
+    identity: () => ({ principal: OWNER, conversationId: null }),
+  });
+  try {
+    const reply = await app.inject({ method: 'GET', url: '/machines' });
+    const mac = (reply.json() as { machines: Record<string, unknown>[] }).machines.find(
+      (machine) => machine.machine_id === live.machine_id,
+    )!;
+    expect(mac.available).toBe(false);
+    expect(mac.waiting_tickets).toBe(1);
   } finally {
     await app.close();
   }

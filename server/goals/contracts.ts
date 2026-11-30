@@ -20,6 +20,7 @@ export type ScalarChartProjection = Wire.ScalarChartProjection;
 export type ScalarChartPoint = Wire.ScalarChartPoint;
 export type ChartProjection = Wire.ChartProjection;
 export type CategoryChartProjection = Wire.CategoryChartProjection;
+export type DatasetResult = Wire.DatasetResult;
 export type CategoryChartRange = Wire.CategoryChartRange;
 export type CategoryChartValue = Wire.CategoryChartValue;
 export type CategoryChartSummary = Wire.CategoryChartSummary;

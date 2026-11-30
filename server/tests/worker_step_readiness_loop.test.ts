@@ -168,6 +168,67 @@ test('restart releases the current errored claim generation after kill', async (
   expect(restarted.conversation_id).not.toBe(claimed.conversation_id);
 });
 
+// Gap: successful restart races do not prove that failed cleanup reopens message admission.
+// Reuse the in-memory contract and SQLite fixture to retain the source until cleanup permits retry.
+test('failed restart admits messages to its retained source and requires cleanup before retry', async () => {
+  const { db, system, options } = setup();
+  const ticket = create(db);
+  await start_ready_worker_step(ticket.id, options);
+  const old_id = read(db, ticket.id).conversation_id!;
+  let cleanup_complete = false;
+  const kill = system.kill.bind(system);
+  vi.spyOn(system, 'kill_for_restart').mockImplementation(async (id, _ticket_id, finish) => {
+    await kill(id);
+    await finish(() => {
+      if (!cleanup_complete) throw new PlannerError('retry_later', 'Worker cleanup is not proven');
+    });
+  });
+  const start = vi.fn(() => start_ready_worker_step(ticket.id, options));
+  const restart = () =>
+    restart_worker(system, db, OWNER, ticket.id, {
+      now: options.now,
+      start_worker_step: start,
+    });
+  const lifecycle = () =>
+    db.read((sql) =>
+      sql.get<{ retiring: number }>(
+        "SELECT retiring FROM recipient_lifecycles WHERE recipient_kind='ticket' AND recipient_id=?",
+        [ticket.id],
+      ),
+    );
+
+  await expect(restart()).rejects.toMatchObject({ code: 'retry_later' });
+  expect(lifecycle()).toEqual({ retiring: 0 });
+  expect(read(db, ticket.id)).toMatchObject({
+    conversation_id: old_id,
+    worker_step_claim: 'errored',
+  });
+  expect(start).not.toHaveBeenCalled();
+  const message = await send_message(
+    system,
+    db,
+    new TestClock(new Date(now * 1000).toISOString()),
+    { principal: OWNER, conversationId: null },
+    { kind: 'ticket', id: ticket.id },
+    'Correction after cleanup failed',
+    'queue',
+  );
+  expect(message.conversation_id).toBe(old_id);
+  expect(message.fate).toBeInstanceOf(PromptDeliveryStarted);
+  expect(read(db, ticket.id).conversation_id).toBe(old_id);
+
+  await expect(restart()).rejects.toMatchObject({ code: 'retry_later' });
+  expect(lifecycle()).toEqual({ retiring: 0 });
+  expect(read(db, ticket.id).conversation_id).toBe(old_id);
+  expect(start).not.toHaveBeenCalled();
+
+  cleanup_complete = true;
+  await expect(restart()).resolves.toMatchObject({ started: true });
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(read(db, ticket.id).conversation_id).not.toBe(old_id);
+  expect(lifecycle()).toEqual({ retiring: 0 });
+});
+
 test('restart defers the next opener and only one starts a fresh conversation', async () => {
   const { db, system, options } = setup();
   const ticket = edit(db, create(db), { ceiling: 'needs_implementation' });
@@ -509,6 +570,16 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(1);
   expect(db.read(decisions.pending_ticket_ids)).not.toContain(ticket.id);
+  // The notes of the approvals that reached done were never sent, and they are closed.
+  const undelivered = db.read((sql) =>
+    sql.all<{ delivery_status: string }>(
+      "SELECT delivery_status FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status!='delivered'",
+      [ticket.id],
+    ),
+  );
+  expect(undelivered.length).toBeGreaterThan(0);
+  expect(undelivered.every((row) => row.delivery_status === 'closed')).toBe(true);
+  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
 });
 test('successful user-stage opener releases its claim and cannot run twice', async () => {
   const { db, system, options } = setup();

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect, useEffect } from 'react';
 import type { ChartBlock, MeasureValue, ChartProjection, GoalResponse } from '../goals/contracts';
 import { LineChart, type LineChartDatum, type LineChartSeries } from './components/line-chart-integrated';
 import { AnimatedCounter } from './components/animated-counter';
@@ -22,8 +22,9 @@ export type GoalChartProps = { block: ChartBlock; values: MeasureValue[]; projec
 const PLOT_HEIGHT = { compact: 120, regular: 216, wide: 216 };
 
 /** The period switch is the shared segmented control (app.css, .segmented), in React. */
-export function Range({ value, onChange, block, projection }: { value: string; onChange: (v: string) => void; id: string; block: ChartBlock; projection?: ChartProjection }) {
-  const choices = (block.binding && projection?.kind === 'category' ? projection.ranges : block.ranges)?.map(r => [r.id, r.label]) ?? [['week', 'Week'], ['month', 'Month'], ['all', 'All time']];
+export function Range({ value, onChange, block }: { value: string; onChange: (v: string) => void; id: string; block: ChartBlock; projection?: ChartProjection }) {
+  // A bound chart always offers all three. A selected read sends only the one on screen.
+  const choices = (block.binding ? undefined : block.ranges)?.map(r => [r.id, r.label]) ?? [['week', 'Week'], ['month', 'Month'], ['all', 'All time']];
   return <div className="ranges segmented" role="group" aria-label="Time range">{choices.map(([key, label]) => <button type="button" className="segmented-option" key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
     {label}
   </button>)}</div>;
@@ -48,17 +49,22 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
     const saved = chatSnapshot ? { range: 'all', expanded: false } : readChartPreference(preferenceKey);
     return block.ranges?.length && !block.ranges.some(r => r.id === saved.range) ? { ...saved, range: block.ranges[0].id } : saved;
   });
+  // A range still on its way keeps the last drawn one on screen. Nothing empty shows.
+  const drawnRef = useRef<string | null>(null);
+  const loaded = projection?.kind !== 'category' || projection.ranges.some(item => item.id === preferences.range);
+  const drawn = loaded ? preferences.range : drawnRef.current ?? preferences.range;
+  useEffect(() => { drawnRef.current = drawn; }, [drawn]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const setActive = (datum: LineChartDatum | null) => setActiveKey(datum?.key ?? null);
   const root = useRef<HTMLElement>(null), focusInside = useRef(false);
   const compact = small || block.placement === 'supporting', foldable = block.placement === 'supporting' && narrow;
-  const data = useMemo(() => chartData(block, values, preferences.range, projection), [block, values, preferences.range, projection]);
-  const authoredSeries = useMemo(() => selectedSeries(block, preferences.range, projection), [block, preferences.range, projection]);
+  const data = useMemo(() => chartData(block, values, drawn, projection), [block, values, drawn, projection]);
+  const authoredSeries = useMemo(() => selectedSeries(block, drawn, projection), [block, drawn, projection]);
   if (activeKey !== null && !data.some(item => item.key === activeKey)) setActiveKey(null);
-  const selectedRange = categoryRange(projection, preferences.range);
-  const headline = chartHeadline(block, data, activeKey, projection, preferences.range), summary = chartHeadline(block, data, null, projection, preferences.range);
+  const selectedRange = categoryRange(projection, drawn);
+  const headline = chartHeadline(block, data, activeKey, projection, drawn), summary = chartHeadline(block, data, null, projection, drawn);
   const { value, target } = headline;
-  const displayBlock = useMemo(() => ({ ...block, target: block.binding || block.measure_id || block.expectation ? target : selectedTarget(block, preferences.range), domain: selectedDomain(block, preferences.range) }), [block, preferences.range, target]);
+  const displayBlock = useMemo(() => ({ ...block, target: block.binding || block.measure_id || block.expectation ? target : selectedTarget(block, drawn), domain: selectedDomain(block, drawn) }), [block, drawn, target]);
   const title = block.title ?? 'Reading';
   const hasRange = !chatSnapshot && (!!block.binding || !!block.ranges?.length || !!block.measure_id && (block.kind === 'line' || block.kind === 'bar') || (block.kind === 'line' || block.kind === 'bar') && !block.stacked);
   const indicator = block.kind === 'allocation' || block.kind === 'time-budget';
@@ -95,7 +101,7 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
     ...(data.some(d => d.values.target !== undefined) ? [{ key: 'target', label: block.expectation ? 'Expected' : block.binding || block.reference?.length || block.aggregate === 'sum' ? 'Target' : `${formatTrimmedReading(block, displayBlock.target!)} ${block.target_label ?? (block.direction === 'atmost' ? 'limit' : 'target')}`, color: C.reference, dashed: true, area: false, curve: block.expectation ? 'linear' as const : undefined }] : []),
   ];
   const counter = (number: number | undefined) => number === undefined ? <span className="missing-value">—</span> : <AnimatedCounter value={number} prefix={block.format?.prefix} suffix={readingSuffix(block)} decimals={block.format?.decimals ?? 0} />;
-  const range = <Range value={selectedRange?.id ?? preferences.range} onChange={range => preference({ range })} id={preferenceKey} block={block} projection={projection} />;
+  const range = <Range value={selectedRange?.id ?? drawn} onChange={range => preference({ range })} id={preferenceKey} block={block} projection={projection} />;
   let chart: React.ReactNode;
   if (block.kind === 'allocation') chart = <AllocationCard block={block} data={data} series={authoredSeries} range={block.binding ? selectedRange : undefined} activeKey={activeKey} />;
   else if (block.kind === 'time-budget') chart = <TimeBudgetCard block={displayBlock} value={value} summary={headline.categorySummary} coverage_status={headline.coverage_status} />;
@@ -106,9 +112,9 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
       { from: Math.min(0, value), tone: block.direction === 'atmost' ? 'success' : 'danger', label: block.direction === 'atmost' ? 'Within limit' : 'Below target' },
       { from: displayBlock.target! + (block.direction === 'atmost' ? .00001 : 0), tone: block.direction === 'atmost' ? 'danger' : 'success', label: block.direction === 'atmost' ? 'Above limit' : 'On target' },
     ]} />;
-  else if (block.kind === 'bar') chart = <Bars showLegend={chatSnapshot} block={displayBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={preferences.range} dateAxis={hasDateAxis(block, data, projection, preferences.range)} />;
+  else if (block.kind === 'bar') chart = <Bars showLegend={chatSnapshot} block={displayBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
-  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasCountAxis(block, projection, preferences.range)} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No readings yet" />;
+  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasCountAxis(block, projection, drawn)} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No readings yet" />;
   // The period switch stands where staging put it: at the top right of a full chart, and as
   // one full-width row under the plot of a compact (card) chart.
   const rangeOnTop = !compact;
@@ -120,7 +126,7 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : counter(visible.value)}
       status={<>{block.kind === 'allocation' && visible.value !== undefined ? <><span style={{ color: C.blue }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
-      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{plot}<CategoryNotes headline={visible} projection={projection} range={preferences.range} /></SupportingMetric></section>;
+      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{plot}<CategoryNotes headline={visible} projection={projection} range={drawn} /></SupportingMetric></section>;
   }
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
     <div className="metric-top"><h2>{title}</h2>{rangeOnTop && hasRange && range}</div>
@@ -128,10 +134,10 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
       {block.kind === 'progress' && <div className="caption">Completed</div>}
       <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={value ?? 'missing'}>{counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
       {block.stacked ? <div className="comparison composition-summary">{authoredSeries.length} {block.total_label ?? 'categories'}</div> : <Comparison block={block} data={data} headline={headline} />}
-      <CategoryNotes headline={headline} projection={projection} range={preferences.range} />
+      <CategoryNotes headline={headline} projection={projection} range={drawn} />
     </div>}
     {plot}
-    {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}<CategoryNotes headline={headline} projection={projection} range={preferences.range} /></>}
+    {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}<CategoryNotes headline={headline} projection={projection} range={drawn} /></>}
     {block.caption && <div className="caption">{block.caption}</div>}
   </article>;
 }

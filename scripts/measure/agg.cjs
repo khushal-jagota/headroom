@@ -1,0 +1,7 @@
+const fs = require('fs'); const files = process.argv.slice(2); const by = {};
+for (const f of files) for (const x of JSON.parse(fs.readFileSync(f))) { if (x.missing || x.firstAdd == null) continue; const b = (by[x.name] = by[x.name] || []);
+  const api = x.reqs.filter(r => r.u.startsWith('/api') && r.at >= 0); const wsIn = x.ws.filter(w => w.dir === 'in' && /snapshot/.test(w.k));
+  b.push({ big: x.bigAdd[0], last: x.lastAdd, first: x.firstAdd, nreq: api.length, kb: Math.round(api.reduce((s, r) => s + r.bytes, 0) / 1024), navSnaps: x.ws.filter(w => w.dir === 'out' && /"kind":"navigation"/.test(w.k)).length, wsKb: Math.round(wsIn.reduce((s, w) => s + w.len, 0) / 1024), lt: x.longTaskMs, load: +x.load, nodes: x.addedNodes }); }
+const med = a => { const s = [...a].sort((p, q) => p - q); return s[Math.floor(s.length / 2)]; };
+console.log('action | n | main content ms med (min-max) | finished ms med (min-max) | api reads med | api KB | nav resubscribes | socket KB | nodes | load');
+for (const [k, b] of Object.entries(by)) { const f = n => `${med(b.map(x => x[n]))} (${Math.min(...b.map(x => x[n]))}-${Math.max(...b.map(x => x[n]))})`; console.log(`${k} | ${b.length} | ${f('big')} | ${f('last')} | ${med(b.map(x => x.nreq))} | ${med(b.map(x => x.kb))} | ${med(b.map(x => x.navSnaps))} | ${med(b.map(x => x.wsKb))} | ${med(b.map(x => x.nodes))} | ${Math.min(...b.map(x => x.load))}-${Math.max(...b.map(x => x.load))}`); }

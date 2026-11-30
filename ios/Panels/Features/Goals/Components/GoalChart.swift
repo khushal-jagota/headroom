@@ -10,11 +10,26 @@ struct GoalChart: View {
     @State private var bodyVisible = false
     private var preference: GoalChartPreference { session.preference(block.id) }
     private var supporting: Bool { block["placement"].text == "supporting" }
+    @State private var drawnRange: String?
     private var projection: GoalJSON { session.readings?.charts[block.id] ?? .null }
-    private var data: [GoalChartDatum] { GoalChartPresentation.data(block, values: session.readings?.values ?? [], range: preference.range, projection: projection) }
-    private var headline: GoalChartHeadline { GoalChartPresentation.headline(block, data: data, active: supporting && !preference.expanded ? nil : active, projection: projection, range: preference.range) }
+    /// A holder page reads its charts in parts. A chart whose part has not come draws nothing.
+    /// An answer without a chart list holds every chart, as from a server before parts.
+    private var arrived: Bool {
+        guard session.holder != nil else { return true }
+        guard let readings = session.readings else { return false }
+        return readings.chartIds?.contains(block.id) ?? true
+    }
+    /// A range still on its way keeps the last drawn one on screen. Nothing empty shows.
+    private var range: String {
+        let ids = projection["ranges"].array.map(\.id)
+        guard projection.kind == "category", !ids.contains(preference.range) else { return preference.range }
+        return drawnRange.flatMap { ids.contains($0) ? $0 : nil } ?? preference.range
+    }
+    private var data: [GoalChartDatum] { GoalChartPresentation.data(block, values: session.readings?.values ?? [], range: range, projection: projection) }
+    private var headline: GoalChartHeadline { GoalChartPresentation.headline(block, data: data, active: supporting && !preference.expanded ? nil : active, projection: projection, range: range) }
     private var choices: [(String, String)] {
-        let ranges = !block["binding"].isNull && projection.kind == "category" ? projection["ranges"].array : block["ranges"].array
+        // A bound chart always offers all three. A selected read sends only the one on screen.
+        let ranges = !block["binding"].isNull ? [] : block["ranges"].array
         return ranges.isEmpty ? [("week", "Week"), ("month", "Month"), ("all", "All time")] : ranges.map { ($0.id, $0["label"].text) }
     }
     private var hasRange: Bool { !block["binding"].isNull || !block["ranges"].array.isEmpty || ["line", "bar"].contains(block.kind) && block["stacked"].bool != true }
@@ -23,6 +38,9 @@ struct GoalChart: View {
         return PanelsTheme.Goal.tone(GoalChartPresentation.tone(block, headline: headline))
     }
     var body: some View {
+        if arrived { content }
+    }
+    private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
             if block.kind == "binary" {
                 VStack(alignment: .leading, spacing: 20) {
@@ -42,6 +60,7 @@ struct GoalChart: View {
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("goal-chart-\(block.id)")
+        .onChange(of: range, initial: true) { _, value in drawnRange = value }
     }
     private var chart: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -74,7 +93,7 @@ struct GoalChart: View {
                 VStack(alignment: .leading, spacing: 20) {
                     plot
                     if hasRange {
-                        GoalRangeSwitch(choices: choices, selection: Binding(get: { preference.range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
+                        GoalRangeSwitch(choices: choices, selection: Binding(get: { range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
                     }
                     let details = GoalChartPresentation.observationDetails(headline)
                     if !details.isEmpty {
@@ -106,8 +125,8 @@ struct GoalChart: View {
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var comparison: some View {
-        let split = block.kind == "allocation" ? GoalChartPresentation.allocationSummary(block, data: data, projection: projection, range: preference.range) : nil
-        let text = block["stacked"].bool == true ? "\(GoalChartPresentation.selectedSeries(block, range: preference.range, projection: projection).count) " + (block["total_label"].string ?? "categories") : split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : GoalChartPresentation.comparison(block, headline: headline))
+        let split = block.kind == "allocation" ? GoalChartPresentation.allocationSummary(block, data: data, projection: projection, range: range) : nil
+        let text = block["stacked"].bool == true ? "\(GoalChartPresentation.selectedSeries(block, range: range, projection: projection).count) " + (block["total_label"].string ?? "categories") : split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : GoalChartPresentation.comparison(block, headline: headline))
         let label = Text(text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? " · \(headline.missingCount) missing readings" : ""))
             .font(supporting ? .caption : .footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         if supporting { label } else { label.textSelection(.enabled) }
@@ -115,12 +134,12 @@ struct GoalChart: View {
     @ViewBuilder private var plot: some View {
         switch block.kind {
         case "gauge":
-            if headline.value != nil { GoalGauge(block: block.setting("domain", .array(GoalChartPresentation.domain(block, range: preference.range).map(GoalJSON.number))), headline: headline) }
+            if headline.value != nil { GoalGauge(block: block.setting("domain", .array(GoalChartPresentation.domain(block, range: range).map(GoalJSON.number))), headline: headline) }
             else { Text("No readings yet").textSelection(.enabled).foregroundStyle(PanelsTheme.Goal.faint) }
         case "progress": GoalProgressMeter(block: block, headline: headline)
-        case "time-budget", "allocation": GoalRing(block: block, data: data, series: GoalChartPresentation.selectedSeries(block, range: preference.range, projection: projection), headline: headline, projection: projection, range: preference.range)
+        case "time-budget", "allocation": GoalRing(block: block, data: data, series: GoalChartPresentation.selectedSeries(block, range: range, projection: projection), headline: headline, projection: projection, range: range)
         case "number": EmptyView()
-        default: GoalPlot(block: block, data: data, series: GoalChartPresentation.selectedSeries(block, range: preference.range, projection: projection), range: preference.range, active: $active, integerTicks: GoalChartPresentation.hasCountAxis(block, projection: projection, range: preference.range))
+        default: GoalPlot(block: block, data: data, series: GoalChartPresentation.selectedSeries(block, range: range, projection: projection), range: range, active: $active, integerTicks: GoalChartPresentation.hasCountAxis(block, projection: projection, range: range))
         }
     }
     private func toggle() {

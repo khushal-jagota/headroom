@@ -3,6 +3,9 @@ export interface ShellUpdates {
   windowChanged(): void;
   serverChanged(): void;
   requireBridgeVersion(required: number): Promise<boolean>;
+  /** A verified update is ready, so the app menu can offer Restart to Update. */
+  readyToInstall(): boolean;
+  restartToUpdate(): void;
   stop(): void;
 }
 

@@ -313,6 +313,7 @@
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
             placeholder="Add a note for the worker…"
+            clipResize={true}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
             record={voiceAvailable
