@@ -468,7 +468,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
 }
 export async function executor_request(
   inv: Invocation,
-  operation: 'read' | 'write' | 'retry' | 'preview',
+  operation: 'read' | 'write' | 'retry',
   payload: Record<string, any>,
   request_id?: string,
 ): Promise<any> {

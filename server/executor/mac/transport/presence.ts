@@ -182,6 +182,7 @@ export class MacLeaseLoop {
       driver_kinds: [...this.options.driver_kinds],
       backend_controls: true,
       recorded_usage: true,
+      ticket_previews: true,
     };
   }
   lease_once(): Promise<boolean> {

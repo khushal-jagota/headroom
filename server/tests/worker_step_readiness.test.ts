@@ -10,9 +10,7 @@ function ready(db: ReturnType<typeof fixture>, id: string): boolean {
 }
 function settle_feedback(db: ReturnType<typeof fixture>, id: string): void {
   db.write((tx) =>
-    tx.run("UPDATE ticket_decision_messages SET delivery_status='delivered' WHERE ticket_id=?", [
-      id,
-    ]),
+    tx.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [id]),
   );
 }
 test('user_owned_ticket_is_ready_once_per_stage_entry', () => {

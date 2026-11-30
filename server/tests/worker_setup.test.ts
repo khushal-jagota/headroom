@@ -98,7 +98,7 @@ const navigation_setup = (database: Database, ticket_id: string) =>
   });
 async function attention(database: Database, ticket_id: string) {
   const rows: Record<string, unknown>[] = [{ id: ticket_id }];
-  await add_work_attention(database, undefined, rows);
+  await add_work_attention(database, rows);
   return { agent_state: rows[0]!.agent_state, worker_setup: rows[0]!.worker_setup };
 }
 // Restart Worker reads the wall clock: one minute after the fixture's setups began.

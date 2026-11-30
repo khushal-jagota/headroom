@@ -159,6 +159,7 @@ export class MacCommandQueues {
   private async model_list(command: MailboxCommand): Promise<void> {
     let snapshot: CanonicalCatalogResult | undefined;
     let work_move_result: CommandResult['work_move_result'];
+    let preview_result: CommandResult['preview_result'];
     let finished = false;
     let primary: unknown,
       failed = false;
@@ -166,7 +167,11 @@ export class MacCommandQueues {
     try {
       if (!runner.admission_stopped) {
         try {
-          if (command.work_move_request != null) {
+          if (command.preview_request != null) {
+            preview_result = (await this.dependencies.previews?.register(
+              command.preview_request,
+            )) ?? { error: 'Machine code does not support previews.' };
+          } else if (command.work_move_request != null) {
             work_move_result = (await runner.inspect_work_move?.(command.work_move_request)) ?? {
               proof: null,
               error: 'Machine code does not support work moves.',
@@ -186,6 +191,7 @@ export class MacCommandQueues {
         child_outcome: null,
         model_list: null,
         ...(work_move_result === undefined ? {} : { work_move_result }),
+        ...(preview_result === undefined ? {} : { preview_result }),
       };
       const fallback =
         snapshot === undefined

@@ -18,6 +18,7 @@ import type {
 } from "./wire";
 import type { CredentialRequestRowBody } from './view/contracts';
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
+import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export type PermissionAskState = "live" | "answered" | "dead";
 export type UserInputState = "live" | "answered" | "failed" | "dead";
@@ -448,19 +449,12 @@ export function backgroundWorkSentence(taskDescriptions: readonly string[]): str
   return `Background work running: ${taskDescriptions.join(", ")}`;
 }
 
-/** The background tasks a conversation lists: none while a turn runs or activity is unknown. */
+/** The background tasks a conversation lists: only while its agent works in the background,
+ *  never while a turn runs or activity is unknown. */
 export function backgroundTasksAfterTheTurn<T>(
-  status: { turn_running: boolean | null; background_tasks: readonly T[] } | null | undefined
+  status: { activity: ConversationActivity | null; background_tasks: readonly T[] } | null | undefined
 ): readonly T[] {
-  return status?.turn_running === false ? status.background_tasks : [];
-}
-
-/** A background task the agent started is still live after its turn ended. The conversation
- *  counts it as working, like the sidebar. It is false while a turn runs or activity is unknown. */
-export function hasBackgroundTaskAfterTheTurn(
-  status: { turn_running: boolean | null; background_tasks: readonly unknown[] } | null | undefined
-): boolean {
-  return backgroundTasksAfterTheTurn(status).length > 0;
+  return status?.activity === 'background' ? status.background_tasks : [];
 }
 
 /** How far past the second the counter's tick is aimed.

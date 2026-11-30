@@ -1,7 +1,8 @@
 /** Destination writes preserve the canonical work record and its review gates. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { read_ticket, release_worker_step_claim } from '../tickets/data/index.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { apply_worker_step_event } from '../tickets/data/worker_step.ts';
 import { capture_ticket_attention } from '../notifications/attention.ts';
 import { read_manager } from '../managers/data.ts';
 import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
@@ -99,12 +100,12 @@ export function write_work_destination(
         owner.id,
       ],
     );
-    if (ticket.worker_step_claim === 'out')
-      release_worker_step_claim(tx, owner.id, {
-        expected_claim: 'out',
-        expected_claim_revision: ticket.worker_step_claim_revision,
-        now,
-      });
+    apply_worker_step_event(
+      tx,
+      owner.id,
+      { kind: 'released_for_move', claim_revision: ticket.worker_step_claim_revision },
+      now,
+    );
     capture_ticket_attention(tx, owner.id, now);
   } else {
     tx.run(

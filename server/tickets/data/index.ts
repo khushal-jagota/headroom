@@ -5,7 +5,7 @@ import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
-import { PlannerError, OWNER, CHIEF, legacyActor } from '../../core/contracts.ts';
+import { PlannerError, OWNER, legacyActor } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
@@ -22,8 +22,9 @@ import {
   forget_notification_subject,
 } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
-import { create_proposal_wake, create_worker_error_wake } from '../../manager_wakes/data.ts';
+import { create_proposal_wake } from '../../manager_wakes/data.ts';
 import * as decision_messages from '../decision_messages.ts';
+import * as worker_step from './worker_step.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from '../../core/ticket_blocks.ts';
 import * as admission from '../logic/admission.ts';
@@ -496,7 +497,7 @@ export function _apply_decision(
   if (d.stage !== t.stage) {
     tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=?', [t.id]);
   }
-  if (d.stage === 'done' && t.stage !== 'done') decision_messages.close_for_done_ticket(tx, t.id);
+  if (d.stage === 'done' && t.stage !== 'done') worker_step.end_for_done(tx, t.id, now);
   if ((t.stage !== 'done') !== (d.stage !== 'done'))
     for (const b of blocked) {
       if (d.stage === 'done')
@@ -509,42 +510,8 @@ export function _apply_decision(
   capture_ticket_attention(tx, t.id, now);
   return read_ticket(tx, t.id);
 }
-export function _write_worker_step_claim(
-  tx: TransactionSql,
-  id: string,
-  claim: WorkerStepClaim,
-  now: number,
-  o: {
-    error_reason?: string;
-    notify_supervisor?: boolean;
-  } = {},
-): void {
-  const before = load_ticket_for_write(tx, id);
-  tx.run(
-    'UPDATE tickets SET worker_step_claim=?,updated_at=?,worker_step_claim_revision=CASE WHEN worker_step_claim=? THEN worker_step_claim_revision ELSE worker_step_claim_revision+1 END WHERE id=?',
-    [claim, now, claim, id],
-  );
-  if (o.notify_supervisor !== false && before.worker_step_claim !== claim && claim === 'errored') {
-    const target =
-      before.manager_kind === 'chief'
-        ? CHIEF
-        : before.manager_id && tx.get('SELECT 1 FROM managers WHERE id=?', [before.manager_id])
-          ? { kind: 'manager' as const, id: before.manager_id }
-          : null;
-    if (target)
-      create_worker_error_wake(tx, {
-        target,
-        ticket_id: id,
-        claim_revision: before.worker_step_claim_revision + 1,
-        ticket_title: before.title,
-        error_reason: o.error_reason!,
-        now,
-      });
-  }
-  capture_ticket_attention(tx, id, now);
-}
 function give_back(tx: TransactionSql, t: Ticket, now: number) {
-  if (t.worker_step_claim !== 'none') _write_worker_step_claim(tx, t.id, 'none', now);
+  worker_step.apply_worker_step_event(tx, t.id, { kind: 'proposal_settled' }, now);
 }
 export function file_current_proposal(
   tx: TransactionSql,
@@ -1141,65 +1108,6 @@ export function write_ticket_last_chosen_configuration(
     ],
   ).changes;
 }
-export function release_worker_step_claim(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    expected_claim: WorkerStepClaim;
-    expected_claim_revision: number;
-    now: number;
-  },
-): boolean {
-  const t = load_ticket_for_write(tx, id);
-  if (
-    t.worker_step_claim !== o.expected_claim ||
-    t.worker_step_claim_revision !== o.expected_claim_revision
-  )
-    return false;
-  _write_worker_step_claim(tx, id, 'none', o.now);
-  return true;
-}
-export function mark_worker_step_claim_errored(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    expected_claim: WorkerStepClaim;
-    expected_claim_revision: number;
-    now: number;
-    error_reason: string;
-    notify_supervisor?: boolean;
-    decision_delivery?: boolean;
-    decision_proposal_revision?: number | null;
-  },
-): boolean {
-  const t = load_ticket_for_write(tx, id);
-  if (
-    t.worker_step_claim !== o.expected_claim ||
-    t.worker_step_claim_revision !== o.expected_claim_revision
-  )
-    return false;
-  if (
-    o.decision_delivery &&
-    ((o.decision_proposal_revision == null && t.pending_proposal !== null) ||
-      (o.decision_proposal_revision != null &&
-        t.pending_proposal_revision > o.decision_proposal_revision))
-  )
-    return false;
-  _write_worker_step_claim(tx, id, 'errored', o.now, o);
-  return true;
-}
-export function mark_ticket_errored(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    now: number;
-    error_reason: string;
-  },
-): Ticket {
-  load_ticket_for_write(tx, id);
-  _write_worker_step_claim(tx, id, 'errored', o.now, o);
-  return load_ticket_for_write(tx, id);
-}
 export function delete_ticket_records(
   tx: TransactionSql,
   id: string,
@@ -1309,7 +1217,7 @@ export function take_worker_step_claim(
       t.stage,
       o.now,
     ]);
-  _write_worker_step_claim(tx, id, 'out', o.now);
+  worker_step.write_claim(tx, id, 'out', o.now);
   const claimed = load_ticket_for_write(tx, id);
   tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,?,?,'prepared')", [
     id,
@@ -1336,25 +1244,6 @@ export function forget_user_stage_opener(
   },
 ): void {
   tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [id, o.stage]);
-}
-export function restore_interrupted_worker_step_claim(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    conversation_id: string;
-    expected_claim_revision: number;
-    now: number;
-  },
-): number | null {
-  const t = load_ticket_for_write(tx, id);
-  if (
-    t.conversation_id !== o.conversation_id ||
-    t.worker_step_claim !== 'errored' ||
-    t.worker_step_claim_revision !== o.expected_claim_revision
-  )
-    return null;
-  _write_worker_step_claim(tx, id, 'out', o.now);
-  return o.expected_claim_revision + 1;
 }
 const structural: Record<string, string> = {
   'unknown worker type': 'PlannerError: unknown worker type (worker_type)',

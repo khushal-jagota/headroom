@@ -3197,13 +3197,14 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-region--fill[data-active]{min-height:0}
 /* Fill regions scroll up and down only. Content that reaches past the edge is clipped, never scrolled to. */
 .skeleton-region--fill > .skeleton-content{display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto}
-/* A fill region that holds a page stands above that page's composer, so it clips: see .shell. */
-.skeleton-region--fill > .skeleton-content:has(.manager-page, .ticket-page){overflow:clip}
+/* A page with its own scroll area marks it [data-page-scroll]. Only that area may scroll, so a
+   fill region that holds one clips: see .shell. Mark the area; do not list the page here. */
+.skeleton-region--fill > .skeleton-content:has([data-page-scroll]){overflow:clip}
 .skeleton-region > .skeleton{pointer-events:none}
 .skeleton-region--inline{display:inline-block;vertical-align:middle;min-width:72px;height:24px}
 .skeleton-region--inline > .skeleton{display:flex;align-items:center;mask-image:none;-webkit-mask-image:none}
 .skeleton-region--inline .skeleton-inline{width:72px}
-.skeleton-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.skeleton-status{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .skeleton-rows-head{height:35px;background:var(--surface-2);border-radius:var(--radius-md)}
 .skeleton-rows-body{padding:var(--space-1) 0}
 .skeleton-list-row{height:38px;display:flex;align-items:center;gap:var(--space-3);padding:7px var(--space-3);box-sizing:border-box}

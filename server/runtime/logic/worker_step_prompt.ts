@@ -104,3 +104,14 @@ export function mid_step_memory_loss_prompt(ticket: Ticket): string {
     worker_step_memory_loss_prompt(ticket)
   );
 }
+/**
+ * Sent once when a Worker's run goes idle with its step out and no proposal filed. If the next
+ * idle also has no proposal, the step stops and the Ticket's supervisor hears of it.
+ */
+export function step_continue_prompt(ticket: Ticket, field_label: string): string {
+  return (
+    `Your turn ended without a ${field_label} proposal on ticket ${ticket.id} — ${ticket.title}, ` +
+    `at Stage '${ticket.stage}'. Continue the Stage and file the proposal. ` +
+    'If something blocks you, tell the holder of your ceiling with panels send-message, then stop.'
+  );
+}

@@ -9,7 +9,6 @@ import type { RunningTurn, StoredConversationEvent } from '../record/contracts.t
 import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
 import { field_mutation } from './save_attempt.ts';
-import { ConversationRecord } from '../record/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export async function begin_attempt(
@@ -107,23 +106,10 @@ export async function end_turn(
     ],
   );
   host.note_written(state, written);
-  if (written.length > 0) {
-    const last = written[written.length - 1];
-    const latest_agent_activity_sequence = turn_is_maintenance(running)
-      ? state.record.latest_agent_activity_sequence
-      : last.sequence;
-    state.record = new ConversationRecord({
-      ...state.record,
-      latest_agent_activity_at: turn_is_maintenance(running)
-        ? state.record.latest_agent_activity_at
-        : last.created_at,
-      latest_agent_activity_sequence,
-      automatic_compaction_attempted_through_sequence:
-        running.compaction_confirmed || interpreted.compaction_result !== null
-          ? latest_agent_activity_sequence
-          : state.record.automatic_compaction_attempted_through_sequence,
-    });
-  }
+  // The saved record owns activity time and the compaction marks. Memory reads it back.
+  if (written.length > 0)
+    state.record =
+      host.options.store.read_conversation(state.record.conversation_id) ?? state.record;
   if (!host.shutting_down) host.options.emit_change?.();
   return written[written.length - 1] ?? null;
 }

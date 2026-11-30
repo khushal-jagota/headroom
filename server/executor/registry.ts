@@ -29,7 +29,10 @@ import type { MacRemoteChild } from './vps_remote_child.ts';
 import { VpsExecutor } from './vps_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
 import type { VpsExecutorOptions } from './vps_transport.ts';
-import type { ServerMoveNotice } from './wire.generated.ts';
+import type { PreviewRequest, ServerMoveNotice } from './wire.generated.ts';
+import type { PreviewMachine } from '../previews/remote.ts';
+import { PreviewError } from '../previews/contracts.ts';
+import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -149,6 +152,39 @@ export class VpsExecutorRegistry {
       if (answer.error || !answer.proof)
         throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
       return answer.proof;
+    } finally {
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
+  preview_machine(machine_id: string): PreviewMachine {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    const identity = endpoint?.presence.current_identity() ?? null;
+    if (!endpoint || identity === null || !endpoint.presence.is_present())
+      throw new PreviewError("The Ticket's machine is away.", 503);
+    if (!endpoint.presence.supports_ticket_previews())
+      throw new PreviewError("Update the Ticket's machine code before a preview.", 503);
+    return {
+      machine_id,
+      incarnation: identity.executor_incarnation,
+      protocol: String(identity.protocol_version),
+      require_current: () => endpoint.check_preview_current(identity),
+    };
+  }
+
+  async register_preview(machine_id: string, request: PreviewRequest): Promise<void> {
+    this.preview_machine(machine_id);
+    const endpoint = this.get(machine_id)!;
+    const command = await endpoint.mailbox.put_preview_request(request);
+    try {
+      const result = await endpoint.mailbox.wait_result(
+        command.command_id,
+        PREVIEW_REGISTRATION_LIMIT_SECONDS,
+      );
+      const answer = result?.preview_result;
+      if (!answer) throw new PreviewError("The Ticket's machine did not answer.", 503);
+      if (answer.error !== null) throw new PreviewError(answer.error);
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }

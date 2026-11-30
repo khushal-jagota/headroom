@@ -7,6 +7,15 @@ struct ChiefRosterEntry: Decodable, Sendable {
     let label: String
     let recap: String
     let conversationSignal: ConversationSignal?
+    private enum CodingKeys: String, CodingKey { case label, recap }
+}
+extension ChiefRosterEntry {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decode(String.self, forKey: .label)
+        recap = try c.decode(String.self, forKey: .recap)
+        conversationSignal = try ConversationSignal.row(from: decoder)
+    }
 }
 
 extension APIClient {

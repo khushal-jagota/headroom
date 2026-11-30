@@ -30,7 +30,7 @@ function channel() {
   return Object.assign(socket, { terminate }) as unknown as WebSocket;
 }
 
-test('replacement, stop, disconnect and recheck retain only live preview generations', async () => {
+test('replacement, stop, disconnect and recheck retain only live preview generations', () => {
   const database = fixture();
   const ticket = create(database, { machine_id: HOME_MACHINE_ID });
   const other_ticket = create(database, { machine_id: HOME_MACHINE_ID });
@@ -43,16 +43,10 @@ test('replacement, stop, disconnect and recheck retain only live preview generat
       if (!current) throw new Error('replaced machine');
     },
   };
-  const service = new PreviewService(database, 'https://preview.test');
-  const previews = service.remote;
-  // The colocated machine uses its relay. The retired direct command cannot inspect its disk.
-  await expect(service.prepare(ticket.id)).rejects.toThrow(
-    'Preview commands must run through the Ticket machine code.',
-  );
+  const previews = new RemotePreviews(database, 'https://preview.test');
   // Inspect storage itself: filtering ended records in has() must not hide retention.
   const retained = (previews as unknown as { entries: ReadonlyMap<string, unknown> }).entries;
-  const prepare = (ticket_id = ticket.id) =>
-    previews.command(ticket_id, machine, 'prepare') as PreviewRecord;
+  const prepare = (ticket_id = ticket.id) => previews.prepare(ticket_id, machine) as PreviewRecord;
   const request = { url: '/connect?port=12345' } as IncomingMessage;
   let accepted: WebSocket | undefined;
   const upgrade = vi
@@ -89,7 +83,7 @@ test('replacement, stop, disconnect and recheck retain only live preview generat
     expect(retained.size).toBe(1);
     expect(previews.has(other.generation)).toBe(true);
     const stopped = prepare();
-    expect(previews.command(ticket.id, machine, 'stop')).toMatchObject({ state: 'ended' });
+    expect(previews.stop(ticket.id)).toMatchObject({ state: 'ended' });
     expired(previews, stopped);
     expect(retained.size).toBe(1);
     const invalidated = prepare();
@@ -124,9 +118,9 @@ test('a delayed upgrade callback cannot restore a replaced preview or replace it
     });
   const request = { url: '/connect?port=12345' } as IncomingMessage;
   try {
-    const first = previews.command(ticket.id, machine, 'prepare') as PreviewRecord;
+    const first = previews.prepare(ticket.id, machine) as PreviewRecord;
     previews.upgrade(machine, first.generation, request, {} as Duplex, Buffer.alloc(0));
-    const latest = previews.command(ticket.id, machine, 'prepare') as PreviewRecord;
+    const latest = previews.prepare(ticket.id, machine) as PreviewRecord;
     const stale_socket = channel();
     callbacks.shift()!(stale_socket);
     expect(stale_socket.terminate).toHaveBeenCalledOnce();
@@ -144,5 +138,36 @@ test('a delayed upgrade callback cannot restore a replaced preview or replace it
   } finally {
     previews.close();
     upgrade.mockRestore();
+  }
+});
+
+// A machine that cannot answer in time can still open its relay later. The Chief was told
+// registration failed, so that generation must end instead of going live afterwards.
+test('a registration the machine cannot answer ends its generation', async () => {
+  const database = fixture();
+  const ticket = create(database, { machine_id: HOME_MACHINE_ID });
+  const machine: PreviewMachine = {
+    machine_id: HOME_MACHINE_ID,
+    incarnation: 'machine-process',
+    protocol: '28',
+    require_current() {},
+  };
+  const register_preview = vi
+    .fn()
+    .mockRejectedValueOnce(new PreviewError('Listener ownership is missing or shared.'))
+    .mockRejectedValueOnce(new PreviewError("The Ticket's machine did not answer.", 503));
+  const service = new PreviewService(database, 'https://preview.test', {
+    preview_machine: () => machine,
+    register_preview,
+  });
+  try {
+    const record = service.prepare(ticket.id) as PreviewRecord;
+    // A refusal from the machine keeps the address, so the Worker can fix its app and retry.
+    await expect(service.register(ticket.id, 5173)).rejects.toThrow('missing or shared');
+    expect(service.remote.has(record.generation)).toBe(true);
+    await expect(service.register(ticket.id, 5173)).rejects.toThrow('did not answer');
+    expired(service.remote, record);
+  } finally {
+    service.seal();
   }
 });

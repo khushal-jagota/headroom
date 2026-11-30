@@ -105,6 +105,13 @@ function agentState(value: Facts, attention: Facts | null): AgentState {
   if (attention?.last_turn_failed && !ticketIsTerminal(value)) return 'errored';
   return 'idle';
 }
+/** A Manager's or the Chief's state, from its conversation's activity. */
+export function supervisor_agent_state(
+  activity: 'starting' | 'working' | 'waiting_for_you' | 'background' | 'idle' | 'failed',
+): AgentState {
+  if (activity === 'failed') return 'errored';
+  return activity === 'idle' ? 'idle' : 'working';
+}
 /** What the server decides about a Ticket, sent with it to every screen. */
 export function decide_ticket_presentation(
   value: Facts,

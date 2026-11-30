@@ -95,6 +95,11 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(ticket.agentState, "working")
         XCTAssertEqual(ticket.awaitingReply, true)
         XCTAssertEqual(ticket.signal, NavigationSignal(ConversationKnowledge(try conversationValue("conversation"))))
+        // An older server sends no activity: its working signal reads as working.
+        XCTAssertEqual(ticket.signal.activity, .working)
+        let waiting = try APIClient.decoder().decode(ViewConversationValue.self, from: JSONSerialization.data(
+            withJSONObject: conversation("waiting", activity: "waiting_for_you")["value"]!))
+        XCTAssertEqual(waiting.attention.current?.activity, .waitingForYou)
         XCTAssertEqual(ticket.managerTitle, "Parent")
         XCTAssertEqual(ticket.project, "Project", "A Ticket's Project joins through its parent")
         XCTAssertEqual(presentation.managers.first?.updatedAt, 11)
@@ -367,10 +372,12 @@ final class NavigationViewTests: XCTestCase {
     }
     /// fixtures.ts conversation(): working, awaiting an answer, unread and failed by default.
     private func conversation(_ id: String, read: Int = 0, message: Bool = true, failure: Bool = true, unreadAt: Int = 1, awaiting: Bool = true, askAt: Int? = nil,
-                              latestOwnerMessage: Int? = nil, pendingAsk: [String: Any]? = nil) -> [String: Any] {
+                              latestOwnerMessage: Int? = nil, pendingAsk: [String: Any]? = nil, activity: String? = nil) -> [String: Any] {
+        var current: [String: Any] = ["signal": ["working": true, "message_for_owner": message], "awaiting_answer": awaiting, "last_turn_failed": failure]
+        if let activity { current["activity"] = activity }
         var value: [String: Any] = ["first_unread_owner_message_at": message ? unreadAt as Any : NSNull(), "owner_read_through_sequence": read, "error_acknowledged_through_sequence": 0,
             "latest_ask_at": askAt as Any? ?? NSNull(),
-            "attention": ["current": ["signal": ["working": true, "message_for_owner": message], "awaiting_answer": awaiting, "last_turn_failed": failure],
+            "attention": ["current": current,
                           "durable": ["message_for_owner": message, "last_turn_failed": failure]]]
         if let latestOwnerMessage { value["latest_owner_message_sequence"] = latestOwnerMessage }
         if let pendingAsk { value["pending_ask"] = pendingAsk }

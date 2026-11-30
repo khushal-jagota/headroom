@@ -259,7 +259,7 @@ import XCTest
 
         // Stream 1: snapshot 1, then a patch changing A's conversation and B's record, then a gap.
         try await until { store.view?.contentVersion == "2" }
-        XCTAssertEqual(store.presentation?.ticketsById["A"]?.signal.working, true, "The patch applied without a read")
+        XCTAssertEqual(store.presentation?.ticketsById["A"]?.signal.activity, .working, "The patch applied without a read")
         XCTAssertEqual(store.ticketStamp("A"), stamp("A", in: original), "A conversation mark does not reload A's page")
         XCTAssertNotEqual(store.ticketStamp("B"), stamp("B", in: original), "B's own change reloads B's page")
         XCTAssertEqual(store.presentation?.ticketsById["B"]?.title, "B\u{2028}two", "A line separator inside a frame does not split it")
@@ -270,7 +270,7 @@ import XCTest
         let restored = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         XCTAssertEqual(restored.view?.contentVersion, "2")
         XCTAssertEqual(restored.presentation?.ticketsById["B"]?.title, "B\u{2028}two")
-        XCTAssertNil(restored.presentation?.ticketsById["A"]?.signal.working)
+        XCTAssertNil(restored.presentation?.ticketsById["A"]?.signal.activity)
         let savedView = try XCTUnwrap(restored.view)
         XCTAssertEqual(savedView.mode, "saved")
         let checkpoint = ViewCheckpoint(viewId: savedView.viewId, scopeGeneration: savedView.scopeGeneration,

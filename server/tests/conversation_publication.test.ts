@@ -98,6 +98,7 @@ test('runtime, asks, background work, unread, and failed acknowledgement share c
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', turn)]);
   expect(f.attention()).toEqual({
+    activity: 'waiting_for_you',
     signal: { working: true, message_for_owner: false },
     awaiting_answer: true,
     last_turn_failed: false,
@@ -124,6 +125,7 @@ test('runtime, asks, background work, unread, and failed acknowledgement share c
     [field_mutation(f.runtime, 'turn', null)],
   );
   expect(f.attention()).toEqual({
+    activity: 'background',
     signal: { working: true, message_for_owner: true },
     awaiting_answer: false,
     last_turn_failed: true,
@@ -134,6 +136,7 @@ test('runtime, asks, background work, unread, and failed acknowledgement share c
     tx.run("DELETE FROM conversation_background_tasks WHERE conversation_id='c'");
   });
   expect(f.attention()).toEqual({
+    activity: 'idle',
     signal: { working: false, message_for_owner: false },
     awaiting_answer: false,
     last_turn_failed: false,
@@ -161,6 +164,7 @@ test('a pending key request reads as awaiting your answer until it is settled', 
     ]);
   });
   expect(f.attention()).toEqual({
+    activity: 'idle',
     signal: { working: false, message_for_owner: false },
     awaiting_answer: true,
     last_turn_failed: false,

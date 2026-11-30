@@ -146,7 +146,7 @@ afterEach(() => vi.restoreAllMocks());
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
-    sql.run("UPDATE ticket_decision_messages SET delivery_status='delivered' WHERE ticket_id=?", [
+    sql.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
       ticket.id,
     ]),
   );

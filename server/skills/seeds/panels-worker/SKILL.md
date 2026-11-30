@@ -88,9 +88,13 @@ Use the artifact folder in your Worker prompt. It is on the machine that runs th
 
 ### Preview servers you leave running
 
-A running preview requires a home with trusted Tailscale ingress. Run `panels preview prepare` from the Ticket. Start the app from the returned worktree on loopback at its returned base path. Use `panels preview register --port PORT` to check the listener and get the HTTPS link. Share the returned URL.
+When a Ticket's work is a running app, you cannot publish it yourself. Only the Chief publishes previews. Do these steps:
 
-Run `panels preview stop` when work ends. Stop the app process you started. Use a Ticket artifact when the home has no preview ingress.
+1. Ask the Chief of Staff for a preview of your Ticket. Add one line on what the user will see.
+2. The Chief sends you a base path, for example `/dev/tickets/<ticket-id>/<generation>/`. Start the app from your Ticket worktree. Bind it to `127.0.0.1` on an available port, and serve it under that exact base path.
+3. Send the Chief the port. The Chief returns the link. Record that link as an ordinary Markdown link.
+
+The preview ends when the app stops or when the Ticket is done. If you restart the app, ask the Chief for a new base path. If the app cannot serve under a base path, tell the Chief. Use a Ticket artifact when the home has no preview ingress.
 
 ### The server is not yours
 

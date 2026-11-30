@@ -334,7 +334,7 @@
 >
   {#if brokenTicket}
     <div class="ticket-page" data-broken-ticket>
-      <main class="ticket-doc">
+      <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
           <p class="worker-eyebrow">Broken Ticket</p>
           <h1 class="ticket-title">{brokenTicket.title}</h1>
@@ -354,7 +354,7 @@
       {@const detail = healthyTicket}
       <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
-      <main class="ticket-doc">
+      <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, then its own facts.
                Under the title there is only the recap. -->
