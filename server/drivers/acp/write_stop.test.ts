@@ -95,8 +95,7 @@ function synthetic_child(write_started: () => boolean) {
       sender_label: 'Owner',
       sender_content: content,
       mode: PromptDeliveryMode.queue,
-      model_change: null,
-      reasoning_effort_change: null,
+      selection_change: null,
     });
   };
   return { child, resolved, written, entered, response, stop, seen, write, update: () => update };

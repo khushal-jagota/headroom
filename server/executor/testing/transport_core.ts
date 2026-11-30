@@ -397,7 +397,7 @@ export async function continue_core(database: Database, endpoint: VpsExecutor) {
       .send('rebind', text_message_content('changed model'), {
         sender_label: 'Owner',
         sender_message_id: 'same-reservation',
-        model_change: 'fixture-new',
+        selection_change: { model: 'fixture-new', reasoning_effort: null },
       })
       .then(() => {
         rebound = true;

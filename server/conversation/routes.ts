@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { PlannerError } from '../core/contracts.ts';
+import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
 import {
@@ -39,7 +40,20 @@ import {
   ToolCallFinishedEventPayload,
   UserInputAnswer,
 } from './events.ts';
-import { conversation_message_content, delivery_fate_json, parse_owner_send_body } from './http.ts';
+import {
+  conversation_message_content,
+  delivery_fate_json,
+  named_choice,
+  parse_owner_send_body,
+} from './http.ts';
+import type { OwnerSendBody } from './http.ts';
+import {
+  names_a_choice,
+  selection_change_of,
+  whole_pick,
+  type SelectionChange,
+} from './logic/run_choice.ts';
+import { read_conversation_run_choice } from './record/data/run_choice.ts';
 import {
   message_content_json_entries,
   MessageContentEmpty,
@@ -280,6 +294,19 @@ function direct_send_body(body: unknown, reply: FastifyReply) {
     model: 'model_change',
     reasoning_effort: 'reasoning_effort_change',
   });
+}
+/** The change a direct send names, against what the conversation runs. */
+function direct_selection_change(
+  database: Database,
+  conversation_id: string,
+  body: OwnerSendBody,
+): SelectionChange | null {
+  const named = named_choice(body);
+  if (!names_a_choice(named)) return null;
+  const running = database.read((sql) => read_conversation_run_choice(sql, conversation_id));
+  if (running === null)
+    throw new PlannerError('validation', 'this conversation has no recorded model to change');
+  return selection_change_of(whole_pick(named, running, { backend_fixed: true }));
 }
 function send_error(error: unknown): never {
   if (
@@ -541,8 +568,7 @@ export function createConversationRoutes(
               sender_label: body.sender_label,
               sender: services.identity(request).principal,
               mode: body.mode,
-              model_change: body.model,
-              reasoning_effort_change: body.reasoning_effort,
+              selection_change: direct_selection_change(services.database, id, body),
               sender_message_id: body.sender_message_id,
               sent_at_unix_milliseconds: body.sent_at_unix_milliseconds,
             });

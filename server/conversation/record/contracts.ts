@@ -130,6 +130,7 @@ export interface UndeliveredTurnPrompt {
   readonly sender_label: string;
   readonly sender_message_count: number;
   readonly mode: PromptDeliveryMode;
+  /** The change as the executor wire names it. `selection_change_from_wire` reads it. */
   readonly model_change: string | null;
   readonly reasoning_effort_change: string | null;
   readonly reasoning_effort_is_set: boolean;

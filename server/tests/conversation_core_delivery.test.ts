@@ -297,7 +297,7 @@ test('publication failure after receipt commit does not append or deliver twice'
     await f.core.send('core', text_message_content('change'), {
       sender_label: 'Owner',
       sender_message_id: 'held-change',
-      model_change: 'next',
+      selection_change: { model: 'next', reasoning_effort: null },
     }),
   ).toBeInstanceOf(PromptDeliveryQueued);
   const child = await f.child;
@@ -314,7 +314,7 @@ test('publication failure after receipt commit does not append or deliver twice'
     await f.core.send('core', text_message_content('change'), {
       sender_label: 'Owner',
       sender_message_id: 'held-change',
-      model_change: 'next',
+      selection_change: { model: 'next', reasoning_effort: null },
     }),
   ).toBeInstanceOf(PromptDeliveryStarted);
   expect(
@@ -763,12 +763,11 @@ test('a restart plan retires the child and writes once on a fresh one', async ()
     const child = await f.child;
     await child.finish();
     await f.core.wait_until_quiescent();
-    // The HTTP route names an effort without `reasoning_effort_is_set`.
-    const send = (text: string, reasoning_effort_change: string) =>
+    const send = (text: string, reasoning_effort: string) =>
       f.core.send('core', text_message_content(text), {
         sender_label: 'Owner',
         sender_message_id: text,
-        reasoning_effort_change,
+        selection_change: { model: 'model', reasoning_effort },
       });
     expect(await send('two', 'high')).toBeInstanceOf(PromptDeliveryStarted);
     expect(first.mock.calls.map(([input]) => [input.current, input.target])).toEqual([

@@ -21,6 +21,7 @@ import type {
   TurnToken,
 } from '../../wire.generated.ts';
 import { MacChildAdmissionRefused } from './contracts.ts';
+import { selection_change_from_wire } from '../../../conversation/logic/run_choice.ts';
 import type { MacRunningChild } from './contracts.ts';
 import type { MacCommandDependencies, MacCommandWork } from './command_contracts.ts';
 import { CHILD_START_FAILED, outcome, outcome_detail, same_wire } from './logic/outcomes.ts';
@@ -78,11 +79,7 @@ async function invoke(
       if (dependencies.state.admission_stopped)
         throw new MacChildAdmissionRefused('executor is quiescing');
       const sender_message_count = args.sender_message_count!;
-      const model = args.model_change == null ? child.model : args.model_change;
-      const effort =
-        args.reasoning_effort_change == null && !args.reasoning_effort_is_set
-          ? child.reasoning_effort
-          : (args.reasoning_effort_change ?? null);
+      const selection_change = selection_change_from_wire(args, child);
       const previous = child.active_turn;
       const turn = command.turn!;
       invoking();
@@ -96,14 +93,14 @@ async function invoke(
             sender_content: native_content(args.sender_content),
             sender_message_count,
             mode: args.mode,
-            model_change: args.model_change ?? null,
-            reasoning_effort_change: args.reasoning_effort_change ?? null,
-            reasoning_effort_is_set: args.reasoning_effort_is_set,
+            selection_change,
             automatic_compaction: args.automatic_compaction,
           },
         );
-        child.model = model;
-        child.reasoning_effort = effort;
+        if (selection_change !== null) {
+          child.model = selection_change.model;
+          child.reasoning_effort = selection_change.reasoning_effort;
+        }
         return {
           kind: 'prompt_accepted',
           composed_content_delivered: result.composed_content_delivered,

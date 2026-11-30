@@ -207,24 +207,6 @@ export function conversationLiveness(
   };
 }
 
-/** The model and reasoning effort this conversation is running on now.
- *
- * The snapshot says what it started on; every model-changed row says what it moved to.
- * The last word wins, which is what a picker must show rather than the value from start.
- */
-export function currentRunValues(
-  started: { model: string | null; reasoningEffort: string | null },
-  feed: ConversationFeed
-): { model: string | null; reasoningEffort: string | null } {
-  let current = started;
-  for (const event of feed.events) {
-    if (event.kind === "model_changed") {
-      current = { model: event.payload.model, reasoningEffort: event.payload.reasoning_effort };
-    }
-  }
-  return current;
-}
-
 // --- the stream that keeps a feed current -------------------------------------------------
 
 /** How often half-finished output reaches the reader.

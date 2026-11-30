@@ -44,8 +44,9 @@ export async function deliver_ticket_decision_messages(
         !ticket.is_backlogged &&
         locale.can_execute_machine(ticket.machine_id, sql) &&
         locale.mac_is_present(sql, now_ms(), ticket.machine_id) &&
-        (ticket.employee_launch_model === null ||
-          (backend !== undefined && model_is_enabled(sql, backend, ticket.employee_launch_model))),
+        ticket.employee_launch_model !== null &&
+        backend !== undefined &&
+        model_is_enabled(sql, backend, ticket.employee_launch_model),
     );
     if (!admitted) return null;
     const rows = database.read((sql) =>

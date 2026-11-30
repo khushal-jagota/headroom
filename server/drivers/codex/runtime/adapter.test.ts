@@ -90,8 +90,7 @@ async function setup(
       sender_label: 'Owner',
       sender_content: text_message_content('hello'),
       mode: PromptDeliveryMode.queue,
-      model_change: null,
-      reasoning_effort_change: null,
+      selection_change: null,
     });
   const reply = (id: number, result: unknown) => pending.get(id)!.resolve(result);
   return { child, client, handler, report, calls, token, prompt, reply, pending };
@@ -112,8 +111,7 @@ test('missing prompt input refuses before any native start and leaves no active 
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
-        model_change: null,
-        reasoning_effort_change: null,
+        selection_change: null,
       }),
     ).rejects.toBeInstanceOf(B.PromptWriteRefused);
     expect(begin).not.toHaveBeenCalled();
@@ -140,8 +138,7 @@ test('invalid native command input refuses before a native command starts', asyn
         sender_label: 'Owner',
         sender_content: content,
         mode: PromptDeliveryMode.queue,
-        model_change: null,
-        reasoning_effort_change: null,
+        selection_change: null,
       }),
     ).rejects.toBeInstanceOf(B.PromptWriteRefused);
     expect(begin).not.toHaveBeenCalled();

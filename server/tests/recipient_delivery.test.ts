@@ -187,9 +187,7 @@ test('restart refuses a message held for interrupted workspace cleanup exactly o
       sender_message_id: 'held',
       sent_at_unix_milliseconds: null,
       snapshot_sent_at_unix_milliseconds: 0,
-      model_change: null,
-      reasoning_effort_change: null,
-      reasoning_effort_is_set: false,
+      selection_change: null,
       owner_read_through_sequence: null,
       acknowledge_owner_on_failure: false,
       recovery_references: [],
@@ -827,6 +825,68 @@ test('owner read-through applies when an accepted reply lands or is refused late
     ).toMatchObject({ fate: 'accepted' });
     await settled('refused-reply', 'refused');
     expect(read_through()).toBe(later);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Risk: a phone or browser send to the Chief fails on its backend, or starts on a choice the
+// owner did not make. Gap: the pure table proves the rule, not the Chief door that applies it
+// against the saved choice first and the running conversation after. Reuses the scripted core.
+test('the Chief door makes each app body whole against what runs', async () => {
+  const { read_chief_settings } = await import('../worker_settings/service.ts');
+  const { read_conversation_run_choice } =
+    await import('../conversation/record/data/run_choice.ts');
+  const f = setup();
+  configure_conversation_start(f.database, {
+    db_path: f.database_path,
+    workspace_root: f.database_path,
+  });
+  const saved = f.database.read((sql) => read_chief_settings(sql).launch_defaults);
+  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const send = (id: string, named: Parameters<typeof send_message>[7]['named_choice']) =>
+    send_message(
+      f.core,
+      f.database,
+      clock,
+      { principal: OWNER, conversationId: null },
+      { kind: 'chief', id: 'chief' },
+      id,
+      'queue',
+      { created_conversation_id: 'chief-conversation', sender_message_id: id, named_choice: named },
+    );
+  try {
+    // The web, when the picked backend has no model to offer: refused before anything starts.
+    await expect(send('backend only', { backend_key: 'claude' as never })).rejects.toThrow(
+      'a choice of another backend has to name its model',
+    );
+    // The iPhone names the whole saved choice on the message that starts the conversation.
+    await send('iphone start', {
+      backend_key: saved.employee_backend as never,
+      model: saved.employee_launch_model,
+      reasoning_effort: saved.employee_launch_reasoning_effort,
+    });
+    const started = () =>
+      f.database.read((sql) => read_conversation_run_choice(sql, 'chief-conversation'));
+    expect(started()).toEqual({
+      backend_key: saved.employee_backend,
+      model: saved.employee_launch_model,
+      reasoning_effort: saved.employee_launch_reasoning_effort,
+    });
+    const child = await f.child;
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    // On the running conversation the iPhone sends only the effort it changed. A return to the
+    // model default needs a fresh child, so the second child takes it.
+    await send('iphone effort', { reasoning_effort: null });
+    expect(f.children).toHaveLength(2);
+    await f.children[1].finish();
+    await f.core.wait_until_quiescent();
+    expect(started()).toEqual({
+      backend_key: saved.employee_backend,
+      model: saved.employee_launch_model,
+      reasoning_effort: null,
+    });
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

@@ -28,9 +28,8 @@
   import { statusForAsks } from "../../lib/conversation/askEntrance";
   import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
-  import { conversationSendOutcomeOfFate, fateSentence, sendBodyFor, type ConversationSendOutcome, type RunValues } from "../../lib/conversation/composer";
+  import { conversationSendOutcomeOfFate, fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { ATTACHMENT_NOT_READ_BACK, editablePiecesFromRecorded, RESEND_RECORDED_MESSAGE, sentPiecesFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
-  import type { ComposerRunSelection } from "../../lib/conversation/runControls/contracts";
   import { ownerSendOutcomeAsDelivery, ownerSendPath, postOwnerSend, readOwnerSend, type SendOwner } from "../../lib/conversation/ownerSend";
   import { heldPromptRows, MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import { acceptedPendingMessages } from "../../lib/conversation/transcriptOutgoing";
@@ -310,7 +309,7 @@
   });
   // What the composer has picked, so a refused message sent again from the thread runs
   // under the model the person is looking at — the one its next step asks them to choose.
-  let composerSelection: ComposerRunSelection | null = null;
+  let composerSelection: RunSelection | null = null;
   let pane: ReturnType<typeof ConversationPane> | undefined;
   const sendOwner = $derived<SendOwner | null>(
     uploadOwner && uploadOwner.kind !== "conversation" ? { kind: uploadOwner.kind, id: uploadOwner.id } : null
@@ -346,12 +345,7 @@
         return false;
       }
       if (readOnly || recordedIn !== openedId) return false;
-      return (await send(pieces, running ? "queue" : "steer", {
-        model: composerSelection?.pickedModel ?? null,
-        reasoningEffort: composerSelection?.pickedReasoningEffort ?? null,
-        backendKey: null,
-        ...(composerSelection?.effortIsSet === undefined ? {} : { effortIsSet: composerSelection.effortIsSet })
-      }, undefined, undefined, refusedSequence)) !== "refused";
+      return (await send(pieces, running ? "queue" : "steer", composerSelection, undefined, undefined, refusedSequence)) !== "refused";
     }
   });
   function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
@@ -443,7 +437,14 @@
   let backendSnapshot = $derived(
     pickerBackends.find((snapshot) => snapshot.backend_key === backendKey) ?? null
   );
-  let current = $derived<RunValues>({model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
+  let current = $derived<RunValues>({backendKey:view?.backend_key??null,model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
+  // What a pick is measured against: the conversation's own values, or before there is one
+  // what starting it would use.
+  let runsNow = $derived<RunValues>(view !== null ? current : {
+    backendKey: startValues?.backend_key ?? null,
+    model: startValues?.model ?? null,
+    reasoningEffort: startValues?.reasoning_effort ?? null
+  });
   const admittedMessageIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .filter(item => item.kind === "row" && ["prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded"].includes(item.row_kind))
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
@@ -744,7 +745,7 @@
   async function send(
     content: SentMessagePiece[],
     mode: PromptDeliveryMode,
-    picked: RunValues,
+    runSelection: RunSelection | null,
     displayMessageId?: string,
     sendContext?: ComposerSendContext,
     reconcilesSequence?: number,
@@ -763,10 +764,7 @@
       content,
       senderLabel,
       mode,
-      pickedModel: picked.model,
-      pickedReasoningEffort: picked.reasoningEffort,
-      effortIsSet: picked.effortIsSet,
-      pickedBackend: picked.backendKey
+      runSelection
     }), queueWhilePending: sendContext?.queueWhilePending ?? (mode === "queue" && running), ...(sendContext ? {
       messageId: sendContext.messageId,
       sentAtUnixMilliseconds: sendContext.sentAtUnixMilliseconds ?? Date.now(),
@@ -774,7 +772,7 @@
     } : {}), ...(displayMessageId ? {displayMessageId} : {}),
       ...(reconcilesSequence === undefined ? {} : {reconcilesSequence}) };
     const body = sendBodyFor({
-      message, current, picked,
+      message, runsNow,
       conversationId: sendContext ? sendContext.expectedConversationId : sendOwner ? openedId ?? conversationId : started ? openedId : null
     });
     if (sendOwner) {
@@ -967,12 +965,8 @@
       if (failed) {
         await stopDrawing(messageId);
         if (!currentOwner() || startingDestination !== currentDestination()) return;
-        const away = (await send(message.content, message.mode, {
-          model: message.pickedModel ?? null,
-          reasoningEffort: message.pickedReasoningEffort ?? null,
-          effortIsSet: message.effortIsSet,
-          backendKey: message.pickedBackend
-        }, message.displayMessageId ?? message.messageId)) !== "refused";
+        const away = (await send(message.content, message.mode, message.runSelection ?? null,
+          message.displayMessageId ?? message.messageId)) !== "refused";
         if (!away) await holdOnTo([...sentMessages, message]);
         return;
       }
@@ -1273,7 +1267,7 @@
   composerPlaceholder={composerPlaceholder
     ?? (started ? `Message ${label}...` : "Send the first message to start it...")}
   sendAvailable={outgoingReady}
-  onSend={(content, mode, picked, context) => send(content, mode, picked, undefined, context, undefined, true)}
+  onSend={(content, mode, runSelection, context) => send(content, mode, runSelection, undefined, context, undefined, true)}
   onStop={() => void stop()}
   onAnswer={(optionId) => void answer(optionId)}
   onSubmitUserInput={submitUserInput}

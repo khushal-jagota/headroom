@@ -4,6 +4,8 @@ import { hold_recipient_delivery } from '../../message_delivery/data/recipient_d
 import type { Message } from '../runtime/contracts.ts';
 import { message_content_json_entries, message_content_from_stored } from '../message_content.ts';
 import { uncertain_row } from '../runtime/messages.ts';
+import { selection_change_from_wire } from '../logic/run_choice.ts';
+import { read_conversation_run_choice } from './data/run_choice.ts';
 import {
   conversation_event_payload_from_canonical_json,
   conversation_event_payload_to_canonical_json,
@@ -61,14 +63,35 @@ export function save_held_prompt(
 }
 
 export function read_held_prompts(database: Database, conversation_id: string): readonly Message[] {
-  return database.read((sql) =>
-    sql
+  return database.read((sql) => {
+    const running = read_conversation_run_choice(sql, conversation_id) ?? {
+      model: null,
+      reasoning_effort: null,
+    };
+    return sql
       .all<{ payload: string; dispatching: number }>(
         'SELECT payload,dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position',
         [conversation_id],
       )
       .map((row) => {
-        const stored = JSON.parse(row.payload);
+        // A prompt held by an earlier build names its change in the three older fields.
+        const {
+          model_change: _model,
+          reasoning_effort_change: _effort,
+          reasoning_effort_is_set: _is_set,
+          ...stored
+        } = JSON.parse(row.payload);
+        stored.selection_change =
+          'selection_change' in stored
+            ? stored.selection_change
+            : selection_change_from_wire(
+                {
+                  model_change: _model,
+                  reasoning_effort_change: _effort,
+                  reasoning_effort_is_set: _is_set,
+                },
+                running,
+              );
         const canonical = conversation_event_payload_from_canonical_json(
           'prompt_delivery_uncertain',
           stored.canonical,
@@ -81,8 +104,8 @@ export function read_held_prompts(database: Database, conversation_id: string): 
           recording_receipt: null,
           delivery_uncertain: stored.delivery_uncertain || Boolean(row.dispatching),
         } as Message;
-      }),
-  );
+      });
+  });
 }
 
 export function settle_held_prompt(

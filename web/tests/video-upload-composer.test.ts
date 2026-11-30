@@ -13,11 +13,11 @@ function video(): PendingVideo {
 }
 function draft(attachment?: PendingVideo, text = "captured words"): ComposerDraft {
   return {text, pendingImages: [], pendingFiles: [], pendingVideos: attachment ? [attachment] : [],
-    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], pickedModel: "first-model", pickedReasoningEffort: "high", compositionRevision: 3};
+    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
 }
 function entry(attachment?: PendingVideo, messageId = "first"): PendingComposerSend {
   return {context: {messageId, expectedConversationId: null, destination: {...destination}}, mode: "queue", phase: "waiting",
-    attempt: beginComposerSend(draft(attachment), {model: "first-model", reasoningEffort: "high"})};
+    attempt: beginComposerSend(draft(attachment), {backendKey: "codex", model: "first-model", reasoningEffort: "high"})};
 }
 function status(upload_id = "upload-1"): VideoUploadStatus {
   return {upload_id, destination, filename: file.name, byte_count: file.size, received_bytes: file.size,
@@ -33,7 +33,7 @@ describe("video attachment send intent", () => {
     const attachment = video(); const sent: string[] = [];
     const queue = new LocalComposerSends(async (pending, content) => {
       sent.push(pending.context.messageId);
-      expect(pending.attempt.carriedRunValues.model).toBe("first-model");
+      expect(pending.attempt.carriedRunSelection?.model).toBe("first-model");
       expect(content[0]).toEqual({piece: "text", text: "captured words"}); return true;
     }, () => undefined);
     const first = entry(attachment); const second = entry(undefined, "second");
@@ -42,7 +42,7 @@ describe("video attachment send intent", () => {
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
     await queue.pump(); expect(sent).toEqual([]);
     // Later edits are another draft and cannot change the queued snapshot.
-    const laterDraft = {...draft(), text: "later words", pickedModel: "another-model"};
+    const laterDraft = {...draft(), text: "later words", runSelection: {backendKey: "codex", model: "another-model", reasoningEffort: null}};
     expect(laterDraft.text).not.toBe(first.attempt.draftBeforeSend.text);
     attachment.phase = "ready";
     expect(pendingSendContent(first).at(-1)).toEqual({piece: "attachment_upload", upload_id: "ready-token"});

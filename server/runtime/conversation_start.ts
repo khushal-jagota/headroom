@@ -54,29 +54,17 @@ import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
-import {
-  CHIEF_SETTINGS_KEY,
-  read_chief_settings,
-  read_worker_launch_defaults_for_ticket_creation,
-} from '../worker_settings/service.ts';
+import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
-import { manager_reuse_overrides } from '../managers/launch_settings.ts';
+import { manager_reuse_pick } from '../managers/launch_settings.ts';
+import { selection_change_of, type RunChoice } from '../conversation/logic/run_choice.ts';
 import {
-  NO_CONVERSATION_START_OVERRIDES,
   resolve_worker_conversation_start,
   resolve_agent_conversation_start,
   resolve_manager_conversation_start,
 } from './logic/conversation_start_resolution.ts';
-import type {
-  ConversationStartConfiguration,
-  ConversationStartOverrides,
-  ConversationStartValues,
-} from './logic/conversation_start_resolution.ts';
-export type {
-  ConversationStartOverrides,
-  ConversationStartValues,
-} from './logic/conversation_start_resolution.ts';
-export { NO_CONVERSATION_START_OVERRIDES } from './logic/conversation_start_resolution.ts';
+import type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
+export type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
 export class ConversationLinkLock {
   private release(unlock: () => void): void {
     unlock();
@@ -155,12 +143,15 @@ export function configured_conversation_execution_refusal(
     null
   );
 }
-/** Record an accepted held delivery's choice on its still-active Ticket. */
-export function write_held_ticket_configuration(
+/** A Ticket remembers the choice its conversation took, whether delivered now or held first. */
+export function remember_ticket_choice(
   database: Database,
   conversation_id: string,
-  model: string,
-  reasoning_effort: string | null,
+  choice: {
+    readonly backend_key?: string;
+    readonly model: string;
+    readonly reasoning_effort: string | null;
+  },
   now: number,
 ): void {
   const ticket = database.read((sql) =>
@@ -170,8 +161,9 @@ export function write_held_ticket_configuration(
   database.write((tx) =>
     tickets.write_ticket_last_chosen_configuration(tx, ticket.id, {
       expected_conversation_id: conversation_id,
-      model,
-      reasoning_effort,
+      employee_backend: choice.backend_key ?? null,
+      model: choice.model,
+      reasoning_effort: choice.reasoning_effort,
       now: Math.trunc(now),
     }),
   );
@@ -214,36 +206,16 @@ interface ResolveOptions extends Partial<WorkspaceContext> {
 export function worker_resolve(
   database: Database,
   ticket: Ticket,
-  overrides: ConversationStartOverrides = NO_CONVERSATION_START_OVERRIDES,
+  pick: RunChoice | null = null,
   options: ResolveOptions = {},
 ): ConversationStartValues {
-  const registry = options.worker_type_registry ?? configured_worker_type_registry();
-  let defaults: ConversationStartConfiguration;
-  if (ticket.employee_launch_model !== null) {
-    defaults = {
-      backend_key: require_conversation_backend_key(ticket.employee_backend),
-      model: ticket.employee_launch_model,
-      reasoning_effort: ticket.employee_launch_reasoning_effort,
-    };
-  } else {
-    if (ticket.worker_type === null)
-      throw new PlannerError('validation', 'custom Ticket requires a launch model');
-    const launch = read_worker_launch_defaults_for_ticket_creation(registry, ticket.worker_type);
-    defaults = {
-      backend_key: require_conversation_backend_key(launch.employee_backend),
-      model: launch.employee_launch_model,
-      reasoning_effort: launch.employee_launch_reasoning_effort,
-    };
-  }
   const [project_workspace, workspace_path_policy] = worker_workspace(database, {
     ...options,
     explicit: options.workspace_folder,
   });
   const values = resolve_worker_conversation_start({
     ticket_id: ticket.id,
-    worker_type_launch_defaults: defaults,
-    ticket_last_chosen: ticket.employee_launch_model === null ? null : defaults,
-    overrides,
+    choice: pick ?? tickets.ticket_run_choice(ticket),
     workspace_folder: project_workspace,
     workspace_path_policy,
     machine_id: ticket.machine_id,
@@ -265,7 +237,7 @@ export function worker_resolve(
       `Its current destination is ${ticket.machine_id}. ` +
       'A rename never changes this destination.\n[/Ticket machine]',
   });
-  if (ticket.employee_launch_model === null || overrides.model != null)
+  if (pick !== null)
     database.read((sql) =>
       require_usable_model(sql, values.backend_key, values.model, ticket.machine_id),
     );
@@ -273,18 +245,12 @@ export function worker_resolve(
 }
 export function agent_resolve_from_sql(
   sql: ReadSql,
-  overrides: ConversationStartOverrides = NO_CONVERSATION_START_OVERRIDES,
+  pick: RunChoice | null,
   options: WorkspaceContext,
 ): ConversationStartValues {
   const db_path = assert_test_database_path(options.db_path);
-  const launch = read_chief_settings(sql).launch_defaults;
   const values = resolve_agent_conversation_start({
-    chief_launch_defaults: {
-      backend_key: require_conversation_backend_key(launch.employee_backend),
-      model: launch.employee_launch_model,
-      reasoning_effort: launch.employee_launch_reasoning_effort,
-    },
-    overrides,
+    choice: pick ?? chief_run_choice(sql),
     workspace_folder: chief_home_folder(dirname(resolve(db_path))),
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
@@ -292,13 +258,22 @@ export function agent_resolve_from_sql(
   require_usable_model(sql, values.backend_key, values.model, values.machine_id);
   return values;
 }
+/** The Chief's saved choice. */
+export function chief_run_choice(sql: ReadSql): RunChoice {
+  const launch = read_chief_settings(sql).launch_defaults;
+  return {
+    backend_key: require_conversation_backend_key(launch.employee_backend),
+    model: launch.employee_launch_model,
+    reasoning_effort: launch.employee_launch_reasoning_effort,
+  };
+}
 export function agent_resolve(
   database: Database,
-  overrides: ConversationStartOverrides = NO_CONVERSATION_START_OVERRIDES,
+  pick: RunChoice | null = null,
   options: ResolveOptions = {},
 ): ConversationStartValues {
   const values = database.read((sql) =>
-    agent_resolve_from_sql(sql, overrides, context(database, options)),
+    agent_resolve_from_sql(sql, pick, context(database, options)),
   );
   if (options.workspace_folder != null) values.workspace_folder = options.workspace_folder;
   return values;
@@ -306,22 +281,25 @@ export function agent_resolve(
 export function manager_resolve(
   database: Database,
   item: Manager,
-  overrides: ConversationStartOverrides = NO_CONVERSATION_START_OVERRIDES,
+  pick: RunChoice | null = null,
   options: ResolveOptions = {},
 ): ConversationStartValues {
-  const launch = item.manager_launch_configuration;
   return resolve_manager_conversation_start({
     manager_id: item.id,
-    launch_configuration: {
-      backend_key: require_conversation_backend_key(launch.employee_backend),
-      model: launch.employee_launch_model,
-      reasoning_effort: launch.employee_launch_reasoning_effort,
-    },
-    overrides,
+    choice: pick ?? manager_run_choice(item),
     workspace_folder: options.workspace_folder ?? manager_home_folder(database, item.id),
     shared_workspace_folder: '',
     machine_id: database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
   });
+}
+/** A Manager's saved choice. */
+export function manager_run_choice(item: Manager): RunChoice {
+  const launch = item.manager_launch_configuration;
+  return {
+    backend_key: require_conversation_backend_key(launch.employee_backend),
+    model: launch.employee_launch_model,
+    reasoning_effort: launch.employee_launch_reasoning_effort,
+  };
 }
 export interface LinkedConversation {
   conversation_id: string;
@@ -387,7 +365,8 @@ interface MessageOptions {
   signal?: AbortSignal;
   conversation_id: string | null;
   created_conversation_id?: string | null;
-  runs_under?: ConversationStartOverrides;
+  /** The owner's whole pick, from `whole_pick`, or null to run with the saved choice. */
+  pick?: RunChoice | null;
   sender_label: string;
   mode?: PromptDeliveryMode;
   owner_read_through_sequence?: number | null;
@@ -411,7 +390,6 @@ function send_options(
   changes: boolean,
   record_refusal?: boolean,
 ): SendOptions {
-  const runs = options.runs_under ?? NO_CONVERSATION_START_OVERRIDES;
   return {
     sender_label: options.sender_label,
     mode: options.mode ?? 'queue',
@@ -427,13 +405,7 @@ function send_options(
       : record_refusal === undefined
         ? {}
         : { record_refusal }),
-    ...(changes
-      ? {
-          model_change: runs.model ?? null,
-          reasoning_effort_change: runs.reasoning_effort ?? null,
-          reasoning_effort_is_set: runs.reasoning_effort_is_set ?? false,
-        }
-      : {}),
+    ...(changes ? { selection_change: selection_change_of(options.pick ?? null) } : {}),
   };
 }
 async function send_existing_ticket(
@@ -449,24 +421,8 @@ async function send_existing_ticket(
       system.send(sending_into, content, send_options(options, true, options.record_refusal)),
     options.signal,
   );
-  const runs = options.runs_under ?? NO_CONVERSATION_START_OVERRIDES;
-  if (
-    fate instanceof PromptDeliveryStarted &&
-    (runs.model != null || runs.reasoning_effort != null || runs.reasoning_effort_is_set)
-  ) {
-    database.write((tx) => {
-      const current = tickets.read_ticket(tx, id);
-      tickets.write_ticket_last_chosen_configuration(tx, id, {
-        expected_conversation_id: sending_into,
-        model: runs.model ?? current.employee_launch_model,
-        reasoning_effort:
-          runs.reasoning_effort == null && !runs.reasoning_effort_is_set
-            ? current.employee_launch_reasoning_effort
-            : (runs.reasoning_effort ?? null),
-        now: options.now,
-      });
-    });
-  }
+  if (fate instanceof PromptDeliveryStarted && options.pick != null)
+    remember_ticket_choice(database, sending_into, options.pick, options.now);
   return { conversation_id: sending_into, fate };
 }
 async function let_go_ticket(
@@ -518,9 +474,7 @@ async function renew_retired_ticket_conversation(
         sender_message_id,
         sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
         snapshot_sent_at_unix_milliseconds: 0,
-        model_change: null,
-        reasoning_effort_change: null,
-        reasoning_effort_is_set: false,
+        selection_change: null,
         owner_read_through_sequence: null,
         acknowledge_owner_on_failure: false,
         recovery_references: [],
@@ -681,7 +635,7 @@ export async function send_to_ticket_conversation(
     if (!options.workspace_activity_recorded)
       database.write((tx) => ensure_workspace_activity(tx, ticket_id, options.now));
     const making = options.created_conversation_id ?? new_conversation_id();
-    const values = worker_resolve(database, ticket, options.runs_under, {
+    const values = worker_resolve(database, ticket, options.pick ?? null, {
       worker_type_registry: options.worker_type_registry,
     });
     const linked = await start_ticket_conversation(system, database, ticket, values, {
@@ -717,16 +671,8 @@ export async function send_to_ticket_conversation(
           ),
         options.signal,
       );
-      if (fate instanceof PromptDeliveryStarted)
-        database.write((tx) =>
-          tickets.write_ticket_last_chosen_configuration(tx, ticket_id, {
-            expected_conversation_id: making,
-            employee_backend: values.backend_key,
-            model: values.model,
-            reasoning_effort: values.reasoning_effort,
-            now: options.now,
-          }),
-        );
+      if (fate instanceof PromptDeliveryStarted && options.pick != null)
+        remember_ticket_choice(database, making, options.pick, options.now);
     } catch (error) {
       if (error instanceof ConversationStartAborted) throw error;
       if (
@@ -940,23 +886,16 @@ export async function send_to_agent_conversation(
   options: AgentMessageOptions,
 ): Promise<DeliveredMessage> {
   let in_now = read_agent_conversation(database, agent_key);
-  let runs_under = options.runs_under ?? NO_CONVERSATION_START_OVERRIDES;
+  let pick = options.pick ?? null;
   if (options.required_manager_id != null && in_now !== null) {
     const steering =
       options.mode === 'steer' &&
       (await observe_conversation_operation(() => system.is_running(in_now!), options.signal));
-    runs_under = database.read((sql) =>
-      manager_reuse_overrides(
-        sql,
-        options.required_manager_id!,
-        in_now!,
-        values,
-        runs_under,
-        steering,
-      ),
+    pick = database.read((sql) =>
+      manager_reuse_pick(sql, options.required_manager_id!, in_now!, values, pick, steering),
     );
   }
-  const sending_options = { ...options, runs_under };
+  const sending_options = { ...options, pick };
   if (options.conversation_id === null && in_now === null) {
     if (values === null)
       throw new PlannerError(

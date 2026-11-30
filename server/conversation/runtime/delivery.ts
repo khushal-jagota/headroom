@@ -29,7 +29,7 @@ import {
 } from '../contracts.ts';
 import { PromptDiscardedEventPayload, ModelChangedEventPayload } from '../events.ts';
 import { one_prompt_from } from '../logic/held_line.ts';
-import { selection_target } from '../logic/selection_target.ts';
+import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
 import { prefix_message_content_text, text_message_content } from '../message_content.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
@@ -115,12 +115,9 @@ async function ensure_child(
       'An agent process that the server started earlier is not proven ended. Select Stop to end it, then send your message again.',
     );
   const previous = state.record.resolved_start();
-  const target = selection_target(message, previous);
   const resolved = new ResolvedConversationStart({
     ...previous,
-    // `resolved_start` refuses a record without a model, so the target names one.
-    model: target.model!,
-    reasoning_effort: target.reasoning_effort,
+    ...message.selection_change,
   });
   const instance = host.options.backend_registry.require_live(resolved.backend_key);
   const sink = host.make_sink(state);
@@ -198,7 +195,7 @@ export async function deliver_prompt(
 ): Promise<DeliveryAttempt> {
   batch = batch.filter((message) => !message.dispatch_memory_note);
   const first = batch[0];
-  const requested = first.model_change ?? state.record.model;
+  const requested = first.selection_change?.model ?? state.record.model;
   const refusal =
     requested === null
       ? null
@@ -323,7 +320,7 @@ export async function deliver_prompt(
       ? state.child_selection.selection
       : { model: state.record.model, reasoning_effort: state.record.reasoning_effort };
   const write = async (target: BackendChild) => {
-    const selection = selection_target(first, selection_of(target));
+    const selection = first.selection_change ?? selection_of(target);
     const reference = state.retained_child_reference;
     if (target.stop_outside_lock && reference !== null)
       await host.persist(state, () =>
@@ -360,9 +357,7 @@ export async function deliver_prompt(
             owner_read_through_sequence: null,
             recording_receipt: null,
             recovery_references: [],
-            model_change: null,
-            reasoning_effort_change: null,
-            reasoning_effort_is_set: false,
+            selection_change: null,
             system_generated: true,
             dispatch_memory_note: true,
           },
@@ -400,9 +395,7 @@ export async function deliver_prompt(
           sender_content,
           sender_message_count: survivors.length,
           mode: reservation.mode,
-          model_change: first.model_change,
-          reasoning_effort_change: first.reasoning_effort_change,
-          reasoning_effort_is_set: first.reasoning_effort_is_set,
+          selection_change: first.selection_change,
           automatic_compaction: reservation.automatic_compaction,
         }),
       ),
@@ -420,14 +413,6 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    if (
-      had_child &&
-      first.reasoning_effort_is_set &&
-      first.reasoning_effort_change === null &&
-      state.record.reasoning_effort !== null
-    ) {
-      throw new NeedsRebind('exact desired default or alias target requires a fresh child');
-    }
     // A local child implies a live instance. A remote child's backend may have none on this
     // home; then the machine's adapter refuses a selection its child cannot carry.
     const entry = host.options.backend_registry.get(state.record.backend_key);
@@ -436,7 +421,7 @@ export async function deliver_prompt(
       const current = selection_of(child);
       const plan = instance.plan_selection_transition({
         current,
-        target: selection_target(first, current),
+        target: first.selection_change ?? current,
         session_capabilities: instance.capabilities,
       });
       if (plan.type === 'restart_session')
@@ -593,6 +578,7 @@ export async function write_replayed_prompt(
     release();
   }
   let child = state.child;
+  const selection_change = selection_change_from_wire(prompt, state.record);
   try {
     if (child === null) {
       const message: Message = {
@@ -604,9 +590,7 @@ export async function write_replayed_prompt(
         sender_message_id: null,
         sent_at_unix_milliseconds: null,
         snapshot_sent_at_unix_milliseconds: 0,
-        model_change: prompt.model_change,
-        reasoning_effort_change: prompt.reasoning_effort_change,
-        reasoning_effort_is_set: prompt.reasoning_effort_is_set,
+        selection_change,
         owner_read_through_sequence: null,
         acknowledge_owner_on_failure: false,
         recovery_references: [],
@@ -634,9 +618,7 @@ export async function write_replayed_prompt(
         sender_content: prompt.sender_content,
         sender_message_count: prompt.sender_message_count,
         mode: prompt.mode,
-        model_change: prompt.model_change,
-        reasoning_effort_change: prompt.reasoning_effort_change,
-        reasoning_effort_is_set: prompt.reasoning_effort_is_set,
+        selection_change,
         automatic_compaction: prompt.automatic_compaction,
       }),
     );
@@ -987,18 +969,10 @@ async function deliver_and_record(
         return new PromptDeliveryRefused({ refusal_reason: delivery.refusal_reason });
       }
       const first = survivors[0];
-      const effort_is_set = survivors.some((message) => message.reasoning_effort_is_set);
-      const target = selection_target(
-        { ...first, reasoning_effort_is_set: effort_is_set },
-        state.record,
-      );
       const change =
-        first.model_change !== null || first.reasoning_effort_change !== null || effort_is_set
-          ? new ModelChangedEventPayload({
-              model: target.model!,
-              reasoning_effort: target.reasoning_effort,
-            })
-          : null;
+        first.selection_change === null
+          ? null
+          : new ModelChangedEventPayload({ ...first.selection_change });
       const owner_bounds = survivors
         .filter(
           (message) =>

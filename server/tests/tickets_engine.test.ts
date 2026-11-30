@@ -358,10 +358,22 @@ test('worker model overrides use the named destination rather than the legacy Ma
       ]);
   });
   const options = { workspace_folder: '/synthetic' };
-  expect(() => worker_resolve(db, ticket, { model: 'original-model' }, options)).toThrow(
-    'not offered by codex on Build host',
-  );
-  expect(worker_resolve(db, ticket, { model: 'remote-model' }, options)).toMatchObject({
+  expect(() =>
+    worker_resolve(
+      db,
+      ticket,
+      { ...data.ticket_run_choice(ticket), model: 'original-model' },
+      options,
+    ),
+  ).toThrow('not offered by codex on Build host');
+  expect(
+    worker_resolve(
+      db,
+      ticket,
+      { ...data.ticket_run_choice(ticket), model: 'remote-model' },
+      options,
+    ),
+  ).toMatchObject({
     model: 'remote-model',
   });
 });

@@ -2,6 +2,7 @@ import type { PendingMessagePresentation } from "./transcriptOutgoing";
 /** A send appears under its browser-minted identity. The queue and the notebook
  * replace its presentation when the server knows what happened. */
 import { ConversationWireError, type ConversationEvent, type OwnerSendBody, type PromptDeliveryMode, type SentMessagePiece } from "./wire";
+import type { RunSelection } from "./composer";
 import { PlannerFetchError } from "../api";
 import { mediaSizeOf } from "../mediaFrame";
 import { SEND_REQUEST_LIMIT_MS } from "../requestLimit/config";
@@ -80,13 +81,10 @@ export type OutgoingMessage = {
   reconcilesSequence?: number;
   /** What the person picked in the composer for this message, when they picked anything.
    *
-   *  Kept because a message can be sent again, and a send again that dropped these would
+   *  Kept because a message can be sent again, and a send again that dropped it would
    *  quietly run on whatever the conversation is running now instead of what was asked
    *  for. Absent means nothing was picked, which is what an ordinary send says. */
-  pickedModel?: string | null;
-  pickedReasoningEffort?: string | null;
-  effortIsSet?: boolean;
-  pickedBackend?: import("./wire").ConversationBackendKey | null;
+  runSelection?: RunSelection;
 };
 
 const outgoingImageReservations = new Map<string, number>();
@@ -238,10 +236,7 @@ export function mintOutgoingMessage(input: {
   senderLabel: string;
   mode: PromptDeliveryMode;
   sentAtUnixMilliseconds?: number;
-  pickedModel?: string | null;
-  pickedReasoningEffort?: string | null;
-  effortIsSet?: boolean;
-  pickedBackend?: import("./wire").ConversationBackendKey | null;
+  runSelection?: RunSelection | null;
 }): OutgoingMessage {
   const sentAtUnixMilliseconds = input.sentAtUnixMilliseconds ?? Date.now();
   return {
@@ -251,12 +246,7 @@ export function mintOutgoingMessage(input: {
     mode: input.mode,
     sentAtUnixMilliseconds,
     knownFate: "nothing_yet",
-    ...(input.pickedModel == null ? {} : { pickedModel: input.pickedModel }),
-    ...(input.effortIsSet === undefined ? {} : {effortIsSet: input.effortIsSet}),
-    ...(input.pickedBackend == null ? {} : {pickedBackend: input.pickedBackend}),
-    ...(input.pickedReasoningEffort == null && !input.effortIsSet
-      ? {}
-      : { pickedReasoningEffort: input.pickedReasoningEffort })
+    ...(input.runSelection == null ? {} : { runSelection: input.runSelection })
   };
 }
 
@@ -839,12 +829,7 @@ function outgoingMessageFrom(entry: unknown): OutgoingMessage | null {
   if (entry === null || typeof entry !== "object") return null;
   const held = entry as Record<string, unknown>;
   const { messageId, content, senderLabel, mode, sentAtUnixMilliseconds, knownFate } = held;
-  // A pick that was not stored, or was stored as something other than a name, reads as no
-  // pick. It never turns the message away: the words a person handed over must survive a
-  // stored value nobody can make sense of.
-  const pickedModel = typeof held.pickedModel === "string" ? held.pickedModel : null;
-  const pickedReasoningEffort =
-    typeof held.pickedReasoningEffort === "string" ? held.pickedReasoningEffort : null;
+  const runSelection = storedRunSelection(held);
   if (typeof messageId !== "string" || messageId === "") return null;
   if (!Array.isArray(content) || content.length === 0) return null;
   const pieces = content.flatMap((piece) => {
@@ -876,12 +861,23 @@ function outgoingMessageFrom(entry: unknown): OutgoingMessage | null {
     knownFate: knownFate as OutgoingMessageKnownFate,
     ...(knownFate === "machine_offline" ? { refusal: machineOfflineRefusalFrom(held.refusal) } : {}),
     ...(typeof held.reconcilesSequence === "number" && Number.isSafeInteger(held.reconcilesSequence) && held.reconcilesSequence >= 0 ? { reconcilesSequence: held.reconcilesSequence } : {}),
-    ...(pickedModel === null ? {} : { pickedModel }),
-    ...(typeof held.effortIsSet === "boolean" ? {effortIsSet: held.effortIsSet} : {}),
-    // Any backend the server runs may be held here; the server judges the key on send.
-    ...(typeof held.pickedBackend === "string" && held.pickedBackend !== "" ? {pickedBackend: held.pickedBackend} : {}),
-    ...(pickedReasoningEffort === null && held.effortIsSet !== true ? {} : { pickedReasoningEffort })
+    ...(runSelection === null ? {} : { runSelection })
   };
+}
+
+/** The pick a stored message was sent with. A message stored before picks were whole holds
+ *  its pick in loose fields, and those read as one pick only when they name a backend and a
+ *  model. Anything else reads as no pick. It never turns the message away: the words a
+ *  person handed over must survive a stored value nobody can make sense of. Any backend the
+ *  server runs may be held here; the server judges the key on send. */
+function storedRunSelection(held: Record<string, unknown>): RunSelection | null {
+  const stored = (held.runSelection ?? {
+    backendKey: held.pickedBackend, model: held.pickedModel, reasoningEffort: held.pickedReasoningEffort ?? null
+  }) as Record<string, unknown>;
+  const { backendKey, model, reasoningEffort } = stored;
+  if (typeof backendKey !== "string" || backendKey === "" || typeof model !== "string") return null;
+  if (reasoningEffort !== null && typeof reasoningEffort !== "string") return null;
+  return { backendKey, model, reasoningEffort };
 }
 
 function storedSendTarget(value: unknown): OutgoingMessage["sendTarget"] {

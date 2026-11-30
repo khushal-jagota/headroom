@@ -296,7 +296,6 @@ beforeAll(async () => {
       employee_backend: 'codex',
       employee_launch_model: NATIVE_CODEX_MODEL,
       employee_launch_reasoning_effort: null,
-      reasoning_effort_is_set: true,
       model_source_is_historical: true,
     }),
   );

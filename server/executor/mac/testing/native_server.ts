@@ -195,7 +195,6 @@ export async function start_native_server(
           employee_backend: backend,
           employee_launch_model: model,
           employee_launch_reasoning_effort: null,
-          reasoning_effort_is_set: true,
           model_source_is_historical: true,
         }),
       );
