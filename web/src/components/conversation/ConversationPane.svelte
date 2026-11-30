@@ -661,8 +661,9 @@
     </div>
   {/if}
   <!-- A transcript that is still being read or placed is hidden, never removed. The shape
-       of a conversation stands in its place, so the pane is never empty while it waits. -->
-  {#if transcriptHidden && reader?.entryPhase !== 'error'}
+       of a conversation stands in its place, so the pane is never empty while it waits.
+       A kept window waits only a moment for its first update, so it shows no skeleton. -->
+  {#if transcriptHidden && reader?.entryPhase !== 'error' && !reader?.pages.length}
     <div class="conversation-transcript-placeholder" data-conversation-placeholder>
       <SkeletonRegion shape="conversation" layout="fill" loadingText="Loading conversation…" />
     </div>

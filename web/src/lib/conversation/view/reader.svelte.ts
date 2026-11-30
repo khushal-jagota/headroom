@@ -9,6 +9,8 @@ import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
 import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
+/** How long a kept window waits, hidden, for the tail's first frame before it is shown anyway. */
+export const KEPT_REVEAL_WAIT_MS = 60;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
 const encoder = new TextEncoder();
 const byteSizes = new WeakMap<ConversationViewItem, number>();
@@ -230,16 +232,28 @@ export class ConversationViewReader {
             this.receivedSnapshot = true;
             this.initialLiveOutput = held.status.live_output ? JSON.stringify(held.status.live_output.reference) : null;
             this.initialLiveOutputTurn = held.status.live_output ? JSON.stringify([held.status.live_output.runtime_epoch, held.status.live_output.turn_key]) : null;
-            this.entryPhase = 'placing';
+            // Hidden for one short wait: the tail's first frame usually lands within it,
+            // and then the window appears already up to date and nothing moves after it.
+            // A slow server gets the kept window when the wait runs out.
             this.resuming = true;
             this.caughtUpThroughSequence = Number.MAX_SAFE_INTEGER;
+            this.revealTimer = setTimeout(() => { this.revealTimer = null; this.revealKeptWindow(); }, KEPT_REVEAL_WAIT_MS);
         }
+    }
+    private revealTimer: ReturnType<typeof setTimeout> | null = null;
+    private revealKeptWindow(): void {
+        if (this.revealTimer !== null) clearTimeout(this.revealTimer);
+        this.revealTimer = null;
+        if (this.disposed || this.entryPhase !== 'loading' || this.pages.length === 0) return;
+        this.entryPhase = 'placing';
+        this.changed();
     }
     /** The first tail frame after a kept window. What it brings happened while the
      *  conversation was away, so it is caught up, not arriving. */
     private resumed(status: ConversationViewStatus, through: number): void {
         if (!this.resuming) return;
         this.resuming = false;
+        this.revealKeptWindow();
         this.caughtUpThroughSequence = through;
         this.initialLiveOutput = status.live_output ? JSON.stringify(status.live_output.reference) : null;
         this.initialLiveOutputTurn = status.live_output ? JSON.stringify([status.live_output.runtime_epoch, status.live_output.turn_key]) : null;
@@ -247,6 +261,8 @@ export class ConversationViewReader {
     /** The kept window cannot be brought up to date. Forget it and let the owner start over. */
     private refuseKeptWindow(source: { close(): void }): void {
         this.resuming = false;
+        if (this.revealTimer !== null) clearTimeout(this.revealTimer);
+        this.revealTimer = null;
         forgetKeptConversation(this.id, this.lens);
         source.close();
         this.source = null;
@@ -497,7 +513,10 @@ export class ConversationViewReader {
             } };
             const fail = (error: unknown) => { if (!active())
                 return; source.close(); this.source = null; this.preparingHistory = false; this.loading = false; this.tailTrouble = true; this.updateTrouble();
-                if (this.entryPhase === 'loading') this.entryPhase = 'error';
+                if (this.entryPhase === 'loading') {
+                    if (this.resuming) this.revealKeptWindow();
+                    else this.entryPhase = 'error';
+                }
                 if (this.status) this.status = { ...this.status, authority: 'unknown', turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                 this.changed();
                 if (!settled) {
@@ -818,7 +837,7 @@ export class ConversationViewReader {
         }
     }
     async receipts(ids: readonly string[]): Promise<ViewMessageReceipts> { return this.get('/receipts', { message_ids: JSON.stringify(ids.slice(0, 64)) }); }
-    close(): void { if (!this.disposed) this.keep(); this.restorationOperation++; this.disposed = true; this.generation++; this.releaseSource(); this.source = null; this.abort.abort(); this.cancelPages(); if (this.retry !== null)
+    close(): void { if (!this.disposed) this.keep(); if (this.revealTimer !== null) clearTimeout(this.revealTimer); this.revealTimer = null; this.restorationOperation++; this.disposed = true; this.generation++; this.releaseSource(); this.source = null; this.abort.abort(); this.cancelPages(); if (this.retry !== null)
         clearTimeout(this.retry); this.retry = null; this.pages = []; this.status = null; this.requests.clear(); if (this.rangeTimer !== null)
         clearTimeout(this.rangeTimer); this.rangeTimer = null; }
 }

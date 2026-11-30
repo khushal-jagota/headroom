@@ -62,7 +62,8 @@ it('hands a closed reader\'s newest window to the next reader, which resumes aft
   const held = first.pages;
   first.close();
   const next = new ConversationViewReader('c', 'focus', true); readers.push(next);
-  expect(next.entryPhase).toBe('placing');
+  // Held hidden for the tail's first frame, so what appears is already up to date.
+  expect(next.entryPhase).toBe('loading');
   expect(next.pages.flatMap(page => page.items.map(item => item.key))).toEqual(held.flatMap(page => page.items.map(item => item.key)));
   const ready = next.connect();
   const tail = Source.all.at(-1)!;
@@ -70,6 +71,7 @@ it('hands a closed reader\'s newest window to the next reader, which resumes aft
   const update = viewSnapshot('c', 'focus', [...rows, { conversation_id: 'c', sequence: 2, kind: 'message_to_owner', created_at: 2, payload: { text: 'newer' } }]);
   tail.send('changes', viewChanges(update, 1));
   await ready;
+  expect(next.entryPhase).toBe('placing');
   expect(next.pages[0].items.map(item => item.key)).toEqual(update.page.items.map(item => item.key));
   // What the first frame brought was written while the conversation was away.
   expect(next.caughtUpThroughSequence).toBe(update.coverage.through_sequence);
@@ -77,6 +79,18 @@ it('hands a closed reader\'s newest window to the next reader, which resumes aft
   const full = new ConversationViewReader('c', 'full', true); readers.push(full);
   expect(full.pages).toEqual([]);
   expect(full.entryPhase).toBe('loading');
+});
+
+// A slow tail must not keep a kept window hidden past the open target.
+it('shows a kept window when the tail is slow', async () => {
+  const first = await start();
+  first.close();
+  const next = new ConversationViewReader('c', 'focus', true); readers.push(next);
+  void next.connect();
+  await vi.advanceTimersByTimeAsync(59);
+  expect(next.entryPhase).toBe('loading');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(next.entryPhase).toBe('placing');
 });
 
 // A kept window the tail cannot bring up to date (too much happened while it was away)
