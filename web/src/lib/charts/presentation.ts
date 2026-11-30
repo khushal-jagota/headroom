@@ -52,12 +52,12 @@ export function formatTrimmedReading(block: ChartBlock, value: number): string {
   })}${readingSuffix(block)}`;
 }
 
-/** Axis labels use the approved abbreviated scale; readings retain full precision. */
+/** Axis labels shorten from 1,000 up (600k, 1.5M); readings keep full precision. */
 export function formatAxisTick(block: ChartBlock, value: number): string {
   const prefix = block.format?.prefix ?? '';
   const suffix = readingSuffix(block);
-  if (prefix && Math.abs(value) >= 1000) return `${prefix}${Number((value / 1000).toPrecision(12)).toLocaleString('en-US', { maximumSignificantDigits: 12 })}k${suffix}`;
-  const number = Number(value.toPrecision(12)).toLocaleString('en-US', { maximumSignificantDigits: 12, useGrouping: !!prefix });
+  const [scaled, scale] = Math.abs(value) >= 1e6 ? [value / 1e6, 'M'] : Math.abs(value) >= 1000 ? [value / 1000, 'k'] : [value, ''];
+  const number = Number(scaled.toPrecision(12)).toLocaleString('en-US', { maximumSignificantDigits: 12, useGrouping: !!prefix }) + scale;
   return prefix ? `${prefix}${number}${suffix}` : suffix === '%' ? `${number}%` : number;
 }
 
@@ -331,37 +331,6 @@ export function allocationData(data: LineChartDatum[], series: ChartSeries[], se
     series: series.filter(item => members.some(member => member.key === item.key)),
     total: categoryNumber(selected.summary.actual), summary: selected.summary,
   };
-}
-
-export function categoryDetails(summary?: CategoryChartSummary, projection?: ChartProjection, range = 'all'): string[] {
-  if (!summary) return [];
-  const values = [summary.actual, ...(summary.comparison ? [summary.comparison] : [])];
-  const missing = [...new Set(values.flatMap(item => item.missing_dates))];
-  const details = values.flatMap((item, index) => [...item.reasons, ...(item.coverage_status && item.coverage_status !== 'not_applicable' ? [`${index === 0 ? 'Actual' : 'Target'} source coverage: ${item.coverage_status}.`] : [])]);
-  if (missing.length) details.push(`${missing.length} missing ${missing.length === 1 ? 'date' : 'dates'}: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}.`);
-  if (projection?.kind === 'category' && (values.some(item => item.partial) || summary.date !== null)) {
-    const selected = categoryRange(projection, range);
-    const evidence = projection.dataset_results.filter(item => summary.date === null
-      ? selected && item.date >= selected.first_date && item.date <= selected.last_date
-      : item.date === summary.date).at(-1);
-    if (evidence) details.push(`${summary.date === null ? 'Latest retained query' : 'Retained query'} for ${evidence.date} has ${evidence.query_start_at === null ? 'no supplied start restriction' : `a start at ${new Date(evidence.query_start_at * 1000).toISOString()}`} and ends at ${new Date(evidence.query_end_at * 1000).toISOString()}.`);
-  }
-  return [...new Set(details)];
-}
-
-export function observationDetails(headline: ChartHeadline, projection?: ChartProjection, range = 'all'): string[] {
-  const details = [...categoryDetails(headline.categorySummary, projection, range), ...(headline.coverage_reasons ?? [])];
-  const selected = categoryRange(projection, range);
-  const observations = headline.observations ?? (projection?.kind === 'category' ? projection.measure_values.filter(item => headline.categorySummary?.date != null
-    ? item.date === headline.categorySummary.date : !selected || item.date >= selected.first_date && item.date <= selected.last_date) : []);
-  const inputs = [...observations.flatMap(observation => [observation, ...observation.inputs]), ...(headline.point?.expected.inputs ?? [])];
-  for (const input of inputs) {
-    details.push(...(input.coverage_reasons ?? []));
-    if (input.coverage_status && input.coverage_status !== 'not_applicable') details.push(`Source coverage for ${input.date}: ${input.coverage_status}.`);
-    if (input.limitation) details.push(input.limitation);
-    if (input.query_start_at != null || input.query_end_at != null) details.push(`Retained query for ${input.date} starts at ${input.query_start_at == null ? 'an unavailable bound' : new Date(input.query_start_at * 1000).toISOString()} and ends at ${input.query_end_at == null ? 'an unavailable bound' : new Date(input.query_end_at * 1000).toISOString()}.`);
-  }
-  return [...new Set(details)];
 }
 
 export function missingReadingText(data: LineChartDatum[], label?: string): string {

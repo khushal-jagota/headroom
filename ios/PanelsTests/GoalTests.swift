@@ -101,8 +101,6 @@ import UIKit
         XCTAssertEqual(headline.target, 40)
         XCTAssertEqual(GoalChartPresentation.comparison(block, headline: headline), "5.0 pp below target")
         XCTAssertEqual(GoalChartPresentation.tone(block, headline: headline), "bad")
-        XCTAssertTrue(GoalChartPresentation.observationDetails(headline).contains("Source coverage: partial."))
-        XCTAssertTrue(GoalChartPresentation.observationDetails(headline).contains("Retained history is limited"))
     }
     func testReferenceInterpolationAndCompositionDoNotInventMissingMembers() throws {
         let chart = try json(#"{"type":"chart","id":"x","kind":"allocation","placement":"supporting","series":[{"name":"Build","points":[{"label":"2026-11-01","value":5},{"label":"2026-11-03","value":7}]},{"name":"Read","points":[{"label":"2026-11-01","value":3},{"label":"2026-11-03","value":null}]}],"reference":[{"date":"2026-11-01","value":10},{"date":"2026-11-03","value":20}]}"#)

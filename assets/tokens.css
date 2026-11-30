@@ -208,9 +208,11 @@
   --chart-allocation-blue-active: #bccceb;
   --chart-allocation-blue-muted-active: #839bbd;
   --chart-allocation-blue-dark-active: #667d9e;
+  /* Stacked parts must be told apart, so the three slots are three hues, not three blues.
+   * The slot names stay, because authored series name them. */
   --chart-composition-blue: #9aadd2;
-  --chart-composition-blue-muted: #646f87;
-  --chart-composition-blue-dark: #474b55;
+  --chart-composition-blue-muted: #d9b170;
+  --chart-composition-blue-dark: #79b0b0;
   --accent-done: #7fa564;  /* the green done marks */
   --accent-error: #c97c77; /* red marks for errored ticket stages */
   /* The one pure white in the palette: the row dot for a worker waiting on a permission
