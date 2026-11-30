@@ -20,12 +20,12 @@ import type {
   JsonObject,
   TurnToken,
 } from '../../wire.generated.ts';
-import { MacChildAdmissionRefused } from './contracts.ts';
-import type { MacRunningChild } from './contracts.ts';
-import type { MacCommandDependencies, MacCommandWork } from './command_contracts.ts';
+import { MachineChildAdmissionRefused } from './contracts.ts';
+import type { MachineRunningChild } from './contracts.ts';
+import type { MachineCommandDependencies, MachineCommandWork } from './command_contracts.ts';
 import { CHILD_START_FAILED, outcome, outcome_detail, same_wire } from './logic/outcomes.ts';
 
-function native_turn(child: MacRunningChild, token: TurnToken): NativeTurn {
+function native_turn(child: MachineRunningChild, token: TurnToken): NativeTurn {
   return (
     child.active_turn !== null && same_wire(child.active_turn, token, 'TurnToken')
       ? child.active_turn
@@ -33,23 +33,23 @@ function native_turn(child: MacRunningChild, token: TurnToken): NativeTurn {
   ) as NativeTurn;
 }
 function check_answer(
-  dependencies: MacCommandDependencies,
-  child: MacRunningChild,
+  dependencies: MachineCommandDependencies,
+  child: MachineRunningChild,
   answer: DurableAnswer | null | undefined,
 ): void {
   if (answer == null) return;
   if (child.active_turn !== null && !same_wire(child.active_turn, answer.ask.turn, 'TurnToken'))
-    throw new MacChildAdmissionRefused('answer turn is no longer active');
+    throw new MachineChildAdmissionRefused('answer turn is no longer active');
   const current = dependencies.asks.get(child.reference, answer.ask.ask_id);
   if (current === null || !same_wire(current, answer.ask, 'AskReference'))
-    throw new MacChildAdmissionRefused(
+    throw new MachineChildAdmissionRefused(
       answer.ask.kind === 'permission'
         ? 'permission callback is gone'
         : 'user input callback is gone',
     );
 }
 function answer_application(
-  dependencies: MacCommandDependencies,
+  dependencies: MachineCommandDependencies,
   command: ChildCommand,
   ask: AskReference | null,
 ): JsonObject {
@@ -67,8 +67,8 @@ function answer_application(
       };
 }
 async function invoke(
-  dependencies: MacCommandDependencies,
-  child: MacRunningChild,
+  dependencies: MachineCommandDependencies,
+  child: MachineRunningChild,
   command: ChildCommand,
   invoking: () => void,
 ): Promise<JsonObject> {
@@ -76,7 +76,7 @@ async function invoke(
   switch (args.kind) {
     case 'write_prompt': {
       if (dependencies.state.admission_stopped)
-        throw new MacChildAdmissionRefused('executor is quiescing');
+        throw new MachineChildAdmissionRefused('executor is quiescing');
       const sender_message_count = args.sender_message_count!;
       const model = args.model_change == null ? child.model : args.model_change;
       const effort =
@@ -117,7 +117,7 @@ async function invoke(
     }
     case 'steer': {
       if (dependencies.state.admission_stopped)
-        throw new MacChildAdmissionRefused('executor is quiescing');
+        throw new MachineChildAdmissionRefused('executor is quiescing');
       invoking();
       const result = await child.native.steer(
         native_turn(child, command.turn!),
@@ -178,10 +178,10 @@ async function invoke(
 }
 
 export async function dispatch_command(
-  dependencies: MacCommandDependencies,
+  dependencies: MachineCommandDependencies,
   command: ChildCommand,
   start_failed: ReadonlyMap<string, CommandOutcome>,
-  work: MacCommandWork,
+  work: MachineCommandWork,
   invoking: () => void,
 ) {
   if (command.child.executor_incarnation !== dependencies.incarnation)
@@ -205,7 +205,7 @@ export async function dispatch_command(
   let result: JsonObject;
   if (command.arguments.kind === 'start') {
     if (dependencies.state.admission_stopped)
-      throw new MacChildAdmissionRefused('executor is quiescing');
+      throw new MachineChildAdmissionRefused('executor is quiescing');
     await dependencies.native_children.start(command.child, command.arguments, invoking);
     result = {};
   } else {
@@ -237,7 +237,7 @@ export async function dispatch_command(
           dependencies.state.is_retiring(command.child.child_id) ||
           dependencies.native_children.is_retiring(command.child.child_id)
         )
-          throw new MacChildAdmissionRefused('source child identity is retiring');
+          throw new MachineChildAdmissionRefused('source child identity is retiring');
         result = await invoke(dependencies, child, command, invoking);
         break;
       } finally {

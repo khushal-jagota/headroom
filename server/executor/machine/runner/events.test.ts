@@ -19,14 +19,14 @@ import { text_message_content } from '../../../conversation/message_content.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope } from '../storage/envelopes.ts';
 import type { QueuedEnvelope } from '../../wire.generated.ts';
-import type { MacNativeChildrenContract, MacRunningChild } from './contracts.ts';
-import { MacRunnerEvents } from './events.ts';
-import { create_mac_output_publication } from './publication.ts';
-import { MacSourceWork } from './source_work.ts';
-import { MacChildState } from './state.ts';
-import { MacPresence } from '../transport/presence.ts';
+import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
+import { MachineRunnerEvents } from './events.ts';
+import { create_machine_output_publication } from './publication.ts';
+import { MachineSourceWork } from './source_work.ts';
+import { MachineChildState } from './state.ts';
+import { MachinePresence } from '../transport/presence.ts';
 import { dispatch_command } from './commands.ts';
-import type { MacCommandDependencies, MacCommandWork } from './command_contracts.ts';
+import type { MachineCommandDependencies, MachineCommandWork } from './command_contracts.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 
@@ -45,15 +45,15 @@ test('offline event publication preserves every delta and its order with complet
     reference,
     active_turn: turn,
     open_tool_calls: new Set(),
-  } as unknown as MacRunningChild;
-  const state = new MacChildState();
-  const sources = new MacSourceWork(state, () => false);
+  } as unknown as MachineRunningChild;
+  const state = new MachineChildState();
+  const sources = new MachineSourceWork(state, () => false);
   try {
-    const events = new MacRunnerEvents({
+    const events = new MachineRunnerEvents({
       state,
       sources,
-      native_children: { get: () => child } as unknown as MacNativeChildrenContract,
-      publication: create_mac_output_publication(store),
+      native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
+      publication: create_machine_output_publication(store),
       live: {
         send: () => {
           throw new Error('Events must not use lossy delivery');
@@ -141,10 +141,10 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     native: { cancel_running_turn: cancel, write_prompt, steer },
     background_task_ids: new Set(),
     open_tool_calls: new Set(),
-  } as unknown as MacRunningChild;
-  const state = new MacChildState();
-  const sources = new MacSourceWork(state, () => false);
-  const presence = new MacPresence({
+  } as unknown as MachineRunningChild;
+  const state = new MachineChildState();
+  const sources = new MachineSourceWork(state, () => false);
+  const presence = new MachinePresence({
     application_revision: 'candidate',
     executor_incarnation: 'inc',
     protocol_version: PROTOCOL_VERSION,
@@ -154,11 +154,11 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     gateway.wait_confirmed(id, 10, signal),
   );
   try {
-    const sink = new MacRunnerEvents({
+    const sink = new MachineRunnerEvents({
       state,
       sources,
-      native_children: { get: () => child } as unknown as MacNativeChildrenContract,
-      publication: create_mac_output_publication(store),
+      native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
+      publication: create_machine_output_publication(store),
       live: null,
       supports_agent_turns: () => presence.agent_started_turns,
       confirm_agent_turn: confirm,
@@ -188,7 +188,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       incarnation: 'inc',
       state,
       native_children: { get: () => child, is_retiring: () => false },
-    } as unknown as MacCommandDependencies;
+    } as unknown as MachineCommandDependencies;
     const cancel_command = {
       command_id: 'cancel',
       child: reference,
@@ -212,7 +212,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
         },
       },
       new Map(),
-      {} as MacCommandWork,
+      {} as MachineCommandWork,
       () => {},
     );
     expect(stale_steer.result).toMatchObject({
@@ -224,7 +224,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       dependencies,
       cancel_command,
       new Map(),
-      {} as MacCommandWork,
+      {} as MachineCommandWork,
       () => {},
     );
     const replacement = cancellation.then(() =>
@@ -247,7 +247,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
           },
         },
         new Map(),
-        {} as MacCommandWork,
+        {} as MachineCommandWork,
         () => {},
       ),
     );

@@ -1,12 +1,12 @@
 /** Shared callback state and admission facts. Event and lifecycle owners decide transitions. */
 import type { AskReference, ChildReference } from '../../wire.generated.ts';
-import type { MacChildStateContract } from './command_contracts.ts';
+import type { MachineChildStateContract } from './command_contracts.ts';
 
 export function reference_key(child: ChildReference): string {
   return JSON.stringify([child.executor_incarnation, child.child_id, child.conversation_id]);
 }
 
-export class MacChildState implements MacChildStateContract {
+export class MachineChildState implements MachineChildStateContract {
   private stopped = false;
   private readonly retiring = new Set<string>();
   private readonly retired = new Set<string>();

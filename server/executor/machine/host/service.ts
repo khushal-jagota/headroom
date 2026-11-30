@@ -19,7 +19,7 @@ import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../../../execution_confi
 import { parse_identity } from '../../protocol.ts';
 import { credential_path } from '../../credential_file.ts';
 import { ExecutorValidationError } from '../../protocol_errors.ts';
-import { mac_runtime_settings } from '../../../core/config.ts';
+import { machine_runtime_settings } from '../../../core/config.ts';
 import { handoff_identity } from '../runtime/handoff.ts';
 import { read_record } from '../runtime/records.ts';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
@@ -30,43 +30,43 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
-import { MacSkillsPublisher } from '../skills/index.ts';
+import { MachineSkillsPublisher } from '../skills/index.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
-import { MacRunner } from '../runner/index.ts';
-import { MacMailbox } from '../mailbox/index.ts';
+import { MachineRunner } from '../runner/index.ts';
+import { MachineMailbox } from '../mailbox/index.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
-import { MacHttpClient } from '../transport/http.ts';
-import { MacFileTransport } from '../transport/files.ts';
-import { MacPresence, MacLeaseLoop } from '../transport/presence.ts';
-import { MacLiveSender } from '../transport/live.ts';
-import { MacOutboxSender } from '../transport/outbox.ts';
-import { MacArtifactSync } from '../transport/artifact_sync.ts';
-import { MacInputs } from '../inputs.ts';
+import { MachineHttpClient } from '../transport/http.ts';
+import { MachineFileTransport } from '../transport/files.ts';
+import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
+import { MachineLiveSender } from '../transport/live.ts';
+import { MachineOutboxSender } from '../transport/outbox.ts';
+import { MachineArtifactSync } from '../transport/artifact_sync.ts';
+import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
-import type { MacServerMove } from '../server_move/runner.ts';
-import type { MacCatalog } from '../catalog/index.ts';
+import type { MachineServerMove } from '../server_move/runner.ts';
+import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
-  MacHostOptions,
-  MacHostBindings,
-  MacHostContext,
-  MacOwnedService,
-  MacHostUpdates,
+  MachineHostOptions,
+  MachineHostBindings,
+  MachineHostContext,
+  MachineOwnedService,
+  MachineHostUpdates,
 } from './contracts.ts';
 
 /** Startup failure cleanup stays best-effort; the startup error is still rethrown. */
 function startup_cleanup_failed(error: unknown): void {
   console.warn('Mac host startup cleanup failed:', failure_detail(error));
 }
-export class MacService {
-  readonly configuration: MacHostOptions;
-  readonly bindings: MacHostBindings;
+export class MachineHostService {
+  readonly configuration: MachineHostOptions;
+  readonly bindings: MachineHostBindings;
   readonly outbox: OutboxStore;
   readonly journal: AsyncCommandJournal;
   readonly child_processes = new ChildProcesses();
@@ -76,32 +76,32 @@ export class MacService {
   });
   readonly files: FilesService;
   readonly update_files: FilesService;
-  readonly runtime: ReturnType<typeof mac_runtime_settings>;
-  readonly skills: MacSkillsPublisher;
+  readonly runtime: ReturnType<typeof machine_runtime_settings>;
+  readonly skills: MachineSkillsPublisher;
   readonly identity: ExecutorIdentity;
-  readonly client: MacHttpClient;
-  readonly transfer: MacFileTransport;
-  readonly presence: MacPresence;
-  readonly runner: MacRunner;
-  readonly mailbox: MacMailbox;
+  readonly client: MachineHttpClient;
+  readonly transfer: MachineFileTransport;
+  readonly presence: MachinePresence;
+  readonly runner: MachineRunner;
+  readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
-  readonly catalog: MacCatalog;
+  readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly live: MacLiveSender;
-  readonly lease: MacLeaseLoop;
-  readonly sender: MacOutboxSender;
-  readonly ticket_file_sync: MacArtifactSync;
-  readonly manager_file_sync: MacArtifactSync;
-  readonly updates: MacHostUpdates;
-  readonly server_move: MacServerMove;
+  readonly live: MachineLiveSender;
+  readonly lease: MachineLeaseLoop;
+  readonly sender: MachineOutboxSender;
+  readonly ticket_file_sync: MachineArtifactSync;
+  readonly manager_file_sync: MachineArtifactSync;
+  readonly updates: MachineHostUpdates;
+  readonly server_move: MachineServerMove;
   private readonly controller = new AbortController();
   private starting: Promise<void> | undefined;
   private cleanup: Promise<void> | undefined;
   private options: StopOptions | undefined;
   private exit_code = 0;
   private readonly failures = new Set<unknown>();
-  private readonly stopping = new Set<MacOwnedService>();
+  private readonly stopping = new Set<MachineOwnedService>();
   private resolve_actual!: () => void;
   private reject_actual!: (error: unknown) => void;
   private readonly actual = new Promise<void>((resolve, reject) => {
@@ -109,14 +109,14 @@ export class MacService {
     this.reject_actual = reject;
   });
   private constructor(
-    configuration: MacHostOptions,
-    bindings: MacHostBindings,
+    configuration: MachineHostOptions,
+    bindings: MachineHostBindings,
     outbox: OutboxStore,
     journal: AsyncCommandJournal,
     identity: ExecutorIdentity,
     files: FilesService,
     update_files: FilesService,
-    runtime: ReturnType<typeof mac_runtime_settings>,
+    runtime: ReturnType<typeof machine_runtime_settings>,
     replay_pending: boolean,
   ) {
     this.configuration = configuration;
@@ -129,8 +129,8 @@ export class MacService {
     void this.actual.catch(() => {});
     this.identity = identity;
     const on_failure = (error: unknown) => this.failed(error);
-    this.skills = new MacSkillsPublisher(on_failure);
-    this.presence = new MacPresence(identity, Date.now, process.pid, () => ({
+    this.skills = new MachineSkillsPublisher(on_failure);
+    this.presence = new MachinePresence(identity, Date.now, process.pid, () => ({
       ...outbox.delivery_status(),
     }));
     const http_options = {
@@ -144,18 +144,18 @@ export class MacService {
         identity,
         http_options,
       ) ??
-      new MacHttpClient(
+      new MachineHttpClient(
         configuration.panels_server_url,
         configuration.executor_id,
         identity,
         http_options,
       );
     this.previews = new MachinePreviews(this.client);
-    this.transfer = new MacFileTransport(this.client, this.files);
-    this.live = new MacLiveSender(this.client);
+    this.transfer = new MachineFileTransport(this.client, this.files);
+    this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
-    this.runner = new MacRunner({
+    this.runner = new MachineRunner({
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
@@ -169,7 +169,7 @@ export class MacService {
         return null;
       },
       live: this.live,
-      inputs: new MacInputs(this.transfer, this.files, configuration.paths, on_failure),
+      inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
       workspace_git: {
         children: this.one_shot_children,
@@ -198,7 +198,7 @@ export class MacService {
       },
     });
     if (replay_pending) this.runner.begin_planned_replay();
-    this.mailbox = new MacMailbox({
+    this.mailbox = new MachineMailbox({
       client: this.client,
       runner: this.runner,
       journal,
@@ -217,7 +217,7 @@ export class MacService {
       settle_catalogs: () => this.catalog.settle(),
       on_failure,
     });
-    const context: MacHostContext = {
+    const context: MachineHostContext = {
       identity,
       runtime,
       child_processes: this.child_processes,
@@ -236,7 +236,7 @@ export class MacService {
       request_exit: (code) => this.request_exit(code),
       on_failure,
     };
-    this.sender = new MacOutboxSender({
+    this.sender = new MachineOutboxSender({
       store: outbox,
       client: this.client,
       notify_confirmed: (receipt) => this.gateway_outbox.notify_confirmed(receipt),
@@ -244,7 +244,7 @@ export class MacService {
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
     });
     const artifact_sync = (scope: 'ticket' | 'manager', owners_root: string) =>
-      new MacArtifactSync({
+      new MachineArtifactSync({
         scope,
         store: outbox,
         files: this.files,
@@ -265,7 +265,7 @@ export class MacService {
       files: this.files,
       child_processes: this.child_processes,
     });
-    this.lease = new MacLeaseLoop({
+    this.lease = new MachineLeaseLoop({
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
       workspace_root_is_shared: () => this.work_folders_are_served(),
@@ -283,10 +283,10 @@ export class MacService {
     });
   }
   static async open(
-    configuration: MacHostOptions,
-    bindings: MacHostBindings,
+    configuration: MachineHostOptions,
+    bindings: MachineHostBindings,
     cleanup_options: StopOptions,
-  ): Promise<MacService> {
+  ): Promise<MachineHostService> {
     validate_executor_launch(
       configuration.executor_id,
       configuration.revision,
@@ -303,7 +303,7 @@ export class MacService {
         connection_generation: 0,
       },
     );
-    let service: MacService | undefined, startup_failure: Error | undefined;
+    let service: MachineHostService | undefined, startup_failure: Error | undefined;
     const on_failure = (error: Error) => {
       startup_failure ??= error;
       service?.failed(error);
@@ -312,7 +312,7 @@ export class MacService {
       update_files = new FilesService();
     files.on_failure(on_failure);
     update_files.on_failure(on_failure);
-    const runtime = configuration.runtime ?? mac_runtime_settings();
+    const runtime = configuration.runtime ?? machine_runtime_settings();
     let outbox: OutboxStore | undefined;
     try {
       let replay_pending = false;
@@ -340,7 +340,7 @@ export class MacService {
         },
         cleanup_options,
       );
-      service = new MacService(
+      service = new MachineHostService(
         configuration,
         bindings,
         outbox,
@@ -466,7 +466,7 @@ export class MacService {
     await this.actual;
     return this.exit_code;
   }
-  private begin_stop(owner: MacOwnedService): void {
+  private begin_stop(owner: MachineOwnedService): void {
     this.stopping.add(owner);
     try {
       void owner.stop(this.options!).catch((error) => {

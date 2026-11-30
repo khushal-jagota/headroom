@@ -15,20 +15,20 @@ import { linux_executor_path } from '../../../environments/linux_executor/logic/
 import {
   ExecutorPaths,
   LINUX_UPDATE_TERMINATE_SECONDS,
-  MAC_RUNTIME_CHILD_ENV,
-  MAC_RUNTIME_HANDOFF_ENV,
-  MAC_RUNTIME_READY_ENV,
-  MAC_RUNTIME_READY_TIMEOUT_SECONDS,
-  MAC_RUNTIME_UPDATE_EXIT_CODE,
-  MAC_UPDATE_POLL_SECONDS,
-  MAC_UPDATE_TERMINATE_SECONDS,
+  MACHINE_RUNTIME_CHILD_ENV,
+  MACHINE_RUNTIME_HANDOFF_ENV,
+  MACHINE_RUNTIME_READY_ENV,
+  MACHINE_RUNTIME_READY_TIMEOUT_SECONDS,
+  MACHINE_RUNTIME_UPDATE_EXIT_CODE,
+  MACHINE_UPDATE_POLL_SECONDS,
+  MACHINE_UPDATE_TERMINATE_SECONDS,
   MACHINE_SERVICE_TRIAL_ENV,
   MACHINE_SERVICE_TRIAL_FILE,
 } from '../configuration.ts';
 import { atomic_record, read_record } from './records.ts';
 import { failure_detail } from '../failure_detail.ts';
 
-export interface MacRuntimeSupervisorOptions {
+export interface MachineRuntimeSupervisorOptions {
   paths: ExecutorPaths;
   baseline_root: string;
   /** The absolute admitted host Node also runs selected Linux releases. */
@@ -62,7 +62,7 @@ function status(owned: OwnedProcess): number {
 }
 export async function supervise(
   args: string[],
-  options: MacRuntimeSupervisorOptions,
+  options: MachineRuntimeSupervisorOptions,
 ): Promise<number> {
   const root = join(options.paths.root, 'updates');
   const files = options.files;
@@ -114,9 +114,9 @@ export async function supervise(
     const node =
       linux || runtime === null ? options.baseline_node : join(directory, 'node/bin/node');
     const environment = copy_environment(options.environment);
-    environment[MAC_RUNTIME_CHILD_ENV] = '1';
-    delete environment[MAC_RUNTIME_READY_ENV];
-    delete environment[MAC_RUNTIME_HANDOFF_ENV];
+    environment[MACHINE_RUNTIME_CHILD_ENV] = '1';
+    delete environment[MACHINE_RUNTIME_READY_ENV];
+    delete environment[MACHINE_RUNTIME_HANDOFF_ENV];
     delete environment[MACHINE_SERVICE_TRIAL_ENV];
     if (service_trial) environment[MACHINE_SERVICE_TRIAL_ENV] = '1';
     environment.PLAN_EXECUTOR_ROOT = options.paths.root;
@@ -125,8 +125,8 @@ export async function supervise(
     environment.PATH = linux
       ? linux_executor_path(directory, node, environment.HOME ?? homedir())
       : join(directory, 'bin') + delimiter + (environment.PATH ?? '');
-    if (ready !== null) environment[MAC_RUNTIME_READY_ENV] = ready;
-    if (saved !== null) environment[MAC_RUNTIME_HANDOFF_ENV] = saved;
+    if (ready !== null) environment[MACHINE_RUNTIME_READY_ENV] = ready;
+    if (saved !== null) environment[MACHINE_RUNTIME_HANDOFF_ENV] = saved;
     const forwarded = [...args];
     if (revision.inline) forwarded[revision.index] = '--application-revision=' + app_revision;
     else forwarded[revision.index + 1] = app_revision;
@@ -179,7 +179,7 @@ export async function supervise(
       const entering_service_trial = current === undefined;
       if (current !== undefined) {
         await wait_exit(current);
-        if (options.signal.aborted || status(current) !== MAC_RUNTIME_UPDATE_EXIT_CODE)
+        if (options.signal.aborted || status(current) !== MACHINE_RUNTIME_UPDATE_EXIT_CODE)
           return status(current);
       }
       const pending = entering_service_trial
@@ -208,7 +208,7 @@ export async function supervise(
         );
       }
       let read_failure: unknown = null;
-      const deadline = performance.now() + MAC_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
+      const deadline = performance.now() + MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
       while (launched && !options.signal.aborted && performance.now() < deadline) {
         let marker: Record<string, unknown> | null = null;
         try {
@@ -227,7 +227,7 @@ export async function supervise(
         if (!current || current.child.exitCode !== null || current.child.signalCode !== null) break;
         try {
           await delay(
-            Math.min(MAC_UPDATE_POLL_SECONDS * 1000, Math.max(0, deadline - performance.now())),
+            Math.min(MACHINE_UPDATE_POLL_SECONDS * 1000, Math.max(0, deadline - performance.now())),
             undefined,
             { signal: options.signal },
           );
@@ -251,7 +251,7 @@ export async function supervise(
         grace_seconds:
           process.platform === 'linux'
             ? LINUX_UPDATE_TERMINATE_SECONDS
-            : MAC_UPDATE_TERMINATE_SECONDS,
+            : MACHINE_UPDATE_TERMINATE_SECONDS,
       });
       await atomic_record(files, join(root, 'failure.json'), {
         request_id: pending.request_id,

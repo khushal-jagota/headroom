@@ -21,7 +21,7 @@ import { pin_existing } from '../environments/updates/installer/selection.ts';
 import { open_control_server } from '../lifecycle/control.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
-import { MacHttpClient } from '../executor/machine/transport/http.ts';
+import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { issue_home_machine_credential } from '../machines/executor_credentials.ts';
 import { write_credential } from '../executor/credential_file.ts';
 import { InstallationRecord } from '../environments/updates/installer/record.ts';
@@ -47,11 +47,11 @@ import { createEnvironmentRuntime } from '../environments/runtime.ts';
 import type { ComposedEnvironmentRuntime } from '../environments/runtime.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { UpdateService } from '../environments/updates/service.ts';
-import { create_mac_update_composition } from '../environments/updates/mac/composition.ts';
+import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type {
-  MacUpdateCompositionContext,
-  MacUpdateComposition,
-} from '../environments/updates/mac/contracts.ts';
+  MachineUpdateCompositionContext,
+  MachineUpdateComposition,
+} from '../environments/updates/machine/contracts.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { InstallerOperations, PublishedUpdate } from '../environments/updates/contracts.ts';
 import {
@@ -167,8 +167,8 @@ async function owned_server(
   const registry = new ScriptedBackendRegistry();
   let context!: TestCompositionContext;
   let environment!: ComposedEnvironmentRuntime;
-  const mac_contexts: MacUpdateCompositionContext[] = [];
-  let mac_composition!: MacUpdateComposition;
+  const mac_contexts: MachineUpdateCompositionContext[] = [];
+  let mac_composition!: MachineUpdateComposition;
   let mac_inert = false;
   const source = fixture();
   source.write((tx) => {
@@ -273,10 +273,10 @@ async function owned_server(
             },
             ...installer,
           },
-          create_mac(mac_context) {
+          create_machine(mac_context) {
             mac_contexts.push(mac_context);
             const ready_release = vi.fn(mac_context.ready_release);
-            mac_composition = create_mac_update_composition({ ...mac_context, ready_release });
+            mac_composition = create_machine_update_composition({ ...mac_context, ready_release });
             mac_inert = ready_release.mock.calls.length === 0;
             return mac_composition;
           },
@@ -399,7 +399,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       signal: mac_context.signal === owned.context.one_shot_children.signal,
       provider: mac_context.provider === owned.provider,
       inert: owned.mac_inert,
-      route_handle: owned.environment.mac_updates === owned.mac_composition.service,
+      route_handle: owned.environment.machine_updates === owned.mac_composition.service,
       live: mac_context.ready_release() === update_instance.ready_release(),
     }).toEqual({
       calls: 1,
@@ -651,7 +651,7 @@ test.each(['candidate', 'retained'] as const)(
       () => ({ version: 1, status: 'accepted' }),
       restart,
     );
-    let lock: number | undefined, client: MacHttpClient | undefined;
+    let lock: number | undefined, client: MachineHttpClient | undefined;
     const owned = await owned_server(undefined, {
       before_start(root) {
         vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', socket);
@@ -708,7 +708,11 @@ test.each(['candidate', 'retained'] as const)(
         executor_incarnation: '11111111-1111-4111-8111-111111111111',
         connection_generation: 0,
       };
-      client = new MacHttpClient(executor_link_socket_path(owned.path), grant.machine_id, identity);
+      client = new MachineHttpClient(
+        executor_link_socket_path(owned.path),
+        grant.machine_id,
+        identity,
+      );
       const secret = join(owned.root, 'credential');
       await write_credential(secret, grant.credential);
       await client.ensure_credential(secret);

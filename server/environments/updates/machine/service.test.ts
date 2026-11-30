@@ -8,12 +8,12 @@ import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { parse_identity } from '../../../execution_identity.ts';
 import { FileUpdateAttemptStore } from '../attempts.ts';
 import type { MacUpdateTarget } from './contracts.ts';
-import { MacUpdateService } from './service.ts';
+import { MachineUpdateService } from './service.ts';
 
 test('current accepts matching leased content across revisions and rejects unleased content claims', async () => {
   const root = mkdtempSync(join(tmpdir(), 'machine-current-'));
   const children = new ChildProcesses();
-  const service = new MacUpdateService({
+  const service = new MachineUpdateService({
     root,
     machines: () => [],
     attempts: new FileUpdateAttemptStore(join(root, 'attempt.json'), () => {}),
@@ -159,7 +159,7 @@ function machine_fixture(platform = 'darwin') {
     platform_for: (machine_id: string) =>
       machines.find((machine) => machine.machine_id === machine_id)?.platform ?? platform,
   };
-  const service = new MacUpdateService(context);
+  const service = new MachineUpdateService(context);
   cleanups.push(async () => {
     controller.abort();
     await service.settled();
@@ -242,7 +242,7 @@ test.each(['darwin', 'linux'])(
     f.attempts.create(f.attempt);
     expect(f.service.machine_states()[0]).toMatchObject({ state: 'updating', changed: true });
     f.identity.application_revision = f.release.manifest.app_sha;
-    const reconstructed = new MacUpdateService(f.context);
+    const reconstructed = new MachineUpdateService(f.context);
     for (const service of [f.service, reconstructed]) {
       expect(service.machine_states()[0]).toMatchObject({
         state: 'current',
@@ -289,7 +289,7 @@ test('retry changes only the selected machine request and survives service recon
   const after = f.service.machine_states();
   expect(after[0]?.request_id).toBe(before[0]?.request_id);
   expect(after[1]?.request_id).not.toBe(before[1]?.request_id);
-  const reconstructed = new MacUpdateService(f.context);
+  const reconstructed = new MachineUpdateService(f.context);
   expect(reconstructed.machine_states().map((machine) => machine.request_id)).toEqual(
     after.map((machine) => machine.request_id),
   );
@@ -326,7 +326,7 @@ test('Linux validates retained archive bytes after restart and finishes acknowle
     },
     { presence: 'present', identity: f.identity },
   );
-  const reconstructed = new MacUpdateService(f.context);
+  const reconstructed = new MachineUpdateService(f.context);
   const restored = reconstructed.for_machine(linux_id);
   await reconstructed.settled();
   f.identity.build_id = first.build_id;
@@ -361,7 +361,7 @@ test('machine archive failure survives restart, preserves other publication erro
   const future = structuredClone(f.release);
   future.mac!.archive_sha256 = '9'.repeat(64);
   await f.service.prepare(future);
-  const reconstructed = new MacUpdateService(f.context);
+  const reconstructed = new MachineUpdateService(f.context);
   expect(reconstructed.machine_states()[0]).toMatchObject({
     state: 'failed',
     can_retry: true,

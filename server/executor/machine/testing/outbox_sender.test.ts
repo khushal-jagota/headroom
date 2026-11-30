@@ -2,7 +2,7 @@ import { test, expect, vi, afterEach } from 'vitest';
 import { EventEmitter, once } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
 import { OUTBOX_ITEM_DELIVERY_SECONDS } from '../configuration.ts';
-import { MacOutboxSender } from '../transport/outbox.ts';
+import { MachineOutboxSender } from '../transport/outbox.ts';
 import type { OutboxSenderOptions } from '../transport/outbox.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import type { ItemRow } from '../storage/contracts.ts';
@@ -46,7 +46,7 @@ function fixture(post: OutboxSenderOptions['client']['post_items']) {
   const receipts: { id: string; result: unknown }[] = [];
   const pending = (id?: string) =>
     rows.filter((r) => r.receipt_json === null && (id === undefined || r.conversation_id === id));
-  const sender = new MacOutboxSender({
+  const sender = new MachineOutboxSender({
     store: {
       root: '/unused',
       sender_id: 'sender',

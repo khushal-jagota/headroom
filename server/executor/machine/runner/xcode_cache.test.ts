@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ExecutorPaths } from '../configuration.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
-import { MacNativeChildren } from './start_stop.ts';
+import { MachineNativeChildren } from './start_stop.ts';
 import type { StartRun } from '../../wire.generated.ts';
 import { prepare_xcode_compilation_cache } from './xcode_cache.ts';
 
@@ -64,7 +64,7 @@ test('managed Mac starts deliver a shared cache through the backend without shar
           },
         },
       };
-      const owner = new MacNativeChildren({
+      const owner = new MachineNativeChildren({
         ...native_fixture_options({
           paths,
           workspace_home: root,

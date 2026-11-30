@@ -1,6 +1,6 @@
-import type { MacStatus } from "../ticketMachines";
+import type { MachineStatus } from "../ticketMachines";
 
-type Update = NonNullable<MacStatus["update"]>;
+type Update = NonNullable<MachineStatus["update"]>;
 
 const labels: Record<Update["phase"], string> = {
   waiting: "waits to update",
@@ -12,13 +12,13 @@ const labels: Record<Update["phase"], string> = {
   unavailable: "needs a manual update",
 };
 
-export const macUpdateLabel = (update: Update, name = "Machine"): string => `${name} ${labels[update.phase]}`;
+export const machineUpdateStatusLabel = (update: Update, name = "Machine"): string => `${name} ${labels[update.phase]}`;
 
-export function macUpdateNeedsAttention(update: MacStatus["update"]): boolean {
+export function machineUpdateNeedsAttention(update: MachineStatus["update"]): boolean {
   return Boolean(update && ["failed", "reverted", "unavailable"].includes(update.phase));
 }
 
 /** A Mac update reports these phases without announcing a change, so its readers poll while one runs. */
-export function macUpdateInProgress(update: MacStatus["update"]): boolean {
+export function machineUpdateInProgress(update: MachineStatus["update"]): boolean {
   return Boolean(update && ["waiting", "downloading", "ready_to_restart"].includes(update.phase));
 }

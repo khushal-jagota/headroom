@@ -2,9 +2,9 @@
 import { decode_json } from '../../protocol.ts';
 import { is_record as is_json_object } from '../../../core/records.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
-import type { MacOutputPublication } from './command_contracts.ts';
+import type { MachineOutputPublication } from './command_contracts.ts';
 
-export function create_mac_output_publication(outbox: OutboxStore): MacOutputPublication {
+export function create_machine_output_publication(outbox: OutboxStore): MachineOutputPublication {
   return {
     async add(entry, options) {
       const child = is_json_object(entry.payload.child)

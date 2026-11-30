@@ -2,7 +2,7 @@
 // start (19 November). Gap: no test proves that setup opens, moves and closes on Home and on
 // another machine, that every surface reads it, or that restart-worker refuses it.
 // Reuses ticket_fixture, the bare-remote pattern from project_repository.test.ts and its
-// standalone MacRuns start; no provider process starts.
+// standalone MachineRuns start; no provider process starts.
 import { dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';

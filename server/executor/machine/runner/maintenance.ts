@@ -7,27 +7,29 @@ import {
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { Quiescence, WorkingTurn } from '../../wire.generated.ts';
 import type {
-  MacMaintenanceContract,
-  MacMaintenanceDependencies,
-  MacMaintenanceOperations,
+  MachineMaintenanceContract,
+  MachineMaintenanceDependencies,
+  MachineMaintenanceOperations,
 } from './maintenance_contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
 
-class MacMaintenanceCancelled extends ConversationStartAborted {}
+class MachineMaintenanceCancelled extends ConversationStartAborted {}
 function assert_active(signal: AbortSignal): void {
-  if (signal.aborted) throw new MacMaintenanceCancelled();
+  if (signal.aborted) throw new MachineMaintenanceCancelled();
 }
 
-export class MacMaintenance implements MacMaintenanceContract, MacMaintenanceOperations {
-  private readonly dependencies: MacMaintenanceDependencies;
+export class MachineMaintenance
+  implements MachineMaintenanceContract, MachineMaintenanceOperations
+{
+  private readonly dependencies: MachineMaintenanceDependencies;
   private readonly operations = new Set<Promise<unknown>>();
   private readonly failures = new Set<unknown>();
   private finishing: Promise<readonly unknown[]> | undefined;
   private replaying = false;
   private replay_gate: Promise<void> = Promise.resolve();
   private release_replay: (() => void) | undefined;
-  constructor(dependencies: MacMaintenanceDependencies) {
+  constructor(dependencies: MachineMaintenanceDependencies) {
     this.dependencies = dependencies;
   }
   get planned_update_replay(): boolean {
@@ -53,7 +55,7 @@ export class MacMaintenance implements MacMaintenanceContract, MacMaintenanceOpe
     ).catch((error: unknown) => {
       if (signal.aborted)
         void actual.catch((failure: unknown) => {
-          if (!(failure instanceof MacMaintenanceCancelled))
+          if (!(failure instanceof MachineMaintenanceCancelled))
             remember_model_catalog_failure(this.failures, failure);
         });
       throw error;
@@ -106,7 +108,7 @@ export class MacMaintenance implements MacMaintenanceContract, MacMaintenanceOpe
       unsent: this.dependencies.outbox.pending_count(),
     };
   }
-  private busy(counts: ReturnType<MacMaintenance['counts']>): boolean {
+  private busy(counts: ReturnType<MachineMaintenance['counts']>): boolean {
     return counts.active !== 0 || counts.callbacks !== 0 || counts.unresolved !== 0;
   }
   quiesce(signal: AbortSignal): Promise<Quiescence> {
@@ -189,7 +191,7 @@ export class MacMaintenance implements MacMaintenanceContract, MacMaintenanceOpe
     do {
       const results = await Promise.allSettled(pending);
       for (const result of results)
-        if (result.status === 'rejected' && !(result.reason instanceof MacMaintenanceCancelled))
+        if (result.status === 'rejected' && !(result.reason instanceof MachineMaintenanceCancelled))
           remember_model_catalog_failure(this.failures, result.reason);
       pending = [...this.operations];
     } while (pending.length);

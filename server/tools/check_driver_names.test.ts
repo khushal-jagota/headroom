@@ -153,7 +153,12 @@ describe('allowances', () => {
         reason: 'r',
         until: 'Core' as const,
       },
-      { path: 'server/executor/machine/', driver_kind: 'claude', reason: 'r', until: 'Core' as const },
+      {
+        path: 'server/executor/machine/',
+        driver_kind: 'claude',
+        reason: 'r',
+        until: 'Core' as const,
+      },
     ]);
     expect([report.uncovered, report.stale_names]).toEqual([[], []]);
   });

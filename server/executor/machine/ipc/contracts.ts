@@ -1,7 +1,7 @@
 /** Local operational ports; every message remains a generated wire value. */
-import type { MacRunningChild } from '../runner/contracts.ts';
-import type { MacSourceWorkContract } from '../runner/retirement_contracts.ts';
-import type { MacMaintenanceContract } from '../runner/maintenance_contracts.ts';
+import type { MachineRunningChild } from '../runner/contracts.ts';
+import type { MachineSourceWorkContract } from '../runner/retirement_contracts.ts';
+import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
 import type {
   ChildReference,
   ExecutorIdentity,
@@ -11,9 +11,11 @@ import type {
 } from '../../wire.generated.ts';
 import type { GatewayOutbox } from './outbox.ts';
 export interface GatewayRunner
-  extends Pick<MacSourceWorkContract, 'source_work'>, Pick<MacMaintenanceContract, 'quiesce'> {
+  extends
+    Pick<MachineSourceWorkContract, 'source_work'>,
+    Pick<MachineMaintenanceContract, 'quiesce'> {
   readonly admission_stopped: boolean;
-  authenticate(child_id: string | null, capability: string | null): MacRunningChild;
+  authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
   /** Fence starts before catalogs settle. This is not permanent runner shutdown. */
   seal_admission(): void;
 }
@@ -27,7 +29,9 @@ export interface GatewayOptions {
   readonly client: {
     read(request: LiveReadRequest, signal?: AbortSignal): Promise<JsonObject>;
   } | null;
-  readonly previews?: { command(child: MacRunningChild, payload: JsonObject): Promise<JsonObject> };
+  readonly previews?: {
+    command(child: MachineRunningChild, payload: JsonObject): Promise<JsonObject>;
+  };
   readonly request_exit: () => void;
   readonly settle_catalogs: (signal: AbortSignal) => Promise<void>;
   readonly on_failure: (error: Error) => void;

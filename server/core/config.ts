@@ -122,7 +122,7 @@ export function executor_client_settings(env: Readonly<NodeJS.ProcessEnv> = proc
     capability: env.PLAN_EXECUTOR_CAPABILITY ?? null,
   };
 }
-export function mac_runtime_settings(env: Readonly<NodeJS.ProcessEnv> = process.env) {
+export function machine_runtime_settings(env: Readonly<NodeJS.ProcessEnv> = process.env) {
   return {
     child: env.PLAN_EXECUTOR_RUNTIME_CHILD === '1',
     ready_path: env.PLAN_EXECUTOR_RUNTIME_READY ?? null,

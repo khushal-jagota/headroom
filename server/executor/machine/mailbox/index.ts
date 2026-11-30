@@ -8,15 +8,15 @@ import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecyc
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { LEASE_INTERVAL_SECONDS } from '../configuration.ts';
 import type { MailboxDependencies } from './contracts.ts';
-import { MacCommandQueues } from './queues.ts';
-import { MacResultReporter } from './reporter.ts';
-import { MacPollLoop } from './poll.ts';
-export { MacCommandQueues, MacResultReporter, MacPollLoop };
+import { MachineCommandQueues } from './queues.ts';
+import { MachineResultReporter } from './reporter.ts';
+import { MachinePollLoop } from './poll.ts';
+export { MachineCommandQueues, MachineResultReporter, MachinePollLoop };
 export type * from './contracts.ts';
-export class MacMailbox {
-  readonly queues: MacCommandQueues;
-  readonly reporter: MacResultReporter;
-  readonly poll: MacPollLoop;
+export class MachineMailbox {
+  readonly queues: MachineCommandQueues;
+  readonly reporter: MachineResultReporter;
+  readonly poll: MachinePollLoop;
   private readonly dependencies: MailboxDependencies;
   private closed = false;
   private failure: Error | undefined;
@@ -33,10 +33,10 @@ export class MacMailbox {
     this.dependencies = dependencies;
     void this.actual.catch(() => {});
     const on_failure = (error: Error) => this.failed(error);
-    this.reporter = new MacResultReporter({ ...dependencies, on_failure });
+    this.reporter = new MachineResultReporter({ ...dependencies, on_failure });
     const result_finished = () => this.reporter.wake();
-    this.queues = new MacCommandQueues({ ...dependencies, result_finished, on_failure });
-    this.poll = new MacPollLoop({ ...dependencies, result_finished, on_failure }, this.queues);
+    this.queues = new MachineCommandQueues({ ...dependencies, result_finished, on_failure });
+    this.poll = new MachinePollLoop({ ...dependencies, result_finished, on_failure }, this.queues);
   }
   private failed(error: Error): void {
     if (this.failure) return;

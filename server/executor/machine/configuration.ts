@@ -16,7 +16,7 @@ import {
   python_executor_root,
 } from './platform.ts';
 export {
-  MAC_AWAY_AFTER_SECONDS,
+  MACHINE_AWAY_AFTER_SECONDS,
   MAX_WORKSPACE_STATES_BYTES,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
@@ -64,7 +64,7 @@ export const LIVE_EVENT_TIMEOUT_SECONDS = 5;
 export const AGENT_CHILD_NICE = 10;
 export const ORPHAN_AGENT_TERMINATION_GRACE_SECONDS = 10;
 
-export interface MacHttpConnectorSettings {
+export interface MachineHttpConnectorSettings {
   readonly limit: number;
   readonly force_close: boolean;
   readonly keepalive_timeout: number | null;
@@ -72,39 +72,39 @@ export interface MacHttpConnectorSettings {
 function connector(limit: number, force_close = false, keepalive_timeout: number | null = null) {
   return Object.freeze({ limit, force_close, keepalive_timeout });
 }
-export const MAC_LEASE_CONNECTOR = connector(1, true);
-export const MAC_POLL_CONNECTOR = connector(1, true);
-export const MAC_OUTCOME_CONNECTOR = connector(2, true);
-export const MAC_ITEMS_CONNECTOR = connector(0, false, 15);
-export const MAC_DOWNLOADS_CONNECTOR = connector(0, false, 15);
-export const MAC_READS_CONNECTOR = connector(4, false, 15);
-export const MAC_LIVE_CONNECTOR = connector(4, false, 5);
+export const MACHINE_LEASE_CONNECTOR = connector(1, true);
+export const MACHINE_POLL_CONNECTOR = connector(1, true);
+export const MACHINE_OUTCOME_CONNECTOR = connector(2, true);
+export const MACHINE_ITEMS_CONNECTOR = connector(0, false, 15);
+export const MACHINE_DOWNLOADS_CONNECTOR = connector(0, false, 15);
+export const MACHINE_READS_CONNECTOR = connector(4, false, 15);
+export const MACHINE_LIVE_CONNECTOR = connector(4, false, 5);
 
 export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';
 export const EXECUTOR_CAPABILITY_ENV = 'PLAN_EXECUTOR_CAPABILITY';
 export const NATIVE_SKILLS_DIR_ENV = 'PLAN_NATIVE_SKILLS_DIR';
 
-export { MAC_UPDATE_SCHEMA_VERSION } from '../configuration.ts';
-export const MAC_RUNTIME_UPDATE_EXIT_CODE = 75;
+export { MACHINE_UPDATE_SCHEMA_VERSION } from '../configuration.ts';
+export const MACHINE_RUNTIME_UPDATE_EXIT_CODE = 75;
 export const MACHINE_SERVICE_TRIAL_FILE = 'machine-service-trial.json';
 export const MACHINE_SERVICE_TRIAL_ENV = 'PLAN_EXECUTOR_MACHINE_SERVICE_TRIAL';
 export const MACHINE_WORKER_APP_ENV = 'PLAN_EXECUTOR_WORKER_LAUNCHER';
-export const MAC_RUNTIME_CHILD_ENV = 'PLAN_EXECUTOR_RUNTIME_CHILD';
-export const MAC_RUNTIME_READY_ENV = 'PLAN_EXECUTOR_RUNTIME_READY';
-export const MAC_RUNTIME_HANDOFF_ENV = 'PLAN_EXECUTOR_RUNTIME_HANDOFF';
-export const MAC_UPDATE_POLL_SECONDS = 1;
+export const MACHINE_RUNTIME_CHILD_ENV = 'PLAN_EXECUTOR_RUNTIME_CHILD';
+export const MACHINE_RUNTIME_READY_ENV = 'PLAN_EXECUTOR_RUNTIME_READY';
+export const MACHINE_RUNTIME_HANDOFF_ENV = 'PLAN_EXECUTOR_RUNTIME_HANDOFF';
+export const MACHINE_UPDATE_POLL_SECONDS = 1;
 export const MACHINE_DOWNLOAD_RETRY_INITIAL_SECONDS = 5;
 export const MACHINE_DOWNLOAD_RETRY_MAX_SECONDS = 300;
 export const MAC_HANDOVER_CLOSE_RETRY_MAX_SECONDS = 60;
-export const MAC_RUNTIME_READY_TIMEOUT_SECONDS = 60;
-export const MAC_UPDATE_TERMINATE_SECONDS = 10;
+export const MACHINE_RUNTIME_READY_TIMEOUT_SECONDS = 60;
+export const MACHINE_UPDATE_TERMINATE_SECONDS = 10;
 export const LINUX_UPDATE_TERMINATE_SECONDS = STOP_SECONDS + 10;
 export const MAX_MAC_RUNTIME_ARCHIVE_BYTES = 2 * 1024 ** 3;
 export const MAX_MAC_RUNTIME_EXPANDED_BYTES = 4 * 1024 ** 3;
-export const MAX_MAC_UPDATE_RESPONSE_BYTES = 64 * 1024;
+export const MAX_MACHINE_UPDATE_RESPONSE_BYTES = 64 * 1024;
 export const MAX_MAC_RUNTIME_MANIFEST_BYTES = 16 * 1024;
-export const MAX_MAC_UPDATE_DETAIL_CHARACTERS = 500;
+export const MAX_MACHINE_UPDATE_DETAIL_CHARACTERS = 500;
 export const MAC_RUNTIME_ARCHIVE_NAME = 'panels-mac-runtime.tar.gz';
 export const MAC_RUNTIME_MANIFEST_NAME = 'mac-runtime.json';
 

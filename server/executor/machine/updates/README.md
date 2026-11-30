@@ -14,7 +14,7 @@ The producer format excludes hardlinks, alias-parent members, cycles, special mo
 The shared parser's limits and refusals remain unchanged. VPS archive inspection does not change.
 Darwin ABI and native durability still require the later Mac check.
 
-`MacUpdateController` consumes the latest lease offer without delay to the lease loop.
+`MachineUpdateController` consumes the latest lease offer without delay to the lease loop.
 Each apply and prefetch owns a dedicated update HTTP session with only the executor-ID header.
 A target does nothing here until the home activates it. Workers keep running through the download.
 A newer target replaces a download in progress, and a newer release replaces a prefetch in progress.

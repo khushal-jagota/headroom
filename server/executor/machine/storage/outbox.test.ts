@@ -22,7 +22,7 @@ import {
   decode_json,
   encode_bounded,
 } from '../../protocol.ts';
-import { MacPresence } from '../transport/presence.ts';
+import { MachinePresence } from '../transport/presence.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
 import { acquire_process_lock } from '../platform.ts';
 import { DATABASE_NAME } from './schema.ts';
@@ -217,7 +217,7 @@ test('a restart retains the delivery deadline and a failed backend event after c
     refused_file_count: 0,
     last_error: 'HTTP 503 remained unavailable',
   });
-  const presence = new MacPresence(
+  const presence = new MachinePresence(
     {
       application_revision: 'test',
       executor_incarnation: 'incarnation',

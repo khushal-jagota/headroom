@@ -45,7 +45,7 @@ export interface RemoteChildCommands {
     command: WireTypes['ChildCommand'],
     options: { signal: AbortSignal },
   ): Promise<WireTypes['CommandOutcome']>;
-  mac_is_present(): boolean;
+  machine_is_present(): boolean;
   deliver_steer(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | LateSteer | null>;
@@ -87,7 +87,7 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
   );
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
-export class MacRemoteChild implements BackendChild {
+export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
   readonly initial_history_complete: boolean;
@@ -288,7 +288,7 @@ export class MacRemoteChild implements BackendChild {
     const not_delivered = new backend.BackendSteerRefused({
       refusal_reason: PromptDeliveryRefusalReason.remote_steer_not_delivered,
     });
-    if (!this.commands.mac_is_present()) return not_delivered;
+    if (!this.commands.machine_is_present()) return not_delivered;
     let outcome: WireTypes['CommandOutcome'] | LateSteer | null;
     try {
       outcome = await this.commands.deliver_steer(

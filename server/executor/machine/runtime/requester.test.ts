@@ -16,7 +16,7 @@ vi.mock('node:os', async (original) => {
 test('the native requester re-entry runs once and respects an unfinished predecessor swap', async () => {
   account.home = await mkdtemp(join(tmpdir(), 'machine-requester-'));
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-  const service = vi.spyOn(host, 'run_mac_service').mockResolvedValue(0);
+  const service = vi.spyOn(host, 'run_machine_service').mockResolvedValue(0);
   const handoff = new Error('exec replaced this process');
   const exec = vi.spyOn(process, 'execve').mockImplementation(() => {
     throw handoff;

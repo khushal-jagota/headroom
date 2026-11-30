@@ -18,7 +18,7 @@ import { atomic_record } from '../runtime/records.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
-import { MacUpdateController } from './controller.ts';
+import { MachineUpdateController } from './controller.ts';
 import { runtime_archive } from './testing/runtime_archive.ts';
 import { EXECUTOR_HANDOVER_CLOSE_PATH } from '../../configuration.ts';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
@@ -35,7 +35,7 @@ vi.mock('node:timers/promises', async (importOriginal) => {
 });
 
 const roots: string[] = [],
-  controllers: MacUpdateController[] = [],
+  controllers: MachineUpdateController[] = [],
   workers: FilesService[] = [];
 function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) {
   vi.mocked(platform).mockReturnValue(runtime_target?.system ?? 'darwin');
@@ -135,7 +135,7 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     ready_path: trial ? join(root, 'updates', 'ready.json') : null,
     handoff_path: trial ? join(root, 'updates', 'handoff.json') : null,
   };
-  const controller = new MacUpdateController({
+  const controller = new MachineUpdateController({
     paths: new ExecutorPaths(root),
     files,
     runner,

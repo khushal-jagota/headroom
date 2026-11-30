@@ -24,40 +24,40 @@ import { snapshot_cleanup, stopped_sources } from '../cleanup_reconciliation.ts'
 import type { ExecutorCleanupSnapshot } from '../cleanup_contracts.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import { MailboxRunCancelled } from '../mailbox/contracts.ts';
-import type { MacNativeChildrenContract } from './contracts.ts';
-import type { MacCommandServiceContract } from './command_contracts.ts';
-import type { MacRunnerContract, MacRunnerOptions } from './lifecycle_contracts.ts';
-import { MacChildState } from './state.ts';
-import { MacSourceWork } from './source_work.ts';
-import { MacNativeChildren } from './start_stop.ts';
-import { MacRunnerEvents } from './events.ts';
-import { MacRetirement } from './retirement.ts';
-import { MacCommandService } from './service.ts';
-import { MacMaintenance } from './maintenance.ts';
-import { MacRunnerLifetime } from './lifetime.ts';
-import { create_mac_output_publication } from './publication.ts';
-import { MacWorkspaceCleanup } from './workspaces.ts';
+import type { MachineNativeChildrenContract } from './contracts.ts';
+import type { MachineCommandServiceContract } from './command_contracts.ts';
+import type { MachineRunnerContract, MachineRunnerOptions } from './lifecycle_contracts.ts';
+import { MachineChildState } from './state.ts';
+import { MachineSourceWork } from './source_work.ts';
+import { MachineNativeChildren } from './start_stop.ts';
+import { MachineRunnerEvents } from './events.ts';
+import { MachineRetirement } from './retirement.ts';
+import { MachineCommandService } from './service.ts';
+import { MachineMaintenance } from './maintenance.ts';
+import { MachineRunnerLifetime } from './lifetime.ts';
+import { create_machine_output_publication } from './publication.ts';
+import { MachineWorkspaceCleanup } from './workspaces.ts';
 
-export class MacRunner implements MacRunnerContract {
-  private readonly options: MacRunnerOptions;
+export class MachineRunner implements MachineRunnerContract {
+  private readonly options: MachineRunnerOptions;
   private readonly workspace_lock: FifoLock;
   private uncertainties: readonly WorkerCleanupUncertainty[] = [];
   private cleanup_notice: string | null = null;
   private readonly cleanup_refresh_lock = new FifoLock();
-  readonly native_children: MacNativeChildrenContract;
-  private readonly commands: MacCommandServiceContract;
-  private readonly state: MacChildState;
-  private readonly sources: MacSourceWork;
-  private readonly events: MacRunnerEvents;
-  private readonly maintenance: MacMaintenance;
-  private readonly lifetime: MacRunnerLifetime;
-  private readonly workspaces: MacWorkspaceCleanup;
-  private readonly retirement: MacRetirement;
-  constructor(options: MacRunnerOptions) {
+  readonly native_children: MachineNativeChildrenContract;
+  private readonly commands: MachineCommandServiceContract;
+  private readonly state: MachineChildState;
+  private readonly sources: MachineSourceWork;
+  private readonly events: MachineRunnerEvents;
+  private readonly maintenance: MachineMaintenance;
+  private readonly lifetime: MachineRunnerLifetime;
+  private readonly workspaces: MachineWorkspaceCleanup;
+  private readonly retirement: MachineRetirement;
+  constructor(options: MachineRunnerOptions) {
     this.options = options;
-    const state = new MacChildState();
-    let lifetime!: MacRunnerLifetime;
-    let events!: MacRunnerEvents;
+    const state = new MachineChildState();
+    let lifetime!: MachineRunnerLifetime;
+    let events!: MachineRunnerEvents;
     let reported = false;
     const failure = (error: Error) => {
       // A provider cleanup fault closes the complete runner before the host callback can reenter it.
@@ -67,10 +67,10 @@ export class MacRunner implements MacRunnerContract {
         options.native.on_failure(error);
       }
     };
-    const sources = new MacSourceWork(state, () => lifetime.permanently_stopped);
+    const sources = new MachineSourceWork(state, () => lifetime.permanently_stopped);
     const workspace_lock = new FifoLock();
     this.workspace_lock = workspace_lock;
-    const native = new MacNativeChildren({
+    const native = new MachineNativeChildren({
       ...options.native,
       workspace_lock,
       workspace_git: options.workspace_git,
@@ -83,8 +83,8 @@ export class MacRunner implements MacRunnerContract {
         uncertain: (ticket_id) => this.uncertainties.some((item) => item.ticket_id === ticket_id),
       },
     });
-    const publication = create_mac_output_publication(options.outbox);
-    events = new MacRunnerEvents({
+    const publication = create_machine_output_publication(options.outbox);
+    events = new MachineRunnerEvents({
       native_children: native,
       state,
       sources,
@@ -100,8 +100,8 @@ export class MacRunner implements MacRunnerContract {
               },
             },
     });
-    const retirement = new MacRetirement({ native_children: native, state, sources });
-    const commands = new MacCommandService({
+    const retirement = new MachineRetirement({ native_children: native, state, sources });
+    const commands = new MachineCommandService({
       incarnation: options.incarnation,
       native_children: native,
       journal: options.journal,
@@ -113,7 +113,7 @@ export class MacRunner implements MacRunnerContract {
       stop_exact: (command, work, invoking) => retirement.stop_exact(command, work, invoking),
       recheck_cleanup: (source, ticket_id) => this.recheck_cleanup(source, ticket_id),
     });
-    const maintenance = new MacMaintenance({
+    const maintenance = new MachineMaintenance({
       native_children: native,
       state,
       sources,
@@ -122,7 +122,7 @@ export class MacRunner implements MacRunnerContract {
       outbox: options.outbox,
       permanently_stopped: () => lifetime.permanently_stopped,
     });
-    lifetime = new MacRunnerLifetime({
+    lifetime = new MachineRunnerLifetime({
       native_children: native,
       state,
       sources,
@@ -139,7 +139,7 @@ export class MacRunner implements MacRunnerContract {
     this.maintenance = maintenance;
     this.lifetime = lifetime;
     this.retirement = retirement;
-    this.workspaces = new MacWorkspaceCleanup({
+    this.workspaces = new MachineWorkspaceCleanup({
       paths: options.native.paths,
       workspace_home: options.native.workspace_home,
       workspace_lock,

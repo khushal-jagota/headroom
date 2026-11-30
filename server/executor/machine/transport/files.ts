@@ -11,12 +11,12 @@ import {
 } from '../configuration.ts';
 import { http_error } from './errors.ts';
 import { read_bounded } from './sessions.ts';
-import type { MacHttpClient } from './http.ts';
+import type { MachineHttpClient } from './http.ts';
 const sha256 = /^[0-9a-f]{64}$/;
-export class MacFileTransport {
-  private readonly client: MacHttpClient;
+export class MachineFileTransport {
+  private readonly client: MachineHttpClient;
   private readonly files: FilesService;
-  constructor(client: MacHttpClient, files: FilesService) {
+  constructor(client: MachineHttpClient, files: FilesService) {
     this.client = client;
     this.files = files;
   }

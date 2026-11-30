@@ -18,7 +18,7 @@ export function worker_step_blocker(
   if (!locale_configuration.can_execute_machine(ticket.machine_id, sql)) {
     return locale_configuration.machine_unavailable_reason(ticket.machine_id, sql);
   }
-  if (!locale_configuration.mac_is_present(sql, now_ms(), ticket.machine_id)) {
+  if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     return locale_configuration.machine_unavailable_reason(ticket.machine_id, sql);
   }
   if (stage_definition(options.worker_type_definition, ticket.stage).is_terminal) {

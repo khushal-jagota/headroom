@@ -31,10 +31,10 @@ import {
   EXECUTOR_CAPABILITY_ENV,
   NATIVE_SKILLS_DIR_ENV,
 } from '../configuration.ts';
-import type { MacNativeChildrenOptions } from './contracts.ts';
+import type { MachineNativeChildrenOptions } from './contracts.ts';
 import { prepare_agent_home } from '../../../agent_homes/agent_home.ts';
 import { child_owner } from './logic/child_owner.ts';
-import type { MacChildOwner } from './logic/child_owner.ts';
+import type { MachineChildOwner } from './logic/child_owner.ts';
 const workspace_resolution = { strict: true, require_directory_traversal: true };
 const removed_environment = [
   'HOME',
@@ -63,7 +63,10 @@ function within(root: string, path: string): void {
   if (!path_is_within(root, path))
     throw new Error(`${inspect(path)} is not in the subpath of ${inspect(root)}`);
 }
-async function create_directory(options: MacNativeChildrenOptions, path: string): Promise<void> {
+async function create_directory(
+  options: MachineNativeChildrenOptions,
+  path: string,
+): Promise<void> {
   const handle = await options.files.open_directory(path, { create: true });
   try {
     await options.files.close_directory(handle);
@@ -82,7 +85,7 @@ function workspace_failure(error: unknown): string {
 /** A workspace that the start names: a home-relative mapping, an absolute path, or the executor's. */
 async function mapped_workspace(
   input: StartRun,
-  options: MacNativeChildrenOptions,
+  options: MachineNativeChildrenOptions,
 ): Promise<string> {
   const resolved = input.resolved_start;
   try {
@@ -128,7 +131,7 @@ async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
-  options: MacNativeChildrenOptions,
+  options: MachineNativeChildrenOptions,
 ): Promise<LocalizedFolder> {
   const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
   const artifacts = ticket_artifacts_folder(folder);
@@ -178,8 +181,8 @@ async function localize_ticket_folder(
  * Machine code prepares the Chief's or a Manager's own home, including on the local link.
  */
 async function supervisor_home(
-  owner: Extract<MacChildOwner, { kind: 'chief' | 'manager' }>,
-  options: MacNativeChildrenOptions,
+  owner: Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>,
+  options: MachineNativeChildrenOptions,
 ): Promise<string> {
   try {
     const home =
@@ -198,9 +201,9 @@ async function supervisor_home(
 }
 async function child_folder(
   input: StartRun,
-  owner: MacChildOwner,
+  owner: MachineChildOwner,
   identity: ReadonlyMap<string, string>,
-  options: MacNativeChildrenOptions,
+  options: MachineNativeChildrenOptions,
 ): Promise<LocalizedFolder> {
   const role_text = '';
   switch (owner.kind) {
@@ -228,7 +231,7 @@ export async function localize_start(
   reference: ChildReference,
   capability: string,
   generation: string,
-  options: MacNativeChildrenOptions,
+  options: MachineNativeChildrenOptions,
 ): Promise<ResolvedConversationStart> {
   const resolved = input.resolved_start;
   const identity = new Map(resolved.role_materials?.identity_environment_variables ?? []);

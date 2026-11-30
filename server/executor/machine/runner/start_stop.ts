@@ -17,33 +17,33 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { ChildReference, StartRun } from '../../wire.generated.ts';
 import { localize_start } from './localization.ts';
 import type {
-  MacNativeChildrenContract,
-  MacNativeChildrenOptions,
-  MacRunningChild,
+  MachineNativeChildrenContract,
+  MachineNativeChildrenOptions,
+  MachineRunningChild,
 } from './contracts.ts';
-import { MacChildAdmissionRefused, MacPermissionDenied } from './contracts.ts';
+import { MachineChildAdmissionRefused, MachinePermissionDenied } from './contracts.ts';
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
 import { workspace_identity } from '../../../ticket_workspaces/filesystem.ts';
 import { same_workspace } from './workspaces.ts';
 import { child_owner, child_owner_start_key, child_ticket_id } from './logic/child_owner.ts';
-import type { MacChildOwner } from './logic/child_owner.ts';
+import type { MachineChildOwner } from './logic/child_owner.ts';
 interface Entry {
   reference: ChildReference;
-  owner: MacChildOwner;
+  owner: MachineChildOwner;
   retiring: boolean;
   stopped: boolean;
   started: boolean;
-  child: MacRunningChild | null;
-  start: Promise<MacRunningChild> | undefined;
+  child: MachineRunningChild | null;
+  start: Promise<MachineRunningChild> | undefined;
   stop: Promise<void> | undefined;
   native_stop: Promise<void> | undefined;
 }
-export class MacNativeChildren implements MacNativeChildrenContract {
-  private readonly options: MacNativeChildrenOptions;
+export class MachineNativeChildren implements MachineNativeChildrenContract {
+  private readonly options: MachineNativeChildrenOptions;
   private readonly entries = new Map<string, Entry>();
   /** Keyed by `child_owner_start_key`, so each Ticket, the Chief and each Manager start alone. */
   private readonly owner_start_locks = new Map<string, { lock: FifoLock; users: number }>();
-  private readonly starts = new Set<Promise<MacRunningChild>>();
+  private readonly starts = new Set<Promise<MachineRunningChild>>();
   private closed = false;
   private cleanup: Promise<void> | undefined;
   private readonly logged_failures = new Set<unknown>();
@@ -51,17 +51,17 @@ export class MacNativeChildren implements MacNativeChildrenContract {
   private faulted = false;
   private actual = Promise.withResolvers<void>();
   private actual_failed = false;
-  constructor(options: MacNativeChildrenOptions) {
+  constructor(options: MachineNativeChildrenOptions) {
     this.options = options;
     void this.actual.promise.catch(() => {});
   }
   get admission_stopped(): boolean {
     return this.closed;
   }
-  get(child_id: string): MacRunningChild | null {
+  get(child_id: string): MachineRunningChild | null {
     return this.entries.get(child_id)?.child ?? null;
   }
-  retained_children(): readonly MacRunningChild[] {
+  retained_children(): readonly MachineRunningChild[] {
     return [...this.entries.values()].flatMap((entry) =>
       entry.child === null ? [] : [entry.child],
     );
@@ -74,7 +74,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
   is_retiring(child_id: string): boolean {
     return this.entries.get(child_id)?.retiring ?? false;
   }
-  authenticate(child_id: string | null, capability: string | null): MacRunningChild {
+  authenticate(child_id: string | null, capability: string | null): MachineRunningChild {
     const entry = this.entries.get(child_id ?? ''),
       child = entry?.child;
     const expected = Buffer.from(child?.capability ?? ''),
@@ -86,15 +86,16 @@ export class MacNativeChildren implements MacNativeChildrenContract {
       supplied.length !== expected.length ||
       !timingSafeEqual(supplied, expected)
     )
-      throw new MacPermissionDenied('unknown executor child capability');
+      throw new MachinePermissionDenied('unknown executor child capability');
     return child;
   }
   start(
     reference: ChildReference,
     input: StartRun,
     invoking: () => void,
-  ): Promise<MacRunningChild> {
-    if (this.closed) return Promise.reject(new MacChildAdmissionRefused('executor is quiescing'));
+  ): Promise<MachineRunningChild> {
+    if (this.closed)
+      return Promise.reject(new MachineChildAdmissionRefused('executor is quiescing'));
     const owner = child_owner(input.resolved_start);
     const ticket_id = child_ticket_id(owner);
     const key = child_owner_start_key(owner);
@@ -129,9 +130,10 @@ export class MacNativeChildren implements MacNativeChildrenContract {
     reference: ChildReference,
     input: StartRun,
     invoking: () => void,
-    owner: MacChildOwner,
-  ): Promise<MacRunningChild> {
-    if (this.closed) return Promise.reject(new MacChildAdmissionRefused('executor is quiescing'));
+    owner: MachineChildOwner,
+  ): Promise<MachineRunningChild> {
+    if (this.closed)
+      return Promise.reject(new MachineChildAdmissionRefused('executor is quiescing'));
     if (this.entries.has(reference.child_id))
       return Promise.reject(new BackendSpawnFailed('child identity already has a native start'));
     if (input.resolved_start.conversation_id !== reference.conversation_id)
@@ -163,7 +165,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
     entry: Entry,
     input: StartRun,
     invoking: () => void,
-  ): Promise<MacRunningChild> {
+  ): Promise<MachineRunningChild> {
     const capability = randomBytes(32).toString('base64url');
     const ticket_id = child_ticket_id(entry.owner);
     // This machine declares a Worker's setup to the home server. Reports go in order and never hold
@@ -254,7 +256,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
           event_sink: this.options.event_sink(entry.reference),
           message_files: this.options.message_files,
         });
-        const child: MacRunningChild = {
+        const child: MachineRunningChild = {
           reference: entry.reference,
           capability,
           native,
@@ -298,8 +300,8 @@ export class MacNativeChildren implements MacNativeChildrenContract {
     }
   }
   private assert_start(entry: Entry): void {
-    if (this.closed) throw new MacChildAdmissionRefused('executor is quiescing');
-    if (entry.retiring) throw new MacChildAdmissionRefused('source child identity is retiring');
+    if (this.closed) throw new MachineChildAdmissionRefused('executor is quiescing');
+    if (entry.retiring) throw new MachineChildAdmissionRefused('source child identity is retiring');
   }
   begin_retirement(reference: ChildReference): void {
     const entry = this.entries.get(reference.child_id);
@@ -325,7 +327,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
     });
     entry.stop = task;
     void task.catch((error) => {
-      if (!(error instanceof MacChildAdmissionRefused)) this.record_failure(error);
+      if (!(error instanceof MachineChildAdmissionRefused)) this.record_failure(error);
       if (entry.stop === task) entry.stop = undefined;
     });
     return entry.stop;

@@ -589,7 +589,7 @@ export function recovery_claim_revisions(
 }
 
 /** A rewritten never-ran prompt closes its Mac interruption and restores only the exact errored claim. */
-export function close_mac_interruption_of_turn(
+export function close_machine_interruption_of_turn(
   tx: TransactionSql,
   conversation_id: string,
   turn_number: number | bigint,

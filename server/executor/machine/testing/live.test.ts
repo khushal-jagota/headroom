@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { BackendEvent } from '../../wire.generated.ts';
-import { MacLiveSender } from '../transport/live.ts';
+import { MachineLiveSender } from '../transport/live.ts';
 
 test('live delivery keeps each conversation independent and drops the oldest waiting events and failed batches', async () => {
   let release!: () => void;
@@ -8,7 +8,7 @@ test('live delivery keeps each conversation independent and drops the oldest wai
     release = resolve;
   });
   const calls: [string, string[]][] = [];
-  const sender = new MacLiveSender({
+  const sender = new MachineLiveSender({
     async post_live(id, batch) {
       calls.push([id, batch.events.map((event) => String(event.arguments.text_delta))]);
       if (calls.length === 1) {

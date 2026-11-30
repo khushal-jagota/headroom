@@ -7,7 +7,7 @@ import { run_release_command } from '../../../environments/release/process.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { copy_environment } from '../../../core/environment.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
-import { MAC_RUNTIME_READY_TIMEOUT_SECONDS } from '../configuration.ts';
+import { MACHINE_RUNTIME_READY_TIMEOUT_SECONDS } from '../configuration.ts';
 import { mac_installation_paths } from '../platform.ts';
 
 async function read(path: string): Promise<{ error?: string } | null> {
@@ -58,7 +58,7 @@ export class MacLauncherRecoveryBlocked extends Error {}
 
 export async function wait_for_launcher_recovery(root: string): Promise<void> {
   const journal = join(root, 'updates/launcher-trial.json');
-  const deadline = performance.now() + MAC_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
+  const deadline = performance.now() + MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
   for (;;) {
     const trial = await read(journal);
     if (!trial) return;

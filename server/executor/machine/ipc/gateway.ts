@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PreviewError } from '../../../previews/contracts.ts';
 import { is_os_error } from '../../../core/system_errors.ts';
-import { MacPermissionDenied } from '../runner/contracts.ts';
+import { MachinePermissionDenied } from '../runner/contracts.ts';
 /** Capability-scoped CLI work remains owned after its caller loses the response. */
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import {
@@ -43,7 +43,7 @@ const HOME_SUPPORT: ReadonlyMap<
   ],
 ]);
 class GatewayConnectionError extends Error {}
-const permission = (message: string) => new MacPermissionDenied(message);
+const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
 
 export class AgentGateway {
@@ -263,7 +263,7 @@ export class AgentGateway {
       const code =
         error instanceof ExecutorValidationError
           ? 'validation'
-          : error instanceof MacPermissionDenied
+          : error instanceof MachinePermissionDenied
             ? 'agent_forbidden'
             : error instanceof GatewayConnectionError || is_os_error(error)
               ? 'connection'

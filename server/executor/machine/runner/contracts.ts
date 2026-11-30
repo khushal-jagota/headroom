@@ -17,15 +17,15 @@ import type {
 } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { FilesService } from '../files.ts';
-import type { MacSkillsPublisher } from '../skills/index.ts';
+import type { MachineSkillsPublisher } from '../skills/index.ts';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
-import type { MacChildOwner } from './logic/child_owner.ts';
-export interface MacRunningChild {
+import type { MachineChildOwner } from './logic/child_owner.ts';
+export interface MachineRunningChild {
   readonly reference: ChildReference;
   readonly capability: string;
   readonly native: BackendChild;
-  readonly owner: MacChildOwner;
+  readonly owner: MachineChildOwner;
   readonly launch_input: StartRun;
   readonly localized_start: ResolvedConversationStart;
   readonly workspace: WorkspaceIdentity | null;
@@ -38,14 +38,14 @@ export interface MacRunningChild {
   model: string | null;
   reasoning_effort: string | null;
 }
-export class MacChildAdmissionRefused extends Error {}
-export class MacPermissionDenied extends Error {
+export class MachineChildAdmissionRefused extends Error {}
+export class MachinePermissionDenied extends Error {
   constructor(message: string) {
     super(message);
-    this.name = 'MacPermissionDenied';
+    this.name = 'MachinePermissionDenied';
   }
 }
-export interface MacNativeChildrenOptions {
+export interface MachineNativeChildrenOptions {
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;
@@ -65,7 +65,10 @@ export interface MacNativeChildrenOptions {
   readonly message_files: ConversationMessageFiles;
   readonly files: Pick<FilesService, 'open_directory' | 'close_directory'>;
   /** This owner closes publication before it joins native starts during shutdown. */
-  readonly skills: Pick<MacSkillsPublisher, 'install_native_skill_snapshot' | 'stop' | 'settled'>;
+  readonly skills: Pick<
+    MachineSkillsPublisher,
+    'install_native_skill_snapshot' | 'stop' | 'settled'
+  >;
   /** Ticket starts only. */
   readonly worker_cleanup: {
     refresh(ticket_id: string): Promise<void>;
@@ -73,14 +76,18 @@ export interface MacNativeChildrenOptions {
   };
   readonly on_failure: (error: Error) => void;
 }
-export interface MacNativeChildrenContract {
+export interface MachineNativeChildrenContract {
   readonly admission_stopped: boolean;
   /** Under the child lock, invoking runs immediately before native.start.
-   * Throw MacChildAdmissionRefused to withdraw before native invocation. */
-  start(reference: ChildReference, input: StartRun, invoking: () => void): Promise<MacRunningChild>;
-  authenticate(child_id: string | null, capability: string | null): MacRunningChild;
-  get(child_id: string): MacRunningChild | null;
-  retained_children(): readonly MacRunningChild[];
+   * Throw MachineChildAdmissionRefused to withdraw before native invocation. */
+  start(
+    reference: ChildReference,
+    input: StartRun,
+    invoking: () => void,
+  ): Promise<MachineRunningChild>;
+  authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
+  get(child_id: string): MachineRunningChild | null;
+  retained_children(): readonly MachineRunningChild[];
   healthy_sources(): readonly ChildReference[];
   is_retiring(child_id: string): boolean;
   /** Fence new native work first. The command owner joins its commands/source work separately. */

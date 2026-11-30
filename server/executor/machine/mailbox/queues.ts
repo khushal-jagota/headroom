@@ -15,7 +15,7 @@ function storage_error(error: unknown): boolean {
     typeof code === 'string' && (code.startsWith('SQLITE_') || Object.hasOwn(constants.errno, code))
   );
 }
-export class MacCommandQueues {
+export class MachineCommandQueues {
   private readonly dependencies: QueueDependencies;
   private readonly lifetime: MailboxLifetime;
   private readonly invocation = new AbortController();

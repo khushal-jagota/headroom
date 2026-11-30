@@ -10,11 +10,11 @@ import {
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { MacAdapterHost } from '../adapters.ts';
-import { MacCatalog } from './index.ts';
+import type { MachineAdapterHost } from '../adapters.ts';
+import { MachineCatalog } from './index.ts';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
-export function create_mac_catalog(options: {
-  readonly host: MacAdapterHost;
+export function create_machine_catalog(options: {
+  readonly host: MachineAdapterHost;
   readonly resolve_backend_secret?: (id: string) => Promise<string>;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
@@ -23,7 +23,7 @@ export function create_mac_catalog(options: {
   readonly now?: () => Date;
   /** This machine's recorded usage. The catalog stops it with its sources. */
   readonly recorded_usage?: UsageService;
-}): MacCatalog {
+}): MachineCatalog {
   const environment =
     options.environment ??
     new SubprocessBackendProbeEnvironment(
@@ -83,7 +83,7 @@ export function create_mac_catalog(options: {
     })),
   });
   const owned = sources.map(({ source }) => source);
-  const catalog = new MacCatalog({
+  const catalog = new MachineCatalog({
     snapshots,
     backend_request: (request, signal) =>
       run_backend_request(

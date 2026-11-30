@@ -17,11 +17,11 @@ const input = JSON.parse(await readFile(process.argv[2]!, 'utf8')) as {
 };
 const load = (path: string) => import(pathToFileURL(join(input.runtime, path)).href);
 const { FilesService } = await load('server/executor/machine/files.ts');
-const { MacHttpClient } = await load('server/executor/machine/transport/http.ts');
-const { MacFileTransport } = await load('server/executor/machine/transport/files.ts');
+const { MachineHttpClient } = await load('server/executor/machine/transport/http.ts');
+const { MachineFileTransport } = await load('server/executor/machine/transport/files.ts');
 const files = new FilesService();
-const client = new MacHttpClient(input.origin, 'test-executor', input.identity);
-const transport = new MacFileTransport(client, files);
+const client = new MachineHttpClient(input.origin, 'test-executor', input.identity);
+const transport = new MachineFileTransport(client, files);
 try {
   await client.ensure_credential(input.credential_path);
   const target = join(input.root, 'downloaded.bin');

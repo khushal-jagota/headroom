@@ -7,11 +7,11 @@ import { createInterface } from 'node:readline';
 import { request as ipc_request } from '../ipc_client.ts';
 import { executor_link_socket_path } from '../../../core/http/executor_link.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
-import { MacService } from '../host/service.ts';
+import { MachineHostService } from '../host/service.ts';
 import { production_bindings } from '../host/entry.ts';
-import type { MacHostBindings } from '../host/contracts.ts';
-import { create_mac_adapter_host, load_executor_drivers } from '../adapters.ts';
-import { MacCatalog } from '../catalog/index.ts';
+import type { MachineHostBindings } from '../host/contracts.ts';
+import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
+import { MachineCatalog } from '../catalog/index.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { row_envelope } from '../storage/envelopes.ts';
 import { as_object, ExecutorValidationError } from '../../protocol.ts';
@@ -56,7 +56,7 @@ import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/
 console.debug = console.error;
 
 const input = JSON.parse(await readFile(process.argv[2], 'utf8'));
-// These values come from the parent's bound fixture, before MacService can open a root or HTTP session.
+// These values come from the parent's bound fixture, before MachineHostService can open a root or HTTP session.
 const local = local_server_address(input.origin);
 const origin = local === null ? new URL(input.origin) : null;
 if (local !== null) {
@@ -138,10 +138,10 @@ const sinks = new Map<string, BackendEventSink>(),
   turns = new Map<string, TurnToken>();
 const content_text = (content: MessageContent) =>
   content.flatMap((piece) => ('text' in piece ? [piece.text] : [])).join('\n');
-const bindings: MacHostBindings = {
+const bindings: MachineHostBindings = {
   ...concrete,
   adapters(owners) {
-    const host = create_mac_adapter_host({
+    const host = create_machine_adapter_host({
       ...owners,
       drivers,
       environment: input.environment,
@@ -283,7 +283,7 @@ const bindings: MacHostBindings = {
     };
   },
   catalog(_host, _owners, on_failure) {
-    return new MacCatalog({
+    return new MachineCatalog({
       on_failure,
       backend_ids: drivers.map(({ driver_kind }) => driver_kind),
       async stop_sources() {},
@@ -332,7 +332,7 @@ const bindings: MacHostBindings = {
     });
   },
 };
-const service = await MacService.open(configuration, bindings, options());
+const service = await MachineHostService.open(configuration, bindings, options());
 const download = service.transfer.download_command_file.bind(service.transfer);
 service.transfer.download_command_file = async (command_id, stored_file_id, target, signal) => {
   calls.downloads.push(stored_file_id);

@@ -148,7 +148,7 @@ function parse_run_record(value: Record<string, unknown> | null): ServerMoveRunR
   return value as unknown as ServerMoveRunRecord;
 }
 
-export class MacServerMove {
+export class MachineServerMove {
   private readonly options: ServerMoveRunnerOptions;
   private readonly cancellation = new AbortController();
   /** Moves this process started. A notice starts each one at most once. */

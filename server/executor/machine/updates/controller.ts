@@ -21,13 +21,13 @@ import type { FilesService } from '../files.ts';
 import type { TransferHandle } from '../file_worker_contracts.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import * as settings from '../configuration.ts';
-import type { MacMaintenanceContract } from '../runner/maintenance_contracts.ts';
+import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
 import { atomic_record, read_record } from '../runtime/records.ts';
 import { handoff_record } from '../runtime/handoff.ts';
 import { HttpSessions, read_bounded } from '../transport/sessions.ts';
 import { CONNECTORS, executor_request_failure } from '../transport/http.ts';
 import { ExecutorHttpError, HttpTimeout, http_error } from '../transport/errors.ts';
-import type { MacHttpOptions } from '../transport/contracts.ts';
+import type { MachineHttpOptions } from '../transport/contracts.ts';
 import { failure_detail } from '../failure_detail.ts';
 
 /** Only transient transport errors earn another attempt with the same verified offer. */
@@ -51,15 +51,15 @@ function retryable_download(error: unknown): boolean {
   );
 }
 
-export interface MacUpdateRuntimeSettings {
+export interface MachineUpdateRuntimeSettings {
   child: boolean;
   ready_path: string | null;
   handoff_path: string | null;
 }
-export interface MacUpdateControllerOptions {
+export interface MachineUpdateControllerOptions {
   paths: ExecutorPaths;
   runner: Pick<
-    MacMaintenanceContract,
+    MachineMaintenanceContract,
     'planned_update_replay' | 'finish_planned_replay' | 'resume_after_cancelled_update'
   >;
   presence: { readonly identity: ExecutorIdentity; leased(): boolean };
@@ -67,22 +67,22 @@ export interface MacUpdateControllerOptions {
   /** The host owns this separate worker and closes it after controller settlement. */
   files: FilesService;
   authentication_headers(): Readonly<Record<string, string>>;
-  runtime: MacUpdateRuntimeSettings;
+  runtime: MachineUpdateRuntimeSettings;
   session_factory(): HttpSessions;
   request_exit(): void;
   on_failure(error: Error): void;
 }
 export function create_update_session(
   server_url: string,
-  options: MacHttpOptions = {},
+  options: MachineHttpOptions = {},
 ): HttpSessions {
   return new HttpSessions(
     settings.validate_server_url(server_url),
-    { ...CONNECTORS, lease: settings.MAC_READS_CONNECTOR },
+    { ...CONNECTORS, lease: settings.MACHINE_READS_CONNECTOR },
     options,
   );
 }
-export class MacUpdateController {
+export class MachineUpdateController {
   private readonly runtime_target = platform() === 'linux' ? LINUX_EXECUTOR : undefined;
   private readonly root: string;
   private readonly cancellation = new AbortController();
@@ -105,8 +105,8 @@ export class MacUpdateController {
   private supervisor_kept = false;
   private prefetch: { sha: string; replaced: AbortController; task: Promise<unknown> } | undefined;
   private downloading: { request_id: string; replaced: AbortController } | undefined;
-  private readonly options: MacUpdateControllerOptions;
-  constructor(options: MacUpdateControllerOptions) {
+  private readonly options: MachineUpdateControllerOptions;
+  constructor(options: MachineUpdateControllerOptions) {
     this.options = options;
     void this.actual.catch(() => {});
     this.root = join(options.paths.root, 'updates');
@@ -178,7 +178,7 @@ export class MacUpdateController {
         detail:
           detail === null
             ? null
-            : Array.from(detail).slice(0, settings.MAX_MAC_UPDATE_DETAIL_CHARACTERS).join(''),
+            : Array.from(detail).slice(0, settings.MAX_MACHINE_UPDATE_DETAIL_CHARACTERS).join(''),
         identity:
           phase === 'current' || phase === 'ready_to_restart'
             ? this.options.presence.identity
@@ -201,7 +201,7 @@ export class MacUpdateController {
         if (response.statusCode !== 200) throw new Error('Mac update channel refused the request.');
         return JSON.parse(
           new TextDecoder('utf-8', { fatal: true }).decode(
-            await read_bounded(response, settings.MAX_MAC_UPDATE_RESPONSE_BYTES),
+            await read_bounded(response, settings.MAX_MACHINE_UPDATE_RESPONSE_BYTES),
           ),
         ) as { confirmed?: boolean } | null;
       },
@@ -362,7 +362,7 @@ export class MacUpdateController {
   private async perform(session: HttpSessions, check: MacUpdateCheck): Promise<void> {
     await this.release_handoff_custody();
     await this.release_runtime_admission();
-    if (check.schema_version !== settings.MAC_UPDATE_SCHEMA_VERSION)
+    if (check.schema_version !== settings.MACHINE_UPDATE_SCHEMA_VERSION)
       throw new TypeError('Unsupported Mac update channel schema.');
     await this.start_prefetch(check.prefetch ?? null);
     const target = check.target;
@@ -439,7 +439,7 @@ export class MacUpdateController {
       this.signal.throwIfAborted();
       if (replaced.signal.aborted) return;
       const detail = Array.from(`Machine runtime installation failed: ${String(error)}`)
-        .slice(0, settings.MAX_MAC_UPDATE_DETAIL_CHARACTERS)
+        .slice(0, settings.MAX_MACHINE_UPDATE_DETAIL_CHARACTERS)
         .join('');
       if (retryable_download(error)) {
         const delay = Math.min(
@@ -534,7 +534,7 @@ export class MacUpdateController {
     return this.handover;
   }
   private async close_handover(): Promise<void> {
-    let delay = settings.MAC_UPDATE_POLL_SECONDS;
+    let delay = settings.MACHINE_UPDATE_POLL_SECONDS;
     while (!this.signal.aborted) {
       try {
         if (this.options.presence.leased() && (await this.kept_by_supervisor())) {
@@ -549,7 +549,10 @@ export class MacUpdateController {
               },
               this.options.authentication_headers(),
               async (response) => {
-                const bytes = await read_bounded(response, settings.MAX_MAC_UPDATE_RESPONSE_BYTES);
+                const bytes = await read_bounded(
+                  response,
+                  settings.MAX_MACHINE_UPDATE_RESPONSE_BYTES,
+                );
                 if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
                 return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
               },
@@ -557,7 +560,7 @@ export class MacUpdateController {
           );
           return;
         }
-        delay = settings.MAC_UPDATE_POLL_SECONDS;
+        delay = settings.MACHINE_UPDATE_POLL_SECONDS;
       } catch (error) {
         if (this.signal.aborted) return;
         if (
@@ -611,7 +614,7 @@ export class MacUpdateController {
       };
       this.wake = finish;
       this.signal.addEventListener('abort', finish, { once: true });
-      if (poll) timer = setTimeout(finish, settings.MAC_UPDATE_POLL_SECONDS * 1000);
+      if (poll) timer = setTimeout(finish, settings.MACHINE_UPDATE_POLL_SECONDS * 1000);
     });
   }
   private async run(): Promise<void> {

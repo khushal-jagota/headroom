@@ -4,12 +4,12 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { MacService } from '../host/service.ts';
+import { MachineHostService } from '../host/service.ts';
 import { FilesService } from '../files.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
 assert.equal(process.platform, 'darwin');
 assert.equal(process.arch, 'arm64');
-assert.equal(typeof MacService.open, 'function');
+assert.equal(typeof MachineHostService.open, 'function');
 const database = new Database(':memory:');
 try {
   assert.deepEqual(database.prepare('SELECT 26 AS protocol').get(), { protocol: 26 });

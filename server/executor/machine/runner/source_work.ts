@@ -1,17 +1,17 @@
 /** Retain admitted source promises independently of the caller that observes them. */
 import { same_reference } from '../../child_reference.ts';
 import type { ChildReference } from '../../wire.generated.ts';
-import type { MacChildStateContract } from './command_contracts.ts';
-import type { MacSourceWorkContract } from './retirement_contracts.ts';
-import { MacPermissionDenied } from './contracts.ts';
+import type { MachineChildStateContract } from './command_contracts.ts';
+import type { MachineSourceWorkContract } from './retirement_contracts.ts';
+import { MachinePermissionDenied } from './contracts.ts';
 
-export class MacSourceWork implements MacSourceWorkContract {
-  private readonly state: MacChildStateContract;
+export class MachineSourceWork implements MachineSourceWorkContract {
+  private readonly state: MachineChildStateContract;
   private readonly stopping: () => boolean;
   private readonly active = new Map<Promise<unknown>, ChildReference>();
   private readonly failures: { reference: ChildReference; error: unknown }[] = [];
   private sealed = false;
-  constructor(state: MacChildStateContract, stopping: () => boolean) {
+  constructor(state: MachineChildStateContract, stopping: () => boolean) {
     this.state = state;
     this.stopping = stopping;
   }
@@ -25,7 +25,7 @@ export class MacSourceWork implements MacSourceWorkContract {
       this.state.is_retired(reference.child_id) ||
       ((this.stopping() || this.state.is_retiring(reference.child_id)) && !options.final_event)
     )
-      return Promise.reject(new MacPermissionDenied('source child is retired or retiring'));
+      return Promise.reject(new MachinePermissionDenied('source child is retired or retiring'));
     // Reserve custody before the callback can emit more work or reenter shutdown.
     const task = Promise.resolve().then(work);
     this.active.set(task, reference);

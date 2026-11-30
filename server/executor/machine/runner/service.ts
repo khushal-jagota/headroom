@@ -14,18 +14,18 @@ import {
 import type { ChildCommand, ChildReference, CommandOutcome } from '../../wire.generated.ts';
 import { read_canonical_body } from '../mailbox/poll.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
-import { MacChildAdmissionRefused } from './contracts.ts';
+import { MachineChildAdmissionRefused } from './contracts.ts';
 import type {
-  MacCommandDependencies,
-  MacCommandRecordView,
-  MacCommandServiceContract,
+  MachineCommandDependencies,
+  MachineCommandRecordView,
+  MachineCommandServiceContract,
   OwedOutput,
 } from './command_contracts.ts';
 import { input_file_ids } from '../inputs.ts';
 import { dispatch_command } from './commands.ts';
 import { error_message, error_outcome, owed_outputs, same_wire } from './logic/outcomes.ts';
 
-class Record implements MacCommandRecordView {
+class Record implements MachineCommandRecordView {
   readonly command: ChildCommand;
   readonly journaled: boolean;
   task: Promise<CommandOutcome> | null = null;
@@ -66,16 +66,16 @@ async function borrowed_bytes(reader: CanonicalReader): Promise<Uint8Array> {
     async close() {},
   });
 }
-export class MacCommandService implements MacCommandServiceContract {
-  private readonly dependencies: MacCommandDependencies;
+export class MachineCommandService implements MachineCommandServiceContract {
+  private readonly dependencies: MachineCommandDependencies;
   private readonly commands = new Map<string, Record>();
   private readonly withdrawn = new Set<string>();
   private readonly start_failed = new Map<string, CommandOutcome>();
   private readonly replays = new Set<Promise<void>>();
-  constructor(dependencies: MacCommandDependencies) {
+  constructor(dependencies: MachineCommandDependencies) {
     this.dependencies = dependencies;
   }
-  records(reference?: ChildReference): readonly MacCommandRecordView[] {
+  records(reference?: ChildReference): readonly MachineCommandRecordView[] {
     return [...this.commands.values()].filter(
       (record) => reference === undefined || same_reference(record.command.child, reference),
     );
@@ -96,7 +96,7 @@ export class MacCommandService implements MacCommandServiceContract {
     const record = this.commands.get(command_id);
     if (record && (record.invoking || record.outcome !== null)) return false;
     this.withdrawn.add(command_id);
-    record?.preparation?.abort(new MacChildAdmissionRefused(withdrawal_message));
+    record?.preparation?.abort(new MachineChildAdmissionRefused(withdrawal_message));
     return true;
   }
   run(input: ChildCommand): Promise<CommandOutcome> {
@@ -168,13 +168,13 @@ export class MacCommandService implements MacCommandServiceContract {
   }
   private mark_invoking(record: Record): void {
     if (this.withdrawn.has(record.command.command_id))
-      throw new MacChildAdmissionRefused(withdrawal_message);
+      throw new MachineChildAdmissionRefused(withdrawal_message);
     record.invoking = true;
   }
   private async prepare(record: Record): Promise<void> {
     const command = record.command;
     if (this.withdrawn.has(command.command_id))
-      throw new MacChildAdmissionRefused(withdrawal_message);
+      throw new MachineChildAdmissionRefused(withdrawal_message);
     if (command.operation !== 'stop' && input_file_ids(command).length) {
       const preparation = new AbortController();
       record.preparation = preparation;
@@ -195,7 +195,7 @@ export class MacCommandService implements MacCommandServiceContract {
       }
     }
     if (this.withdrawn.has(command.command_id))
-      throw new MacChildAdmissionRefused(withdrawal_message);
+      throw new MachineChildAdmissionRefused(withdrawal_message);
   }
   private async execute(record: Record): Promise<CommandOutcome> {
     let result: CommandOutcome;

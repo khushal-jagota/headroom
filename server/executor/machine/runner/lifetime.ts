@@ -4,8 +4,8 @@ import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
 import type {
-  MacRunnerLifetimeContract,
-  MacRunnerLifetimeDependencies,
+  MachineRunnerLifetimeContract,
+  MachineRunnerLifetimeDependencies,
 } from './lifetime_contracts.ts';
 
 function cleanup_failure(error: unknown): ServerLifecycleError {
@@ -29,8 +29,8 @@ function stop_attempt(): StopAttempt {
   return { actual, resolve, reject, failed: false };
 }
 
-export class MacRunnerLifetime implements MacRunnerLifetimeContract {
-  private readonly dependencies: MacRunnerLifetimeDependencies;
+export class MachineRunnerLifetime implements MachineRunnerLifetimeContract {
+  private readonly dependencies: MachineRunnerLifetimeDependencies;
   private readonly logged_failures = new Set<unknown>();
   private readonly callback_failures = new Set<unknown>();
   private permanent = false;
@@ -39,7 +39,7 @@ export class MacRunnerLifetime implements MacRunnerLifetimeContract {
   private attempt = stop_attempt();
   private maintenance_consumed = false;
   private fault_reported = false;
-  constructor(dependencies: MacRunnerLifetimeDependencies) {
+  constructor(dependencies: MachineRunnerLifetimeDependencies) {
     this.dependencies = dependencies;
   }
   get permanently_stopped(): boolean {

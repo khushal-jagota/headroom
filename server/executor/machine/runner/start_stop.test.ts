@@ -25,7 +25,7 @@ import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { WorkerScratch } from '../../../conversation/worker_scratch.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
-import { MacNativeChildren } from './start_stop.ts';
+import { MachineNativeChildren } from './start_stop.ts';
 import { localize_start } from './localization.ts';
 import { agent_home_text } from '../../../agent_homes/agent_home.ts';
 import type { StartRun } from '../../wire.generated.ts';
@@ -71,7 +71,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       let attempts = 0;
       const cleanup_started = new Deferred<void>();
       const cleanup_release = new Deferred<void>();
-      const owner = new MacNativeChildren({
+      const owner = new MachineNativeChildren({
         ...native_fixture_options({
           paths: new ExecutorPaths(join(root, mode)),
           workspace_home: root,
@@ -169,7 +169,7 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
     throw new Error('No prompt belongs to this stop');
   };
   try {
-    const owner = new MacNativeChildren({
+    const owner = new MachineNativeChildren({
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
         workspace_home: root,

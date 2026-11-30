@@ -6,31 +6,31 @@ import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { ServerMovePlatform } from '../../../server_move/contracts.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import type { FilesService } from '../files.ts';
-import type { MacHttpClient } from '../transport/http.ts';
+import type { MachineHttpClient } from '../transport/http.ts';
 import { CONNECTORS } from '../transport/http.ts';
-import type { MacHttpOptions } from '../transport/contracts.ts';
+import type { MachineHttpOptions } from '../transport/contracts.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import { create_update_session } from '../updates/controller.ts';
 import { run_move_installer } from './installer.ts';
 import { ServerMoveRequests } from './requests.ts';
-import { MacServerMove } from './runner.ts';
+import { MachineServerMove } from './runner.ts';
 
 export interface ProductionServerMoveOptions {
   readonly root: string;
   readonly machine_id: string;
   /** The launch address, which the saved server address replaces. */
   readonly panels_server_url: string;
-  readonly http: MacHttpOptions | undefined;
-  readonly client: MacHttpClient;
+  readonly http: MachineHttpOptions | undefined;
+  readonly client: MachineHttpClient;
   readonly files: FilesService;
   readonly child_processes: OwnedChildProcesses;
 }
-export function production_server_move(options: ProductionServerMoveOptions): MacServerMove {
+export function production_server_move(options: ProductionServerMoveOptions): MachineServerMove {
   const { client, child_processes } = options;
   const platform: ServerMovePlatform = process.platform === 'darwin' ? 'darwin' : 'linux';
   const tls = { tls: options.http?.tls };
   const session = (address: string) => new HttpSessions(address, CONNECTORS, tls);
-  return new MacServerMove({
+  return new MachineServerMove({
     root: options.root,
     machine_id: options.machine_id,
     platform,

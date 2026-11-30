@@ -9,7 +9,7 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { ConversationMessageFiles } from '../../../conversation/message_files.ts';
 import { decode_json, encode_value } from '../../protocol.ts';
 import type { MailboxCommand, QueuedEnvelope } from '../../wire.generated.ts';
-import type { MacNativeChildrenOptions } from '../runner/contracts.ts';
+import type { MachineNativeChildrenOptions } from '../runner/contracts.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
@@ -17,13 +17,13 @@ import { read_canonical_body } from '../mailbox/poll.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
-import type { MacRunnerOptions } from '../runner/lifecycle_contracts.ts';
+import type { MachineRunnerOptions } from '../runner/lifecycle_contracts.ts';
 
 const unexpected_workspace_operation = (): never => {
   throw new Error('Workspace operations are outside this fixture');
 };
 export const unexpected_workspaces: Pick<
-  MacRunnerOptions,
+  MachineRunnerOptions,
   | 'workspace_git'
   | 'register_workspace'
   | 'report_worker_setup'
@@ -50,10 +50,10 @@ export const gate = () => new Deferred<void>();
 
 export function native_fixture_options(
   input: Pick<
-    MacNativeChildrenOptions,
+    MachineNativeChildrenOptions,
     'paths' | 'workspace_home' | 'factory' | 'on_failure' | 'native_skill_home'
   > & { snapshot_directory: string },
-): Omit<MacNativeChildrenOptions, 'event_sink'> {
+): Omit<MachineNativeChildrenOptions, 'event_sink'> {
   return {
     paths: input.paths,
     workspace_home: input.workspace_home,

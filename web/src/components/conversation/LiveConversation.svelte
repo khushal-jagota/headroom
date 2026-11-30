@@ -3,7 +3,7 @@
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
-  import { machineName, macActivityKnown, type TicketLocale } from "../../lib/ticketMachines";
+  import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
   import { executorAnswerAvailable, executorAnswerSentence, executorAskUncertain } from "../../lib/conversation/executorEvidence";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** A conversation, bound to the system that runs it.
@@ -188,9 +188,9 @@
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
   const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
   const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines));
-  let remote = $derived(locale === "external");
+  let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(machineId), enabled:remote}), () => queryClient);
-  let activityUncertain = $derived(remote && (healthQuery.isError || !macActivityKnown(healthQuery.data)));
+  let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy]),
     // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)

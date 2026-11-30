@@ -6,8 +6,8 @@ import { ticket_worktree } from '../files/logic/ticket_folder.ts';
 import net from 'node:net';
 import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
-import type { MacHttpClient } from '../executor/machine/transport/http.ts';
-import type { MacRunningChild } from '../executor/machine/runner/contracts.ts';
+import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
+import type { MachineRunningChild } from '../executor/machine/runner/contracts.ts';
 import { child_ticket_id } from '../executor/machine/runner/logic/child_owner.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { PreviewError, type ProcessIdentity } from './contracts.ts';
@@ -20,7 +20,7 @@ interface Prepared {
   ended: boolean;
   generation: string;
   worktree: string;
-  child: MacRunningChild;
+  child: MachineRunningChild;
   relay?: PreviewRelay;
   process?: ProcessIdentity;
 }
@@ -32,8 +32,8 @@ export class MachinePreviews {
   private timer: ReturnType<typeof setInterval>;
   private closed = false;
   private closing: Promise<void> | undefined;
-  readonly client: MacHttpClient;
-  constructor(client: MacHttpClient) {
+  readonly client: MachineHttpClient;
+  constructor(client: MachineHttpClient) {
     this.client = client;
     let checking = false;
     this.timer = setInterval(() => {
@@ -63,10 +63,10 @@ export class MachinePreviews {
     );
     return task;
   }
-  command(child: MacRunningChild, payload: JsonObject): Promise<JsonObject> {
+  command(child: MachineRunningChild, payload: JsonObject): Promise<JsonObject> {
     return this.own(this.dispatch(child, payload));
   }
-  private async dispatch(child: MacRunningChild, payload: JsonObject): Promise<JsonObject> {
+  private async dispatch(child: MachineRunningChild, payload: JsonObject): Promise<JsonObject> {
     if (this.closed) throw new PreviewError('Previews are stopped.', 503);
     const ticket_id = child_ticket_id(child.owner);
     if (ticket_id === null) throw new PreviewError('Only a Ticket Worker shows previews.', 403);

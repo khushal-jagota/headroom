@@ -17,7 +17,7 @@ import {
   unexpected_workspaces,
 } from '../testing/runner_fixture.ts';
 import { snapshot_cleanup } from '../cleanup_reconciliation.ts';
-import { MacRunner } from './index.ts';
+import { MachineRunner } from './index.ts';
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 
@@ -32,7 +32,7 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
   );
   const paths = new ExecutorPaths(join(root, 'executor'));
   const cleanup = fixture_cleanup_dependencies(stores.journal);
-  const runner = new MacRunner({
+  const runner = new MachineRunner({
     ...unexpected_workspaces,
     incarnation: 'inc',
     journal: stores.journal,

@@ -6,7 +6,7 @@ import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { CanonicalSkillSnapshot } from '../../wire.generated.ts';
 import type { SkillInstallation, SkillReply, SkillRequest } from './contracts.ts';
-export class MacSkillsPublisher {
+export class MachineSkillsPublisher {
   private readonly on_failure: (error: Error) => void;
   private worker: Worker | undefined;
   private closed = false;

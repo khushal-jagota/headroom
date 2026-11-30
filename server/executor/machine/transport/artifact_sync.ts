@@ -18,7 +18,7 @@ import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
 import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
 import { ExecutorHttpError } from './errors.ts';
-import type { MacFileTransport } from './files.ts';
+import type { MachineFileTransport } from './files.ts';
 
 /** The one folder of an owner that transfers. A worktree, notes and all other files stay local. */
 const ARTIFACTS = ARTIFACTS_DIRECTORY;
@@ -38,7 +38,7 @@ export interface ArtifactSyncOptions {
     'home_files' | 'record_home_file' | 'forget_home_file' | 'pending_events'
   >;
   readonly files: Pick<FilesService, 'file_digest'>;
-  readonly transfer: Pick<MacFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
+  readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
   readonly now_ns: () => bigint;
@@ -71,7 +71,7 @@ const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(err
 const unreadable = (error: unknown) =>
   ['EACCES', 'EPERM', 'ELOOP'].includes(error_code(error) ?? '');
 
-export class MacArtifactSync {
+export class MachineArtifactSync {
   private readonly options: ArtifactSyncOptions;
   private readonly cancellation = new AbortController();
   /** A present owner has a running pass. True means that another pass must follow it. */

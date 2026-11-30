@@ -19,14 +19,14 @@ import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import type { CanonicalCatalogResult } from '../mailbox/contracts.ts';
 import { FILE_CHUNK_BYTES } from '../configuration.ts';
 import type {
-  MacCatalogDependencies,
+  MachineCatalogDependencies,
   CatalogWorkerReply,
   CatalogWorkerRequest,
   CatalogAction,
   CatalogResultDescriptor,
   CatalogReaderDescriptor,
 } from './contracts.ts';
-export type { MacCatalogDependencies } from './contracts.ts';
+export type { MachineCatalogDependencies } from './contracts.ts';
 /** The answer for a backend this machine does not run: a card that says so. */
 function cannot_run_snapshot(backend_key: string): BackendSnapshot {
   return {
@@ -45,12 +45,12 @@ function cannot_run_snapshot(backend_key: string): BackendSnapshot {
   };
 }
 class Result implements CanonicalCatalogResult {
-  private readonly service: MacCatalog;
+  private readonly service: MachineCatalog;
   private readonly descriptor: CatalogResultDescriptor;
   private closed = false;
   private closing: Promise<void> | undefined;
   cleanup_failed = false;
-  constructor(service: MacCatalog, descriptor: CatalogResultDescriptor) {
+  constructor(service: MachineCatalog, descriptor: CatalogResultDescriptor) {
     this.service = service;
     this.descriptor = descriptor;
   }
@@ -137,8 +137,8 @@ function optional_failure(error: unknown): boolean {
       !error.code.startsWith('ERR_WORKER_'))
   );
 }
-export class MacCatalog {
-  private readonly dependencies: MacCatalogDependencies;
+export class MachineCatalog {
+  private readonly dependencies: MachineCatalogDependencies;
   private cancellation = new AbortController();
   private readonly reads = new Set<Promise<CanonicalCatalogResult>>();
   private readonly results = new Set<Result>();
@@ -161,7 +161,7 @@ export class MacCatalog {
     this.resolve_actual = resolve;
     this.reject_actual = reject;
   });
-  constructor(dependencies: MacCatalogDependencies) {
+  constructor(dependencies: MachineCatalogDependencies) {
     this.dependencies = dependencies;
     void this.actual.catch(() => {});
   }

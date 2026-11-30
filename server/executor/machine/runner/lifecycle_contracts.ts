@@ -21,36 +21,36 @@ import type {
 import type { MailboxRunner } from '../mailbox/contracts.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import type {
-  MacChildStateContract,
-  MacCommandDependencies,
-  MacOutputPublication,
+  MachineChildStateContract,
+  MachineCommandDependencies,
+  MachineOutputPublication,
 } from './command_contracts.ts';
 import type {
-  MacNativeChildrenContract,
-  MacNativeChildrenOptions,
-  MacRunningChild,
+  MachineNativeChildrenContract,
+  MachineNativeChildrenOptions,
+  MachineRunningChild,
 } from './contracts.ts';
-import type { MacSourceWorkContract } from './retirement_contracts.ts';
-import type { MacMaintenanceContract } from './maintenance_contracts.ts';
-import type { MacRunnerLifetimeContract } from './lifetime_contracts.ts';
+import type { MachineSourceWorkContract } from './retirement_contracts.ts';
+import type { MachineMaintenanceContract } from './maintenance_contracts.ts';
+import type { MachineRunnerLifetimeContract } from './lifetime_contracts.ts';
 
-export interface MacLiveEvents {
+export interface MachineLiveEvents {
   /** Lossy and nonblocking. This is a port, not an HTTP sender. */
   send(event: BackendEvent): void;
 }
-export interface MacEventsDependencies {
-  readonly native_children: MacNativeChildrenContract;
-  readonly state: MacChildStateContract;
-  readonly sources: MacSourceWorkContract;
-  readonly publication: MacOutputPublication;
+export interface MachineEventsDependencies {
+  readonly native_children: MachineNativeChildrenContract;
+  readonly state: MachineChildStateContract;
+  readonly sources: MachineSourceWorkContract;
+  readonly publication: MachineOutputPublication;
   readonly supports_agent_turns?: () => boolean;
   readonly confirm_agent_turn?: (
     submission_id: string,
     signal: AbortSignal,
   ) => Promise<import('../../wire.generated.ts').AcceptanceReceipt | null>;
-  readonly live: MacLiveEvents | null;
+  readonly live: MachineLiveEvents | null;
 }
-export interface MacRunnerEventsContract {
+export interface MachineRunnerEventsContract {
   event_sink(reference: ChildReference): BackendEventSink;
   report_event(
     reference: ChildReference,
@@ -58,10 +58,10 @@ export interface MacRunnerEventsContract {
     event: BackendEventValue,
   ): Promise<void>;
 }
-export interface MacRunnerOptions {
+export interface MachineRunnerOptions {
   readonly incarnation: string;
   readonly native: Omit<
-    MacNativeChildrenOptions,
+    MachineNativeChildrenOptions,
     | 'event_sink'
     | 'workspace_lock'
     | 'workspace_git'
@@ -88,21 +88,21 @@ export interface MacRunnerOptions {
     workspace: WorkspaceIdentity,
   ) => Promise<boolean>;
   readonly cleanup: CleanupReconciliationDependencies;
-  readonly journal: MacCommandDependencies['journal'];
+  readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
-  readonly supports_agent_turns?: MacEventsDependencies['supports_agent_turns'];
-  readonly confirm_agent_turn?: MacEventsDependencies['confirm_agent_turn'];
-  readonly inputs: MacCommandDependencies['inputs'];
-  readonly live: MacLiveEvents | null;
-  readonly now_ms: MacCommandDependencies['now_ms'];
+  readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];
+  readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];
+  readonly inputs: MachineCommandDependencies['inputs'];
+  readonly live: MachineLiveEvents | null;
+  readonly now_ms: MachineCommandDependencies['now_ms'];
 }
-export interface MacRunnerContract
+export interface MachineRunnerContract
   extends
     MailboxRunner,
-    MacMaintenanceContract,
-    MacRunnerEventsContract,
-    MacRunnerLifetimeContract {
-  readonly native_children: MacNativeChildrenContract;
+    MachineMaintenanceContract,
+    MachineRunnerEventsContract,
+    MachineRunnerLifetimeContract {
+  readonly native_children: MachineNativeChildrenContract;
   cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
   readonly cleanup_uncertainties: WorkerCleanupUncertainty[];
   readonly legacy_cleanup_notice: string | null;
@@ -112,7 +112,7 @@ export interface MacRunnerContract
    * Publication failures can retry the same ID. Permanent runner shutdown refuses new calls. */
   stop_and_publish(command: ChildCommand): Promise<CommandOutcome>;
   seal_admission(): void;
-  authenticate(child_id: string | null, capability: string | null): MacRunningChild;
+  authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
   withdraw(command_id: string): boolean;
   source_work<T>(
     reference: ChildReference,

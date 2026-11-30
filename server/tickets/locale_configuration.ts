@@ -9,7 +9,7 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { MACHINE_UNAVAILABLE } from '../conversation/contracts.ts';
 export const CURRENT_EXECUTION_LOCALE: TicketLocale = 'vps';
-export function mac_is_present(
+export function machine_is_present(
   sql: ReadSql,
   now_ms: number,
   machine_id = ORIGINAL_MAC_MACHINE_ID,

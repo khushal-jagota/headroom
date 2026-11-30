@@ -5,7 +5,7 @@ import { mailbox_failure as failure_name } from './diagnostics.ts';
 import type { ReporterDependencies } from './contracts.ts';
 import type { JournalReportFeedback } from '../storage/journal_contracts.ts';
 import { MailboxLifetime, MailboxWake, MailboxCleanupFailure } from './lifetime.ts';
-export class MacResultReporter {
+export class MachineResultReporter {
   private readonly dependencies: ReporterDependencies;
   private readonly lifetime: MailboxLifetime;
   private readonly wake_signal = new MailboxWake();

@@ -150,9 +150,7 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     ),
   );
   database.write((tx) =>
-    tx.run('UPDATE machine_presence SET last_lease_at_ms=0 WHERE machine_id=?', [
-      HOME_MACHINE_ID,
-    ]),
+    tx.run('UPDATE machine_presence SET last_lease_at_ms=0 WHERE machine_id=?', [HOME_MACHINE_ID]),
   );
   expect(
     await move_work(services, {

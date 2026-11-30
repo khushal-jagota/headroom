@@ -10,7 +10,7 @@ import {
 import { JOURNAL_RESULT_BYTES } from '../storage/journal_limits.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import type { PollDependencies } from './contracts.ts';
-import type { MacCommandQueues } from './queues.ts';
+import type { MachineCommandQueues } from './queues.ts';
 import { MailboxLifetime } from './lifetime.ts';
 import { mailbox_failure } from './diagnostics.ts';
 export async function read_canonical_body(reader: CanonicalReader): Promise<Uint8Array> {
@@ -39,12 +39,12 @@ export async function read_canonical_body(reader: CanonicalReader): Promise<Uint
     await reader.close();
   }
 }
-export class MacPollLoop {
+export class MachinePollLoop {
   private readonly dependencies: PollDependencies;
-  private readonly queues: MacCommandQueues;
+  private readonly queues: MachineCommandQueues;
   private readonly lifetime: MailboxLifetime;
   private started = false;
-  constructor(dependencies: PollDependencies, queues: MacCommandQueues) {
+  constructor(dependencies: PollDependencies, queues: MachineCommandQueues) {
     this.dependencies = dependencies;
     this.queues = queues;
     this.lifetime = new MailboxLifetime(dependencies.on_failure);

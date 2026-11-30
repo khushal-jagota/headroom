@@ -58,7 +58,8 @@ export interface ValidWorkspaceTicket {
   title: string;
   worker_type: string | null;
   workflow: WorkflowControlsManifest;
-  locale: "vps" | "external";
+  /** The API answers `macos` for an external machine; see `EXTERNAL_LOCALE`. */
+  locale: "vps" | "macos";
   machine_id: string;
   employee_backend: string;
   employee_launch_model: string | null;

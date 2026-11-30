@@ -32,7 +32,7 @@ export async function load_executor_drivers(
     })),
   );
 }
-export interface MacAdapterOptions {
+export interface MachineAdapterOptions {
   readonly drivers: readonly LoadedExecutorDriver[];
   readonly panels_server_url: string;
   readonly executable_path: (name: string) => string | null;
@@ -44,18 +44,18 @@ export interface MacAdapterOptions {
   readonly platform?: NodeJS.Platform;
 }
 /** One driver this machine runs, under its default instance id. */
-export interface MacDriver {
+export interface MachineDriver {
   readonly driver_kind: DriverKind;
   readonly instance_id: BackendInstanceId;
   readonly manifest: DriverManifest;
   readonly executor: ExecutorDriver;
   readonly host: ExecutorDriverHost;
 }
-export interface MacAdapterHost {
+export interface MachineAdapterHost {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   executable_path(name: string): string | null;
   /** In BUILT_IN_DRIVERS order. Each lease advertises their kinds. */
-  readonly drivers: readonly MacDriver[];
+  readonly drivers: readonly MachineDriver[];
   /** Refuses a backend this machine does not run. */
   factory(start: ResolvedConversationStart): BackendChildFactory;
   /** Refuses a backend this machine does not run, or one without a home. */
@@ -64,7 +64,7 @@ export interface MacAdapterHost {
 function cannot_run(backend: string): BackendSpawnFailed {
   return new BackendSpawnFailed(`This machine cannot run the ${backend} backend.`);
 }
-export function create_mac_adapter_host(options: MacAdapterOptions): MacAdapterHost {
+export function create_machine_adapter_host(options: MachineAdapterOptions): MachineAdapterHost {
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
   const expand = (path: string) => expand_executor_path(path, environment);
   const macos = (options.platform ?? process.platform) === 'darwin';
@@ -92,7 +92,7 @@ export function create_mac_adapter_host(options: MacAdapterOptions): MacAdapterH
       executable: override ?? executables.get(executable.name) ?? executable.name,
     };
   });
-  const drivers: MacDriver[] = options.drivers.map((driver, index) => ({
+  const drivers: MachineDriver[] = options.drivers.map((driver, index) => ({
     driver_kind: driver.driver_kind,
     instance_id: default_instance_id_for_driver(driver.driver_kind),
     manifest: driver.manifest,
@@ -108,7 +108,7 @@ export function create_mac_adapter_host(options: MacAdapterOptions): MacAdapterH
       ...resolved[index]!,
     },
   }));
-  const driver_of = (backend: string): MacDriver => {
+  const driver_of = (backend: string): MachineDriver => {
     const driver = drivers.find((candidate) => candidate.instance_id === backend);
     if (driver === undefined) throw cannot_run(backend);
     return driver;

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import MacStatus from "../components/machines/MacStatus.svelte";
+  import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
+  import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineActivityMark from "../components/machines/MachineActivityMark.svelte";
   import WorkMoveDialog from "../components/machines/WorkMoveDialog.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
@@ -86,7 +87,7 @@
   $effect(()=>{if(currentMasthead) heldMasthead=currentMasthead;});
   let masthead=$derived(heldMasthead ? {...heldMasthead,
     conversation_signal:navigationConversationSignal(currentView,heldMasthead.conversation_id)} : undefined);
-  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === "external"}));
+  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === EXTERNAL_LOCALE}));
   const ticket = createQuery(() => queries.workspaceTicket(stableId));
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
@@ -410,7 +411,7 @@
             <!-- What became of an ask for a recap reads under the recap, as staging. -->
             {#if recapNote}<p class="ticket-recap-note" role="status" data-request-recap-note>{recapNote}</p>{/if}
           </div>
-          {#if masthead.locale === "external"}<MacStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if detail.blocker_summary?.blocked_by.length}
             <div class="ticket-blockers" data-blocker-summary>
               <span class="ticket-blocker-heading">Blocked by</span>

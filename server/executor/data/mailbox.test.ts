@@ -22,10 +22,10 @@ test('an empty model list answer is recorded', () => {
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
-      [ORIGINAL_MAC_MACHINE_ID, incarnation],
-    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      incarnation,
+    ]);
     return insert_model_list_request(tx, { backend_key: 'claude', refresh: false }, 1);
   });
   // The executor could not read its list, or its admission was stopped.
@@ -54,10 +54,10 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
-      [ORIGINAL_MAC_MACHINE_ID, incarnation],
-    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      incarnation,
+    ]);
     return insert_work_move_request(
       tx,
       { owner_kind: 'ticket', owner_id: 't_01234567' },
@@ -114,10 +114,10 @@ test('machine fetch withdraws an obsolete recipient attempt before the machine c
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
-      [ORIGINAL_MAC_MACHINE_ID, incarnation],
-    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      incarnation,
+    ]);
     tx.run(
       "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('submission','conversation','core','core','{}','{}','dispatching','new-attempt')",
     );

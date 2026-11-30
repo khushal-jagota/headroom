@@ -23,18 +23,18 @@ import type {
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
-import type { MacHttpOptions, HttpRequest } from './contracts.ts';
+import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded } from './sessions.ts';
 import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
 export { ExecutorHttpError, failure_name } from './errors.ts';
 export const CONNECTORS = {
-  lease: settings.MAC_LEASE_CONNECTOR,
-  poll: settings.MAC_POLL_CONNECTOR,
-  outcomes: settings.MAC_OUTCOME_CONNECTOR,
-  items: settings.MAC_ITEMS_CONNECTOR,
-  downloads: settings.MAC_DOWNLOADS_CONNECTOR,
-  reads: settings.MAC_READS_CONNECTOR,
-  live: settings.MAC_LIVE_CONNECTOR,
+  lease: settings.MACHINE_LEASE_CONNECTOR,
+  poll: settings.MACHINE_POLL_CONNECTOR,
+  outcomes: settings.MACHINE_OUTCOME_CONNECTOR,
+  items: settings.MACHINE_ITEMS_CONNECTOR,
+  downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
+  reads: settings.MACHINE_READS_CONNECTOR,
+  live: settings.MACHINE_LIVE_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -97,7 +97,7 @@ function granted_credential(body: Uint8Array): string {
     throw new ExecutorValidationError('The home returned an invalid machine credential');
   return value.credential;
 }
-export class MacHttpClient {
+export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
   private readonly initial_server_url: string;
@@ -111,7 +111,7 @@ export class MacHttpClient {
     server_url: string,
     executor_id: string,
     identity: ExecutorIdentity,
-    options: MacHttpOptions = {},
+    options: MachineHttpOptions = {},
   ) {
     this.server_link = options.server_link;
     this.initial_server_url = settings.validate_server_url(server_url).replace(/\/$/, '');

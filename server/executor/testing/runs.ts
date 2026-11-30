@@ -20,11 +20,11 @@ import type {
 } from '../../conversation/backends/contracts.ts';
 import { as_object, decode_value, encode_value } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';
-import { MacPresenceService } from '../vps_presence.ts';
+import { MachinePresenceService } from '../vps_presence.ts';
 import { SqliteCommandMailbox } from '../vps_mailbox.ts';
-import { MacRuns } from '../vps_runs.ts';
+import { MachineRuns } from '../vps_runs.ts';
 import { VpsExecutorRegistry } from '../registry.ts';
-import { close_run_and_record_mac_process_interruption } from '../interruption_coordinator.ts';
+import { close_run_and_record_machine_process_interruption } from '../interruption_coordinator.ts';
 import { LocaleBackendChildFactory } from '../routing.ts';
 import { read_canonical_skill_snapshot } from '../data/skills.ts';
 import { ConversationStore } from '../../conversation/record/data/store.ts';
@@ -602,7 +602,7 @@ if (spec.mode === 'machines') {
         .flatMap((source) =>
           source
             .tracked_waits(sql, spec.now)
-            .filter((wait) => wait.kind === 'mac_replacement_pending'),
+            .filter((wait) => wait.kind === 'machine_replacement_pending'),
         ),
     );
     const retained_recovery = owners[1]!.recover(references[1]!)?.initial_history_complete;
@@ -647,11 +647,11 @@ if (spec.mode === 'machines') {
 const database = createDatabase(spec.path),
   now = spec.now as number;
 const mailbox = new SqliteCommandMailbox(database, { clock: () => now });
-const presence = new MacPresenceService(database, mailbox, {
+const presence = new MachinePresenceService(database, mailbox, {
   changes: new ChangeSignal(),
   clock: () => now,
 });
-let runs = new MacRuns(database, presence, mailbox);
+let runs = new MachineRuns(database, presence, mailbox);
 const old = decode_value(spec.old, 'ExecutorIdentity'),
   fresh = decode_value(spec.fresh, 'ExecutorIdentity');
 const children = spec.children.map((child: unknown) =>
@@ -725,12 +725,18 @@ function attach() {
     reconcile_remote_command: core.reconcile_remote_command.bind(core),
     async retire_replaced_remote_child(reference, options) {
       trace.push({ retire: reference, options });
-      close_run_and_record_mac_process_interruption(database, reference, options.replaced_by, now, {
-        undelivered_message:
-          options.undelivered_prompt === null || options.undelivered_prompt === undefined
-            ? null
-            : 'prompt',
-      });
+      close_run_and_record_machine_process_interruption(
+        database,
+        reference,
+        options.replaced_by,
+        now,
+        {
+          undelivered_message:
+            options.undelivered_prompt === null || options.undelivered_prompt === undefined
+              ? null
+              : 'prompt',
+        },
+      );
     },
     async resume_undelivered_prompt(reference, prompt, options) {
       // The core requires native pieces rather than opaque protocol dictionaries.
@@ -826,7 +832,7 @@ try {
   output.before = snapshot();
   await presence.accept_lease(decode_value(lease(['drain', 'late']), 'LeaseRequest'));
   await runs.stop({ deadline: performance.now() / 1000 + 2 });
-  runs = new MacRuns(database, presence, mailbox);
+  runs = new MachineRuns(database, presence, mailbox);
   attach();
   await runs.resume_replacement_drains();
   output.waiting = snapshot();
@@ -922,7 +928,7 @@ try {
   await presence.accept_lease(
     decode_value({ ...lease(['drain']), identity: third }, 'LeaseRequest'),
   );
-  runs = new MacRuns(database, presence, mailbox);
+  runs = new MachineRuns(database, presence, mailbox);
   attach();
   await runs.resume_replacement_drains();
   let unrelated_drained = false;
@@ -935,7 +941,7 @@ try {
   await presence.accept_lease(decode_value({ ...lease([]), identity: third }, 'LeaseRequest'));
   await unrelated;
   output.pending_shutdown = { ...(output.pending_shutdown as object), unrelated_drained };
-  runs = new MacRuns(database, presence, mailbox);
+  runs = new MachineRuns(database, presence, mailbox);
   let retry_enter!: () => void;
   const retry_entered = new Promise<void>((resolve) => {
     retry_enter = resolve;

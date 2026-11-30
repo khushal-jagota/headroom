@@ -17,7 +17,7 @@ import { atomic_record } from '../runtime/records.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
-import { MacServerMove } from './runner.ts';
+import { MachineServerMove } from './runner.ts';
 
 const OLD = 'https://old.example';
 const MOVE = 'move-1';
@@ -30,7 +30,7 @@ interface Answer {
 type Route = (body: unknown) => Answer;
 const roots: string[] = [],
   workers: FilesService[] = [],
-  runners: MacServerMove[] = [];
+  runners: MachineServerMove[] = [];
 afterEach(async () => {
   for (const runner of runners.splice(0))
     await runner.stop({ deadline: performance.now() / 1000 + 5 });
@@ -184,7 +184,7 @@ function fixture(
   }
   const files = new FilesService();
   workers.push(files);
-  const runner = new MacServerMove({
+  const runner = new MachineServerMove({
     root,
     machine_id: 'machine-b',
     platform: 'linux',
@@ -234,7 +234,7 @@ function fixture(
     saved,
   };
 }
-async function settle(runner: MacServerMove): Promise<void> {
+async function settle(runner: MachineServerMove): Promise<void> {
   // A run, then the recovery pass that follows it.
   for (let index = 0; index < 3; index++) await runner.settled();
 }

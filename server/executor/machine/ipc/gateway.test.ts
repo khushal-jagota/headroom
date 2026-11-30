@@ -11,7 +11,7 @@ import { ExecutorValidationError } from '../../protocol.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import type { GatewayOptions } from './contracts.ts';
 import type { GatewayOutbox } from './outbox.ts';
-import type { MacRunningChild } from '../runner/contracts.ts';
+import type { MachineRunningChild } from '../runner/contracts.ts';
 import type {
   ExecutorIdentity,
   JsonObject,
@@ -25,7 +25,7 @@ test('unavailable, unsupported and forbidden Home capabilities never enter the o
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
     active_turn: null,
     owner: { kind: 'ticket', id: 't_one' },
-  } as unknown as MacRunningChild;
+  } as unknown as MachineRunningChild;
   const add = vi.fn();
   const source_work_called = vi.fn();
   const source_work: GatewayOptions['runner']['source_work'] = async (_reference, work) => {
@@ -123,7 +123,7 @@ test('a refused read keeps its own message', async () => {
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
     active_turn: null,
     owner: { kind: 'ticket', id: 't_one' },
-  } as unknown as MacRunningChild;
+  } as unknown as MachineRunningChild;
   const read = vi
     .fn()
     .mockRejectedValue(new ExecutorValidationError('executor response exceeds its size bound'));
@@ -162,7 +162,7 @@ test('reads and write capability probes wait through a temporary server failure'
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
     active_turn: null,
     owner: { kind: 'ticket', id: 't_one' },
-  } as unknown as MacRunningChild;
+  } as unknown as MachineRunningChild;
   const receipt = {
     submission_id: 'write',
     sender_id: 'sender',

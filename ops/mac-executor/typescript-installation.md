@@ -244,7 +244,7 @@ Synthetic Linux checks prove neither Darwin ABI nor native disk behavior.
 ## Canonical skills in the native session
 
 Run these steps with synthetic snapshots, a private TypeScript state root, and a private provider home before any real provider starts.
-The packaged entrypoint creates `MacSkillsPublisher` from `server/executor/machine/skills/index.ts` through the trusted host.
+The packaged entrypoint creates `MachineSkillsPublisher` from `server/executor/machine/skills/index.ts` through the trusted host.
 
 1. Publish a snapshot with non-ASCII text and CRLF bytes. Check its generation digest, `SKILL.md` bytes, and account links.
 2. Publish the same snapshot again, then replace one source. Check generation reuse, owned retired links, stale generation links, and preserved unrelated entries.
@@ -336,7 +336,7 @@ The host supplies its real deadline for later cleanup. An observer timeout never
 
 ## Local event composition
 
-`MacRunner` in `server/executor/machine/runner/index.ts` connects command, native, source, event, maintenance, and lifetime owners before admission opens.
+`MachineRunner` in `server/executor/machine/runner/index.ts` connects command, native, source, event, maintenance, and lifetime owners before admission opens.
 Its live port carries text deltas, thinking, and tool progress through the host's lossy HTTP sender.
 Live payloads validate before send. Retired children do not send; a failed sender drops the notification and logs once.
 Other native events enter durable source custody. Completed messages, finished tools, and ended turns capture Ticket artifacts through the outbox.

@@ -18,7 +18,10 @@ import type {
 } from '../../../conversation/backends/contracts.ts';
 import { as_object, encode_backend_event, ExecutorValidationError } from '../../protocol.ts';
 import type { ChildReference, TurnToken } from '../../wire.generated.ts';
-import type { MacEventsDependencies, MacRunnerEventsContract } from './lifecycle_contracts.ts';
+import type {
+  MachineEventsDependencies,
+  MachineRunnerEventsContract,
+} from './lifecycle_contracts.ts';
 import { bounded_detail, same_wire } from './logic/outcomes.ts';
 import { randomUUID } from 'node:crypto';
 import { decode_value } from '../../protocol.ts';
@@ -37,9 +40,9 @@ function bounded_event(event: BackendEventValue): BackendEventValue {
     ]) as BackendEventValue;
   return event;
 }
-export class MacRunnerEvents implements MacRunnerEventsContract {
-  private readonly dependencies: MacEventsDependencies;
-  constructor(dependencies: MacEventsDependencies) {
+export class MachineRunnerEvents implements MachineRunnerEventsContract {
+  private readonly dependencies: MachineEventsDependencies;
+  constructor(dependencies: MachineEventsDependencies) {
     this.dependencies = dependencies;
   }
   event_sink(reference: ChildReference): BackendEventSink {

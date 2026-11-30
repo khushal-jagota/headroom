@@ -22,7 +22,7 @@ import {
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
 } from '../configuration.ts';
-import type { MacHttpClient } from './http.ts';
+import type { MachineHttpClient } from './http.ts';
 import { ExecutorHttpError } from './errors.ts';
 
 interface ConversationSending {
@@ -43,7 +43,7 @@ export interface OutboxSenderOptions {
     | 'delivery_started'
     | 'fail_delivery'
   >;
-  readonly client: Pick<MacHttpClient, 'post_items'>;
+  readonly client: Pick<MachineHttpClient, 'post_items'>;
   readonly notify_confirmed: (receipt: AcceptanceReceipt) => void;
   readonly warn: (message: string) => void;
   readonly on_failure: (error: unknown) => void;
@@ -57,7 +57,7 @@ function diagnostic(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
-export class MacOutboxSender {
+export class MachineOutboxSender {
   private readonly options: OutboxSenderOptions;
   private readonly cancellation = new AbortController();
   private readonly senders = new Map<string, Promise<void>>();

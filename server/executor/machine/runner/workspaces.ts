@@ -9,10 +9,10 @@ import {
   workspace_identity,
 } from '../../../ticket_workspaces/filesystem.ts';
 import type { ExecutorPaths } from '../configuration.ts';
-import type { MacCommandWork } from './command_contracts.ts';
-import type { MacNativeChildrenContract, MacRunningChild } from './contracts.ts';
-import type { MacRunnerContract, MacRunnerOptions } from './lifecycle_contracts.ts';
-import type { MacSourceWorkContract } from './retirement_contracts.ts';
+import type { MachineCommandWork } from './command_contracts.ts';
+import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
+import type { MachineRunnerContract, MachineRunnerOptions } from './lifecycle_contracts.ts';
+import type { MachineSourceWorkContract } from './retirement_contracts.ts';
 import { RetainedWorkspaceReporter } from '../../../ticket_workspaces/reporting.ts';
 import { child_ticket_id } from './logic/child_owner.ts';
 
@@ -28,28 +28,28 @@ export function same_workspace(
   );
 }
 
-export interface MacWorkspaceCleanupDependencies extends Pick<
-  MacRunnerOptions,
+export interface MachineWorkspaceCleanupDependencies extends Pick<
+  MachineRunnerOptions,
   'workspace_git' | 'retire_workspace' | 'retirement_is_committed'
 > {
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;
-  readonly native_children: Pick<MacNativeChildrenContract, 'retained_children'>;
-  readonly sources: Pick<MacSourceWorkContract, 'count' | 'failed'>;
-  readonly commands: Pick<MacCommandWork, 'records'>;
-  readonly stop_and_publish: MacRunnerContract['stop_and_publish'];
+  readonly native_children: Pick<MachineNativeChildrenContract, 'retained_children'>;
+  readonly sources: Pick<MachineSourceWorkContract, 'count' | 'failed'>;
+  readonly commands: Pick<MachineCommandWork, 'records'>;
+  readonly stop_and_publish: MachineRunnerContract['stop_and_publish'];
   readonly cleanup_refused: (ticket_id: string) => boolean;
 }
 
-export class MacWorkspaceCleanup {
-  private readonly dependencies: MacWorkspaceCleanupDependencies;
+export class MachineWorkspaceCleanup {
+  private readonly dependencies: MachineWorkspaceCleanupDependencies;
   private readonly reporter = new RetainedWorkspaceReporter();
-  constructor(dependencies: MacWorkspaceCleanupDependencies) {
+  constructor(dependencies: MachineWorkspaceCleanupDependencies) {
     this.dependencies = dependencies;
   }
 
-  private busy(child: MacRunningChild): boolean {
+  private busy(child: MachineRunningChild): boolean {
     const { sources, commands } = this.dependencies;
     return (
       child.active_turn !== null ||

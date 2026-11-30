@@ -250,7 +250,8 @@ const read_descriptor = promisify(read);
 /** The Mac home can serve command inputs using the same no-follow open as the Mac machine. */
 export async function command_input_reader(path: string): Promise<InputFileReader> {
   if (process.platform !== 'darwin') return regular_descriptor(path);
-  const { open_regular_descriptor, close_native_descriptor } = await import('./machine/platform.ts');
+  const { open_regular_descriptor, close_native_descriptor } =
+    await import('./machine/platform.ts');
   const fd = open_regular_descriptor(path);
   return {
     read: (buffer, offset, length, position) =>

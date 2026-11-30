@@ -17,7 +17,7 @@ import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catal
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
-import { create_mac_adapter_host, load_executor_drivers } from './adapters.ts';
+import { create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 
 const { claude_launches, antigravity_flavors } = vi.hoisted(() => ({
@@ -55,7 +55,7 @@ vi.mock('../../conversation/backends/cli_compatibility.ts', async (original) => 
 const home = '/synthetic/owner';
 const drivers = await load_executor_drivers();
 function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'darwin') {
-  return create_mac_adapter_host({
+  return create_machine_adapter_host({
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -120,7 +120,7 @@ test('a backend this build has no driver for is refused, not launched as another
 // or fails to wire catalog probes and shutdown through ExecutorCatalogCustody.
 test('Antigravity runs on Mac and Linux executor hosts without leaking host Google credentials', async () => {
   antigravity_flavors.length = 0;
-  const host = create_mac_adapter_host({
+  const host = create_machine_adapter_host({
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,

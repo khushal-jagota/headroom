@@ -184,7 +184,10 @@ test.each(['socket', 'https'] as const)(
       );
       peer = owner.spawn(
         process.execPath,
-        [fileURLToPath(new URL('../executor/machine/testing/end_to_end.ts', import.meta.url)), input],
+        [
+          fileURLToPath(new URL('../executor/machine/testing/end_to_end.ts', import.meta.url)),
+          input,
+        ],
         { env: environment, stdio: ['pipe', 'pipe', 'pipe'] },
       );
       peer.stderr!.on('data', (chunk) => {

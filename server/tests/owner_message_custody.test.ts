@@ -171,10 +171,10 @@ test('owner event, acceptance, and sender advance commit or roll back together',
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
-      [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
-    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      identity.executor_incarnation,
+    ]);
     tx.run(
       'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,?,?,0)',
       [child.executor_incarnation, child.child_id, child.conversation_id, sender.kind, sender.id],
@@ -209,7 +209,9 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     await expect(send()).rejects.toThrow('Disk full');
     expect(acceptance()).toBeNull();
     expect(f.store.read_events_after('core', 0)).toEqual([]);
-    expect(f.database.read((sql) => sql.get('SELECT * FROM machine_inbox_positions'))).toBeUndefined();
+    expect(
+      f.database.read((sql) => sql.get('SELECT * FROM machine_inbox_positions')),
+    ).toBeUndefined();
     expect(published).toEqual([]);
     expect(
       f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.unread_message),

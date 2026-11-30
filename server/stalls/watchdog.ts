@@ -116,13 +116,27 @@ export async function run_watchdog(
     write_state(state_path, recorded);
   return { due, raised, pushes_delivered, chief_accepted };
 }
+/**
+ * Schema step ts_0023 renamed stall finding keys from `mac_` to `machine_`, and the lease wait
+ * key from `mac` to `machine`. A state file from before it still holds the old keys. Reading
+ * them in the new form keeps an open alarm from being raised a second time.
+ */
+function renamed_finding_key(key: string): string {
+  if (!key.startsWith('mac_')) return key;
+  const renamed = 'machine_' + key.slice(4);
+  return renamed.startsWith('machine_lease_failing:') && renamed.endsWith(':mac')
+    ? renamed.slice(0, -4) + ':machine'
+    : renamed;
+}
 function read_state(path: string): Set<string> {
   try {
     const stored: unknown = JSON.parse(readFileSync(path, 'utf8'));
     if (!stored || typeof stored !== 'object' || !('alarmed' in stored)) return new Set();
     const keys = stored.alarmed;
     if (!Array.isArray(keys)) return new Set();
-    return new Set(keys.filter((key): key is string => typeof key === 'string'));
+    return new Set(
+      keys.filter((key): key is string => typeof key === 'string').map(renamed_finding_key),
+    );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
       console.error('stall watchdog state unreadable; starting again', error);

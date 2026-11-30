@@ -17,10 +17,10 @@ import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecyc
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
 import { RecordingBackendProbeEnvironment } from '../../../conversation/snapshot/recording_environment.ts';
-import { create_mac_catalog } from '../catalog/production.ts';
-import { create_mac_adapter_host, load_executor_drivers } from '../adapters.ts';
-import { MacCommandQueues } from '../mailbox/queues.ts';
-import { MacCatalog } from '../catalog/index.ts';
+import { create_machine_catalog } from '../catalog/production.ts';
+import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
+import { MachineCommandQueues } from '../mailbox/queues.ts';
+import { MachineCatalog } from '../catalog/index.ts';
 import { gate } from './runner_fixture.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { QueueDependencies } from '../mailbox/contracts.ts';
@@ -62,7 +62,7 @@ it('an explicit machine card refresh checks the backend registry and returns the
     standard_error: '',
   });
   const instance_id = parse_backend_instance_id('codex');
-  const catalog = new MacCatalog({
+  const catalog = new MachineCatalog({
     backend_ids: [instance_id],
     snapshots: new BackendSnapshotService({
       environment,
@@ -111,7 +111,7 @@ it('retains catalog reads before reentrant stop and refuses sources after immedi
       throw new TypeError('optional catalog absence');
     });
     const failure = vi.fn();
-    const catalog = new MacCatalog({
+    const catalog = new MachineCatalog({
       snapshots: { snapshot, retained: () => null },
       backend_ids: ['codex'],
       stop_sources: async () => {},
@@ -328,12 +328,12 @@ it('distinguishes an unavailable handshake from failed query cleanup and retains
     standard_error: '',
   });
   const notify = vi.fn();
-  const catalog = create_mac_catalog({
+  const catalog = create_machine_catalog({
     child_processes,
     one_shot_children,
     environment,
     on_failure: notify,
-    host: create_mac_adapter_host({
+    host: create_machine_adapter_host({
       drivers: await load_executor_drivers(),
       panels_server_url: 'http://127.0.0.1:9',
       child_processes,
@@ -354,7 +354,7 @@ it('distinguishes an unavailable handshake from failed query cleanup and retains
   const finish = vi.fn(),
     healthy = vi.fn(),
     queue_failure = vi.fn();
-  const queues = new MacCommandQueues({
+  const queues = new MachineCommandQueues({
     runner: { admission_stopped: false },
     catalog,
     journal: { finish, finish_stream: finish, assert_healthy: healthy },

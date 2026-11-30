@@ -11,7 +11,7 @@ import {
   INPUT_DOWNLOAD_RETRY_INITIAL_SECONDS,
   INPUT_DOWNLOAD_MAX_ATTEMPTS,
 } from './configuration.ts';
-import type { MacFileTransport } from './transport/files.ts';
+import type { MachineFileTransport } from './transport/files.ts';
 import { ExecutorHttpError } from './transport/errors.ts';
 import { failure_detail } from './failure_detail.ts';
 export class InputDownloadRefused extends Error {}
@@ -28,13 +28,13 @@ export function input_file_ids(command: ChildCommand): string[] {
   for (const piece of pieces) if ('stored_file_id' in piece) ids.add(piece.stored_file_id);
   return [...ids];
 }
-export class MacInputs {
-  private readonly transport: Pick<MacFileTransport, 'download_command_file'>;
+export class MachineInputs {
+  private readonly transport: Pick<MachineFileTransport, 'download_command_file'>;
   private readonly files: FilesService;
   private readonly paths: ExecutorPaths;
   private readonly on_failure: (error: unknown) => void;
   constructor(
-    transport: Pick<MacFileTransport, 'download_command_file'>,
+    transport: Pick<MachineFileTransport, 'download_command_file'>,
     files: FilesService,
     paths: ExecutorPaths,
     on_failure: (error: unknown) => void,

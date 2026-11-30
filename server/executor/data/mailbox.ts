@@ -1276,7 +1276,7 @@ export function tracked_waits(
   )) {
     if (row.state === 'waiting')
       waits.push({
-        kind: 'mac_command_unfetched',
+        kind: 'machine_command_unfetched',
         wait_key: row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
@@ -1285,7 +1285,7 @@ export function tracked_waits(
       });
     if (row.operation === 'stop')
       waits.push({
-        kind: 'mac_stop_unproven',
+        kind: 'machine_stop_unproven',
         wait_key: row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
@@ -1300,7 +1300,7 @@ export function tracked_waits(
     [machine_id, machine_id],
   ))
     waits.push({
-      kind: 'mac_stop_unproven',
+      kind: 'machine_stop_unproven',
       wait_key: row.command_id,
       conversation_id: row.conversation_id,
       machine_id: null,

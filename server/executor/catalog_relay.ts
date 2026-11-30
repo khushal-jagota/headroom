@@ -13,7 +13,7 @@ import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/con
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_executor_wait } from './vps_mailbox.ts';
 import type { SqliteCommandMailbox } from './vps_mailbox.ts';
-import type { MacPresenceService } from './vps_presence.ts';
+import type { MachinePresenceService } from './vps_presence.ts';
 import { MODEL_LIST_LIMIT_SECONDS, CATALOG_CLEANUP_SECONDS } from './configuration.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import { decode_json, ExecutorValidationError } from './protocol.ts';
@@ -22,7 +22,7 @@ export const MACHINE_AWAY_DIAGNOSIS = 'The machine is away.';
 export interface CatalogRunAuthority {
   owns_conversation(conversation_id: string): boolean;
 }
-type Presence = Pick<MacPresenceService, 'current_identity' | 'is_present' | 'machine_id'>;
+type Presence = Pick<MachinePresenceService, 'current_identity' | 'is_present' | 'machine_id'>;
 type Mailbox = Pick<
   SqliteCommandMailbox,
   'put_model_list_request' | 'wait_result' | 'withdraw_waiting'

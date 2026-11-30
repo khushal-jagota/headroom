@@ -49,10 +49,10 @@ function world() {
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
-      [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
-    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      identity.executor_incarnation,
+    ]);
     tx.run(
       'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,?,?,0)',
       [
@@ -122,7 +122,8 @@ test('receipt loss and a later position preserve the original message across a d
   );
   expect(
     database.read(
-      (sql) => sql.get<{ sequence: number }>('SELECT sequence FROM machine_inbox_positions')!.sequence,
+      (sql) =>
+        sql.get<{ sequence: number }>('SELECT sequence FROM machine_inbox_positions')!.sequence,
     ),
   ).toBe(2);
   const path = fixture_path(database);
@@ -220,7 +221,8 @@ test('pending capacity is isolated by recipient and refuses without a retry or p
   expect(database.read((sql) => read_agent_message(sql, 'c'))).toBeNull();
   expect(
     database.read(
-      (sql) => sql.get<{ sequence: number }>('SELECT sequence FROM machine_inbox_positions')!.sequence,
+      (sql) =>
+        sql.get<{ sequence: number }>('SELECT sequence FROM machine_inbox_positions')!.sequence,
     ),
   ).toBe(2);
   const other = {

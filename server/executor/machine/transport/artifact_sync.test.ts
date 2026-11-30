@@ -15,10 +15,10 @@ import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { FileManifest } from '../../wire.generated.ts';
 import { FilesService } from '../files.ts';
-import { create_mac_output_publication } from '../runner/publication.ts';
+import { create_machine_output_publication } from '../runner/publication.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from './errors.ts';
-import { MacArtifactSync } from './artifact_sync.ts';
+import { MachineArtifactSync } from './artifact_sync.ts';
 import type { ArtifactSyncOptions } from './artifact_sync.ts';
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
@@ -44,7 +44,7 @@ async function fixture(
   const uploads: string[] = [],
     removals: string[] = [],
     warnings: string[] = [];
-  const sync = new MacArtifactSync({
+  const sync = new MachineArtifactSync({
     scope,
     store,
     files,
@@ -136,7 +136,7 @@ test('an item is queued while an upload still runs, and a failed or refused file
   f.write('artifacts/large.bin', 'slow bytes');
   f.write('artifacts/refused.txt', 'never accepted');
   f.sync.start();
-  const publication = create_mac_output_publication(f.store);
+  const publication = create_machine_output_publication(f.store);
   const add = (submission_id: string) =>
     publication.add(
       { submission_id, conversation_id: 'conversation', kind: 'backend_event', payload: {} },

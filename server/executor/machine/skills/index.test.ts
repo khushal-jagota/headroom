@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { MacSkillsPublisher } from './index.ts';
+import { MachineSkillsPublisher } from './index.ts';
 
 const skill = (name: string) => ({
   skill_name: name,
@@ -33,7 +33,7 @@ test('publication links into the home skills folder the driver names', async () 
     writeFileSync(join(server, 'skills', name, 'SKILL.md'), 'old server copy');
     symlinkSync(join(server, 'skills', name), join(home, 'agent', 'skills', name));
   }
-  const publisher = new MacSkillsPublisher((error) => {
+  const publisher = new MachineSkillsPublisher((error) => {
     throw error;
   });
   try {

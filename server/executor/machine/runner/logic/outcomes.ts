@@ -22,12 +22,12 @@ import type {
   WireRootName,
 } from '../../../wire.generated.ts';
 import { MAX_TOOL_DETAIL_CHARACTERS } from '../../configuration.ts';
-import { MacChildAdmissionRefused } from '../contracts.ts';
+import { MachineChildAdmissionRefused } from '../contracts.ts';
 import type { OwedOutput } from '../command_contracts.ts';
 
 export const CHILD_START_FAILED = 'child_start_failed';
 const refusals = [
-  [MacChildAdmissionRefused, '_CommandAdmissionRefused'],
+  [MachineChildAdmissionRefused, '_CommandAdmissionRefused'],
   [BackendPromptRejected, 'BackendPromptRejected'],
   [BackendSpawnFailed, 'BackendSpawnFailed'],
   [SessionLoadFailed, 'SessionLoadFailed'],

@@ -1,6 +1,6 @@
 # Mac mailbox custody
 
-`MacMailbox` is inert until `start()`. Its required ports supply a runner, catalog, HTTP client, journal, incarnation, and host fault callback.
+`MachineMailbox` is inert until `start()`. Its required ports supply a runner, catalog, HTTP client, journal, incarnation, and host fault callback.
 The ports import generated executor types. They provide no decoder, provider implementation, or private native-process cohort.
 The journal worker and queues import the real shared codec. Production callers cannot substitute a decoder.
 The journal public constructor fixes that same codec and its worker entry. Trusted fault injection stays in storage test support.

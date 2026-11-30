@@ -3,77 +3,77 @@ import type {
   OwnedChildProcesses,
   OwnedOneShotChildren,
 } from '../../../lifecycle/contracts.ts';
-import type { MacAdapterHost } from '../adapters.ts';
-import type { MacCatalog } from '../catalog/index.ts';
+import type { MachineAdapterHost } from '../adapters.ts';
+import type { MachineCatalog } from '../catalog/index.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { FilesService } from '../files.ts';
-import type { MacRunner } from '../runner/index.ts';
+import type { MachineRunner } from '../runner/index.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
-import type { MacHttpClient } from '../transport/http.ts';
-import type { MacFileTransport } from '../transport/files.ts';
-import type { MacPresence } from '../transport/presence.ts';
-import type { MacHttpOptions } from '../transport/contracts.ts';
+import type { MachineHttpClient } from '../transport/http.ts';
+import type { MachineFileTransport } from '../transport/files.ts';
+import type { MachinePresence } from '../transport/presence.ts';
+import type { MachineHttpOptions } from '../transport/contracts.ts';
 import type { ExecutorIdentity, MacUpdateCheck } from '../../wire.generated.ts';
 import type { GatewayOutbox } from '../ipc/outbox.ts';
-import type { mac_runtime_settings } from '../../../core/config.ts';
+import type { machine_runtime_settings } from '../../../core/config.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
 
-export interface MacOwnedService {
+export interface MachineOwnedService {
   stop(options: StopOptions): Promise<void>;
   settled(): Promise<void>;
 }
-export interface MacHostLoop extends MacOwnedService {
+export interface MachineHostLoop extends MachineOwnedService {
   start(): void;
 }
-export interface MacHostUpdates extends MacHostLoop {
+export interface MachineHostUpdates extends MachineHostLoop {
   offer(update: MacUpdateCheck): void;
 }
-export interface MacInvocation {
+export interface MachineInvocation {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
 }
-export interface MacHostContext extends MacInvocation {
+export interface MachineHostContext extends MachineInvocation {
   readonly identity: import('../../../execution_identity.ts').ExecutorIdentity;
-  readonly runtime: ReturnType<typeof mac_runtime_settings>;
+  readonly runtime: ReturnType<typeof machine_runtime_settings>;
   readonly paths: ExecutorPaths;
-  readonly client: MacHttpClient;
+  readonly client: MachineHttpClient;
   readonly files: FilesService;
   readonly update_files: FilesService;
-  readonly transfer: MacFileTransport;
+  readonly transfer: MachineFileTransport;
   readonly outbox: OutboxStore;
   readonly gateway_outbox: GatewayOutbox;
   readonly journal: AsyncCommandJournal;
-  readonly runner: MacRunner;
-  readonly presence: MacPresence;
+  readonly runner: MachineRunner;
+  readonly presence: MachinePresence;
   request_exit(code: number): void;
   on_failure(error: Error): void;
 }
 /** Constructors stay inert. The host starts the resulting loops after journal replay. */
-export interface MacHostBindings {
-  adapters(invocation: MacInvocation): MacAdapterHost;
+export interface MachineHostBindings {
+  adapters(invocation: MachineInvocation): MachineAdapterHost;
   catalog(
-    adapters: MacAdapterHost,
-    invocation: MacInvocation,
+    adapters: MachineAdapterHost,
+    invocation: MachineInvocation,
     on_failure: (error: Error) => void,
-    client: MacHttpClient,
-  ): MacCatalog;
-  updates(context: MacHostContext): MacHostUpdates;
+    client: MachineHttpClient,
+  ): MachineCatalog;
+  updates(context: MachineHostContext): MachineHostUpdates;
   client?(
     server_url: string,
     executor_id: string,
     identity: ExecutorIdentity,
-    options: MacHttpOptions,
-  ): MacHttpClient;
+    options: MachineHttpOptions,
+  ): MachineHttpClient;
 }
-export interface MacHostOptions {
+export interface MachineHostOptions {
   readonly paths: ExecutorPaths;
   readonly revision: string;
   readonly build_id?: string;
   readonly executor_id: string;
   readonly panels_server_url: string;
   readonly identity?: ExecutorIdentity;
-  readonly http?: MacHttpOptions;
-  readonly runtime?: ReturnType<typeof mac_runtime_settings>;
+  readonly http?: MachineHttpOptions;
+  readonly runtime?: ReturnType<typeof machine_runtime_settings>;
 }

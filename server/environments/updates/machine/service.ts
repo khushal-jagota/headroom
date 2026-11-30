@@ -26,10 +26,10 @@ import { UPDATE_AVAILABILITY_REFRESH_SECONDS } from '../configuration.ts';
 import { with_zip_member } from '../zip.ts';
 import type {
   MacUpdateCheck,
-  MacUpdateCompositionContext,
-  MacUpdateHealthRead,
+  MachineUpdateCompositionContext,
+  MachineUpdateHealthRead,
   MacUpdateReport,
-  MacUpdateServiceContract,
+  MachineUpdateServiceContract,
   MacUpdateStatus,
   MacUpdateTarget,
 } from './contracts.ts';
@@ -37,9 +37,9 @@ import {
   MAC_RUNTIME_ARCHIVE_NAME,
   LINUX_RUNTIME_ARCHIVE_NAME,
   LINUX_RUNTIME_PROOF_NAME,
-  MAC_UPDATE_SCHEMA_VERSION,
+  MACHINE_UPDATE_SCHEMA_VERSION,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
-  MAX_MAC_UPDATE_DETAIL_CHARACTERS,
+  MAX_MACHINE_UPDATE_DETAIL_CHARACTERS,
   MAC_RUNTIME_INSPECTION_TIMEOUT_SECONDS,
   MAC_SIGNING_PROOF_NAME,
   MAX_MAC_SIGNING_PROOF_BYTES,
@@ -187,19 +187,19 @@ async function check_signing_proof(
   )
     throw new UpdateConflict('The Mac signing proof does not match this publication.');
 }
-export class MacUpdateService implements MacUpdateServiceContract {
+export class MachineUpdateService implements MachineUpdateServiceContract {
   readonly root: string;
   readonly machine_id: string;
   readonly archive_root: string;
   readonly platform: string;
-  private readonly context: MacUpdateCompositionContext;
-  private readonly machines = new Map<string, MacUpdateService>();
-  private linux_archive_owner: MacUpdateService | undefined;
-  private archive_owner: MacUpdateService | undefined;
-  readonly attempts: MacUpdateCompositionContext['attempts'];
-  readonly provider: MacUpdateCompositionContext['provider'];
+  private readonly context: MachineUpdateCompositionContext;
+  private readonly machines = new Map<string, MachineUpdateService>();
+  private linux_archive_owner: MachineUpdateService | undefined;
+  private archive_owner: MachineUpdateService | undefined;
+  readonly attempts: MachineUpdateCompositionContext['attempts'];
+  readonly provider: MachineUpdateCompositionContext['provider'];
   readonly current_app_sha: string | null;
-  private readonly child_processes: MacUpdateCompositionContext['child_processes'];
+  private readonly child_processes: MachineUpdateCompositionContext['child_processes'];
   private readonly signal: AbortSignal;
   private readonly ready_release: () => PublishedUpdate | null;
   private readonly applied_path: string;
@@ -210,7 +210,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
   private readonly ready_archives = new Set<string>();
   private readonly prepared_again = new Set<string>();
   private rejected_archive_digest: string | undefined;
-  constructor(context: MacUpdateCompositionContext) {
+  constructor(context: MachineUpdateCompositionContext) {
     this.context = context;
     this.root = context.root;
     this.machine_id = context.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
@@ -232,14 +232,14 @@ export class MacUpdateService implements MacUpdateServiceContract {
         this.schedule_linux_preparation(selected.release);
     }
   }
-  for_machine(machine_id: string): MacUpdateServiceContract {
+  for_machine(machine_id: string): MachineUpdateServiceContract {
     if (machine_id === this.machine_id) return this;
     if (!valid_uuid(machine_id)) throw new TypeError('machine_id must be UUID');
     const platform = this.context.platform_for?.(machine_id) ?? 'darwin';
     let kept = this.machines.get(machine_id);
     if (kept === undefined || kept.platform !== platform) {
       const linux = platform === 'linux' ? this.linux_owner() : undefined;
-      kept = new MacUpdateService({
+      kept = new MachineUpdateService({
         ...this.context,
         root: join(linux?.root ?? this.root, 'machines', machine_id),
         machine_id,
@@ -252,10 +252,10 @@ export class MacUpdateService implements MacUpdateServiceContract {
     }
     return kept;
   }
-  private linux_owner(): MacUpdateService {
+  private linux_owner(): MachineUpdateService {
     if (this.linux_archive_owner !== undefined) return this.linux_archive_owner;
     if (this.platform === 'linux') return this;
-    return (this.linux_archive_owner ??= new MacUpdateService({
+    return (this.linux_archive_owner ??= new MachineUpdateService({
       ...this.context,
       root: join(this.root, 'linux'),
       machine_id: ORIGINAL_MAC_MACHINE_ID,
@@ -351,7 +351,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
     const inventory = this.context.machines();
     if (!inventory.some((machine) => machine.machine_id === machine_id))
       throw new UpdateConflict('This machine is no longer registered.');
-    const service = this.for_machine(machine_id) as MacUpdateService;
+    const service = this.for_machine(machine_id) as MachineUpdateService;
     const attempt = service.selected_attempt();
     if (attempt === null || attempt.attempt_id !== attempt_id || attempt.state !== 'done')
       throw new UpdateConflict('The machine update changed or is not ready to retry.');
@@ -369,7 +369,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
   }
   machine_states(release: PublishedUpdate | null = null): MachineUpdateState[] {
     return this.context.machines().map((machine) => {
-      const service = this.for_machine(machine.machine_id) as MacUpdateService;
+      const service = this.for_machine(machine.machine_id) as MachineUpdateService;
       const attempt = service.selected_attempt();
       const active = service.attempt();
       const selected =
@@ -521,8 +521,8 @@ export class MacUpdateService implements MacUpdateServiceContract {
     return actual;
   }
   async settled(): Promise<void> {
-    const seen = new Set<MacUpdateService>();
-    const drain = async (service: MacUpdateService): Promise<void> => {
+    const seen = new Set<MachineUpdateService>();
+    const drain = async (service: MachineUpdateService): Promise<void> => {
       if (seen.has(service)) return;
       seen.add(service);
       await service.preparing;
@@ -536,7 +536,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
   /** Wait for this home's required package while other machines download independently. */
   async prepare_home(release: PublishedUpdate): Promise<void> {
     if (!this.context.machines().some((machine) => machine.machine_id === HOME_MACHINE_ID)) return;
-    const local = this.for_machine(HOME_MACHINE_ID) as MacUpdateService;
+    const local = this.for_machine(HOME_MACHINE_ID) as MachineUpdateService;
     if (local.unchanged(release)) return;
     if (!local.artifact(release))
       throw new UpdateConflict('The release has no package for this home machine.');
@@ -554,7 +554,8 @@ export class MacUpdateService implements MacUpdateServiceContract {
     this.signal.throwIfAborted();
     const machines = this.context.machines();
     const changed = machines.filter(
-      (machine) => !(this.for_machine(machine.machine_id) as MacUpdateService).unchanged(release),
+      (machine) =>
+        !(this.for_machine(machine.machine_id) as MachineUpdateService).unchanged(release),
     );
     const platforms = new Set(changed.map((machine) => machine.platform));
     return Promise.all(
@@ -572,7 +573,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
             detail = error instanceof Error ? error.message : String(error);
           }
           for (const machine of changed.filter((machine) => machine.platform === platform))
-            (this.for_machine(machine.machine_id) as MacUpdateService).save_preparation(
+            (this.for_machine(machine.machine_id) as MachineUpdateService).save_preparation(
               release,
               detail,
             );
@@ -849,7 +850,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
         target = null;
     }
     return {
-      schema_version: MAC_UPDATE_SCHEMA_VERSION,
+      schema_version: MACHINE_UPDATE_SCHEMA_VERSION,
       target,
       prefetch:
         prefetched && mac
@@ -915,7 +916,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
       }
     );
   }
-  report(report: MacUpdateReport, health: MacUpdateHealthRead | null): MacUpdateStatus {
+  report(report: MacUpdateReport, health: MachineUpdateHealthRead | null): MacUpdateStatus {
     const detail = report.detail ?? null,
       identity =
         report.identity == null
@@ -930,7 +931,7 @@ export class MacUpdateService implements MacUpdateServiceContract {
       target === null ||
       report.request_id !== target.request_id ||
       report.application_revision !== target.application_revision ||
-      (detail !== null && Array.from(detail).length > MAX_MAC_UPDATE_DETAIL_CHARACTERS)
+      (detail !== null && Array.from(detail).length > MAX_MACHINE_UPDATE_DETAIL_CHARACTERS)
     )
       throw new UpdateConflict('The Mac update report does not match its target.');
     if (

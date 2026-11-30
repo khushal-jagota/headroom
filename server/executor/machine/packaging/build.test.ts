@@ -106,7 +106,9 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
       await readFile(join(options.output, 'runtime/server/executor/wire.schema.json'), 'utf8'),
     ).toBe(wire_schema);
     expect(Buffer.concat(archived_schema).toString()).toBe(wire_schema);
-    expect(members).not.toEqual(expect.arrayContaining(['server/executor/machine/service.test.ts']));
+    expect(members).not.toEqual(
+      expect.arrayContaining(['server/executor/machine/service.test.ts']),
+    );
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/Makefile');
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/config.gypi');
     const relocated = join(root, 'relocated');

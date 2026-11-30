@@ -26,7 +26,7 @@ import type {
   ExecutorHealthRead,
   ExecutorRefusal,
   IncarnationReplaced,
-  MacPresenceOptions,
+  MachinePresenceOptions,
   PresenceRecord,
   UpdateCheck,
   WireValue,
@@ -35,8 +35,8 @@ import { now_ms } from './clock.ts';
 import {
   CONTACT_FLUSH_INTERVAL_SECONDS,
   LEASE_CONTINUITY_SECONDS,
-  MAC_AWAY_AFTER_SECONDS,
-  MAC_UPDATE_SCHEMA_VERSION,
+  MACHINE_AWAY_AFTER_SECONDS,
+  MACHINE_UPDATE_SCHEMA_VERSION,
 } from './configuration.ts';
 import { decode_value, encode_bounded } from './protocol.ts';
 import {
@@ -55,7 +55,7 @@ import {
 import type { SqliteCommandMailbox } from './vps_mailbox.ts';
 
 export function no_update_check(): WireValue<'MacUpdateCheck'> {
-  return { schema_version: MAC_UPDATE_SCHEMA_VERSION, target: null, prefetch: null };
+  return { schema_version: MACHINE_UPDATE_SCHEMA_VERSION, target: null, prefetch: null };
 }
 function empty_record(): PresenceRecord {
   return {
@@ -70,7 +70,7 @@ function empty_record(): PresenceRecord {
   };
 }
 
-export class MacPresenceService {
+export class MachinePresenceService {
   readonly machine_id: string;
   update_check: UpdateCheck = no_update_check;
   /** The server move this machine is the target of, for its lease reply. */
@@ -103,8 +103,8 @@ export class MacPresenceService {
 
   private readonly database: Database;
   readonly mailbox: SqliteCommandMailbox;
-  private readonly options: MacPresenceOptions;
-  constructor(database: Database, mailbox: SqliteCommandMailbox, options: MacPresenceOptions) {
+  private readonly options: MachinePresenceOptions;
+  constructor(database: Database, mailbox: SqliteCommandMailbox, options: MachinePresenceOptions) {
     this.database = database;
     this.mailbox = mailbox;
     this.options = options;
@@ -249,7 +249,7 @@ export class MacPresenceService {
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
       accepted_at_vps_ms: now,
-      away_after_seconds: MAC_AWAY_AFTER_SECONDS,
+      away_after_seconds: MACHINE_AWAY_AFTER_SECONDS,
       update: await this.check_update(),
       mailbox_high_sequence: this.mailbox.high_sequence(),
       // Other machines get no field, so their replies stay as before.
@@ -301,9 +301,10 @@ export class MacPresenceService {
   ): WireValue<'LeaseRequest'> {
     const owner = (conversation_id: string): string | null => {
       const row =
-        sql.get<{ machine_id: string }>('SELECT machine_id FROM machine_runs WHERE conversation_id=?', [
-          conversation_id,
-        ]) ??
+        sql.get<{ machine_id: string }>(
+          'SELECT machine_id FROM machine_runs WHERE conversation_id=?',
+          [conversation_id],
+        ) ??
         sql.get<{ machine_id: string }>(
           'SELECT i.machine_id FROM executor_child_assignments a ' +
             'JOIN executor_incarnations i USING(executor_incarnation) ' +
@@ -595,7 +596,7 @@ export class MacPresenceService {
     return [...this.working_turns.values()]
       .filter((turn) => !turn.tool_running)
       .map((turn) => ({
-        kind: 'mac_turn_silent',
+        kind: 'machine_turn_silent',
         wait_key: `${turn.conversation_id}:${turn.turn_number}`,
         conversation_id: turn.conversation_id,
         machine_id: null,

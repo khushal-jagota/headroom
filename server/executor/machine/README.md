@@ -1,12 +1,14 @@
-# TypeScript Mac executor
+# TypeScript machine executor
 
-`host/service.ts` composes the standalone Mac invocation, including its shared child owners,
+This is the machine code for every external machine, Linux and macOS. Names that say Mac here are about macOS only: launchd, the signed launcher, Darwin process probes, and the macOS packaging.
+
+`host/service.ts` composes the standalone machine invocation, including its shared child owners,
 runner, mailbox, gateway, HTTP, lease, live sender, durable sender, skills, catalog, and storage.
 It reads a planned handoff before the journal and HTTP identity, then fences commands until replay completes.
 Each producer receives the original absolute stop deadline. Actual joins precede file workers, journal, and the spool lock.
 `inputs.ts` downloads verified prompt files and removes temporary entries through a retained directory capability.
 `host/entry.ts` supplies the production update, provider, catalog, and Darwin process bindings plus signal ownership.
-The packaged `entrypoint.ts` reuses the ordinary CLI. `run.ts` binds parent mode to the fixed runtime supervisor and child mode to the host.
+The packaged `../mac/entrypoint.ts` reuses the ordinary CLI. Installed machines start from that path, so it stays outside this folder. `run.ts` binds parent mode to the fixed runtime supervisor and child mode to the host.
 
 Mac Worker supervision records one launchd job per launch in `run/worker-processes`.
 The private record retains the executor's login domain and a unique job label before bootstrap.
@@ -74,7 +76,7 @@ The Mac executor uses `FilesService` for byte copies, hashes, directory creation
 Each caller owns its service instance and must pass the shared absolute shutdown deadline to `stop()`.
 The host retains separate file services for conversation transfers and runtime updates.
 
-`MacHttpClient.ensure_credential(path)` asks the home for its pending credential before it uses a saved credential.
+`MachineHttpClient.ensure_credential(path)` asks the home for its pending credential before it uses a saved credential.
 The private credential file uses exclusive mode-0600 creation, atomic rename, and file and directory flushes.
 The client saves a changed grant before it sends authenticated requests. Expected bootstrap failures retain a valid saved credential.
 Session shutdown joins credential file work, and a replaced session refuses further bootstrap requests.

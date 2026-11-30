@@ -11,7 +11,7 @@ import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { native_fixture_options, unexpected_workspaces } from '../testing/runner_fixture.ts';
-import { MacRunner } from './index.ts';
+import { MachineRunner } from './index.ts';
 
 const mocks = vi.hoisted(() => ({ snapshot: vi.fn() }));
 vi.mock('../cleanup_reconciliation.ts', async (original) => ({
@@ -32,7 +32,7 @@ test('refresh capture and publication share the same owner', async () => {
   const unexpected = async (): Promise<never> => {
     throw new Error('No operational work belongs to refresh');
   };
-  const runner = new MacRunner({
+  const runner = new MachineRunner({
     ...unexpected_workspaces,
     incarnation: 'test',
     // Refresh never reads these owners; no persistence or native work starts.

@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { createEnvironmentRuntime } from '../runtime.ts';
 import type { EnvironmentOperations } from '../runtime.ts';
-import { create_mac_update_composition } from '../updates/mac/composition.ts';
+import { create_machine_update_composition } from '../updates/machine/composition.ts';
 import { collect_vps_status } from '../vps_status/collect.ts';
 
 const unavailable = (): never => {
@@ -27,7 +27,7 @@ export function create_test_environment_operations(
       prepare: unavailable,
       launch: async () => unavailable(),
     },
-    create_mac: (mac_context) => ({
+    create_machine: (mac_context) => ({
       // Late setup still returns an inert test runtime after its invocation stops.
       service: mac_context.signal.aborted
         ? {
@@ -42,7 +42,7 @@ export function create_test_environment_operations(
             archive: unavailable,
             prefetch_archive: unavailable,
           }
-        : create_mac_update_composition(mac_context).service,
+        : create_machine_update_composition(mac_context).service,
       operations: {
         machine_states: () => [],
         retry_machine: unavailable,

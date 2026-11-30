@@ -90,7 +90,7 @@ def main() -> int:
         )
     base_ticket = json.loads((ROOT / "ios/PanelsTests/Fixtures/ticket-full.json").read_text())
     if MACHINE_NAMES_SMOKE:
-        base_ticket.update(locale="external", machine_id="mac-names-proof")
+        base_ticket.update(locale="macos", machine_id="mac-names-proof")
     tickets = {}
     for index in range(1, 36 if REVIEW_LONG else 4):
         ticket = copy.deepcopy(base_ticket)

@@ -1,6 +1,6 @@
 import type { Database } from '../core/database/contracts.ts';
 import { seed_machine_lease } from '../machines/testing/lease.ts';
-import { MacPresenceService } from '../executor/vps_presence.ts';
+import { MachinePresenceService } from '../executor/vps_presence.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
@@ -466,7 +466,7 @@ test('provider update crosses the backend relay and executes in the machine acco
         [protocol_version, protocol_version, HOME_MACHINE_ID],
       ),
     );
-    return new MacPresenceService(database, {} as never, {
+    return new MachinePresenceService(database, {} as never, {
       machine_id: HOME_MACHINE_ID,
       changes: new ChangeSignal(),
     });
@@ -875,7 +875,7 @@ test('a joined machine answers its recorded usage summary through the backend re
         [String(recorded_usage), ORIGINAL_MAC_MACHINE_ID],
       ),
     );
-    return new MacPresenceService(database, {} as never, {
+    return new MachinePresenceService(database, {} as never, {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       changes: new ChangeSignal(),
     });

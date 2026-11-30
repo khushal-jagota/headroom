@@ -7,6 +7,9 @@
  *   request alias `macos` still names the original Mac, but nothing stores it any more.
  * - The `tickets_legacy_machine` trigger fired only on an inserted `macos`, which no
  *   writer produces now, so it goes.
+ * - Stall findings about an external machine change their kind and key from `mac_` to
+ *   `machine_`. A lease finding's key ends in the wait key, which changes from `:mac` to
+ *   `:machine`, also behind a `machine=<id>:` prefix.
  */
 import type { SchemaStep } from './contracts.ts';
 
@@ -29,5 +32,11 @@ export const machine_names_step: SchemaStep = {
     );
     tx.run("UPDATE tickets SET locale='external' WHERE locale='macos'");
     tx.run('DROP TRIGGER tickets_legacy_machine');
+    tx.run(
+      "UPDATE stall_findings SET kind='machine_'||substr(kind,5),finding_key='machine_'||substr(finding_key,5) WHERE kind IN ('mac_items_not_moving','mac_command_unfetched','mac_stop_unproven','mac_replacement_pending','mac_turn_silent','mac_lease_failing','mac_item_still_saving','mac_cancel_retirement')",
+    );
+    tx.run(
+      "UPDATE stall_findings SET finding_key=substr(finding_key,1,length(finding_key)-4)||':machine' WHERE kind='machine_lease_failing' AND finding_key LIKE '%:mac'",
+    );
   },
 };

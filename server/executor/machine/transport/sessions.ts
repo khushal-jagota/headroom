@@ -17,8 +17,8 @@ import { HTTP_CONNECT_TIMEOUT_SECONDS } from '../configuration.ts';
 import type {
   ConnectorTable,
   HttpRequest,
-  MacHttpOptions,
-  MacLoop,
+  MachineHttpOptions,
+  MachineLoop,
   ReplyReader,
 } from './contracts.ts';
 import { HttpTimeout, http_error } from './errors.ts';
@@ -67,7 +67,7 @@ export async function read_server_location_probe(incoming: IncomingMessage): Pro
   return location;
 }
 export class HttpSessions {
-  private readonly sessions = new Map<MacLoop, Session>();
+  private readonly sessions = new Map<MachineLoop, Session>();
   private readonly closing = new Set<Promise<void>>();
   private closed = false;
   private readonly initial_address: string;
@@ -79,8 +79,8 @@ export class HttpSessions {
     return request_origin(this.address);
   }
   private readonly connectors: ConnectorTable;
-  private readonly options: MacHttpOptions;
-  constructor(address: string, connectors: ConnectorTable, options: MacHttpOptions = {}) {
+  private readonly options: MachineHttpOptions;
+  constructor(address: string, connectors: ConnectorTable, options: MachineHttpOptions = {}) {
     this.initial_address = local_server_address(address) ?? new URL(address).origin;
     this.connectors = connectors;
     this.options = options;
@@ -136,7 +136,7 @@ export class HttpSessions {
       throw error;
     }
   }
-  private session(loop: MacLoop): Session {
+  private session(loop: MachineLoop): Session {
     if (this.closed) throw new ServerLifecycleError('Mac HTTP transport is stopped.');
     let session = this.sessions.get(loop);
     if (session) return session;
@@ -190,7 +190,7 @@ export class HttpSessions {
     return operation;
   }
   /** File work shares the captured session's settlement without an HTTP deadline. */
-  async own<T>(loop: MacLoop, work: (require_open: () => void) => Promise<T>): Promise<T> {
+  async own<T>(loop: MachineLoop, work: (require_open: () => void) => Promise<T>): Promise<T> {
     const session = this.session(loop);
     const require_open = () => {
       if (this.closed || session.closing || this.sessions.get(loop) !== session)

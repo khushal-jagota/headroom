@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MacService } from './service.ts';
+import { MachineHostService } from './service.ts';
 import { production_bindings } from './entry.ts';
-import type { MacHostBindings, MacHostContext, MacInvocation } from './contracts.ts';
-import { MacHttpClient } from '../transport/http.ts';
-import { create_mac_catalog } from '../catalog/production.ts';
+import type { MachineHostBindings, MachineHostContext, MachineInvocation } from './contracts.ts';
+import { MachineHttpClient } from '../transport/http.ts';
+import { create_machine_catalog } from '../catalog/production.ts';
 import { ExecutorPaths } from '../configuration.ts';
-import { create_mac_adapter_host, load_executor_drivers } from '../adapters.ts';
+import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
 import { request } from '../ipc_client.ts';
 import { decode_json, decode_value, encode_bounded, parse_identity } from '../../protocol.ts';
 import { Deferred } from '../../../core/deferred.ts';
@@ -19,7 +19,7 @@ import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import { read_canonical_body } from '../mailbox/poll.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { credential_path } from '../../credential_file.ts';
-import type { MacUpdateController } from '../updates/controller.ts';
+import type { MachineUpdateController } from '../updates/controller.ts';
 import { ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 
 test('quiesce cancels a catalog probe before native dispatch and joins HTTP before root reuse', async () => {
@@ -63,8 +63,8 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
   let http_closed = false,
     catalog_cancelled = false,
     probes = 0;
-  let invocation!: MacInvocation, context!: MacHostContext;
-  class ScriptedClient extends MacHttpClient {
+  let invocation!: MachineInvocation, context!: MachineHostContext;
+  class ScriptedClient extends MachineHttpClient {
     private polled = false;
     override async ensure_credential(path: string) {
       expect(path).toBe(credential_path(configuration.paths.root));
@@ -116,12 +116,12 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
       }
     }
   }
-  const bindings: MacHostBindings = {
+  const bindings: MachineHostBindings = {
     client: (url, executor, who, options) =>
       new ScriptedClient(url, executor, parse_identity(who), options),
     adapters(owners) {
       invocation = owners;
-      return create_mac_adapter_host({
+      return create_machine_adapter_host({
         ...owners,
         drivers,
         panels_server_url: configuration.panels_server_url,
@@ -132,7 +132,7 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
     catalog(adapters, owners, on_failure) {
       assert.equal(owners.child_processes, invocation.child_processes);
       assert.equal(owners.one_shot_children, invocation.one_shot_children);
-      return create_mac_catalog({
+      return create_machine_catalog({
         host: adapters,
         ...owners,
         on_failure,
@@ -167,14 +167,14 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
     updates(value) {
       context = value;
       const updates = production.updates(value);
-      vi.spyOn(updates as MacUpdateController, 'close_handover_once_kept').mockResolvedValue();
+      vi.spyOn(updates as MachineUpdateController, 'close_handover_once_kept').mockResolvedValue();
       return updates;
     },
   };
-  let service: MacService | undefined;
+  let service: MachineHostService | undefined;
   const options = () => ({ deadline: performance.now() / 1000 + 10 });
   try {
-    service = await MacService.open(configuration, bindings, options());
+    service = await MachineHostService.open(configuration, bindings, options());
     expect(context.identity.protocol_version).toBe(PROTOCOL_VERSION);
     // Update downloads use the filtered headers, so the common identity must survive it.
     const client_identity = context.client.headers['X-Panels-Client'];
@@ -233,7 +233,7 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
     await service.settled();
     expect(native_probe).not.toHaveBeenCalled();
     expect(http_closed).toBe(true);
-    const replacement = await MacService.open(service.configuration, bindings, options());
+    const replacement = await MachineHostService.open(service.configuration, bindings, options());
     await replacement.stop(options());
     await replacement.settled();
   } finally {

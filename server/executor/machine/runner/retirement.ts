@@ -1,8 +1,11 @@
 /** A stop certificate follows the exact child's command and source publications. */
 import type { ChildCommand, ChildReference, CommandOutcome } from '../../wire.generated.ts';
-import type { MacCommandWork, MacCommandServiceContract } from './command_contracts.ts';
+import type { MachineCommandWork, MachineCommandServiceContract } from './command_contracts.ts';
 import { ExecutorValidationError } from '../../protocol_errors.ts';
-import type { MacRetirementContract, MacRetirementDependencies } from './retirement_contracts.ts';
+import type {
+  MachineRetirementContract,
+  MachineRetirementDependencies,
+} from './retirement_contracts.ts';
 import { error_message, error_outcome, outcome, same_wire } from './logic/outcomes.ts';
 import { same_reference } from '../../child_reference.ts';
 import { reference_key } from './state.ts';
@@ -10,8 +13,8 @@ import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
 
-export class MacRetirement implements MacRetirementContract {
-  private readonly dependencies: MacRetirementDependencies;
+export class MachineRetirement implements MachineRetirementContract {
+  private readonly dependencies: MachineRetirementDependencies;
   private readonly joined_failures: { reference: ChildReference; errors: Set<unknown> }[] = [];
   private shutdown_options: StopOptions | undefined;
   private readonly shutdown = new AbortController();
@@ -22,7 +25,7 @@ export class MacRetirement implements MacRetirementContract {
   >();
   private readonly failures = new Set<unknown>();
   private actual_join: Promise<void> | undefined;
-  constructor(dependencies: MacRetirementDependencies) {
+  constructor(dependencies: MachineRetirementDependencies) {
     this.dependencies = dependencies;
   }
   begin_shutdown(options: StopOptions): void {
@@ -64,7 +67,7 @@ export class MacRetirement implements MacRetirementContract {
   }
   stop_exact(
     command: ChildCommand,
-    work: MacCommandWork,
+    work: MachineCommandWork,
     invoking: () => void,
   ): Promise<CommandOutcome> {
     const previous = this.publishing_stops.get(reference_key(command.child));
@@ -81,7 +84,7 @@ export class MacRetirement implements MacRetirementContract {
   }
   stop_and_publish(
     command: ChildCommand,
-    commands: MacCommandServiceContract,
+    commands: MachineCommandServiceContract,
   ): Promise<CommandOutcome> {
     if (command.operation !== 'stop' || command.arguments.kind !== 'stop')
       return Promise.reject(
@@ -127,7 +130,7 @@ export class MacRetirement implements MacRetirementContract {
   }
   private async stop_source(
     command: ChildCommand,
-    work: MacCommandWork,
+    work: MachineCommandWork,
     invoking: () => void,
   ): Promise<CommandOutcome> {
     const reference = command.child;
@@ -187,7 +190,7 @@ export class MacRetirement implements MacRetirementContract {
     }
     return outcome(command, 'succeeded', {});
   }
-  private forget_source(reference: ChildReference, work: MacCommandWork): void {
+  private forget_source(reference: ChildReference, work: MachineCommandWork): void {
     this.dependencies.state.mark_retired(reference);
     this.dependencies.native_children.retire(reference);
     this.prune(reference);

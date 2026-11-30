@@ -10,7 +10,7 @@ import { AgentGateway } from './machine/ipc/gateway.ts';
 import { GatewayOutbox } from './machine/ipc/outbox.ts';
 import { OutboxStore } from './machine/storage/outbox.ts';
 import { decode_json, encode_bounded } from './protocol.ts';
-import type { MacRunningChild } from './machine/runner/contracts.ts';
+import type { MachineRunningChild } from './machine/runner/contracts.ts';
 import type { GatewayOptions } from './machine/ipc/contracts.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 /** Gap: a generic agent write runs outside the receipt transaction. Prove one route run per
@@ -28,7 +28,7 @@ import { requestContext } from '../core/authority/identity.ts';
 import type { Principal } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
 import { InboxStore } from './data/inbox.ts';
-import { MacInbox } from './vps_inbox.ts';
+import { MachineInbox } from './vps_inbox.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './vps_agent_writes.ts';
 import type { FileStaging } from './vps_files.ts';
 import type { JsonObject, QueuedEnvelope } from './wire.generated.ts';
@@ -53,10 +53,10 @@ function world(owner: { kind: string; id: string }) {
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
     );
-    tx.run(
-      'INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)',
-      [ORIGINAL_MAC_MACHINE_ID, identity.executor_incarnation],
-    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      identity.executor_incarnation,
+    ]);
     tx.run(
       'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,?,?,0)',
       [child.executor_incarnation, child.child_id, child.conversation_id, owner.kind, owner.id],
@@ -245,7 +245,7 @@ test('a slow relayed write retains its receipt through retries and shutdown', as
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     const { writes, envelope, send } = world({ kind: 'manager', id: 'm_one' });
-    const inbox = new MacInbox(writes.store, writes.clock, writes.runs);
+    const inbox = new MachineInbox(writes.store, writes.clock, writes.runs);
     let finish!: (response: unknown) => void;
     const inject = vi.fn(
       () =>
@@ -366,7 +366,7 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
           reference: made.child,
           active_turn: null,
           owner: { kind: 'manager', id: 'm_numeric' },
-        }) as MacRunningChild,
+        }) as MachineRunningChild,
       source_work: async (_reference, work) => work(),
       seal_admission() {},
       async quiesce() {
@@ -500,7 +500,7 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
       workspace_folder: '/workspace',
     }),
   );
-  const inbox = new MacInbox(w.writes.store, w.writes.clock, w.writes.runs);
+  const inbox = new MachineInbox(w.writes.store, w.writes.clock, w.writes.runs);
   inbox.agent_writes.conversations = f.core;
   const first = w.envelope(1, 'message.send', {
     body: { target: { kind: 'chief', id: 'chief' }, message: 'fenced correction' },

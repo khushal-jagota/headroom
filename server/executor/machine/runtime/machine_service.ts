@@ -20,7 +20,7 @@ import {
   LINUX_EXECUTOR_SERVICE_NAME,
 } from '../../../environments/linux_executor/configuration.ts';
 
-import { MAC_RUNTIME_READY_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
+import { MACHINE_RUNTIME_READY_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
@@ -172,7 +172,7 @@ export async function stop_machine_service(service: MachineService) {
     const pid = Number(launchd_field(loaded.stdout, 'pid'));
     const birth = pid > 0 ? darwin_worker_process_birth(pid) : null;
     await machine_service_command([mac_control, 'bootout', target]);
-    const deadline = performance.now() + MAC_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
+    const deadline = performance.now() + MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
     for (;;) {
       const label_state = await machine_service_command([mac_control, 'print', target], true);
       if (

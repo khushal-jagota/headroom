@@ -28,7 +28,7 @@ import { runtime_archive } from '../updates/testing/runtime_archive.ts';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
 import { linux_executor_path } from '../../../environments/linux_executor/logic/paths.ts';
-import { MacUpdateController } from '../updates/controller.ts';
+import { MachineUpdateController } from '../updates/controller.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
@@ -40,8 +40,8 @@ vi.mock('../configuration.ts', async (importOriginal) => {
   const original = await importOriginal<typeof import('../configuration.ts')>();
   return {
     ...original,
-    MAC_RUNTIME_READY_TIMEOUT_SECONDS: 1,
-    get MAC_UPDATE_POLL_SECONDS() {
+    MACHINE_RUNTIME_READY_TIMEOUT_SECONDS: 1,
+    get MACHINE_UPDATE_POLL_SECONDS() {
       return timing.poll;
     },
   };
@@ -67,7 +67,7 @@ test.each([
       owners = new ChildProcesses(),
       one_shot_children = new OneShotChildren(owners);
     const launches = vi.spyOn(owners, 'spawn');
-    let controller: MacUpdateController | undefined;
+    let controller: MachineUpdateController | undefined;
     const closes: unknown[] = [];
     const failure = vi.fn();
     timing.poll = 0.01;
@@ -239,7 +239,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
           }
         }
       }
-      controller = new MacUpdateController({
+      controller = new MachineUpdateController({
         paths: new ExecutorPaths(root),
         files,
         runner: {

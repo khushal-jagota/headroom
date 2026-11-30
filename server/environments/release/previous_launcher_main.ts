@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { extract } from 'tar';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../../executor/machine/platform.ts';
 import { GitHubUpdateProvider } from '../updates/provider.ts';
-import { MAC_RUNTIME_ARCHIVE_NAME } from '../updates/mac/configuration.ts';
+import { MAC_RUNTIME_ARCHIVE_NAME } from '../updates/machine/configuration.ts';
 import { with_zip_member } from '../updates/zip.ts';
 import { hash_archive } from './archive.ts';
 import { MAC_HOME } from './contracts.ts';

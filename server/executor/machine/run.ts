@@ -7,7 +7,7 @@ import { decode_bounded } from '../protocol.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
-import { applicationRootFromEnvironment, mac_runtime_settings } from '../../core/config.ts';
+import { applicationRootFromEnvironment, machine_runtime_settings } from '../../core/config.ts';
 import { ExecutorValidationError } from '../../executor/protocol_errors.ts';
 import { CliFailure, human_error } from '../../cli/errors.ts';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
@@ -20,7 +20,7 @@ import {
 } from './configuration.ts';
 import { launch_server_folders } from './server_folders.ts';
 import { FilesService } from './files.ts';
-import { run_mac_service } from './host/entry.ts';
+import { run_machine_service } from './host/entry.ts';
 import { supervise } from './runtime/supervisor.ts';
 
 export async function run_executor(invocation: Invocation): Promise<CommandResult> {
@@ -52,7 +52,7 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
     '--panels-server-url',
     panels_server_url,
   ];
-  const runtime = mac_runtime_settings(invocation.environment);
+  const runtime = machine_runtime_settings(invocation.environment);
   if (runtime.child) {
     if (runtime.ready_path !== null && invocation.environment[MACHINE_SERVICE_TRIAL_ENV] !== '1') {
       const { bridge_machine_service } = await import('./runtime/machine_service_trial.ts');
@@ -91,7 +91,7 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
     return {
-      exit_code: await run_mac_service(
+      exit_code: await run_machine_service(
         {
           paths,
           revision,

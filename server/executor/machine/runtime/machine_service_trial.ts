@@ -13,7 +13,10 @@ import {
   replace_existing_text,
 } from '../../../environments/updates/attempts.ts';
 import type { MacRuntimeSelection } from '../../wire.generated.ts';
-import { MACHINE_SERVICE_TRIAL_FILE, MAC_RUNTIME_READY_TIMEOUT_SECONDS } from '../configuration.ts';
+import {
+  MACHINE_SERVICE_TRIAL_FILE,
+  MACHINE_RUNTIME_READY_TIMEOUT_SECONDS,
+} from '../configuration.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
@@ -127,7 +130,7 @@ export async function bridge_machine_service(
   }
   // Successful registration stops this process as part of the old machine service.
   // A failed registration or service stop lets the old supervisor time out.
-  await delay(MAC_RUNTIME_READY_TIMEOUT_SECONDS * 1000);
+  await delay(MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000);
   throw new Error('The old machine service did not stop for its replacement.');
 }
 
@@ -198,7 +201,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
           signing_requirement_changed: launcher.signing_requirement_changed,
         });
       await start_machine_service(service);
-      const deadline = performance.now() + MAC_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
+      const deadline = performance.now() + MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
       while (!(await selected()) && (await wanted()) && performance.now() < deadline)
         await delay(200);
     } catch (error) {

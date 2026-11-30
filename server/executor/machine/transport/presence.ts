@@ -28,7 +28,7 @@ import {
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
 import { OWNERSHIP_FILE, TICKET_ID_PATTERN } from '../../../ticket_workspaces/contracts.ts';
-import type { MacHttpClient } from './http.ts';
+import type { MachineHttpClient } from './http.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { ConnectionDiagnostics } from './diagnostics.ts';
 
@@ -65,7 +65,7 @@ async function local_workspace_ticket_ids(root: string, marked_only: boolean): P
   return [...owners].sort();
 }
 
-export class MacPresence {
+export class MachinePresence {
   readonly identity: ExecutorIdentity;
   readonly process_id: number;
   readonly now: () => number;
@@ -116,12 +116,12 @@ export class MacPresence {
     };
   }
 }
-export interface MacLeaseOptions {
-  readonly client: Pick<MacHttpClient, 'lease' | 'workspace_states'>;
+export interface MachineLeaseOptions {
+  readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states'>;
   readonly workspace_root: string;
   /** True while workspace_root is the server's served Ticket folder. Read on each pass. */
   readonly workspace_root_is_shared?: () => boolean;
-  readonly presence: MacPresence;
+  readonly presence: MachinePresence;
   /** The driver kinds this machine runs, advertised on every lease. */
   readonly driver_kinds: readonly string[];
   readonly outbox: Pick<OutboxStore, 'pending_count' | 'pending_conversations' | 'oldest_age_ms'>;
@@ -144,8 +144,8 @@ export interface MacLeaseOptions {
   readonly on_failure: (error: unknown) => void;
   readonly warn: (message: string) => void;
 }
-export class MacLeaseLoop {
-  private readonly options: MacLeaseOptions;
+export class MachineLeaseLoop {
+  private readonly options: MachineLeaseOptions;
   private readonly diagnostics: ConnectionDiagnostics;
   private readonly cancellation = new AbortController();
   private task: Promise<void> | undefined;
@@ -154,7 +154,7 @@ export class MacLeaseLoop {
   private next_workspace_cleanup = 0;
   private workspace_lifecycle: string | undefined;
   private closed = false;
-  constructor(options: MacLeaseOptions) {
+  constructor(options: MachineLeaseOptions) {
     this.options = options;
     this.diagnostics = new ConnectionDiagnostics(options.warn);
   }

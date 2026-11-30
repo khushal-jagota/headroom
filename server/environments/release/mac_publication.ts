@@ -8,7 +8,7 @@ import type { PublishedMacUpdate } from '../updates/contracts.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
-} from '../updates/mac/configuration.ts';
+} from '../updates/machine/configuration.ts';
 import { inspect_mac_archive } from './archive.ts';
 import { MacArchiveInspectionUnsettled } from './contracts.ts';
 import type { ReleaseExecution } from './contracts.ts';

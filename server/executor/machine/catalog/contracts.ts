@@ -1,7 +1,7 @@
 import type { BackendSnapshotSource } from '../../../conversation/snapshot/contracts.ts';
 import type { BackendSnapshot } from '../../wire.generated.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-export interface MacCatalogDependencies {
+export interface MachineCatalogDependencies {
   readonly snapshots: BackendSnapshotSource;
   backend_request?(
     request: import('../../wire.generated.ts').BackendRequest,

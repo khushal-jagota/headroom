@@ -109,12 +109,12 @@ const channel_configuration = await readFile(
   join(source, 'server/executor/configuration.ts'),
   'utf8',
 );
-assert.match(channel_configuration, /MAC_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
+assert.match(channel_configuration, /MACHINE_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
 const server_channel_configuration = await readFile(
-  join(source, 'server/environments/updates/mac/configuration.ts'),
+  join(source, 'server/environments/updates/machine/configuration.ts'),
   'utf8',
 );
-assert.match(server_channel_configuration, /MAC_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
+assert.match(server_channel_configuration, /MACHINE_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
 const tls = join(root, 'tls');
 await mkdir(tls);
 const openssl = owner.spawn(
@@ -167,12 +167,14 @@ const proxy = createServer(
 );
 let service:
   | ReturnType<
-      typeof import('../updates/mac/composition.ts').create_mac_update_composition
+      typeof import('../updates/machine/composition.ts').create_machine_update_composition
     >['service']
   | undefined;
 let server:
   | Awaited<
-      ReturnType<typeof import('../../executor/machine/testing/native_server.ts').start_native_server>
+      ReturnType<
+        typeof import('../../executor/machine/testing/native_server.ts').start_native_server
+      >
     >
   | undefined;
 let active: ReturnType<ChildProcesses['spawn']> | undefined;
@@ -242,7 +244,7 @@ try {
   });
   const { createEnvironmentRuntime } = await import('../runtime.ts');
   const { create_test_environment_operations } = await import('../testing/composition.ts');
-  const { create_mac_update_composition } = await import('../updates/mac/composition.ts');
+  const { create_machine_update_composition } = await import('../updates/machine/composition.ts');
   const { SUPPORTED_UPDATE_SCHEMA_FLOOR } = await import('../updates/configuration.ts');
   const { start_native_server } = await import('../../executor/machine/testing/native_server.ts');
   const { write_credential, credential_path } = await import('../../executor/credential_file.ts');
@@ -290,8 +292,8 @@ try {
     create_environments: (context) =>
       createEnvironmentRuntime(context, {
         ...create_test_environment_operations(context),
-        create_mac: (composition) => {
-          const result = create_mac_update_composition({
+        create_machine: (composition) => {
+          const result = create_machine_update_composition({
             ...composition,
             platform,
             current_app_sha: run.source_sha,

@@ -4,16 +4,16 @@ import type { BackendEvent, LiveEventBatch } from '../../wire.generated.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { MAX_ENVELOPE_BYTES, MAX_LIVE_EVENTS_PER_BATCH } from '../configuration.ts';
-import type { MacHttpClient } from './http.ts';
+import type { MachineHttpClient } from './http.ts';
 import { failure_detail } from '../failure_detail.ts';
 
-export class MacLiveSender {
-  private readonly client: Pick<MacHttpClient, 'post_live'>;
+export class MachineLiveSender {
+  private readonly client: Pick<MachineHttpClient, 'post_live'>;
   private readonly waiting = new Map<string, BackendEvent[]>();
   private readonly senders = new Map<string, Promise<void>>();
   private readonly cancellation = new AbortController();
   private closed = false;
-  constructor(client: Pick<MacHttpClient, 'post_live'>) {
+  constructor(client: Pick<MachineHttpClient, 'post_live'>) {
     this.client = client;
   }
   send(event: BackendEvent): void {

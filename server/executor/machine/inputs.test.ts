@@ -8,9 +8,9 @@ import { ConversationMessageFiles } from '../../conversation/record/message_file
 import type { ChildCommand, MessageContent } from '../wire.generated.ts';
 import { ExecutorPaths } from './configuration.ts';
 import { FilesService } from './files.ts';
-import { MacInputs } from './inputs.ts';
-import { MacCommandService } from './runner/service.ts';
-import type { MacCommandDependencies } from './runner/command_contracts.ts';
+import { MachineInputs } from './inputs.ts';
+import { MachineCommandService } from './runner/service.ts';
+import type { MachineCommandDependencies } from './runner/command_contracts.ts';
 
 const roots: string[] = [];
 const services: FilesService[] = [];
@@ -83,13 +83,13 @@ function world() {
     },
   };
   const failures: unknown[] = [];
-  const inputs = new MacInputs(transport, files, paths, (error) => failures.push(error));
+  const inputs = new MachineInputs(transport, files, paths, (error) => failures.push(error));
   // The adapters read inputs through the same store the Mac host builds.
   const store = new ConversationMessageFiles(paths.message_files_anchor);
   return { inputs, requests, served, store, failures };
 }
 
-describe('MacInputs.download_inputs', () => {
+describe('MachineInputs.download_inputs', () => {
   test('an image in a write_prompt lands where the message file store reads it', async () => {
     const { inputs, requests, served, store, failures } = world();
     await inputs.download_inputs(
@@ -134,7 +134,7 @@ describe('MacInputs.download_inputs', () => {
   });
 });
 
-describe('MacCommandService input preparation', () => {
+describe('MachineCommandService input preparation', () => {
   function service() {
     const downloads: string[] = [];
     const refuse = (): never => {
@@ -156,8 +156,8 @@ describe('MacCommandService input preparation', () => {
       recheck_cleanup: refuse,
       stop_exact: refuse,
       now_ms: () => 0,
-    } as unknown as MacCommandDependencies;
-    return { commands: new MacCommandService(dependencies), downloads };
+    } as unknown as MachineCommandDependencies;
+    return { commands: new MachineCommandService(dependencies), downloads };
   }
 
   test('an image-only write_prompt or steer prepares its inputs', async () => {
