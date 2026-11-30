@@ -244,6 +244,5 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     const bottoms = await page.evaluate(() => (window as unknown as { replyBottoms: number[] }).replyBottoms);
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
-    await context.close();
   }
 });

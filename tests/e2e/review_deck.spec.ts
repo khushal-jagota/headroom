@@ -298,6 +298,5 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     const bottoms = await page.evaluate(() => (window as unknown as { pasteBottoms: number[] }).pasteBottoms);
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
-    await context.close();
   }
 });
