@@ -49,8 +49,9 @@
   /** The frame of an HTML artifact, and where it is in its own history. */
   let frame = $state<HTMLIFrameElement | null>(null);
   let frameState = $state<FrameState>({ url: null, canGoBack: false, canGoForward: false });
+  // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
-    target;
+    resolved.href;
     frameState = { url: null, canGoBack: false, canGoForward: false };
   });
 
@@ -87,7 +88,8 @@
         // Escape and the sidebar key belong to the page under the viewer, which knows whether
         // the conversation is open over it. A key pressed inside the frame never reaches it.
         if (action === "page") window.dispatchEvent(new KeyboardEvent("keydown", {
-          key: event.key, code: event.code, metaKey: event.metaKey, ctrlKey: event.ctrlKey, bubbles: true, cancelable: true
+          key: event.key, code: event.code, repeat: event.repeat, metaKey: event.metaKey, ctrlKey: event.ctrlKey,
+          altKey: event.altKey, shiftKey: event.shiftKey, bubbles: true, cancelable: true
         }));
         else if (action === "back") back();
         else forward();
@@ -132,7 +134,7 @@
       </button>
     </div>
     <span class="ticket-artifact-name" data-ticket-artifact-page>
-      {resolved.label}{#if page}<span class="ticket-artifact-separator" aria-hidden="true">{" › "}</span><span class="ticket-artifact-page">{page}</span>{/if}
+      <span class="ticket-artifact-opened">{resolved.label}</span>{#if page}<span class="ticket-artifact-separator" aria-hidden="true">{" › "}</span><span class="ticket-artifact-page">{page}</span>{/if}
     </span>
     <div class="ticket-artifact-actions">
       {#if resolved.kind === "html"}

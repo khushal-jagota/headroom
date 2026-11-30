@@ -33,12 +33,15 @@ export function createArtifactOnThePage(host: {
    *  moves inside one artifact are the frame's history, not these. */
   let places = $state<ManagedFileTarget[]>([]);
   let placeIndex = $state(0);
-  /** The places, while the artifact shown is still the one they were on. The host keeps
-   *  the artifact, and something else (the browser's Back, on the web) can change it. */
-  function currentPlaces(): ManagedFileTarget[] {
+  /** Where the shown artifact is among the places, or -1. The host keeps the artifact, and
+   *  something else (the browser's own Back, on the web) can move it to another place. */
+  function shownPlace(): number {
     const shown = host.shown();
+    if (!shown) return -1;
+    const key = previewHashHref(shown);
     const place = places[placeIndex];
-    return shown && place && previewHashHref(place) === previewHashHref(shown) ? places : [];
+    if (place && previewHashHref(place) === key) return placeIndex;
+    return places.findIndex(candidate => previewHashHref(candidate) === key);
   }
 
   /** Hand the keyboard to the artifact as soon as the artifact can hold it.
@@ -135,16 +138,19 @@ export function createArtifactOnThePage(host: {
 
   const history = {
     get canGoBack(): boolean {
-      return currentPlaces().length > 0 && placeIndex > 0;
+      return shownPlace() > 0;
     },
     get canGoForward(): boolean {
-      return placeIndex < currentPlaces().length - 1;
+      const index = shownPlace();
+      return index >= 0 && index < places.length - 1;
     },
     back(): void {
-      if (history.canGoBack) moveTo(places[placeIndex - 1], placeIndex - 1, places);
+      const index = shownPlace();
+      if (index > 0) moveTo(places[index - 1], index - 1, places);
     },
     forward(): void {
-      if (history.canGoForward) moveTo(places[placeIndex + 1], placeIndex + 1, places);
+      const index = shownPlace();
+      if (index >= 0 && index < places.length - 1) moveTo(places[index + 1], index + 1, places);
     }
   };
 
@@ -185,8 +191,8 @@ export function createArtifactOnThePage(host: {
       event.preventDefault();
       // A link inside the shown artifact moves the viewer, and Back returns from it.
       const inside = host.shown() !== null && element?.contains(event.target as Node);
-      const opened = currentPlaces();
-      if (inside && opened.length > 0) moveTo(file, placeIndex + 1, [...opened.slice(0, placeIndex + 1), file]);
+      const index = shownPlace();
+      if (inside && index >= 0) moveTo(file, index + 1, [...places.slice(0, index + 1), file]);
       else show(file, artifactOriginOfPress(event));
     },
     /** Escape closes the artifact, unless the conversation is open over it.

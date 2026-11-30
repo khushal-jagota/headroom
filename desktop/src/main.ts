@@ -200,8 +200,7 @@ function openLink(window: BrowserWindow, link: string): void {
     return;
   }
   // An app link (slack:, zoommtg:, vscode:) opens its app directly, as the owner chose. Links
-  // to files and network shares stay refused: a file or a share opened from a page can run
-  // something on the Mac.
+  // to files, shares, remote documents and terminals stay refused: see REFUSED_LINK_SCHEMES.
   if (url.protocol !== 'panels:' && !REFUSED_LINK_SCHEMES.has(url.protocol)) {
     shell.openExternal(url.href).catch((error: Error) => refuseLink(window, link, `No app would open it: ${error.message}`));
     return;
@@ -209,9 +208,12 @@ function openLink(window: BrowserWindow, link: string): void {
   refuseLink(window, link, 'Panels does not open links to files, network shares or its own internal pages.');
 }
 
-/** Link schemes that reach a file, a network share, or the browser's own internals. */
+/** Link schemes that reach a file, a network share, a remote document or a terminal, or the
+ *  browser's own internals. Each of these can run something on the Mac from a page. */
 const REFUSED_LINK_SCHEMES = new Set([
   'file:', 'smb:', 'afp:', 'nfs:', 'cifs:', 'ftp:', 'ftps:', 'sftp:', 'webdav:', 'dav:',
+  'ssh:', 'telnet:', 'x-man-page:', 'vnc:', 'help:', 'itms-services:', 'applescript:',
+  'ms-word:', 'ms-excel:', 'ms-powerpoint:', 'ms-visio:', 'ms-access:', 'ms-project:', 'ms-publisher:',
   'javascript:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:', 'view-source:',
 ]);
 

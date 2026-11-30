@@ -2196,9 +2196,15 @@ select {
   font-size: var(--type-sm);
 }
 
-/* The page the artifact moved to, after the artifact's own name. */
+/* The page the artifact moved to, after the artifact's own name. A phone has room for one
+ * name, so it shows only the page the viewer is on. */
 .ticket-artifact-page {
   color: var(--text-strong);
+}
+@media (max-width: 720px) {
+  .ticket-artifact-name:has(.ticket-artifact-page) :is(.ticket-artifact-opened, .ticket-artifact-separator) {
+    display: none;
+  }
 }
 
 /* Back and Forward, as in a browser: grey until the page has somewhere to go. */

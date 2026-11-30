@@ -195,7 +195,9 @@
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore && !matchMedia("(prefers-reduced-motion: reduce)").matches) railMoving = true;
+      // Only a wide layout moves the grid track; a phone has no transition to end the move.
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore && matchMedia("(min-width: 721px)").matches
+        && !matchMedia("(prefers-reduced-motion: reduce)").matches) railMoving = true;
       railHiddenBefore = hidden;
     });
   });
