@@ -1,4 +1,4 @@
-import { onDestroy, untrack } from 'svelte';
+import { onDestroy, tick, untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
 import { readComposerDraft, writeComposerDraft } from '../conversation/composerDraft';
@@ -415,7 +415,11 @@ export class ReviewReplyComposer {
     this.#text = '';
     this.#clearAttachments(true);
     this.#saving += 1;
-    const refusal = await this.#ledger.add(reply);
+    // A reply with nothing ahead of it in this composer's line goes now, and the send waits for
+    // home's answer, as the box does. One behind another, or with files, waits its turn.
+    const goesNow = !uploads.length && !this.replies.some(other => other.fate.kind === 'waiting');
+    if (goesNow) Object.assign(reply, { fate: { kind: 'sending' }, postedAtUnixMilliseconds: sentAtUnixMilliseconds });
+    const refusal = await this.#ledger.add(reply, { pump: !goesNow });
     this.#saving -= 1;
     if (refusal) {
       // Nothing was kept, so the reply comes back to the box with the reason, as a refused one does.
@@ -425,6 +429,11 @@ export class ReviewReplyComposer {
     }
     if (this.text === '' && readComposerDraft(this.draftKey) === originalText) writeComposerDraft(this.draftKey, '');
     void this.#saveAttachments();
+    if (goesNow) {
+      await this.#ledger.post(messageId);
+      // A refused or unsure reply is back in the box before the send ends, so the box keeps its size.
+      await tick();
+    }
   }
 
   /** Put a reply that came back into the box, after anything already written there. */

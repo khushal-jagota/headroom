@@ -11,7 +11,7 @@ import {
   type SentMessage, type SentMessageFate, type SentMessageInput
 } from '../src/lib/conversation/sentMessages/fate';
 import { SentMessageLedger } from '../src/lib/conversation/sentMessages/ledger.svelte';
-import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages } from '../src/lib/conversation/sentMessages/store';
+import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
 
@@ -52,7 +52,8 @@ describe('one input moves one fate', () => {
     ['a failed upload is tried again', { kind: 'refused', reason: 'Upload failed', local: true }, { kind: 'retry', messageId: 'm' }, { kind: 'waiting' }],
     ['a server refusal is not tried again in place', { kind: 'refused', reason: 'No' }, { kind: 'retry', messageId: 'm' }, { kind: 'refused', reason: 'No' }],
     ['the wait for an answer runs out', { kind: 'sending' }, { kind: 'deadline', now: 1 + SEND_DEADLINE_MILLISECONDS }, { kind: 'no_answer' }],
-    ['the wait has time left', { kind: 'sending' }, { kind: 'deadline', now: SEND_DEADLINE_MILLISECONDS }, { kind: 'sending' }]
+    ['the wait has time left', { kind: 'sending' }, { kind: 'deadline', now: SEND_DEADLINE_MILLISECONDS }, { kind: 'sending' }],
+    ['home has no record yet of a request still on its way', { kind: 'sending' }, { kind: 'owner_send', messageId: 'm', outcome: null }, { kind: 'sending' }]
   ])('%s', (_case, start, input, expected) => {
     expect(fateAfter(start, input)).toEqual(expected);
   });
@@ -100,6 +101,26 @@ describe('the server\'s held and pending lists', () => {
     const before = view([message({ kind: 'accepted' })], [{ sender_message_id: 'm' }, { sender_message_id: 'agent' }]);
     const after = reduceSentMessages({ messages: before, settledIds: [] }, { kind: 'view', conversationId: 'c', held: [], pending: [], focusLens: () => true }).messages;
     expect(after.map(entry => [entry.messageId, entry.fate.kind])).toEqual([['m', 'accepted']]);
+  });
+});
+
+describe('the wait for an answer', () => {
+  it('counts from when the request went out, not from when the message was made', () => {
+    const posted = reduceSentMessages({ messages: [message({ kind: 'waiting' }, { sentAtUnixMilliseconds: 1 })], settledIds: [] },
+      { kind: 'posting', messageId: 'm', now: 10 * SEND_DEADLINE_MILLISECONDS });
+    const later = reduceSentMessages(posted, { kind: 'deadline', now: 10 * SEND_DEADLINE_MILLISECONDS + 1 });
+    expect(later.messages[0]?.fate).toEqual({ kind: 'sending' });
+  });
+});
+
+describe('a server list read before this tab recalled its messages', () => {
+  it('gives the place back to the own copy, at the further step', () => {
+    const early = reduceSentMessages({ messages: [], settledIds: [] }, { kind: 'view', conversationId: 'c', focusLens: () => true, pending: [],
+      held: [{ held_prompt_id: 'h', sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, queue_reason: 'requested', text: 'words' } as HeldPrompt] });
+    const own = message({ kind: 'checking' }, { sentFrom: 'review', restored: true });
+    const [merged] = reduceSentMessages(early, { kind: 'recalled', messages: [own] }).messages;
+    expect(merged).toMatchObject({ messageId: 'm', sentFrom: 'review', request: own.request, fate: { kind: 'held', heldPromptId: 'h' } });
+    expect(merged?.fromServer).toBeUndefined();
   });
 });
 
@@ -155,6 +176,36 @@ describe('the ledger', () => {
     expect(ledger.find('m')?.fate.kind).toBe('sending');
     await vi.advanceTimersByTimeAsync(1);
     expect(ledger.find('m')?.fate.kind).toBe('no_answer');
+  });
+
+  it('never sends a message whose saved copy was refused', async () => {
+    setSentMessageFileStoreForTest({ read: async () => [], write: async () => { throw new Error('quota'); }, remove: async () => undefined });
+    try {
+      const ledger = new SentMessageLedger('refused-save', null);
+      const posted: string[] = [];
+      ledger.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
+      const withFile = message({ kind: 'waiting' }, { content: [{ piece: 'file', data: 'AAAA', media_type: 'text/plain', file_name: 'a.txt' }] });
+      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser. It was returned to the composer.');
+      await ledger.pump();
+      expect(posted).toEqual([]);
+      expect(ledger.messages).toEqual([]);
+    } finally {
+      setSentMessageFileStoreForTest({ read: async () => [], write: async () => undefined, remove: async () => undefined });
+    }
+  });
+
+  it('answers a send that goes now with home\'s answer, not before it', async () => {
+    const ledger = new SentMessageLedger('goes-now', null);
+    let answer!: (value: unknown) => void;
+    ledger.useTransport(() => new Promise(resolve => { answer = resolve; }) as never);
+    await ledger.add(message({ kind: 'sending' }));
+    const fate = ledger.post('m');
+    // The ledger's own sending does not take it over while home is still answering.
+    await ledger.pump();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(ledger.find('m')?.fate.kind).toBe('sending');
+    answer({ fate: 'refused', refusal_reason: 'conversation_closed', conversation_id: 'c' });
+    expect((await fate)?.kind).toBe('refused');
   });
 
   it('sends waiting messages in order, holds a line behind a paused message, and keeps lines apart', async () => {

@@ -59,6 +59,8 @@ export class SentMessageLedger {
   #pumping = false;
   #deadline: ReturnType<typeof setTimeout> | undefined;
   #handoff = new Set<string>();
+  /** Messages being added whose saved copy is not confirmed yet. Nothing sends them. */
+  #saving = new Set<string>();
 
   constructor(key: string, owner: SendOwner | null) {
     this.key = key;
@@ -87,6 +89,10 @@ export class SentMessageLedger {
 
   /** Feed one input. Hands back whether the saved copy holds the result. */
   apply(input: SentMessageInput, save = true): Promise<boolean> {
+    return this.#apply(input, save, true);
+  }
+
+  #apply(input: SentMessageInput, save: boolean, pump: boolean): Promise<boolean> {
     const next = reduceSentMessages(this.#state, input);
     if (next === this.#state) return Promise.resolve(true);
     const kept = new Set(next.messages.map(message => message.messageId));
@@ -99,8 +105,9 @@ export class SentMessageLedger {
       if (was !== undefined && was !== message.fate.kind) for (const listener of this.#fateMoved) listener(message, was);
     }
     this.#scheduleDeadline();
-    queueMicrotask(() => void this.pump());
-    return save ? this.save() : Promise.resolve(true);
+    const saved = save ? this.save() : Promise.resolve(true);
+    if (pump) void saved.then(() => this.pump());
+    return saved;
   }
 
   save(): Promise<boolean> {
@@ -112,14 +119,21 @@ export class SentMessageLedger {
   }
 
   /** Take a new message, saved before it goes. Hands back why it could not be taken, or null. */
-  async add(message: SentMessage): Promise<string | null> {
+  async add(message: SentMessage, { pump = true } = {}): Promise<string | null> {
     await this.load();
     const limit = reserveBytes(message);
     if (limit) return BYTE_LIMIT_NOTES[limit];
-    if (!await this.apply({ kind: "add", message })) {
-      await this.apply({ kind: "remove", messageId: message.messageId }, false);
-      return NOT_SAVED_NOTE;
+    // A message goes only once its saved copy holds, so a refused save never sends it.
+    this.#saving.add(message.messageId);
+    try {
+      if (!await this.#apply({ kind: "add", message }, true, false)) {
+        await this.#apply({ kind: "remove", messageId: message.messageId }, false, false);
+        return NOT_SAVED_NOTE;
+      }
+    } finally {
+      this.#saving.delete(message.messageId);
     }
+    if (pump) void this.pump();
     return null;
   }
 
@@ -144,14 +158,19 @@ export class SentMessageLedger {
   /** Send one message now, and hand back its fate once home answered or did not. */
   async post(messageId: string, transport = this.#transports.at(-1)): Promise<SentMessageFate | null> {
     const message = this.find(messageId);
-    if (!message?.request || !transport || this.#posting.has(messageId)) return message?.fate ?? null;
+    if (!message?.request || !transport || this.#posting.has(messageId) || this.#saving.has(messageId)) return message?.fate ?? null;
     this.#posting.add(messageId);
     const body: OwnerSendBody = {
       ...message.request,
       content: [...message.content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload") as OwnerSendBody["content"],
         ...(message.uploads ?? []).filter(upload => upload.phase === "ready" && upload.uploadId).map(uploadPiece)]
     };
-    await this.apply({ kind: "posting", messageId });
+    await this.apply({ kind: "posting", messageId, now: Date.now() });
+    if (this.find(messageId)?.fate.kind !== "sending") {
+      // It left, or something settled it, while its sending was being saved.
+      this.#posting.delete(messageId);
+      return this.find(messageId)?.fate ?? null;
+    }
     try {
       const answer = await transport(body);
       await this.apply({ kind: "answer", messageId, answer });
@@ -186,7 +205,7 @@ export class SentMessageLedger {
           const inLine = message.sentFrom
             ? message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local)
             : holdsComposerLine(message);
-          if (!inLine || message.fromServer) continue;
+          if (!inLine || message.fromServer || this.#saving.has(message.messageId)) continue;
           const lane = message.sentFrom ?? "composer";
           if (!lanes.has(lane)) lanes.set(lane, message);
         }
@@ -233,7 +252,8 @@ export class SentMessageLedger {
       this.#checking.add(message.messageId);
       try {
         const outcome = await readOwnerSend(owner, message.messageId);
-        await this.apply({ kind: "owner_send", messageId: message.messageId, outcome });
+        // A request that went out again while home was asked answers for itself.
+        if (!this.#posting.has(message.messageId)) await this.apply({ kind: "owner_send", messageId: message.messageId, outcome });
       } catch {
         // Unreachable: the next connection or a retry asks again.
       } finally {

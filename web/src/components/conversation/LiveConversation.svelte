@@ -737,7 +737,9 @@
         ...(picked.backendKey == null ? {} : { backendKey: picked.backendKey }) },
       ...(sendContext?.uploads?.length ? { uploads: sendContext.uploads } : {}),
       ...(sendContext?.attempt ? { composerAttempt: sendContext.attempt } : {}),
-      fate: { kind: "waiting" }
+      // A send that goes now is on its way from the start, so the ledger's own sending of
+      // waiting messages never picks it up: this page posts it and waits for the answer.
+      ...(waits ? { fate: { kind: "waiting" } as const } : { fate: { kind: "sending" } as const, postedAtUnixMilliseconds: Date.now() })
     });
     if (refusal) {
       errorNote = refusal;

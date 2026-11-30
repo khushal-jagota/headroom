@@ -71,6 +71,8 @@ export type SentMessage = {
   composerAttempt?: ComposerSendAttempt;
   /** Saved for an app update: it goes by itself after the reload. */
   resumeAfterUpdate?: boolean;
+  /** When its request last went out. The wait for an answer counts from here. */
+  postedAtUnixMilliseconds?: number;
   fate: SentMessageFate;
 };
 
@@ -180,7 +182,7 @@ function fateOfReceipt(kind: MessageOutcomeRowKind): SentMessageFate | null {
 export type SentMessageInput =
   | { kind: "add"; message: SentMessage }
   | { kind: "recalled"; messages: readonly SentMessage[] }
-  | { kind: "posting"; messageId: string }
+  | { kind: "posting"; messageId: string; now: number }
   | { kind: "answer"; messageId: string; answer: PromptDeliveryFate & { conversation_id: string | null }; laterRead?: boolean }
   | { kind: "no_answer"; messageId: string }
   | { kind: "refused"; messageId: string; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
@@ -239,12 +241,23 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       return { ...state, messages: [...list, input.message] };
     }
     case "recalled": {
-      const known = new Set(messages.map(message => message.messageId));
+      // A server list read before the recall drew this tab's own message as another sender's.
+      // The own copy takes its place, at the further step of the two.
+      const recalledById = new Map(input.messages.map(message => [message.messageId, message]));
+      let changed = false;
+      const list = messages.map(message => {
+        const own = message.fromServer ? recalledById.get(message.messageId) : undefined;
+        if (!own) return message;
+        changed = true;
+        return { ...own, conversationId: message.conversationId ?? own.conversationId,
+          fate: STEP[message.fate.kind] >= STEP[own.fate.kind] ? message.fate : own.fate };
+      });
+      const known = new Set(list.map(message => message.messageId));
       const added = input.messages.filter(message => !known.has(message.messageId) && !state.settledIds.includes(message.messageId));
-      return added.length ? { ...state, messages: [...messages, ...added] } : state;
+      return added.length || changed ? { ...state, messages: [...list, ...added] } : state;
     }
     case "posting":
-      return replace(input.messageId, message => ({ ...message, fate: { kind: "sending" } }));
+      return replace(input.messageId, message => ({ ...message, fate: { kind: "sending" }, postedAtUnixMilliseconds: input.now }));
     case "answer":
       return replace(input.messageId, message => moveTo(message, fateOfAnswer(input.answer, input.laterRead), input.answer.conversation_id));
     case "no_answer":
@@ -256,7 +269,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       } : message);
     case "owner_send":
       return replace(input.messageId, message => {
-        if (input.outcome === null) return STEP[message.fate.kind] === 1 ? { ...message, fate: { kind: "no_answer" } } : message;
+        // Home has no record: a message being checked never arrived. A request still on its
+        // way may yet arrive, so it is left to its own answer.
+        if (input.outcome === null) return message.fate.kind === "checking" ? { ...message, fate: { kind: "no_answer" } } : message;
         return moveTo(message, fateOfOwnerSend(input.outcome), input.outcome.conversation_id);
       });
     case "receipts": {
@@ -337,6 +352,12 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       list = list.map(message => !message.fromServer && message.conversationId === input.conversationId
         && message.fate.kind === "held" && !listed.has(message.messageId) && message.fate.heldPromptId !== null
         ? { ...message, fate: { kind: "accepted" } } : message);
+      // A read that says nothing new leaves the ledger as it was, so nothing redraws.
+      const before = new Map(messages.map(message => [message.messageId, message]));
+      const same = (one: SentMessage, other: SentMessage | undefined) => other !== undefined && (one === other
+        || JSON.stringify({ ...one, uploads: undefined, composerAttempt: undefined })
+          === JSON.stringify({ ...other, uploads: undefined, composerAttempt: undefined }));
+      if (list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
       return { ...state, messages: list };
     }
     case "record_read": {
@@ -346,7 +367,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     }
     case "deadline": {
       const late = (message: SentMessage) => message.fate.kind === "sending"
-        && input.now - message.sentAtUnixMilliseconds >= SEND_DEADLINE_MILLISECONDS;
+        && input.now - (message.postedAtUnixMilliseconds ?? message.sentAtUnixMilliseconds) >= SEND_DEADLINE_MILLISECONDS;
       if (!messages.some(late)) return state;
       return { ...state, messages: messages.map(message => late(message) ? { ...message, fate: { kind: "no_answer" } } : message) };
     }
@@ -363,6 +384,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
 /** When the earliest send still waiting for its answer runs out of time, or null. */
 export function nextSendDeadline(messages: readonly SentMessage[]): number | null {
   const deadlines = messages.filter(message => message.fate.kind === "sending")
-    .map(message => message.sentAtUnixMilliseconds + SEND_DEADLINE_MILLISECONDS);
+    .map(message => (message.postedAtUnixMilliseconds ?? message.sentAtUnixMilliseconds) + SEND_DEADLINE_MILLISECONDS);
   return deadlines.length ? Math.min(...deadlines) : null;
 }
