@@ -48,7 +48,7 @@ import {
   current_incarnation,
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
-} from '../vps_presence_store.ts';
+} from '../home_presence_store.ts';
 import {
   open_child_assignment,
   prepare_command_in_transaction,

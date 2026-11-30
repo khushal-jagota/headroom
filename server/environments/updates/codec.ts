@@ -5,7 +5,6 @@ import type {
   ReleaseParts,
   UpdateAttempt,
   UpdateAttemptState,
-  UpdateMode,
 } from './contracts.ts';
 import { parse_optional_runtime_contract } from './logic/runtime_contract.ts';
 import { is_record as is_object } from '../../core/records.ts';
@@ -173,8 +172,6 @@ export function parse_attempt(payload: unknown): UpdateAttempt {
     attempt_id: text(required(payload, 'attempt_id')),
     from_sha: text(required(payload, 'from_sha')),
     to_sha: text(required(payload, 'to_sha')),
-    mode: required(payload, 'mode') as UpdateMode,
-    confirm_activity: Boolean(payload.confirm_activity),
     state: required(payload, 'state') as UpdateAttemptState,
     created_at: text(required(payload, 'created_at')),
     updated_at: text(required(payload, 'updated_at')),
@@ -191,7 +188,8 @@ export function parse_attempt(payload: unknown): UpdateAttempt {
 }
 export function attempt_to_dict(attempt: UpdateAttempt): Record<string, unknown> {
   const { extra, ...known } = attempt;
-  return { ...extra, ...known };
+  // Earlier releases require these two fields, and a rollback runs an earlier release.
+  return { ...extra, mode: 'now', confirm_activity: true, ...known };
 }
 export function merged(previous: unknown, current: unknown): unknown {
   if (!is_object(previous) || !is_object(current)) return current;

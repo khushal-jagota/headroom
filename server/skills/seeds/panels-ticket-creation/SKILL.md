@@ -69,8 +69,7 @@ Read `panels machine list` before you choose a destination. Use its stable ident
 `machine_id` in the create object, or use `ticket create --machine-id ID`.
 If you omit the destination, the Ticket uses the default home destination. Work waits while its machine is away. Only an authorized move can change the destination. A machine rename never moves work. Chief and Manager conversations use the home by default and keep their recorded destination until moved.
 
-The legacy `locale` request values `vps` and `macos` name only the original home and Mac.
-Use machine identity for new Tickets. Do not infer identity from the machine name,
+Use machine identity for new Tickets. Ticket creation does not accept `locale`. Do not infer identity from the machine name,
 operating system, executor process, or physical workspace identity.
 
 ## Timing and dependencies

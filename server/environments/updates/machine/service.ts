@@ -5,7 +5,7 @@ import {
   valid_uuid,
 } from '../../../execution_identity.ts';
 import { counter } from '../../../executor/logic/counters.ts';
-import { same_identity } from '../../../executor/vps_presence_store.ts';
+import { same_identity } from '../../../executor/home_presence_store.ts';
 /** Pinned Mac bytes and reports survive publication expiry and later VPS failures. */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, openSync, readFileSync, statSync } from 'node:fs';
@@ -790,7 +790,8 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       request_id,
       application_revision: attempt.to_sha,
       ...this.build_identity(attempt.release),
-      mode: attempt.confirm_activity ? attempt.mode : 'idle',
+      // Installed machines require this field. None reads it.
+      mode: 'now',
       activate: attempt.state === 'done' && attempt.to_sha === this.current_app_sha,
       archive_sha256: mac.archive_sha256,
       archive_size: counter(mac.archive_size),

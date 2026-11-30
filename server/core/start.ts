@@ -1,7 +1,7 @@
 import { clear_abandoned_executor_uploads } from '../executor/upload_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { AreaLoopOptions } from '../areas.ts';
-import type { VpsExecutorRegistry } from '../executor/registry.ts';
+import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
 import type { Clock } from './clock.ts';
 import type { Config } from './config.ts';
@@ -61,7 +61,7 @@ export interface ConversationCompositionContext extends Omit<
   revoke_signal(): void;
   one_shot_children: OwnedOneShotChildren;
   child_processes: OwnedChildProcesses;
-  executor?: VpsExecutorRegistry | null;
+  executor?: HomeExecutorRegistry | null;
   write_admission: WriteAdmission;
 }
 export interface TestCompositionContext extends ConversationCompositionContext {
@@ -75,7 +75,7 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
-  createExecutor?: (context: ExecutorCompositionContext) => VpsExecutorRegistry | null;
+  createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   /** Off until Unit 21 explicitly composes the production lifecycle. */

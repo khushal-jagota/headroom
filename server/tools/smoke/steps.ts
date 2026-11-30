@@ -157,7 +157,6 @@ export async function smoke_before_restart(
     title,
     worker_type: 'coding',
     employee_launch_model: options.model,
-    locale: 'vps',
   });
   assert.ok(typeof ticket.id === 'string');
   const ticket_id = ticket.id;

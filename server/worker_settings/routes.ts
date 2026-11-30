@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
 import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { dictionaryBody, scalarQueries } from '../list_reads/http.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import {
@@ -143,7 +144,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         sql,
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
-        'vps',
+        HOME_MACHINE_ID,
       ),
     );
     if (skill !== null && (typeof skill !== 'object' || Array.isArray(skill)))

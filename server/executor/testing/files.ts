@@ -24,10 +24,10 @@ import { createDatabase } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { HeldFileLocation, VpsFileInbox } from '../contracts.ts';
+import type { HeldFileLocation, HomeFileInbox } from '../contracts.ts';
 import type { WireTypes } from '../wire.generated.ts';
-import { SqliteCommandMailbox } from '../vps_mailbox.ts';
-import { FileStaging, VpsFiles } from '../vps_files.ts';
+import { SqliteCommandMailbox } from '../home_mailbox.ts';
+import { FileStaging, HomeFiles } from '../home_files.ts';
 import * as files from '../files.ts';
 import { ExecutorValidationError, parse_identity, decode_value } from '../protocol.ts';
 import { FILE_CHUNK_BYTES, FILE_TRANSFER_STALL_SECONDS } from '../configuration.ts';
@@ -47,7 +47,7 @@ export function file_fixture(database: Database, path: string) {
     if (!row) throw new PlannerError('agent_forbidden', 'child has no VPS assignment');
     return { kind: row.principal_kind, id: row.principal_id };
   };
-  const inbox: VpsFileInbox = {
+  const inbox: HomeFileInbox = {
     upload_staging_root: staging.staging,
     runs: { authority },
     async authorize_upload(upload) {
@@ -62,7 +62,7 @@ export function file_fixture(database: Database, path: string) {
       await staging.store_upload(upload.manifest, source, options);
     },
   };
-  const service = new VpsFiles(path, inbox, mailbox, new ConversationMessageFiles(path), {
+  const service = new HomeFiles(path, inbox, mailbox, new ConversationMessageFiles(path), {
     signal: media.signal,
   });
   return { service, staging, inbox, mailbox, media };
@@ -339,7 +339,7 @@ async function main(raw: Spec): Promise<void> {
     await writeFile(join(physical, 'state.sqlite'), '');
     const filename_alias = join(spec.root, 'filename.sqlite');
     await symlink(join(physical, 'state.sqlite'), filename_alias);
-    const alternate = new VpsFiles(
+    const alternate = new HomeFiles(
       filename_alias,
       inbox,
       mailbox,

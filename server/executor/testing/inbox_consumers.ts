@@ -11,9 +11,9 @@ import type {
 } from '../../conversation/contracts.ts';
 import type { MessageContent } from '../../conversation/message_content.ts';
 import { MessageToOwnerEventPayload } from '../../conversation/events.ts';
-import { MachineInbox } from '../vps_inbox.ts';
+import { MachineInbox } from '../home_inbox.ts';
 import { InboxStore } from '../data/inbox.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import { open_child_assignment } from '../data/child_custody.ts';
 import { decode_value } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';

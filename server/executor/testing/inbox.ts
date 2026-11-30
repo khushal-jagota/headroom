@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { createDatabase } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { InboxStore, MissingFiles } from '../data/inbox.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import { decode_value, parse_identity, ExecutorValidationError } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {

@@ -1,6 +1,6 @@
 # VPS executor
 
-`registry.ts::VpsExecutorRegistry` owns the invocation's executor destinations. Each `vps_transport.ts::VpsExecutor` owns one destination's mailbox, presence, inbox, file transfers, retained runs, and catalog relay. They share the application's database, clock, change signal, and media cutoff. `app_transport.ts::create_executor_routes` supplies the HTTP and obsolete-WebSocket boundary.
+`registry.ts::HomeExecutorRegistry` owns the invocation's executor destinations. Each `home_transport.ts::HomeExecutor` owns one destination's mailbox, presence, inbox, file transfers, retained runs, and catalog relay. They share the application's database, clock, change signal, and media cutoff. `app_transport.ts::create_executor_routes` supplies the HTTP and obsolete-WebSocket boundary.
 
 Production loads credentialed destinations before retained adoption. Enrollment commits the machine grant, then awaits the same registry's `ensure(machine_id)` before it returns the grant. A configured executor ID also enables the original Mac's legacy endpoint. `LocaleBackendChildFactory` selects remote children by the canonical Ticket's `machine_id` and keeps Home work local. A remote Ticket with absent or conflicting Worker identity hints refuses before child creation. Recovery selects the persisted incarnation and assignment, even after the Ticket changes destination. Unknown destinations and Home cannot create an executor through `ensure`.
 
@@ -96,9 +96,9 @@ Required nullable fields stay required. Schema defaults supply optional fields. 
 | `BackendEvent.arguments`, selected by `method` | `decode_event_arguments` and the conversation core | Construct existing event classes before their selected core operation |
 | `CommandOutcome.result` | `MachineRemoteChild`, `MachineRuns`, and mailbox settlement | Interpret prompt, steer, answer, error, and stop outcomes |
 | `AcceptanceReceipt.result` | Canonical agent writes and inbox replay | Preserve the original result and delivery fate with its receipt |
-| `CliWrite.arguments` | `vps_agent_writes.ts` | Select the existing canonical writer and its source argument contract |
+| `CliWrite.arguments` | `home_agent_writes.ts` | Select the existing canonical writer and its source argument contract |
 
-`CommandResult.model_list` also remains an open dictionary in the generic codec. `VpsCatalogRelay` decodes its BackendSnapshot and checks the requested backend before it publishes the snapshot.
+`CommandResult.model_list` also remains an open dictionary in the generic codec. `HomeCatalogRelay` decodes its BackendSnapshot and checks the requested backend before it publishes the snapshot.
 
 ## Shared runtime codec
 
@@ -135,15 +135,15 @@ Uploads require an `UploadSource` with a real `destroy` capability. The HTTP rou
 ### File sync
 
 An executor sends each Ticket's `artifacts/` folder through the two `ticket-files` routes, apart from every inbox item. No child, conversation, receipt, or publication guard takes part.
-`VpsExecutor` admits the current incarnation and checks that the Ticket belongs to the sending machine, before intake and again before the rename.
-`VpsFiles.save_ticket_file` streams the body into private staging without hashing on the main thread. `FileHasher` then hashes the held file on its own worker thread, once.
+`HomeExecutor` admits the current incarnation and checks that the Ticket belongs to the sending machine, before intake and again before the rename.
+`HomeFiles.save_ticket_file` streams the body into private staging without hashing on the main thread. `FileHasher` then hashes the held file on its own worker thread, once.
 Matching bytes move into the served Ticket folder with one rename through retained parents. A mismatch, a path outside `artifacts/`, or a private name is a validation refusal.
 `remove_ticket_file` unlinks one regular file and removes the folders that this leaves empty, up to `artifacts`.
 The earlier staging upload and item-bound publication remain only for an executor that still runs the earlier version.
 
 ## VPS command mailbox
 
-`vps_mailbox.ts::SqliteCommandMailbox` takes the application's Database and an optional millisecond clock. The existing synchronous write door owns command admission, run custody and result persistence. Polls capture raw rows, then decode commands and prepare settlement text outside the writer. The final writer checks every selected row against that preparation before any effect, reads current expiry facts and applies changes atomically. A changed selection retries preparation. Stored decoding errors surface only at the corresponding row visit and roll the writer back. In-memory waits observe committed rows. A canceled put observer leaves the admitted commit and its wake intact.
+`home_mailbox.ts::SqliteCommandMailbox` takes the application's Database and an optional millisecond clock. The existing synchronous write door owns command admission, run custody and result persistence. Polls capture raw rows, then decode commands and prepare settlement text outside the writer. The final writer checks every selected row against that preparation before any effect, reads current expiry facts and applies changes atomically. A changed selection retries preparation. Stored decoding errors surface only at the corresponding row visit and roll the writer back. In-memory waits observe committed rows. A canceled put observer leaves the admitted commit and its wake intact.
 
 The mailbox uses the core's shared automatic-start admission owner. It restores the exact turn binding before dispatch admission and holds a refused start or prompt. Stop and Cancel can withdraw that waiting turn across poll pages. Unrelated controls can move a waiting conversation suffix behind them, while a delivered row prevents that move. Withdrawn turns release their in-memory reservations after commit. Held polls cap their admission wait at one second, so a released slot needs no new mailbox write.
 

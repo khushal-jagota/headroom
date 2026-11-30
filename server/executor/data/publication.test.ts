@@ -3,7 +3,7 @@ import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { fixture, fixture_path } from '../../tests/ticket_fixture.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import { PublicationGroup } from './publication.ts';
 import { directory_descriptor, verified_version } from '../files.ts';
 import type { WireValue } from '../contracts.ts';

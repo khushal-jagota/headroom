@@ -19,11 +19,11 @@ import {
 } from '../notifications/attention.ts';
 import { read_row } from '../conversation/views/data/storage.ts';
 import { Deferred } from '../core/deferred.ts';
-import { AgentWrites } from '../executor/vps_agent_writes.ts';
+import { AgentWrites } from '../executor/home_agent_writes.ts';
 import { InboxStore } from '../executor/data/inbox.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-import type { FileStaging } from '../executor/vps_files.ts';
+import type { FileStaging } from '../executor/home_files.ts';
 import type { QueuedEnvelope } from '../executor/wire.generated.ts';
 import { read_agent_message } from '../message_delivery/data/agent_acceptances.ts';
 import { MessageToOwnerEventPayload } from '../conversation/events.ts';

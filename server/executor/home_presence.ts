@@ -46,13 +46,13 @@ import {
   record_contact,
   record_refusal,
   same_identity,
-} from './vps_presence_store.ts';
+} from './home_presence_store.ts';
 import {
   judge_presence,
   lease_changes_presence_signal,
   next_presence_change_ms,
 } from './logic/presence.ts';
-import type { SqliteCommandMailbox } from './vps_mailbox.ts';
+import type { SqliteCommandMailbox } from './home_mailbox.ts';
 
 export function no_update_check(): WireValue<'MacUpdateCheck'> {
   return { schema_version: MACHINE_UPDATE_SCHEMA_VERSION, target: null, prefetch: null };

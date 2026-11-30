@@ -5,7 +5,6 @@ import type { Ticket } from './contracts.ts';
 import { read_ticket_by_conversation_id } from './data/index.ts';
 import {
   can_execute_machine,
-  CURRENT_EXECUTION_LOCALE,
   machine_never_joins_refusal,
   machine_unavailable_reason,
 } from './locale_configuration.ts';
@@ -14,8 +13,7 @@ export type TicketExecutionRefusal = (sql: ReadSql, ticket: Ticket) => PlannerEr
 function refusal(sql: ReadSql, ticket: Ticket): PlannerError {
   return new PlannerError('validation', machine_unavailable_reason(ticket.machine_id, sql), {
     ticket_id: ticket.id,
-    locale: ticket.locale,
-    machine_locale: CURRENT_EXECUTION_LOCALE,
+    away_machine_id: ticket.machine_id,
   });
 }
 export const canonical_ticket_execution_refusal: TicketExecutionRefusal = (sql, ticket) =>

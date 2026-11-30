@@ -28,9 +28,9 @@ import { requestContext } from '../core/authority/identity.ts';
 import type { Principal } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
 import { InboxStore } from './data/inbox.ts';
-import { MachineInbox } from './vps_inbox.ts';
-import { AgentWrites, agent_request_context, agent_response_json } from './vps_agent_writes.ts';
-import type { FileStaging } from './vps_files.ts';
+import { MachineInbox } from './home_inbox.ts';
+import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
+import type { FileStaging } from './home_files.ts';
 import type { JsonObject, QueuedEnvelope } from './wire.generated.ts';
 
 const identity: ExecutorIdentity = {

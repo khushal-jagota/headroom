@@ -16,11 +16,11 @@ import {
 import { same_version } from '../machine/file_metadata.ts';
 import { MAX_FILES_PER_PUBLICATION_TRANSACTION } from '../configuration.ts';
 import { as_object, decode_json, decode_value, ExecutorValidationError } from '../protocol.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
-} from '../vps_presence_store.ts';
+} from '../home_presence_store.ts';
 import { open_child_assignment, current_agent_owner } from './child_custody.ts';
 import {
   read_agent_message,

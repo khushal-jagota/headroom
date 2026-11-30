@@ -182,7 +182,6 @@ const TICKET_HEADER_KEYS = [
   'id',
   'title',
   'worker_type',
-  'locale',
   'machine_id',
   'machine_name',
   'employee_backend',

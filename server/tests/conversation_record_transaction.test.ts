@@ -14,7 +14,7 @@ import { text_message_content } from '../conversation/message_content.ts';
 import type { ReadSql, SqlParameters, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { InboxStore } from '../executor/data/inbox.ts';
-import { FileStaging } from '../executor/vps_files.ts';
+import { FileStaging } from '../executor/home_files.ts';
 import { as_object } from '../executor/protocol.ts';
 import type { WireValue } from '../executor/contracts.ts';
 

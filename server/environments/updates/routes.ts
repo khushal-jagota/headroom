@@ -9,6 +9,7 @@ import { UpdateConflict } from './attempts.ts';
 import { is_object } from './codec.ts';
 import type { UpdateAttempt, UpdateAttemptView, UpdateInterruption } from './contracts.ts';
 import type { UpdateService } from './service.ts';
+import { update_card } from './logic/card.ts';
 
 export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
   return {
@@ -16,7 +17,6 @@ export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
     attempt_id: attempt.attempt_id,
     from_sha: attempt.from_sha,
     to_sha: attempt.to_sha,
-    mode: attempt.mode,
     state: attempt.state,
     ...(attempt.state === 'done' && { completed_at: attempt.steps.done ?? null }),
     detail: attempt.detail,
@@ -37,7 +37,7 @@ function body(raw: unknown): Record<string, unknown> {
     },
   ]);
 }
-/** Only the release is read. An earlier page also sends a mode and a confirmation. */
+/** Only the release is read. Other fields in the body are ignored. */
 function install_body(value: unknown): { app_sha: string } {
   const raw = body(value);
   if (!('app_sha' in raw))
@@ -60,7 +60,7 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
     app.get('/updates', async (request) => {
       requireOwner(services.identity(request));
       const result = service.status();
-      return {
+      const facts = {
         ...result,
         client_versions: services.database.read(list_client_versions).filter(client_supported_now),
         allowed_actions: [...result.allowed_actions],
@@ -71,6 +71,7 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
         attempt: result.attempt === null ? null : attempt_body(result.attempt),
         app_sha: result.app_sha ?? '',
       };
+      return { ...facts, card: update_card(facts) };
     });
     const act = (action: () => UpdateAttempt | void) => {
       try {

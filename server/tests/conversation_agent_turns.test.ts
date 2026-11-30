@@ -172,10 +172,10 @@ test('a native start receipt installs its turn and a repeated receipt cannot all
 
 // Prior coverage keeps only prompt-issued run tokens. Reuse the existing record host and real native inbox.
 test('an accepted native agent turn survives startup reconciliation with its receipt', async () => {
-  const { MachineInbox } = await import('../executor/vps_inbox.ts');
+  const { MachineInbox } = await import('../executor/home_inbox.ts');
   const { InboxStore } = await import('../executor/data/inbox.ts');
   const { ExecutorStore } = await import('../executor/data/runs.ts');
-  const { FileStaging } = await import('../executor/vps_files.ts');
+  const { FileStaging } = await import('../executor/home_files.ts');
   const { buildClock } = await import('../core/clock.ts');
   const { loadConfig } = await import('../core/config.ts');
   const { OWNER } = await import('../core/contracts.ts');

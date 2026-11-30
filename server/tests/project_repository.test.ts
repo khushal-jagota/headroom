@@ -7,9 +7,9 @@ import { configure_conversation_start, worker_resolve } from '../runtime/convers
 import { createProject, readProject, updateProject } from '../projects/data/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import { MachinePresenceService } from '../executor/vps_presence.ts';
-import { SqliteCommandMailbox } from '../executor/vps_mailbox.ts';
-import { MachineRuns } from '../executor/vps_runs.ts';
+import { MachinePresenceService } from '../executor/home_presence.ts';
+import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
+import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { create, fixture, fixture_path, now } from './ticket_fixture.ts';
@@ -68,7 +68,6 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     );
   });
   const ticket = create(database, {
-    locale: 'macos',
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     manager_id,
     project_id: null,

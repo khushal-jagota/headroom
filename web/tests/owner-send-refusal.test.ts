@@ -35,7 +35,7 @@ describe("an owner send the server refused", () => {
     // The server's execution-admission envelope, as the rig's offline Mac Ticket answers it.
     const message = "Waiting for Build host";
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "validation", message,
-      detail: { ticket_id: "t_1", locale: "external", machine_locale: "vps" } } }), { status: 400 }));
+      detail: { ticket_id: "t_1", away_machine_id: "build-host" } } }), { status: 400 }));
     expect(theMachineIsOfflineRefusal(await failedSend())).toEqual({ reason: "The machine is offline", detail: message });
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "validation", message: "unknown agent backend" } }), { status: 400 }));
     expect(theMachineIsOfflineRefusal(await failedSend())).toBeNull();

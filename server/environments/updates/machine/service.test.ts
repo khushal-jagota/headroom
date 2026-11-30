@@ -32,7 +32,7 @@ test('current accepts matching leased content across revisions and rejects unlea
     archive_path: '/api/executor/update/candidate/archive',
     archive_sha256: 'e'.repeat(64),
     archive_size: 1,
-    mode: 'idle',
+    mode: 'now',
   };
   // Target selection has separate archive coverage. This proof isolates report admission.
   vi.spyOn(service as unknown as { target(): MacUpdateTarget }, 'target').mockReturnValue(target);
@@ -171,8 +171,6 @@ function machine_fixture(platform = 'darwin') {
     attempt_id: 'attempt',
     from_sha: 'a'.repeat(40),
     to_sha: revision,
-    mode: 'now',
-    confirm_activity: true,
     state: 'done',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),

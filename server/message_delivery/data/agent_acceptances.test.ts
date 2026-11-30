@@ -13,7 +13,7 @@ import type { AcceptedAgentMessage, RetainedMessageFile } from '../contracts.ts'
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
 import { InboxStore, type PublishedFiles } from '../../executor/data/inbox.ts';
-import type { FileStaging } from '../../executor/vps_files.ts';
+import type { FileStaging } from '../../executor/home_files.ts';
 import {
   pending_agent_messages,
   read_agent_message,

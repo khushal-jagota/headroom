@@ -199,6 +199,7 @@ test('the old-server page retries discovery and posts the server API update with
   let available = false;
   let refused = false;
   let failedAttempt = false;
+  let card;
   const script = readFileSync(join(__dirname, '../../server_update_page/server-update.js'), 'utf8');
   const refreshPage = runInNewContext(`${script}\nrefresh;`, {
     document: { getElementById: find, createElement: element, createTextNode: text => text },
@@ -206,7 +207,7 @@ test('the old-server page retries discovery and posts the server API update with
     fetch: async (path, options) => {
       calls.push({ path, options });
       if (options?.method === 'POST') return { ok: !refused, status: 409, json: async () => ({ detail: 'Release changed' }) };
-      return { ok: true, json: async () => ({ app_sha: 'running-server', available: available ? { app_sha: 'next-server' } : null, allowed_actions: failedAttempt ? ['retry'] : available ? ['update'] : [], attempt: failedAttempt ? { attempt_id: 'failed-attempt' } : null }) };
+      return { ok: true, json: async () => ({ app_sha: 'running-server', available: available ? { app_sha: 'next-server' } : null, allowed_actions: failedAttempt ? ['retry'] : available ? ['update'] : [], attempt: failedAttempt ? { attempt_id: 'failed-attempt' } : null, card }) };
     },
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -237,4 +238,14 @@ test('the old-server page retries discovery and posts the server API update with
   assert.equal(retry.path, '/api/updates/attempts/failed-attempt/retry');
   assert.equal(retry.options.headers['X-Panels-App-SHA'], 'running-server');
   assert.deepEqual(JSON.parse(retry.options.body), {});
+  // A server with the card supplies the words. The page draws them and keeps its press.
+  failedAttempt = false; available = true;
+  card = { title: 'Update available', tone: 'settled', detail: null, track: false, warnings: [], machines: [],
+    action: { label: 'Update', does: 'install' }, impact: { sentence: 'Your agents keep running', agents: [] } };
+  await refreshPage();
+  assert.match(status.textContent, /Update available/);
+  assert.match(status.textContent, /Your agents keep running/);
+  assert.equal(find('update').textContent, 'Update');
+  find('update').handlers.click(); await settle();
+  assert.equal(calls.at(-1).path, '/api/updates/install');
 });

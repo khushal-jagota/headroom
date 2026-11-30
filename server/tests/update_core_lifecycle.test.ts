@@ -835,8 +835,6 @@ test('admitted startup notices finish and a stale observer cannot reopen a repla
       attempt_id: 'observed-A',
       from_sha: 'a'.repeat(40),
       to_sha: 'b'.repeat(40),
-      mode: 'idle' as const,
-      confirm_activity: false,
       state: 'done' as const,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),

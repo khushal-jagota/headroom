@@ -1,10 +1,7 @@
+import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { ManagedSkill } from '../skills/contracts.ts';
 import type { WorkerTypeManifest } from '../worker_types/contracts.ts';
-export interface ManagedWorkerLaunchDefaults {
-  employee_backend: string;
-  employee_launch_model: string;
-  employee_launch_reasoning_effort: string | null;
-}
+export type ManagedWorkerLaunchDefaults = LaunchConfiguration;
 export interface ManagedWorkerSettings {
   worker_type: string;
   specialist_skill: ManagedSkill;

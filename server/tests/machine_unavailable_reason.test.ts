@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
 import { NEEDS_UPDATE, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { record_refusal } from '../executor/vps_presence_store.ts';
+import { record_refusal } from '../executor/home_presence_store.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
 
 const identity = {

@@ -81,7 +81,7 @@ export interface InputFile {
 export interface UploadSource extends AsyncIterable<Uint8Array> {
   destroy(error?: Error): void;
 }
-export interface VpsFileInbox {
+export interface HomeFileInbox {
   readonly upload_staging_root: string;
   authorize_upload(upload: WireTypes['FileUploadRequest']): void | Promise<void>;
   /** The served path of one Ticket file, after the shared path and private-name checks. */
@@ -95,7 +95,7 @@ export interface VpsFileInbox {
     authority(child: WireTypes['ChildReference']): Principal | Promise<Principal>;
   };
 }
-export interface VpsFilesOptions {
+export interface HomeFilesOptions {
   readonly signal: AbortSignal;
 }
 

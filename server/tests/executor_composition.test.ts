@@ -19,11 +19,11 @@ import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ConversationRoleMaterials, ResolvedConversationStart } from '../conversation/contracts.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendChildFactory } from '../conversation/backends/contracts.ts';
-import { VpsExecutor } from '../executor/vps_transport.ts';
+import { HomeExecutor } from '../executor/home_transport.ts';
 import { LocaleBackendChildFactory } from '../executor/routing.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
-import { VpsExecutorRegistry } from '../executor/registry.ts';
-import { MachineRemoteChild } from '../executor/vps_remote_child.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
+import { MachineRemoteChild } from '../executor/home_remote_child.ts';
 import { ExecutorStore } from '../executor/data/runs.ts';
 import { compose_production_backends } from '../lifecycle/production_bindings.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
@@ -43,7 +43,7 @@ import { Deferred } from '../core/deferred.ts';
 import { write_bindings } from '../conversation/start_admission/index.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { decode_value } from '../executor/protocol.ts';
-import { accept_lease_in_transaction } from '../executor/vps_presence_store.ts';
+import { accept_lease_in_transaction } from '../executor/home_presence_store.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 
@@ -58,7 +58,7 @@ function retained_fixture() {
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
   });
-  const ticket = create(database, { locale: 'macos' });
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const initial = new ConversationStore(database, { integer_now: () => 100 });
   const materials = (id: string) =>
     new ConversationRoleMaterials({
@@ -140,8 +140,8 @@ test('configured restart adopts before reconciliation and Mac locality never sel
   const local = vi.fn<BackendChildFactory>(() => {
     throw new Error('local constructor selected');
   });
-  let core!: SqliteProcessConversationSystem, endpoint!: VpsExecutor;
-  let registry!: VpsExecutorRegistry;
+  let core!: SqliteProcessConversationSystem, endpoint!: HomeExecutor;
+  let registry!: HomeExecutorRegistry;
   let context!: ConversationCompositionContext,
     bound!: ReturnType<typeof compose_production_backends>;
   let machine_updates!: MachineUpdateServiceContract;
@@ -160,7 +160,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
   try {
     server = await startServer({
       createExecutor(current) {
-        registry = new VpsExecutorRegistry(current.database, current.clock, {
+        registry = new HomeExecutorRegistry(current.database, current.clock, {
           db_path: path,
           changes: current.changes,
           media_signal: current.media_signal,
@@ -260,7 +260,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
         ORIGINAL_MAC_MACHINE_ID,
       ),
     );
-    const away_ticket = create(context.database, { locale: 'macos' });
+    const away_ticket = create(context.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const away = new ResolvedConversationStart({
       ...start,
       conversation_id: 'away',
@@ -313,7 +313,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
 async function prompt_acknowledgement_shutdown(
   server: StartedServer,
   core: SqliteProcessConversationSystem,
-  endpoint: VpsExecutor,
+  endpoint: HomeExecutor,
   context: ConversationCompositionContext,
   path: string,
 ): Promise<void> {
@@ -475,12 +475,12 @@ test('production constructs its real executor and reconciles that executor inven
   const { root } = retained_fixture();
   const revision = 'a'.repeat(40);
   vi.stubEnv('PLAN_APP_SHA', revision);
-  const inventory = vi.spyOn(VpsExecutorRegistry.prototype, 'open_runs');
+  const inventory = vi.spyOn(HomeExecutorRegistry.prototype, 'open_runs');
   const local = vi.fn<BackendChildFactory>(() => {
     throw new Error('local constructor selected');
   });
-  let endpoint!: VpsExecutor, core!: SqliteProcessConversationSystem;
-  let registry!: VpsExecutorRegistry;
+  let endpoint!: HomeExecutor, core!: SqliteProcessConversationSystem;
+  let registry!: HomeExecutorRegistry;
   let server: StartedServer | undefined;
   try {
     server = await start_production_server({
@@ -499,7 +499,7 @@ test('production constructs its real executor and reconciles that executor inven
           application_root: root,
         },
         async factory(current, dependencies) {
-          if (!(current.executor instanceof VpsExecutorRegistry) || !current.core)
+          if (!(current.executor instanceof HomeExecutorRegistry) || !current.core)
             throw new Error('Production must supply its real invocation executor and core');
           registry = current.executor;
           endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
@@ -531,7 +531,7 @@ test('production constructs its real executor and reconciles that executor inven
 test("a remote Ticket start follows its machine's advertised driver kinds, or the legacy set without them", () => {
   const database = fixture();
   try {
-    const ticket = create(database, { locale: 'macos' });
+    const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const materials = new ConversationRoleMaterials({
       role_text: 'Synthetic Worker',
       identity_environment_variables: [

@@ -13,7 +13,7 @@ import type { ChecksumManifest, ServerStatePaths } from '../environments/server_
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { now_ms } from '../executor/clock.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import type { ServerMoveNotice } from '../executor/wire.generated.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_server_location, validate_server_address } from '../server_link/logic.ts';

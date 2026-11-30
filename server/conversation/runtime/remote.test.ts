@@ -5,7 +5,7 @@ import { setup } from '../../tests/conversation_core_fixture.ts';
 import { SignalPublicationCoordinator } from '../publication/coordinator.ts';
 import * as persistence from '../publication/persistence.ts';
 import { InboxStore } from '../../executor/data/inbox.ts';
-import { FileStaging } from '../../executor/vps_files.ts';
+import { FileStaging } from '../../executor/home_files.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { as_object } from '../../executor/protocol.ts';
 import {

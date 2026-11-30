@@ -1,4 +1,5 @@
 import type * as Wire from '../../web/src/lib/goals/contracts.ts';
+import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import type { FormulaExpression } from '../measures/contracts.ts';
 export type PageDocument = NumericJSON<Wire.PageDocument>;
@@ -24,7 +25,7 @@ export type DatasetResult = Wire.DatasetResult;
 export type CategoryChartRange = Wire.CategoryChartRange;
 export type CategoryChartValue = Wire.CategoryChartValue;
 export type CategoryChartSummary = Wire.CategoryChartSummary;
-export interface Goal {
+export interface Goal extends LaunchConfiguration {
   id: string;
   project_id: string;
   title: string;
@@ -39,9 +40,6 @@ export interface Goal {
   revision: number;
   created_at: number;
   updated_at: number;
-  employee_backend: string;
-  employee_launch_model: string;
-  employee_launch_reasoning_effort: string | null;
   completion_rule: GoalCompletionRule | null;
   completion_date: string | null;
   holder_kind: 'chief' | 'manager';

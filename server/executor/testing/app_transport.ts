@@ -15,8 +15,8 @@ import { ChangeSignal } from '../../core/changes/index.ts';
 import { createApp } from '../../app.ts';
 import { UpdateConflict } from '../../environments/updates/attempts.ts';
 import type { MachineUpdateServiceContract } from '../../environments/updates/machine/contracts.ts';
-import { VpsExecutor } from '../vps_transport.ts';
-import { VpsExecutorRegistry } from '../registry.ts';
+import { HomeExecutor } from '../home_transport.ts';
+import { HomeExecutorRegistry } from '../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
 import { as_object } from '../protocol.ts';
@@ -44,7 +44,7 @@ const config = loadConfig(undefined, {
   PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
   PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
 });
-const registry = new VpsExecutorRegistry(database, new RealClock(), {
+const registry = new HomeExecutorRegistry(database, new RealClock(), {
   db_path: spec.path,
   changes: new ChangeSignal(),
   media_signal: new AbortController().signal,
@@ -104,7 +104,7 @@ function service_for(machine_id: string): MachineUpdateServiceContract {
       if (sha256 !== spec.archive_sha) throw new UpdateConflict('unknown fixture archive');
       return spec.archive;
     },
-    report: (report, health: ReturnType<VpsExecutor['health']> | null) => {
+    report: (report, health: ReturnType<HomeExecutor['health']> | null) => {
       const value = [
         as_object(report, 'MacUpdateReport'),
         health === null ? null : as_object(health, 'ExecutorHealthRead'),

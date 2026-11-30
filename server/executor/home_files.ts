@@ -19,11 +19,11 @@ import type {
   InputFile,
   InputFileReader,
   UploadSource,
-  VpsFileInbox,
-  VpsFilesOptions,
+  HomeFileInbox,
+  HomeFilesOptions,
   WireValue,
 } from './contracts.ts';
-import type { SqliteCommandMailbox } from './vps_mailbox.ts';
+import type { SqliteCommandMailbox } from './home_mailbox.ts';
 import { FILE_CHUNK_BYTES, FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
 import {
   FileCleanupError,
@@ -147,9 +147,9 @@ export class FileStaging {
   }
 }
 
-export class VpsFiles {
+export class HomeFiles {
   readonly staging: string;
-  private readonly inbox: VpsFileInbox;
+  private readonly inbox: HomeFileInbox;
   private readonly mailbox: Pick<SqliteCommandMailbox, 'command_for_input'>;
   private readonly message_files: ConversationMessageFiles;
   private readonly message_root: string;
@@ -162,10 +162,10 @@ export class VpsFiles {
 
   constructor(
     db_path: string,
-    inbox: VpsFileInbox,
+    inbox: HomeFileInbox,
     mailbox: Pick<SqliteCommandMailbox, 'command_for_input'>,
     message_files: ConversationMessageFiles,
-    options: VpsFilesOptions,
+    options: HomeFilesOptions,
   ) {
     this.staging = inbox.upload_staging_root;
     this.inbox = inbox;

@@ -1,11 +1,10 @@
 /** Shared update view contracts. These types have no server runtime dependencies. */
+import type { ClientCompatibility, ClientIdentity } from '../../client_versions/contracts.ts';
 export type UpdateState =
   'not_checked' | 'check_unavailable' | 'up_to_date' | 'available' | 'updating' | 'failed';
 export type UpdateAction = 'update' | 'retry';
 
-export type UpdateMode = 'now' | 'idle';
-
-export type UpdateAttemptState = 'waiting' | 'preparing' | 'installing' | 'done' | 'failed';
+export type UpdateAttemptState = 'preparing' | 'installing' | 'done' | 'failed';
 
 export interface MachineUpdateState {
   attempt_id: string | null;
@@ -30,10 +29,52 @@ export interface UpdateAttemptView {
   attempt_id: string;
   from_sha: string;
   to_sha: string;
-  mode: UpdateMode;
   state: UpdateAttemptState;
   completed_at?: string | null;
   detail: string | null;
   deadline_at: string | null;
   interruption: UpdateInterruption | null;
+}
+
+/** One machine row on the update card, with the words for its state. */
+export interface UpdateCardMachine extends MachineUpdateState {
+  label: string;
+}
+/** What the update card says. The server builds it, and every client draws it. */
+export interface UpdateCardView {
+  title: string;
+  tone: 'changing' | 'settled' | 'wrong' | 'done';
+  detail: string | null;
+  /** The press the server allows now, or null. */
+  action: { label: string; does: 'install' | 'retry' } | null;
+  /** An update in progress draws a progress track. */
+  track: boolean;
+  /** What this update does to running agents, or null when no update is in question. */
+  impact: { sentence: string; agents: readonly string[] } | null;
+  /** Devices that need their own update first. */
+  warnings: readonly string[];
+  machines: readonly UpdateCardMachine[];
+}
+/** The facts the card is built from: the `GET /api/updates` body without its card. */
+export interface UpdateCardFacts {
+  state: UpdateState;
+  allowed_actions: readonly UpdateAction[];
+  available: { app_sha: string; compatibility?: ClientCompatibility } | null;
+  attempt: UpdateAttemptView | null;
+  app_sha: string;
+  detail: string | null;
+  interruption: UpdateInterruption;
+  machines: readonly MachineUpdateState[];
+  available_machines: readonly MachineUpdateState[];
+  client_versions: readonly ClientIdentity[];
+}
+/** The `GET /api/updates` body. */
+export interface UpdateStatusView extends UpdateCardFacts {
+  /** The server admits ordinary writes, including conversation sends. */
+  writes_admitted: boolean;
+  /** What holds writes paused, or null. */
+  write_pause_reason: 'update' | 'move' | null;
+  /** Until when a lost connection still counts as updating. */
+  deadline_at: string | null;
+  card: UpdateCardView;
 }

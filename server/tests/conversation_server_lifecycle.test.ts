@@ -1,6 +1,6 @@
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { VpsExecutorRegistry } from '../executor/registry.ts';
-import type { MachineRemoteChild } from '../executor/vps_remote_child.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
+import type { MachineRemoteChild } from '../executor/home_remote_child.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { SERVER_LOCATION_HEADER, SERVER_LOCATION_PATH } from '../server_link/contracts.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
@@ -263,12 +263,12 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   vi.stubEnv('PLAN_TEST_MODE', '0');
   vi.stubEnv('PLAN_DISPATCH_ENABLED', 'true');
   const registry = new ScriptedBackendRegistry();
-  vi.spyOn(VpsExecutorRegistry.prototype, 'is_present').mockImplementation(
+  vi.spyOn(HomeExecutorRegistry.prototype, 'is_present').mockImplementation(
     (machine_id) => machine_id === HOME_MACHINE_ID,
   );
   // Production runs these conversations through the home's machine code, which the fixture
   // marks present. This lifecycle proof keeps its scripted children in that code's place.
-  vi.spyOn(VpsExecutorRegistry.prototype, 'create').mockImplementation(
+  vi.spyOn(HomeExecutorRegistry.prototype, 'create').mockImplementation(
     (options) =>
       registry.registry
         .require_live(options.resolved_start.backend_key)

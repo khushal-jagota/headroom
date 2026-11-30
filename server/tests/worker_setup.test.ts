@@ -10,7 +10,7 @@ import { OWNER, PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { TestClock } from '../core/clock.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import { VpsExecutorRegistry } from '../executor/registry.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { require_restartable } from '../tickets/worker_restart.ts';
@@ -133,7 +133,7 @@ test('Another machine declares its setup while its start is open, and every sett
   const database = navigated_fixture();
   const db_path = fixture_path(database);
   configure_conversation_start(database, { db_path, workspace_root: dirname(db_path) });
-  const registry = new VpsExecutorRegistry(
+  const registry = new HomeExecutorRegistry(
     database,
     new TestClock(new Date(now * 1000).toISOString()),
     {
@@ -165,7 +165,7 @@ test('Another machine declares its setup while its start is open, and every sett
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
   });
-  const ticket = create(database, { locale: 'macos', machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   one_minute_into_setup();
   try {
     // One start per settlement: finished, withdrawn and expired each close the setup.

@@ -21,11 +21,11 @@ import { compose_production_backends } from '../../lifecycle/production_bindings
 import { create_backend_runtime } from '../snapshot/composition.ts';
 import { create_test_environment_runtime } from '../../environments/testing/composition.ts';
 import { InboxStore } from '../../executor/data/inbox.ts';
-import { FileStaging } from '../../executor/vps_files.ts';
-import { VpsExecutor } from '../../executor/vps_transport.ts';
-import { VpsExecutorRegistry } from '../../executor/registry.ts';
+import { FileStaging } from '../../executor/home_files.ts';
+import { HomeExecutor } from '../../executor/home_transport.ts';
+import { HomeExecutorRegistry } from '../../executor/registry.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
-import { accept_lease_in_transaction } from '../../executor/vps_presence_store.ts';
+import { accept_lease_in_transaction } from '../../executor/home_presence_store.ts';
 import { as_object, parse_identity } from '../../executor/protocol.ts';
 import type { WireValue } from '../../executor/contracts.ts';
 
@@ -44,7 +44,7 @@ Object.assign(process.env, {
 });
 const original_now = Date.now;
 Date.now = () => 1000000;
-let database!: Database, core!: SqliteProcessConversationSystem, endpoint!: VpsExecutor;
+let database!: Database, core!: SqliteProcessConversationSystem, endpoint!: HomeExecutor;
 let server!: StartedServer,
   first_signal = false;
 async function cycle() {
@@ -55,7 +55,7 @@ async function cycle() {
   server = await startServer({
     createExecutor(current) {
       database = current.database;
-      return new VpsExecutorRegistry(database, current.clock, {
+      return new HomeExecutorRegistry(database, current.clock, {
         db_path: spec.path,
         changes: current.changes,
         media_signal: current.media_signal,

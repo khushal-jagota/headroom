@@ -15,9 +15,9 @@ import type { RemoteCatalogSource } from '../conversation/model_resolution/contr
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
-import { observe_executor_wait } from './vps_mailbox.ts';
-import type { SqliteCommandMailbox } from './vps_mailbox.ts';
-import type { MachinePresenceService } from './vps_presence.ts';
+import { observe_executor_wait } from './home_mailbox.ts';
+import type { SqliteCommandMailbox } from './home_mailbox.ts';
+import type { MachinePresenceService } from './home_presence.ts';
 import { MODEL_LIST_LIMIT_SECONDS, CATALOG_CLEANUP_SECONDS } from './configuration.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import { decode_json, ExecutorValidationError } from './protocol.ts';
@@ -50,7 +50,7 @@ function cancelled(): DOMException {
   return new DOMException('Executor catalog read cancelled.', 'AbortError');
 }
 /** The database, mailbox, and presence service remain owned by the invocation. */
-export class VpsCatalogRelay implements RemoteCatalogSource {
+export class HomeCatalogRelay implements RemoteCatalogSource {
   readonly machine_id: string;
   private readonly tasks = new Map<BackendInstanceId, CatalogRead>();
   private readonly operations = new Set<Promise<BackendSnapshot>>();

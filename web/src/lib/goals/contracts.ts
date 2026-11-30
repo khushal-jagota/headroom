@@ -1,4 +1,5 @@
 // Maintained by hand. It mirrors server/goals/contracts.ts.
+import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 
 export interface GoalCompletionRule {
   actual: FormulaExpression;
@@ -387,7 +388,7 @@ export interface GoalEditBody {
   expected_revision?: number;
 }
 
-export interface GoalResponse {
+export interface GoalResponse extends LaunchConfiguration {
   holder_kind: "chief" | "manager";
   holder_id: string | null;
   id: string;
@@ -407,9 +408,6 @@ export interface GoalResponse {
   revision: number;
   created_at: number;
   updated_at: number;
-  employee_backend: string;
-  employee_launch_model: string;
-  employee_launch_reasoning_effort: string | null;
   status: "neutral" | "attention" | "bad" | "good";
   status_date: string;
   next_refresh_at: number;
