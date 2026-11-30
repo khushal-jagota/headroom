@@ -290,7 +290,8 @@
     const retained = new Set(messages.map(message => message.key));
     for (const key of arrivingMessages.keys()) if (!retained.has(key)) arrivingMessages.delete(key);
     for (const message of messages) {
-      if (message.sequence > newestMessageSequence && settledOnOpening && !pendingOpen) {
+      // A kept conversation catching up draws what happened while it was away as it is.
+      if (message.sequence > newestMessageSequence && message.sequence > (reader?.caughtUpThroughSequence ?? 0) && settledOnOpening && !pendingOpen) {
         if (withTheNewestLineBeforeTheWrite || heldSent !== null) arrivingMessages.set(message.key, true);
       }
       newestMessageSequence = Math.max(newestMessageSequence, message.sequence);
