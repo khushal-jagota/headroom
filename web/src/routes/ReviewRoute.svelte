@@ -271,7 +271,8 @@
   // the end screen or a card that is still in the queue. Only a current read of the window the
   // page asked for can say that a card is gone.
   $effect(() => {
-    if (!reviewReady) return;
+    // While a pass starts, only the pass start chooses.
+    if (!reviewReady || returning) return;
     const current=Boolean(displayed?.runtimeCurrent && queueWindow?.request.anchor===reviewAnchor);
     const now=shown;
     if (now.kind==='card' && !current) return;
@@ -293,7 +294,8 @@
 
   $effect(()=>{
     // While Review is choosing, a window that holds only hidden cards is passed over.
-    if(reviewReady && shown.kind==='choosing' && queueWindow?.next && items.length && items.every(hidden)) {
+    const leaving=shown.kind==='choosing' ? shown.leaving ?? null : null;
+    if(reviewReady && shown.kind==='choosing' && queueWindow?.next && items.length && items.every(item=>hidden(item) || itemKey(item)===leaving)) {
       reviewAnchor=queueWindow.next;
     }
   });
@@ -336,7 +338,10 @@
       heldCard = null;
       // A pass started from a card leaves that card at once. A pass started from the end screen
       // keeps the end screen until the fresh read succeeds, even for an empty result.
-      if (shown.kind !== 'end') chooseNext(null);
+      if (shown.kind !== 'end') {
+        const first=chooseShown(choiceQueue());
+        shown=first.kind==='end' ? {kind:'choosing'} : first;
+      }
       // Let the reset window demand reach the owner before requesting a fresh view.
       await tick();
       updateReviewDemand();
@@ -345,7 +350,7 @@
       const request=navigation.owner.getRequest();
       if (displayed?.runtimeCurrent && displayed.publication.view?.scopeGeneration===request.scope_generation
         && sameReviewHistory(request.review_priority_keys,returnCohort) && sameReviewHistory(request.review_skipped_keys,skippedHistory)
-        && queueWindow?.request.anchor === null && shown.kind === 'end') chooseNext(null);
+        && queueWindow?.request.anchor === null && shown.kind !== 'card') chooseNext(null);
     } catch (error) {
       returnError = error;
     } finally {

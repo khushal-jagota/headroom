@@ -280,4 +280,7 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
   await page.waitForTimeout(1500);
   const shows = await page.evaluate(() => (window as unknown as { __shows: string[] }).__shows);
   expect(shows.slice(shows.indexOf('end')), 'nothing moved Review off the end screen').toEqual(['end']);
+  // The newer message is not lost: Review new opens it.
+  await page.locator('[data-review-return="new"]').click();
+  await expect(page.locator('[data-review-card]').first()).toContainText('While you typed: one more thing?');
 });
