@@ -219,8 +219,6 @@ export class FileUpdateAttemptStore {
         attempt_id: payload.request_id,
         from_sha,
         to_sha: running_sha,
-        mode: payload.mode === 'now' || payload.mode === 'idle' ? payload.mode : 'now',
-        confirm_activity: payload.confirm_activity,
         state: 'done',
         created_at: created || now,
         updated_at: now,

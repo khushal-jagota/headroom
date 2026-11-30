@@ -4,7 +4,7 @@ import type { TestCompositionContext } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { ConversationStartRequest, ConversationRoleMaterials } from '../conversation/contracts.ts';
-/** The loop tests do not cover environment setup or its separate drain and providers. */
+/** The loop tests do not cover environment setup or its separate drain. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -129,16 +129,6 @@ test('environment providers and poll hooks share the server, and both producer g
       const environment = await create_test_environment_runtime(context);
       return {
         ...environment,
-        resourceProviders: [
-          ...environment.resourceProviders,
-          {
-            capture(_sql, _request, key) {
-              if (key !== '/api/environment-composition-proof') return null;
-              const body = { source: 'this server' };
-              return { revision: 'same capture', read: () => body };
-            },
-          },
-        ],
         before_worker_readiness_poll() {
           environment.before_worker_readiness_poll();
           return environmentPoll();
@@ -164,16 +154,6 @@ test('environment providers and poll hooks share the server, and both producer g
   try {
     expect(environmentPoll).toHaveBeenCalled();
     expect(explicitPoll).toHaveBeenCalled();
-    const response = await fetch(
-      server.address +
-        '/api/resource-body?key=' +
-        encodeURIComponent('/api/environment-composition-proof'),
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      revision: 'same capture',
-      body: { source: 'this server' },
-    });
     const client_identity = {
       kind: 'ios',
       device_id: 'owner-iphone',
@@ -201,26 +181,17 @@ test('environment providers and poll hooks share the server, and both producer g
     expect(updates.status).toBe(200);
     expect(await updates.json()).toMatchObject({
       state: 'not_checked',
-      activity: 'idle',
       client_versions: [client_identity],
     });
     const metrics = await fetch(server.address + '/api/vps-metrics/latest');
     expect(metrics.status).toBe(200);
     expect(await metrics.json()).toMatchObject({ sequence: null, sample: null });
-    const deployment = await fetch(
-      server.address + '/api/resource-body?key=' + encodeURIComponent('/api/deployment-status'),
-    );
-    expect(deployment.status).toBe(200);
-    const captured = await deployment.json();
-    expect(captured.body.state).toBe('idle');
-    expect(JSON.parse(captured.revision)).toEqual(captured.body);
-    // The direct resource still answers a supported build, and a build below the floor is refused.
-    const old_settings = await fetch(server.address + '/api/deployment-status', {
+    // A supported build reads the update status, and a build below the floor is refused.
+    const supported_settings = await fetch(server.address + '/api/updates', {
       headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
     });
-    expect(old_settings.status).toBe(200);
-    expect(await old_settings.json()).toEqual(captured.body);
-    const obsolete_settings = await fetch(server.address + '/api/deployment-status', {
+    expect(supported_settings.status).toBe(200);
+    const obsolete_settings = await fetch(server.address + '/api/updates', {
       headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build - 1) },
     });
     expect(obsolete_settings.status).toBe(426);

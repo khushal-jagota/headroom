@@ -789,7 +789,8 @@ export class MacUpdateService implements MacUpdateServiceContract {
       request_id,
       application_revision: attempt.to_sha,
       ...this.build_identity(attempt.release),
-      mode: attempt.confirm_activity ? attempt.mode : 'idle',
+      // Installed machines require this field. None reads it.
+      mode: 'now',
       activate: attempt.state === 'done' && attempt.to_sha === this.current_app_sha,
       archive_sha256: mac.archive_sha256,
       archive_size: counter(mac.archive_size),

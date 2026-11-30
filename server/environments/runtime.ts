@@ -24,7 +24,6 @@ import type {
   MacUpdateCompositionContext,
   MacUpdateServiceContract,
 } from './updates/mac/contracts.ts';
-import { legacy_deployment } from './updates/legacy_deployment.ts';
 import { load_metrics_config, store_path } from './vps_metrics/configuration.ts';
 import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
@@ -166,7 +165,6 @@ export async function createEnvironmentRuntime(
             ),
         }),
   });
-  const deployment = legacy_deployment(attempts, config.app_sha);
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
@@ -201,14 +199,7 @@ export async function createEnvironmentRuntime(
           }),
         ),
       },
-      {
-        prefix: '/api',
-        routes: async (app) => {
-          app.get('/deployment-status', async () => deployment.status());
-        },
-      },
     ],
-    resourceProviders: [deployment.resource],
     stream_close_sink: (record) => metrics.record_stream_close(record),
     before_worker_readiness_poll: () => {
       const updating = updates.poll();

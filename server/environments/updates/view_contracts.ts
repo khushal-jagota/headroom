@@ -3,9 +3,7 @@ export type UpdateState =
   'not_checked' | 'check_unavailable' | 'up_to_date' | 'available' | 'updating' | 'failed';
 export type UpdateAction = 'update' | 'retry';
 
-export type UpdateMode = 'now' | 'idle';
-
-export type UpdateAttemptState = 'waiting' | 'preparing' | 'installing' | 'done' | 'failed';
+export type UpdateAttemptState = 'preparing' | 'installing' | 'done' | 'failed';
 
 export interface MachineUpdateState {
   attempt_id: string | null;
@@ -30,7 +28,6 @@ export interface UpdateAttemptView {
   attempt_id: string;
   from_sha: string;
   to_sha: string;
-  mode: UpdateMode;
   state: UpdateAttemptState;
   completed_at?: string | null;
   detail: string | null;

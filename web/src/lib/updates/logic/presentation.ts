@@ -144,6 +144,6 @@ export function updateOfferWarnings(status: UpdateStatus, presentation: UpdateCa
  */
 export function updateNeedsPolling(status: UpdateStatus | undefined, pressed: boolean, paused: boolean): boolean {
   if (!status || pressed || paused || status.state === "updating") return true;
-  if (status.attempt && ["waiting", "preparing", "installing"].includes(status.attempt.state)) return true;
+  if (status.attempt && ["preparing", "installing"].includes(status.attempt.state)) return true;
   return status.machines.some(machine => machine.state === "waiting" || machine.state === "updating");
 }

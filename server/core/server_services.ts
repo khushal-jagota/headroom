@@ -87,10 +87,9 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
-  readonly areas = createAreasRuntime(() => [
-    ...(this.environments.value?.resourceProviders ?? []),
-    ...(this.backend.value ? [new BackendPickerResources(this.backend.value)] : []),
-  ]);
+  readonly areas = createAreasRuntime(() =>
+    this.backend.value ? [new BackendPickerResources(this.backend.value)] : [],
+  );
   readonly conversationWrites = new ConversationHttpWriteScope();
   readonly recorded_usage = this.resources.service<RecordedUsageService>(
     'recorded usage',

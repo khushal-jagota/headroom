@@ -384,8 +384,6 @@ try {
     attempt_id: 'compatibility-candidate',
     from_sha: baseline.oldest.source_sha,
     to_sha: run.source_sha,
-    mode: 'now',
-    confirm_activity: true,
     state: 'done',
     created_at: now,
     updated_at: now,

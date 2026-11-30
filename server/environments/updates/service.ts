@@ -224,7 +224,7 @@ export class UpdateService {
       this.attempts.change(attempt_id, states(current.state), (record) => ({
         ...record,
         state: 'failed',
-        detail: states('waiting', 'preparing').has(record.state)
+        detail: record.state === 'preparing'
           ? RESTARTED_DETAIL
           : recovery_detail,
       }));
@@ -349,8 +349,6 @@ export class UpdateService {
   status(): UpdateStatus {
     this.refresh_available();
     const attempt = this.attempts.read();
-    const system = this.options.runtime.conversation();
-    const activity = system?.workspace_activity() ?? 'unknown';
     const available = this.ready_release();
     const machines = this.options.mac.machine_states();
     const available_machines = available === null ? [] : this.options.mac.machine_states(available);
@@ -372,7 +370,6 @@ export class UpdateService {
       interruption,
       state: state === 'up_to_date' ? this.discovery : state,
       allowed_actions,
-      activity,
       available,
       attempt,
       app_sha: this.current_app_sha,
@@ -426,9 +423,6 @@ export class UpdateService {
       attempt_id: randomUUID().replaceAll('-', ''),
       from_sha: this.current_app_sha ?? '',
       to_sha: app_sha,
-      // Earlier releases read these two fields from the shared record.
-      mode: 'now',
-      confirm_activity: true,
       state: 'preparing',
       created_at: now,
       updated_at: now,
@@ -481,8 +475,8 @@ export class UpdateService {
     this.running = true;
     // An attempt that never reached its installer ended with the process that held it.
     const attempt = this.attempts.read();
-    if (attempt !== null && states('waiting', 'preparing').has(attempt.state))
-      this.fail(attempt.attempt_id, states('waiting', 'preparing'), RESTARTED_DETAIL);
+    if (attempt?.state === 'preparing')
+      this.fail(attempt.attempt_id, states('preparing'), RESTARTED_DETAIL);
     this.report_failure();
     let previous = signature(this.attempts.path);
     this.observer = setInterval(() => {

@@ -1,7 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Area } from '../core/authority/register.ts';
 import type { ServerMoveNotice } from '../executor/wire.generated.ts';
-import type { ResourceProvider } from '../resource_versions/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { WriteAdmission } from './write_admission.ts';
 import type { MacUpdateServiceContract } from './updates/mac/contracts.ts';
@@ -20,7 +19,6 @@ export interface EnvironmentRuntime {
   readonly executor_routes?: readonly FastifyPluginAsync[];
   /** The server move notice for one machine's lease reply, or null. */
   server_move_notice?(machine_id: string): ServerMoveNotice | null;
-  readonly resourceProviders: readonly ResourceProvider[];
   /** Where each live stream close is stored. Dropped records never disturb a stream. */
   readonly stream_close_sink?: StreamCloseSink;
   before_worker_readiness_poll(): boolean;

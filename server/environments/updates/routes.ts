@@ -16,7 +16,6 @@ export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
     attempt_id: attempt.attempt_id,
     from_sha: attempt.from_sha,
     to_sha: attempt.to_sha,
-    mode: attempt.mode,
     state: attempt.state,
     ...(attempt.state === 'done' && { completed_at: attempt.steps.done ?? null }),
     detail: attempt.detail,
@@ -37,7 +36,7 @@ function body(raw: unknown): Record<string, unknown> {
     },
   ]);
 }
-/** Only the release is read. An earlier page also sends a mode and a confirmation. */
+/** Only the release is read. Other fields in the body are ignored. */
 function install_body(value: unknown): { app_sha: string } {
   const raw = body(value);
   if (!('app_sha' in raw))

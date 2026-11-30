@@ -984,7 +984,6 @@ test('startup retains a late environment until its actual cleanup settles', asyn
       await release_factory.promise;
       return {
         areas: [],
-        resourceProviders: [],
         before_worker_readiness_poll: () => false,
         start: start_environment,
         close() {

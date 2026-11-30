@@ -3,7 +3,6 @@ import type { MachineUpdateState, UpdateInterruption, UpdateAttemptView, UpdateS
 export type { MachineUpdateState, UpdateInterruption, UpdateState, UpdateAction };
 import type { ClientCompatibility, ClientIdentity } from "../../../../server/client_versions/contracts";
 
-export type UpdateActivity = "idle" | "busy" | "unknown";
 export type { UpdateAttemptState } from "../../../../server/environments/updates/view_contracts";
 
 /** The ready release. The page reads only the SHA it installs. */
@@ -22,7 +21,6 @@ export type UpdateStatus = {
   interruption: UpdateInterruption;
   state: UpdateState;
   allowed_actions: UpdateAction[];
-  activity: UpdateActivity;
   available: AvailableUpdate | null;
   attempt: UpdateAttempt | null;
   /** The running SHA. */

@@ -1,5 +1,5 @@
-/** The offer and the press use current activity without replacing a failed machine target. */
-import { mkdtempSync, rmSync } from 'node:fs';
+/** The offer and the press use current interruption without replacing a failed machine target. */
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -113,7 +113,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     expect(service.status()).toMatchObject({ writes_admitted: true, write_pause_reason: null });
     expect(service.status()).toMatchObject({
       state: 'not_checked',
-      activity: 'busy',
       allowed_actions: [],
     });
     await expect(service.prefetch()).rejects.toThrow('catalog unavailable');
@@ -132,7 +131,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     const offered = service.status();
     expect(offered).toMatchObject({
       state: 'available',
-      activity: 'busy',
       allowed_actions: ['update'],
     });
     expect(offered.machines[0]).toMatchObject({
@@ -149,6 +147,11 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       stops_agents: true,
       agents: ['Agent that started after the offer'],
       machine_ids: [HOME_MACHINE_ID, machine.machine_id],
+    });
+    // Risk: a rollback runs an earlier release, whose record reader requires these fields.
+    expect(JSON.parse(readFileSync(join(root, 'attempt.json'), 'utf8'))).toMatchObject({
+      mode: 'now',
+      confirm_activity: true,
     });
   } finally {
     await service.stop({ deadline: performance.now() + 30_000 });
