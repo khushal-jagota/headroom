@@ -283,9 +283,6 @@
   .page-back { display:inline-grid; place-items:center; width:24px; height:24px; margin-left:var(--space-1); border-radius:var(--radius-sm); color:var(--tone-tertiary); }
   .page-back:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .page-back svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  /* Settle shows while the pointer is on the page or focus is on it, as staging. */
-  :global(.page-settle.button) { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
-  :global(.manager-doc:hover .page-settle.button), :global(.page-settle.button:focus-visible) { opacity:1; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
   .manager-goal { font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
