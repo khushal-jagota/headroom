@@ -4,7 +4,7 @@ import { install_slow_task_logging } from './core/slow_tasks.ts';
 import Fastify from 'fastify';
 import type { PreparedPreviewRoutes } from './previews/routes.ts';
 import { read_home_trial } from './environments/updates/home_trial.ts';
-import type { UpdateBarrier } from './environments/update_barrier.ts';
+import type { WriteAdmission } from './environments/write_admission.ts';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
@@ -16,7 +16,6 @@ import { ChangeSignal } from './core/changes/index.ts';
 import type { Database } from './core/database/index.ts';
 import { installMiddleware } from './core/http/middleware.ts';
 import { install_request_lifetime, type HttpRequestScope } from './core/http/lifetime.ts';
-import type { WorkspaceAdmission } from './core/http/middleware.ts';
 import type { StreamCloseSink } from './core/http/live_streams/records.ts';
 import { installCompatibility } from './core/http/compatibility.ts';
 import { registerCoreRoutes } from './core/routes.ts';
@@ -44,8 +43,7 @@ export interface AppServices {
   clock?: Clock;
   changes?: Changes;
   areas?: readonly Area[];
-  workspaceAdmission?: WorkspaceAdmission;
-  updateBarrier?: UpdateBarrier;
+  writeAdmission?: WriteAdmission;
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: VpsExecutorRegistry | null;
@@ -72,9 +70,8 @@ export async function createApp(config: Config, services: AppServices): Promise<
   installMiddleware(
     app,
     config,
-    services.workspaceAdmission,
+    services.writeAdmission,
     request_lifetime,
-    services.updateBarrier,
     { database: services.database, clock },
     services.streamCloseSink,
   );
@@ -88,7 +85,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
             : configuredRoot,
       )
     : fileURLToPath(new URL('../', import.meta.url));
-  const trial = read_home_trial(services.updateBarrier, config.app_sha);
+  const trial = read_home_trial(services.writeAdmission, config.app_sha);
   await registerCoreRoutes(
     app,
     config,

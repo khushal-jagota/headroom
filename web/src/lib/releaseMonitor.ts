@@ -3,7 +3,8 @@ import { writable } from "svelte/store";
 import { prepareUpdateScreenReplacement } from "./updates/handoff";
 
 export type ReleaseSnapshot = {
-  updateAvailable: boolean;
+  /** The server runs a newer version than the one this page booted with. */
+  pageBehindServer: boolean;
   reloadRequested: boolean;
 };
 
@@ -31,7 +32,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
   const fetchMeta = options.fetchMeta ?? clientFetch;
   const reload = options.reload ?? (() => window.location.reload());
   let snapshot: ReleaseSnapshot = {
-    updateAvailable: false,
+    pageBehindServer: false,
     reloadRequested: false
   };
   let started = false;
@@ -40,6 +41,8 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
   const subscribers = new Set<(value: ReleaseSnapshot) => void>();
 
   function publish(update: Partial<ReleaseSnapshot>): void {
+    // Publish only a change: the status read that feeds this monitor also reads it.
+    if (Object.entries(update).every(([key, value]) => snapshot[key as keyof ReleaseSnapshot] === value)) return;
     snapshot = { ...snapshot, ...update };
     for (const subscriber of subscribers) subscriber(snapshot);
   }
@@ -50,7 +53,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
     if (
       !reloadStarted &&
       snapshot.reloadRequested &&
-      snapshot.updateAvailable
+      snapshot.pageBehindServer
     ) {
       reloadStarted = true;
       void prepareUpdateScreenReplacement().then(reload).catch(() => {
@@ -60,11 +63,17 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
     }
   }
 
+  /** The one comparison of the running version with this page's own. Both feeds use it. */
+  function observeRunningSha(appSha: string): boolean {
+    const pageBehindServer = appSha !== options.bootSha;
+    if (!pageBehindServer) reloadStarted = false;
+    publish({ pageBehindServer, reloadRequested: pageBehindServer ? snapshot.reloadRequested : false });
+    return pageBehindServer;
+  }
+
   function observeAppSha(appSha: string | null): void {
     if (!options.bootSha || !appSha) return;
-    const updateAvailable = appSha !== options.bootSha;
-    if (!updateAvailable) reloadStarted = false;
-    publish({ updateAvailable, reloadRequested: updateAvailable ? snapshot.reloadRequested : false });
+    observeRunningSha(appSha);
     reloadIfReady();
   }
 
@@ -75,15 +84,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
         const response = await fetchMeta("/api/meta", { cache: "no-store" });
         if (!response.ok) return false;
         const meta = (await response.json()) as MetaResponse;
-        if (options.bootSha && typeof meta.app_sha === "string") {
-          const updateAvailable = meta.app_sha !== options.bootSha;
-          if (!updateAvailable) reloadStarted = false;
-          publish({
-            updateAvailable,
-            reloadRequested: updateAvailable ? snapshot.reloadRequested : false
-          });
-          return !updateAvailable;
-        }
+        if (options.bootSha && typeof meta.app_sha === "string") return !observeRunningSha(meta.app_sha);
         return options.bootSha === null;
       } catch {
         // A failed update check leaves the current app unchanged.
@@ -124,7 +125,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
   }
 
   function requestReload(): void {
-    if (!snapshot.updateAvailable) return;
+    if (!snapshot.pageBehindServer) return;
     publish({ reloadRequested: true });
     void checkThenReloadIfReady();
   }
@@ -142,7 +143,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
 // mounts stay in the DOM, so a monitor owned by the component would poll twice and
 // hold two independent reload requests.
 export const releaseState = writable<ReleaseSnapshot>({
-  updateAvailable: false,
+  pageBehindServer: false,
   reloadRequested: false
 });
 

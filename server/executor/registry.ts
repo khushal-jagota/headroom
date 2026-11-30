@@ -16,7 +16,7 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { MacUpdateServiceContract } from '../environments/updates/mac/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
@@ -51,7 +51,7 @@ export class VpsExecutorRegistry {
     | {
         core: SqliteProcessConversationSystem;
         app: FastifyInstance;
-        barrier: UpdateBarrier | undefined;
+        admission: WriteAdmission | undefined;
       }
     | undefined;
   private updates: MacUpdateServiceContract | undefined;
@@ -84,7 +84,7 @@ export class VpsExecutorRegistry {
     this.owned.add(owner);
     const configuration = this.configuration;
     if (configuration)
-      owner.configure(configuration.core, configuration.app, configuration.barrier);
+      owner.configure(configuration.core, configuration.app, configuration.admission);
     if (this.updates) this.bind_owner_updates(owner, this.updates);
     if (this.server_move_notice) this.bind_owner_server_move(owner, this.server_move_notice);
     return owner;
@@ -157,11 +157,11 @@ export class VpsExecutorRegistry {
   configure(
     core: SqliteProcessConversationSystem,
     app: FastifyInstance,
-    barrier?: UpdateBarrier,
+    admission?: WriteAdmission,
   ): void {
     this.admit();
-    this.configuration = { core, app, barrier };
-    for (const owner of this.owned) owner.configure(core, app, barrier);
+    this.configuration = { core, app, admission };
+    for (const owner of this.owned) owner.configure(core, app, admission);
     core.configure_worker_cleanup_recheck((source, ticket_id) =>
       this.recheck_cleanup(source, ticket_id),
     );

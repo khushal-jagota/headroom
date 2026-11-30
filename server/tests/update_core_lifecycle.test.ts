@@ -30,7 +30,7 @@ import { startServer } from '../core/start.ts';
 import type { TestCompositionContext } from '../core/start.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { createReadAccess } from '../core/database/index.ts';
-import { UpdateBarrier } from '../environments/update_barrier.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 import { flock } from '../core/locks/flock.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import { BackgroundLoops } from '../core/loops.ts';
@@ -514,7 +514,7 @@ test('ordinary shutdown retains ownership beyond grace while a provider return i
     );
     await reached(receipt_entered.promise, 'held provider method return');
     expect(owned.context.core!.workspace_activity()).toBe('busy');
-    expect(owned.context.core!.workspace_admission.active).toBe(true);
+    expect(owned.context.core!.write_admission.active).toBe(true);
     // Database capabilities are frozen. Observe the actual store/publication doors
     // without replacing their SQL, settlement, or native cleanup behavior.
     const store = owned.context.record.store;
@@ -678,7 +678,7 @@ test.each(['candidate', 'retained'] as const)(
             },
           }),
         );
-        new UpdateBarrier(join(root, 'data/update-barrier.json')).freeze(id);
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze(id);
         lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
         expect(flock(lock, 'try-exclusive')).toBe(0);
       },
@@ -688,7 +688,7 @@ test.each(['candidate', 'retained'] as const)(
       expect(restart).not.toHaveBeenCalled();
       closeSync(lock!);
       lock = undefined;
-      await owned.environment.recover_update_barrier!();
+      await owned.environment.recover_update_pause!();
       expect(existsSync(marker)).toBe(true);
       expect((await owned.post('/api/projects', { name: 'frozen', summary: 'proof' })).status).toBe(
         503,
@@ -754,13 +754,13 @@ test('a retained installer keeps startup health-only and orphan recovery retries
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const owned = await owned_server(undefined, {
     before_start(root) {
-      new UpdateBarrier(join(root, 'data/update-barrier.json')).freeze('orphan');
+      new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('orphan');
       installer_lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
       expect(flock(installer_lock, 'try-exclusive')).toBe(0);
     },
     configure_environment(environment) {
-      const recover = environment.recover_update_barrier!.bind(environment);
-      environment.recover_update_barrier = () => {
+      const recover = environment.recover_update_pause!.bind(environment);
+      environment.recover_update_pause = () => {
         recover_calls++;
         if (fail_recovery) {
           fail_recovery = false;
@@ -777,22 +777,22 @@ test('a retained installer keeps startup health-only and orphan recovery retries
     ).toBe(200);
     expect(metrics_start).not.toHaveBeenCalled();
     expect(existsSync(join(owned.root, 'workspace/.agents/skills'))).toBe(false);
-    expect(owned.context.core!.workspace_admission.closed).toBe(true);
+    expect(owned.context.write_admission.sealed).toBe(true);
     expect((await owned.post('/api/projects', { name: 'held', summary: 'proof' })).status).toBe(
       503,
     );
-    expect(owned.environment.update_barrier!.frozen).toBe(true);
+    expect(owned.context.write_admission.writes_closed).toBe(true);
     expect(recover_calls).toBeGreaterThan(0);
     // The abandoned installer releases only its kernel lock. Its marker never changes.
     fail_recovery = true;
     closeSync(installer_lock!);
     installer_lock = undefined;
     await vi.waitFor(() => expect(failed_calls).toBe(1), { timeout: 3500 });
-    expect(owned.environment.update_barrier!.frozen).toBe(true);
+    expect(owned.context.write_admission.writes_closed).toBe(true);
     await vi.waitFor(() => expect(metrics_start).toHaveBeenCalledOnce(), { timeout: 3500 });
-    expect(owned.environment.update_barrier!.frozen).toBe(false);
+    expect(owned.context.write_admission.writes_closed).toBe(false);
     expect(existsSync(join(owned.root, 'workspace/.agents/skills'))).toBe(false);
-    expect(owned.context.core!.workspace_admission.closed).toBe(false);
+    expect(owned.context.write_admission.sealed).toBe(false);
     expect(
       errors.mock.calls.some(([message]) =>
         String(message).includes('Normal work could not resume'),
@@ -813,7 +813,7 @@ test('admitted startup notices finish and a stale observer cannot reopen a repla
   const notices = vi
     .spyOn(integrity_notices, 'notify_chief')
     .mockImplementation(async (_db, core) => {
-      core.workspace_admission.close_starts();
+      core.write_admission.close('update', 'sends_closed');
     });
   const lost_work = vi.spyOn(
     SqliteProcessConversationSystem.prototype,
@@ -846,25 +846,20 @@ test('admitted startup notices finish and a stale observer cannot reopen a repla
       extra: {},
     };
     attempts.create(record);
-    const barrier = owned.environment.update_barrier!;
-    const original_reopen = owned.environment.reopen_update_work!.bind(owned.environment);
-    const reopens = vi.fn(original_reopen);
-    owned.environment.reopen_update_work = reopens;
+    const admission = owned.context.write_admission;
     let swapped = false;
-    owned.environment.recover_update_barrier = () => {
-      barrier.release();
+    owned.environment.recover_update_pause = () => {
+      admission.remove(admission.reopen('update')!);
       attempts.remove(record.attempt_id, new Set(['done']));
       attempts.create({ ...record, attempt_id: 'replacement-B' });
-      owned.context.core!.workspace_admission.close_starts();
+      admission.close('update', 'sends_closed');
       swapped = true;
     };
-    barrier.freeze(record.attempt_id);
+    admission.freeze(record.attempt_id);
     await vi.waitFor(() => expect(swapped).toBe(true), { timeout: 3500 });
-    expect(reopens).toHaveBeenCalledExactlyOnceWith(record.attempt_id);
-    expect(owned.context.core!.workspace_admission.starts_closed).toBe(true);
+    expect(admission.state).toBe('sends_closed');
     await new Promise((resolve) => setTimeout(resolve, 550));
-    expect(reopens).toHaveBeenCalledOnce();
-    expect(owned.context.core!.workspace_admission.starts_closed).toBe(true);
+    expect(admission.state).toBe('sends_closed');
   } finally {
     await owned.close();
   }
@@ -878,7 +873,7 @@ test('a partial normal startup failure is one-shot while the update observer sta
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const owned = await owned_server(undefined, {
     before_start(root) {
-      new UpdateBarrier(join(root, 'data/update-barrier.json')).freeze('orphan');
+      new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('orphan');
       installer_lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
       expect(flock(installer_lock, 'try-exclusive')).toBe(0);
     },

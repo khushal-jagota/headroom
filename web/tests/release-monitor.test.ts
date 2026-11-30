@@ -34,7 +34,7 @@ describe("the release monitor", () => {
 
     monitor.start();
     await monitor.check();
-    expect(seen.at(-1)?.updateAvailable).toBe(true);
+    expect(seen.at(-1)?.pageBehindServer).toBe(true);
 
     page.fire("panels:composition-state", { detail: { active: true } } as unknown as Event);
     monitor.requestReload();

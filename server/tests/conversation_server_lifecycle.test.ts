@@ -414,14 +414,14 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(ready).toBe(true);
     expect(context.core).toBeDefined();
     context.publication.current_read();
-    expect(context.core!.workspace_admission.active).toBe(false);
+    expect(context.core!.write_admission.active).toBe(false);
     // Exercise the admission hold after the independent one-shot startup recovery.
     // Both use the real workspace gate, so sealing it earlier also refuses that recovery.
     begin_replay = () => {
       let sealed_after_first = false;
       rebuild_start.call(this, database, () => {
         if (!sealed_after_first && coverage('replay-first') === 1) {
-          context.core!.workspace_admission.seal();
+          context.core!.write_admission.close('update', 'sealed');
           sealed_after_first = true;
         }
         return admission_closed!();
@@ -577,10 +577,10 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       ).toBe(true),
     );
     begin_replay();
-    await vi.waitFor(() => expect(context.core!.workspace_admission.closed).toBe(true));
+    await vi.waitFor(() => expect(context.core!.write_admission.sealed).toBe(true));
     expect(coverage('replay-first')).toBe(1);
     expect(coverage('replay-second')).toBeUndefined();
-    context.core!.workspace_admission.reopen();
+    context.core!.write_admission.reopen('update');
     await vi.waitFor(() => expect(coverage('replay-second')).toBe(1), { timeout: 5000 });
     const recovered = registry.child('retained');
     await recovered.finish();

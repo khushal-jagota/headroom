@@ -38,8 +38,8 @@ export async function recover_conversations(
     signal?: AbortSignal;
   } = {},
 ): Promise<void> {
-  const admission = options.startup ? system.workspace_admission : null;
-  const selection = admission?.operation({ starts: true });
+  const admission = options.startup ? system.write_admission : null;
+  const selection = admission?.lease('send');
   let selected: ReturnType<typeof select_recoveries>;
   try {
     if (selection && !selection.admitted) return;
@@ -84,7 +84,7 @@ export async function recover_conversations(
       else if (fate instanceof PromptDeliveryUncertain) starts?.uncertain(identity);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
-      if (options.startup && system.workspace_admission.starts_closed) return false;
+      if (options.startup && !system.write_admission.writes_admitted) return false;
       console.error(`Automatic recovery failed for conversation ${conversation_id}`, error);
     } finally {
       if (!offered) starts?.finish_unbound(identity);
@@ -93,7 +93,7 @@ export async function recover_conversations(
   }
   while (pending.length) {
     // Only a pass owns admission. A denied pass leaves canonical recovery rows untouched.
-    const pass = admission?.operation({ starts: true });
+    const pass = admission?.lease('send');
     try {
       if (pass && !pass.admitted) {
         for (const id of pending)
@@ -207,11 +207,8 @@ export async function run_automatic_recovery(
   system: SqliteProcessConversationSystem,
   database: Database,
 ): Promise<void> {
-  await system.workspace_admission.operation(
-    async (admitted) => {
-      if (admitted) await record_unknown_recovery_deliveries(system, database);
-    },
-    { starts: true },
-  );
+  await system.write_admission.lease('send', async (admitted) => {
+    if (admitted) await record_unknown_recovery_deliveries(system, database);
+  });
   await recover_conversations(system, database, { startup: true, signal: system.shutdown_signal });
 }

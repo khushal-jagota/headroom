@@ -412,8 +412,8 @@ async function prompt_acknowledgement_shutdown(
     );
     expect(runs_stop).not.toHaveBeenCalled();
     expect(read_database()).toEqual({ open: 1 });
-    expect(endpoint.update_barrier).toBeDefined();
-    expect(endpoint.update_barrier!.drained).toBe(false);
+    expect(endpoint.write_admission).toBeDefined();
+    expect(endpoint.write_admission!.drained).toBe(false);
     expect(() => acquireRuntimeOwnership(path)).toThrow('ConversationRuntimeAlreadyOwned');
     save_release.resolve(undefined);
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -421,7 +421,7 @@ async function prompt_acknowledgement_shutdown(
     expect(confirm).toHaveBeenCalledWith(reference, turn);
     expect(state.settlement_tasks.size).toBeGreaterThan(0);
     expect(save_settled).toBe(false);
-    expect(endpoint.update_barrier!.drained).toBe(false);
+    expect(endpoint.write_admission!.drained).toBe(false);
     expect(runs_stop).not.toHaveBeenCalled();
     expect(raw_closed || endpoint_closed).toBe(false);
     expect(read_database()).toEqual({ open: 1 });
@@ -444,7 +444,7 @@ async function prompt_acknowledgement_shutdown(
     confirmation_release.resolve(undefined);
     await save;
     expect(save_settled).toBe(true);
-    expect(endpoint.update_barrier!.drained).toBe(true);
+    expect(endpoint.write_admission!.drained).toBe(true);
     await server.shutdown_settled;
     await closing;
     expect(raw_closed && endpoint_closed).toBe(true);

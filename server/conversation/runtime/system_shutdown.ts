@@ -84,7 +84,7 @@ function begin_shutdown(
   if (host.deferred_start_timer !== null) clearTimeout(host.deferred_start_timer);
   host.deferred_start_timer = null;
   host.deferred_start_conversations.clear();
-  host.workspace_admission.seal();
+  host.write_admission.stop();
   const failures: unknown[] = [];
   try {
     host.options.on_shutdown?.();

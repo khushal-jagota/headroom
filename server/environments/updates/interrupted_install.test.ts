@@ -13,7 +13,7 @@ import {
 import { require_schema_revision } from '../../core/database/admission.ts';
 import { BASELINE_SEED } from '../../core/database/schema_steps/testing/steps.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { UpdateBarrier, with_installer_lock } from '../update_barrier.ts';
+import { WriteAdmission, with_installer_lock } from '../write_admission.ts';
 import { install } from './installer/install.ts';
 import { restore_database_snapshot } from '../backup/restore.ts';
 import { InstallationRecord } from './installer/record.ts';
@@ -55,7 +55,7 @@ async function killed_install(point: string) {
       steps: {},
     }),
   );
-  new UpdateBarrier(join(data, 'update-barrier.json')).freeze(KILLED_ATTEMPT);
+  new WriteAdmission(join(data, 'update-barrier.json')).freeze(KILLED_ATTEMPT);
   const owner = new ChildProcesses();
   try {
     const child = owner.spawn(process.execPath, [ENTRY, root, point], {

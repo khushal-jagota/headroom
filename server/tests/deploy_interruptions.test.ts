@@ -327,16 +327,14 @@ test('startup recovery leaves admission available to the update after a refused 
     expect(f.database.read(select_recoveries).size).toBe(1);
     const send = f.core.send.bind(f.core);
     const offered = vi.spyOn(f.core, 'send').mockImplementation((...args) => {
-      expect(f.core.workspace_admission.active).toBe(true);
-      expect(f.core.workspace_admission.close_starts()).toBe(true);
+      expect(f.core.write_admission.active).toBe(true);
+      f.core.write_admission.close('update', 'sends_closed');
       return send(...args);
     });
     await recover_conversations(f.core, f.database, { startup: true });
     expect(offered).toHaveBeenCalledTimes(1);
-    expect(f.core.workspace_admission.active).toBe(false);
-    expect(
-      f.core.workspace_admission.claim(() => {}, { idle: () => true, require_idle: true }),
-    ).toBe(true);
+    expect(f.core.write_admission.active).toBe(false);
+    f.core.write_admission.close('update', 'sealed');
     await recover_conversations(f.core, f.database, { startup: true });
     expect(offered).toHaveBeenCalledTimes(1);
     expect(f.database.read(select_recoveries).size).toBe(1);
@@ -371,7 +369,7 @@ test('core shutdown cancels a recovery backoff through its existing signal', asy
   await attempted.promise;
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   expect(await recovered).toMatchObject({ name: 'AbortError' });
-  expect(f.core.workspace_admission.active).toBe(false);
+  expect(f.core.write_admission.active).toBe(false);
   expect(f.children).toHaveLength(0);
 });
 

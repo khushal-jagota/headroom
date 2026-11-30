@@ -29,57 +29,31 @@ const words = text_message_content;
 
 describe('in-process boundaries absent from the four comparison endpoints', () => {
   // HTTP cannot carry an admission callback or retain an operation across an await.
-  it('retains active admission through await and closes only after a successful claim', async () => {
+  it('retains active admission through await and refuses sends while sealed', async () => {
     const system = await started();
     let release!: () => void;
-    const pending = system.workspace_admission.operation(async (admitted) => {
+    const pending = system.write_admission.lease('save', async (admitted) => {
       expect(admitted).toBe(true);
       await new Promise<void>((resolve) => {
         release = resolve;
       });
     });
     expect(system.workspace_activity()).toBe('busy');
-    let claims = 0;
-    expect(
-      await system.run_with_workspace_admission(
-        () => {
-          claims += 1;
-        },
-        { require_idle: true },
-      ),
-    ).toBe(false);
     release();
     await pending;
     expect(system.workspace_activity()).toBe('idle');
-    const lease = system.workspace_admission.operation();
+    const lease = system.write_admission.lease('save');
     expect(lease.admitted).toBe(true);
     expect(system.workspace_activity()).toBe('busy');
     lease.release();
     lease.release();
     expect(system.workspace_activity()).toBe('idle');
-    await expect(
-      system.run_with_workspace_admission(
-        () => {
-          throw new Error('claim failed');
-        },
-        { require_idle: true },
-      ),
-    ).rejects.toThrow('claim failed');
-    expect(system.workspace_activity()).toBe('idle');
-    expect(
-      await system.run_with_workspace_admission(
-        () => {
-          claims += 1;
-        },
-        { require_idle: true },
-      ),
-    ).toBe(true);
-    expect(claims).toBe(1);
+    system.write_admission.close('update', 'sealed');
     expect(system.workspace_activity()).toBe('unknown');
     await expect(
       system.send('example', words('message'), { sender_label: 'owner' }),
-    ).rejects.toThrow('Workspace admission is closed for an owner update.');
-    system.workspace_admission.reopen();
+    ).rejects.toThrow('Writes are paused for an owner update.');
+    system.write_admission.reopen('update');
     expect(system.workspace_activity()).toBe('idle');
   });
 

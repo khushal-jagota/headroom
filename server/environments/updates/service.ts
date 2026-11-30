@@ -2,7 +2,7 @@ import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { require_snapshot_space } from './installer/snapshot_space.ts';
 import { remove_staged_copies } from '../backup/capture.ts';
 /** The server launches the installer at once. The installer owns the stop and the replacement. */
-import { with_installer_lock } from '../update_barrier.ts';
+import { with_installer_lock } from '../write_admission.ts';
 import { release_path, selected_release } from './installer/selection.ts';
 import { request_control } from '../../lifecycle/control.ts';
 import { assert_installer_path } from './installer/configuration.ts';
@@ -13,7 +13,7 @@ import { rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { resolved_path } from '../paths.ts';
-import type { UpdateBarrier } from '../update_barrier.ts';
+import type { WriteAdmission } from '../write_admission.ts';
 import type { ChangeSignal } from '../../core/changes/index.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { observe_shutdown } from '../../conversation/shutdown.ts';
@@ -69,7 +69,7 @@ export interface UpdateServiceOptions {
   staging: ReleaseStaging;
   installer: InstallerOperations;
   mac: MacUpdateOperations;
-  update_barrier?: UpdateBarrier;
+  write_admission?: WriteAdmission;
   /** A reason no update may start now, such as a running server move, or null. */
   install_refusal?: () => string | null;
   /** Tells the owner about a failed update. It must not throw. */
@@ -175,11 +175,11 @@ export class UpdateService {
     if (this.installer_starting?.attempt_id === attempt_id) this.installer_starting = null;
   }
   async recover_orphaned_attempt(attempt_id: string, generation: number): Promise<number | null> {
-    const barrier = this.options.update_barrier;
+    const admission = this.options.write_admission;
     const current = this.attempts.read();
     if (
-      barrier === undefined ||
-      barrier.generation !== generation ||
+      admission === undefined ||
+      admission.generation !== generation ||
       (current === null && existsSync(this.attempts.path)) ||
       (current?.attempt_id ?? '') !== attempt_id ||
       this.owns_preparation(attempt_id) ||
@@ -194,7 +194,8 @@ export class UpdateService {
         if (
           !revision ||
           (revision !== current.from_sha && revision !== current.to_sha) ||
-          readFileSync(barrier.path, 'utf8').trim() !== attempt_id ||
+          admission.path === null ||
+          readFileSync(admission.path, 'utf8').trim() !== attempt_id ||
           selected_release(this.options.current_root) !==
             release_path(this.options.current_root, revision)
         )
@@ -205,7 +206,7 @@ export class UpdateService {
           current.steps.rollback_app_restored !== undefined
         ) {
           // This live server owns the database. Only its real retained-home trial may reopen it.
-          if (barrier.prepared_home_attempt !== attempt_id) return null;
+          if (admission.prepared_home_attempt !== attempt_id) return null;
           recovery_detail =
             'The installer stopped. Panels restored and checked the previous version.';
         } else if (started) {
@@ -228,17 +229,7 @@ export class UpdateService {
           : recovery_detail,
       }));
     }
-    const released = barrier.reopen_if_current(generation);
-    if (released !== null) this.reopen_trial_work(attempt_id);
-    return released;
-  }
-  reopen_trial_work(attempt_id: string): void {
-    if (
-      (this.attempts.read()?.attempt_id ?? '') !== attempt_id ||
-      this.options.update_barrier?.frozen
-    )
-      return;
-    this.options.runtime.conversation()?.reopen_after_update();
+    return admission.reopen_if_current(generation);
   }
   ready_release(): PublishedUpdate | null {
     if (this.ready === null || this.ready.manifest.app_sha === this.current_app_sha) return null;
@@ -374,10 +365,8 @@ export class UpdateService {
     if (interrupted.length)
       detail = `The update interrupts this work, and Panels resumes it afterwards: ${interrupted.join(', ')}.`;
     return {
-      writes_admitted:
-        !this.options.update_barrier?.frozen &&
-        !system?.workspace_admission?.closed &&
-        !system?.workspace_admission?.starts_closed,
+      writes_admitted: this.options.write_admission?.writes_admitted ?? true,
+      write_pause_reason: this.options.write_admission?.reason ?? null,
       machines,
       available_machines,
       interruption,
@@ -402,10 +391,11 @@ export class UpdateService {
     const agents = this.options.runtime.conversation()?.update_interrupted_work(machine_ids) ?? [];
     return { stops_agents: agents.length > 0, agents, machine_ids };
   }
-  private release_barrier(): void {
-    const barrier = this.options.update_barrier;
-    if (barrier === undefined) return;
-    barrier.remove(barrier.reopen());
+  /** Reopen writes and remove the marker of an update that did not reach its installer. */
+  private release_update_pause(): void {
+    const admission = this.options.write_admission;
+    const generation = admission?.reopen('update') ?? null;
+    if (generation !== null) admission!.remove(generation);
   }
   private owns_attempt(attempt_id: string, state: UpdateAttemptState): boolean {
     const current = this.attempts.read();
@@ -420,13 +410,16 @@ export class UpdateService {
     const pending = this.attempts.read();
     if (pending?.to_sha === app_sha && states('preparing', 'installing').has(pending.state))
       return pending;
-    if (pending?.steps.rollback_failed !== undefined && this.options.update_barrier?.frozen)
+    if (pending?.steps.rollback_failed !== undefined && this.options.write_admission?.writes_closed)
       throw new UpdateConflict(
         'Finish recovering the interrupted installation before starting another update.',
       );
     const release = this.ready_release();
     if (release === null || release.manifest.app_sha !== app_sha)
       throw new UpdateConflict('This update is no longer ready. Refresh and try again.');
+    // An update starts only from open writes, so it alone holds the pause it closes.
+    if (this.options.write_admission?.writes_admitted === false)
+      throw new UpdateConflict('Writes are paused. Try again when Panels is open.');
     this.options.runtime.assert_database_owned();
     const now = this.record_now();
     const attempt = this.attempts.create({
@@ -451,6 +444,8 @@ export class UpdateService {
           : randomUUID().replaceAll('-', ''),
       extra: { interruption: this.interruption(this.options.mac.machine_states(release)) },
     });
+    // New sends wait from the press. The next status read already shows the pause.
+    this.options.write_admission?.close('update', 'sends_closed');
     this.launch();
     return attempt;
   }
@@ -537,6 +532,10 @@ export class UpdateService {
       .then(() => this.launch_installer(incarnation))
       .catch((error: unknown) => console.error('Update launch did not complete', error))
       .finally(() => {
+        // An attempt that ended before its installer reopens sends. A stopping server stays closed.
+        const admission = this.options.write_admission;
+        if (this.active(incarnation) && admission?.state === 'sends_closed')
+          admission.reopen('update');
         if (this.advancing === flight) this.advancing = null;
         this.work.delete(flight);
       });
@@ -549,8 +548,7 @@ export class UpdateService {
     if (attempt?.state !== 'preparing') return;
     const attempt_id = (this.preparation_attempt_id = attempt.attempt_id);
     const conversation = this.options.runtime.conversation();
-    let owns_send_admission = false;
-    let barrier_closed = false;
+    let writes_closed = false;
     let staged_snapshot: string | null = null,
       staged_copy_seconds: number | null = null;
     try {
@@ -634,10 +632,6 @@ export class UpdateService {
         staged_copy_seconds = (performance.now() - started) / 1000;
       }
       if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
-      if (conversation) {
-        owns_send_admission = conversation.workspace_admission.close_starts();
-        if (!owns_send_admission) throw new Error('Send admission is already closed.');
-      }
       // Startup records any undelivered owner messages when the installer restarts the home.
       const send_deadline = AbortSignal.timeout(UPDATE_SEND_DRAIN_SECONDS * 1000);
       while (!send_deadline.aborted && conversation?.has_pending_update_sends()) {
@@ -658,10 +652,10 @@ export class UpdateService {
       // Everything that can refuse ran first, so running work meets closed writes only
       // for the moment before the stop. The trial app starts behind this marker, and
       // the installer removes it at its end.
-      const barrier = this.options.update_barrier;
-      if (barrier !== undefined) {
-        barrier_closed = true;
-        barrier.persist(attempt_id, barrier.close());
+      const admission = this.options.write_admission;
+      if (admission !== undefined) {
+        writes_closed = true;
+        admission.freeze(attempt_id);
       }
       this.attempts.change(attempt_id, states('preparing'), (current) => ({
         ...current,
@@ -699,11 +693,11 @@ export class UpdateService {
           states('preparing', 'installing'),
           `The update could not start, so nothing changed: ${error instanceof Error ? error.message : String(error)}`,
         );
-        if (barrier_closed) this.release_barrier();
+        if (writes_closed) this.release_update_pause();
       };
       // The OS can start the unit before its client disconnects or times out.
       // Serialize the last check with the installer's claim before reopening.
-      if (barrier_closed)
+      if (writes_closed)
         await with_installer_lock(dirname(this.options.database), attempt_id, async () =>
           fail_before_start(),
         );
@@ -722,13 +716,6 @@ export class UpdateService {
             console.error('The staged update snapshot could not be removed', error),
           );
       }
-      if (
-        owns_send_admission &&
-        this.active(incarnation) &&
-        !this.options.update_barrier?.frozen &&
-        !conversation?.workspace_admission.closed
-      )
-        conversation?.workspace_admission.reopen();
     }
   }
   /** Every failed update reaches the journal and the owner once. */

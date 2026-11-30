@@ -96,7 +96,7 @@ export async function start_ready_worker_step(
   ticket_id: string,
   options: WorkerStepStartOptions,
 ): Promise<WorkerStepStartResult> {
-  return options.conversation_system.workspace_admission.operation(async (admitted) => {
+  return options.conversation_system.write_admission.lease('save', async (admitted) => {
     if (!admitted) return new WorkerStepStartResult({ started: false });
     if (
       !options
@@ -420,7 +420,7 @@ export async function tell_a_worker_it_lost_its_memory(
   ticket_id: string,
   options: WorkerStepStartOptions,
 ): Promise<boolean> {
-  return options.conversation_system.workspace_admission.operation(async (admitted) => {
+  return options.conversation_system.write_admission.lease('save', async (admitted) => {
     if (!admitted) return false;
     const database = options.connect_database();
     if (

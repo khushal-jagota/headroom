@@ -5,8 +5,7 @@ import type { AreaServices } from '../core/authority/register.ts';
 import type { Config } from '../core/config.ts';
 import { update_repository_configuration } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import { SERVER_MOVE_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 import { HeldServerMove } from './held_service.ts';
 import { ServerPackageCache, type ServerPackageSource } from './packages/cache.ts';
@@ -43,9 +42,8 @@ export function create_server_move(input: {
   readonly database: Database;
   readonly data_directory: string;
   readonly database_path: string;
-  readonly update_barrier: UpdateBarrier;
+  readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
-  readonly conversation: () => ConversationSystem | null;
   readonly package_source: ServerPackageSource | null;
   readonly emit_change: () => void;
   readonly probe?: (origin: string, path: string) => Promise<unknown>;
@@ -73,9 +71,8 @@ export function create_server_move(input: {
             allowed_login: config.trusted_ingress_allowed_login,
           }
         : null,
-    update_barrier: input.update_barrier,
+    write_admission: input.write_admission,
     update_running: input.update_running,
-    conversation: input.conversation,
     packages: new ServerPackageCache(data_directory, input.package_source),
     probe: input.probe ?? probe_new_address,
     emit_change: input.emit_change,
@@ -83,8 +80,7 @@ export function create_server_move(input: {
   const held = new HeldServerMove({
     database: input.database,
     data_directory,
-    update_barrier: input.update_barrier,
-    conversation: input.conversation,
+    write_admission: input.write_admission,
   });
   held.recover();
   coordinator.recover();

@@ -11,7 +11,7 @@ import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { DriverRegistry } from '../drivers/core/registry.ts';
 import type { MessageContent } from './message_content.ts';
-import type { WorkspaceAdmission } from './workspace_admission.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 export const ConversationAccess = { full: 'full' } as const;
 export type ConversationAccess = (typeof ConversationAccess)[keyof typeof ConversationAccess];
 export const ComposerCatalogEntryKind = {
@@ -356,18 +356,12 @@ export interface ConversationSystem {
   readonly retire_local_workspace?: import('../ticket_workspaces/contracts.ts').WorkspaceRetirementOperation;
   readonly start_admission?: AutomaticStartAdmission;
   automatic_start_request?(identity: string, conversation_id: string): Promise<StartRequest>;
-  readonly workspace_admission: WorkspaceAdmission;
+  readonly write_admission: WriteAdmission;
   /** Accepted sends that still depend on this process for delivery. */
   has_pending_update_sends(): boolean;
   workspace_activity(): 'idle' | 'busy' | 'unknown';
   /** Work that an owner update interrupts. Information only. */
   update_interrupted_work(machine_ids?: readonly string[]): readonly string[];
-  /** A trial app starts with admission closed. This opens it when the installer ends. */
-  reopen_after_update(): void;
-  run_with_workspace_admission(
-    operation: () => void,
-    options: { require_idle: boolean },
-  ): Promise<boolean>;
   start_conversation(request: ConversationStartRequest): Promise<void>;
   send(
     conversation_id: string,

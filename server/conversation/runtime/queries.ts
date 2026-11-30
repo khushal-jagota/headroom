@@ -132,11 +132,11 @@ export function workspace_activity(
 ): 'idle' | 'busy' | 'unknown' {
   if (
     host.shutting_down ||
-    host.workspace_admission.closed ||
+    host.write_admission.sealed ||
     host.options.store.blocked_local_conversations.size
   )
     return 'unknown';
-  if (host.workspace_admission.active) return 'busy';
+  if (host.write_admission.active) return 'busy';
   for (const state of host.conversations.values()) {
     if (
       state.lock.locked ||

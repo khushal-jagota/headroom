@@ -41,30 +41,27 @@ export async function start_conversation(
   host: SqliteProcessConversationSystem,
   request: ConversationStartRequest,
 ): Promise<void> {
-  return host.workspace_admission.operation(
-    async (admitted) => {
-      if (!admitted) throw host.workspace_admission.refusal();
-      host.require_runtime_ownership();
-      const refusal = host.admission_refusal(request.conversation_id);
-      if (refusal !== null) throw refusal;
-      const resolved = resolve_conversation_start_request(request);
-      if (
-        host.retiring_workspace_tickets.has(
-          new Map(resolved.role_materials?.identity_environment_variables ?? []).get(
-            'PLAN_TICKET_ID',
-          ) ?? '',
-        )
+  return host.write_admission.lease('send', async (admitted) => {
+    if (!admitted) throw host.write_admission.refusal();
+    host.require_runtime_ownership();
+    const refusal = host.admission_refusal(request.conversation_id);
+    if (refusal !== null) throw refusal;
+    const resolved = resolve_conversation_start_request(request);
+    if (
+      host.retiring_workspace_tickets.has(
+        new Map(resolved.role_materials?.identity_environment_variables ?? []).get(
+          'PLAN_TICKET_ID',
+        ) ?? '',
       )
-        throw new Error('Ticket workspace admission is closed for retirement.');
-      // The record is the first effect, before an in-memory identity can exist.
-      const record = host.options.store.create_conversation(resolved, request.machine_id);
-      if (!host.conversations.has(record.conversation_id)) {
-        const state = new ConversationState(record);
-        state.local_child_retirement_proven = true;
-        state.custody_ready = Promise.resolve();
-        host.conversations.set(record.conversation_id, state);
-      }
-    },
-    { starts: true },
-  );
+    )
+      throw new Error('Ticket workspace admission is closed for retirement.');
+    // The record is the first effect, before an in-memory identity can exist.
+    const record = host.options.store.create_conversation(resolved, request.machine_id);
+    if (!host.conversations.has(record.conversation_id)) {
+      const state = new ConversationState(record);
+      state.local_child_retirement_proven = true;
+      state.custody_ready = Promise.resolve();
+      host.conversations.set(record.conversation_id, state);
+    }
+  });
 }

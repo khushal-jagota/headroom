@@ -2,7 +2,7 @@ import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
 import { declare_worker_setup } from '../ticket_workspaces/worker_setup.ts';
 import type { FastifyInstance } from 'fastify';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
@@ -87,7 +87,7 @@ export class VpsExecutor {
   readonly files: VpsFiles;
   app!: FastifyInstance;
   updates: MacUpdateServiceContract | null = null;
-  update_barrier: UpdateBarrier | undefined;
+  write_admission: WriteAdmission | undefined;
   private readonly owned = new Set<Promise<unknown>>();
   private closed = false;
   private actual_stop: Promise<void> | null = null;
@@ -140,12 +140,12 @@ export class VpsExecutor {
   configure(
     conversations: SqliteProcessConversationSystem,
     app: FastifyInstance,
-    update_barrier?: UpdateBarrier,
+    write_admission?: WriteAdmission,
   ): void {
     this.bind_conversations(conversations);
     this.app = app;
     this.inbox.agent_writes.app = app;
-    this.update_barrier = update_barrier;
+    this.write_admission = write_admission;
     this.mailbox.start_admission = conversations.start_admission;
     this.presence.returned = async () => {
       this.catalog.connected();
@@ -219,9 +219,9 @@ export class VpsExecutor {
     );
     try {
       resolve(
-        !protect_update || !this.update_barrier
+        !protect_update || !this.write_admission
           ? work()
-          : this.update_barrier.operation((admitted) => {
+          : this.write_admission.lease('machine', (admitted) => {
               if (!admitted) throw new PlannerError('retry_later', 'Home update in progress.');
               return work();
             }),
@@ -452,8 +452,8 @@ export class VpsExecutor {
     this.admit();
     if (after < 0 || !(wait_seconds >= 0 && wait_seconds <= COMMAND_POLL_HOLD_SECONDS))
       throw new PlannerError('validation', 'invalid poll cursor or wait');
-    if (!this.update_barrier) return this.mailbox.poll(identity, after, wait_seconds, options);
-    return this.update_barrier.operation((admitted) => {
+    if (!this.write_admission) return this.mailbox.poll(identity, after, wait_seconds, options);
+    return this.write_admission.lease('machine', (admitted) => {
       if (!admitted) throw new PlannerError('retry_later', 'Home update in progress.');
       return this.mailbox.poll(identity, after, wait_seconds, options);
     });

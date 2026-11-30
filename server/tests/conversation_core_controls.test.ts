@@ -198,14 +198,14 @@ test('workspace retirement keeps exact child and detach barriers until actual co
   const departed = observe(retiring, observer.signal);
   const reason = abort_observer(observer);
   await expect(departed).rejects.toBe(reason);
-  expect(f.core.workspace_admission.active).toBe(true);
+  expect(f.core.write_admission.active).toBe(true);
   await expect(f.send()).rejects.toThrow('Ticket workspace admission is closed for retirement');
   expect(await f.core.retire_local_workspace('ticket', identity, detach)).toEqual({
     reason: 'Ticket workspace retirement is already in progress',
   });
   detached.resolve({ path: '/detached' });
   expect(await retiring).toEqual({ path: '/detached' });
-  expect(f.core.workspace_admission.active).toBe(false);
+  expect(f.core.write_admission.active).toBe(false);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 

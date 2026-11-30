@@ -3,7 +3,7 @@ import { readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { restore_database_snapshot } from '../backup/restore.ts';
 import { resolved_path } from '../paths.ts';
-import { release_installer_barrier, with_installer_lock } from '../update_barrier.ts';
+import { release_update_marker, with_installer_lock } from '../write_admission.ts';
 import { missing, read_record_json } from './attempts.ts';
 import { is_object } from './codec.ts';
 import { PREVIOUS_APP_PREFIX, STAGED_APP_PREFIX } from './configuration.ts';
@@ -115,7 +115,7 @@ export async function recover_interrupted_install(
         'failed',
         'The installer stopped before it committed the update. Panels retained the previous version.',
       );
-      release_installer_barrier(data_directory, attempt.attempt_id);
+      release_update_marker(data_directory, attempt.attempt_id);
       return 'none';
     }
     const pinned = selected_release(current_root) === release_path(current_root, app_sha);
@@ -157,7 +157,7 @@ export async function recover_interrupted_install(
       'failed',
       `The update stopped before the new version could start, so Panels went back to ${attempt.backup === null ? 'the previous version' : 'the previous version and its data'}.`,
     );
-    release_installer_barrier(data_directory, attempt.attempt_id);
+    release_update_marker(data_directory, attempt.attempt_id);
     return 'rolled_back';
   });
   return owned.acquired ? owned.result : 'none';

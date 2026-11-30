@@ -61,7 +61,7 @@ import type { LockLease } from './runtime/synchronization.ts';
 import { IdleChildJanitor, BackgroundTaskNotices } from './runtime/maintenance.ts';
 import { save_attempt } from './runtime/save_attempt.ts';
 import { ConversationState, own_settlement } from './runtime/state.ts';
-import { WorkspaceAdmission } from './workspace_admission.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 
 function save_failure_detail(error: unknown): string {
   const code =
@@ -74,7 +74,7 @@ function save_failure_detail(error: unknown): string {
 }
 export class SqliteProcessConversationSystem implements DeliveryServices, ConversationSystem {
   readonly options: ConversationCoreOptions;
-  readonly workspace_admission = new WorkspaceAdmission();
+  readonly write_admission: WriteAdmission;
   readonly start_admission: AutomaticStartAdmission;
   readonly retiring_workspace_tickets = new Set<string>();
   readonly retiring_workspace_conversations = new Set<string>();
@@ -108,6 +108,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     if (typeof options.delivery_model_refusal !== 'function')
       throw new Error('Conversation model admission is required');
     this.options = options;
+    this.write_admission = options.write_admission ?? new WriteAdmission(null);
     this.background_task_notices = new BackgroundTaskNotices(this);
     this.start_admission = new AutomaticStartAdmission({ clock: () => this.monotonic_now() });
     const adopted = remote.initialize_retained_runs(this);
@@ -716,7 +717,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     return send.record_message_to_owner(this, conversation_id, content, options);
   }
   has_pending_update_sends(): boolean {
-    if (this.workspace_admission.active) return true;
+    if (this.write_admission.active) return true;
     for (const state of this.conversations.values()) {
       if (
         state.held_prompts.length ||
@@ -736,21 +737,12 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   update_interrupted_work(machine_ids?: readonly string[]): readonly string[] {
     return update_preparation.update_interrupted_work(this, machine_ids);
   }
-  reopen_after_update(): void {
-    update_preparation.reopen_after_update(this);
-  }
   readonly retire_local_workspace = (
     ticket_id: string,
     identity: WorkspaceIdentity,
     operation: () => MaybePromise<RetirementTarget>,
   ): Promise<RetirementTarget> =>
     child_lifecycle.retire_local_workspace(this, ticket_id, identity, operation);
-  run_with_workspace_admission(
-    operation: () => void,
-    options: { require_idle: boolean },
-  ): Promise<boolean> {
-    return update_preparation.run_with_workspace_admission(this, operation, options);
-  }
   wait_until_quiescent(): Promise<void> {
     return system_shutdown.wait_until_quiescent(this);
   }

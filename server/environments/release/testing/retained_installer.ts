@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { create_installer_operations } from '../../updates/installation.ts';
 import { release_path } from '../../updates/installer/selection.ts';
 import { atomic_write_json } from '../../updates/attempts.ts';
-import { UpdateBarrier } from '../../update_barrier.ts';
+import { WriteAdmission } from '../../write_admission.ts';
 import { run_release_command } from '../process.ts';
 import type { ReleaseExecution } from '../contracts.ts';
 
@@ -26,7 +26,7 @@ export async function prove_retained_installer(
     state: 'installing',
     steps: {},
   });
-  const barrier = new UpdateBarrier(join(data, 'update-barrier.json'));
+  const barrier = new WriteAdmission(join(data, 'update-barrier.json'));
   barrier.freeze(id);
   const operations = create_installer_operations({
     application_root: app,
@@ -58,7 +58,7 @@ export async function prove_retained_installer(
     result.code !== 1 ||
     attempt.state !== 'failed' ||
     !attempt.detail.includes('downloaded version is missing') ||
-    barrier.frozen ||
+    barrier.writes_closed ||
     (await realpath(app)) !== retained
   )
     throw new Error(

@@ -113,6 +113,7 @@ export function create_production_conversation_core(
   let system!: SqliteProcessConversationSystem;
   system = new SqliteProcessConversationSystem({
     wait_registry: WAITS,
+    write_admission: context.write_admission,
     remote_recovery: executor_remote_recovery(context.database, () => system),
     store: context.record.store,
     backend_registry: current.registry,

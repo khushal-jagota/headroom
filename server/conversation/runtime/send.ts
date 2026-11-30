@@ -61,27 +61,24 @@ export async function send(
   content: MessageContent,
   options: SendOptions,
 ): Promise<PromptDeliveryFate> {
-  return host.workspace_admission.operation(
-    async (admitted) => {
-      if (!admitted) throw host.workspace_admission.refusal();
-      if (options.record_refusal && options.sender_message_id == null)
-        throw new Error('record_refusal requires a sender_message_id');
-      host.require_runtime_ownership();
-      const refusal = host.admission_refusal(conversation_id);
-      if (refusal !== null) throw refusal;
-      const state = host.conversation_state(conversation_id);
-      if (!state) return new PromptDeliveryRefused({ refusal_reason: R.no_such_conversation });
-      if (state.restart_retired)
-        throw new PlannerError('retry_later', 'This Worker conversation was restarted');
-      if (workspace_is_retiring(host, state))
-        throw new Error('Ticket workspace admission is closed for retirement.');
-      return own_settlement(
-        state,
-        send_owned(host, state, require_message_content(content), options),
-      );
-    },
-    { starts: true },
-  );
+  return host.write_admission.lease('send', async (admitted) => {
+    if (!admitted) throw host.write_admission.refusal();
+    if (options.record_refusal && options.sender_message_id == null)
+      throw new Error('record_refusal requires a sender_message_id');
+    host.require_runtime_ownership();
+    const refusal = host.admission_refusal(conversation_id);
+    if (refusal !== null) throw refusal;
+    const state = host.conversation_state(conversation_id);
+    if (!state) return new PromptDeliveryRefused({ refusal_reason: R.no_such_conversation });
+    if (state.restart_retired)
+      throw new PlannerError('retry_later', 'This Worker conversation was restarted');
+    if (workspace_is_retiring(host, state))
+      throw new Error('Ticket workspace admission is closed for retirement.');
+    return own_settlement(
+      state,
+      send_owned(host, state, require_message_content(content), options),
+    );
+  });
 }
 
 async function send_owned(
@@ -619,8 +616,8 @@ export async function record_events_transaction<T>(
     tx: import('../../core/database/contracts.ts').TransactionSql,
   ) => import('../record/contracts.ts').EventMutation<T>,
 ): Promise<T> {
-  return host.workspace_admission.operation(async (admitted) => {
-    if (!admitted) throw host.workspace_admission.refusal();
+  return host.write_admission.lease('save', async (admitted) => {
+    if (!admitted) throw host.write_admission.refusal();
     const state = host.conversation_state(conversation_id);
     if (!state) throw new Error('conversation is absent');
     return own_settlement(

@@ -12,7 +12,7 @@ import {
   register_machine,
 } from '../../machines/executor_credentials.ts';
 import { fixture, fixture_path } from '../../tests/ticket_fixture.ts';
-import { UpdateBarrier } from '../update_barrier.ts';
+import { WriteAdmission } from '../write_admission.ts';
 import { attempt_path } from './attempts.ts';
 
 it.each(['upgrade', 'rollback'])(
@@ -44,7 +44,7 @@ it.each(['upgrade', 'rollback'])(
         PLAN_TEST_MODE: '1',
         PLAN_APP_SHA: running,
       }),
-      { database, updateBarrier: new UpdateBarrier(barrier) },
+      { database, writeAdmission: new WriteAdmission(barrier) },
     );
     await app.ready();
     const socket = executor_link_socket_path(path);

@@ -5,7 +5,7 @@ import { read_presence } from '../executor/vps_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
 import { executor_platform } from '../machines/executor_credentials.ts';
-import { UpdateBarrier, with_installer_lock } from './update_barrier.ts';
+import { with_installer_lock } from './write_admission.ts';
 import { notify_update_failure } from './updates/failure_notice.ts';
 import type { UpdateAttempt } from './updates/contracts.ts';
 import type { Config } from '../core/config.ts';
@@ -61,8 +61,7 @@ export async function createEnvironmentRuntime(
   const { config, changes } = context;
   const database = await resolved_path(config.db_path);
   const data_directory = dirname(database);
-  const update_barrier =
-    context.update_barrier ?? new UpdateBarrier(join(data_directory, 'update-barrier.json'));
+  const { write_admission } = context;
   const current_root = dirname(data_directory);
   const installed = await installed_update_root(
     config.app_sha,
@@ -91,16 +90,15 @@ export async function createEnvironmentRuntime(
     database: context.database,
     data_directory,
     database_path: database,
-    update_barrier,
+    write_admission,
     update_running: () => {
       const attempt = attempts.read();
       return (
         (attempt !== null && attempt.state !== 'done' && attempt.state !== 'failed') ||
-        update_barrier.frozen ||
-        update_barrier.installer_active(attempt?.attempt_id ?? '')
+        write_admission.writes_closed ||
+        write_admission.installer_active(attempt?.attempt_id ?? '')
       );
     },
-    conversation: () => context.conversationSystem ?? null,
     package_source: config.test_mode ? null : (operations.server_packages?.() ?? null),
     emit_change: () => changes.emit(),
   });
@@ -156,7 +154,7 @@ export async function createEnvironmentRuntime(
     staging: operations.staging,
     installer: operations.installer,
     mac: mac.operations,
-    update_barrier,
+    write_admission,
     install_refusal: () => move.coordinator.update_refusal(),
     // A test-mode server must never instantiate a provider transport.
     ...(config.test_mode
@@ -174,24 +172,20 @@ export async function createEnvironmentRuntime(
   let actual_stop: Promise<void> | undefined;
   return {
     mac_updates: mac.service,
-    update_barrier,
-    async recover_update_barrier() {
-      if (!update_barrier.frozen || update_barrier.move_hold !== null) return;
-      const generation = update_barrier.generation;
+    /** Reopen writes that an update marker holds after its attempt ended without its installer. */
+    async recover_update_pause() {
+      if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
+      const generation = write_admission.generation;
       const attempt_id = attempts.read()?.attempt_id ?? '';
       if (updates.owns_preparation(attempt_id)) return;
       const owner = await with_installer_lock(data_directory, null, async () => {
         if (updates.owns_preparation(attempt_id)) return;
         const released = await updates.recover_orphaned_attempt(attempt_id, generation);
-        if (released !== null) update_barrier.remove(released);
+        if (released !== null) write_admission.remove(released);
       });
       if (!owner.acquired) updates.installer_observed(attempt_id);
     },
-    update_attempt_id: () => attempts.read()?.attempt_id ?? '',
     waiting_screens_root: () => updates.ready_screens_root(),
-    reopen_update_work(attempt_id) {
-      updates.reopen_trial_work(attempt_id);
-    },
     executor_routes: [move.executor_routes],
     server_move_notice: (machine_id) => move.coordinator.notice(machine_id),
     areas: [
