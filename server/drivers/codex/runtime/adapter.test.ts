@@ -15,6 +15,8 @@ import type { ConversationMessageFiles } from '../../../conversation/message_fil
 import type { CodexServerMessageHandler } from './client.ts';
 import { CodexRequestRejected, CodexWireFailed } from './client.ts';
 import { CodexAppServerBackendChild } from './adapter.ts';
+import { codex_selection_transition } from '../models.ts';
+import { codex_driver } from '../driver.ts';
 import type { CodexClient } from './adapter.ts';
 import { Deferred } from '../../../core/deferred.ts';
 
@@ -120,6 +122,21 @@ test.each([
     }
   },
 );
+
+// Risk: an effort picked mid-conversation never applies, because Codex keeps the thread's
+// pinned effort for every later turn (checked live: a turn that asked for high echoed medium).
+// Gap: Codex used the generic turn-scoped plan, which applied every change on the next turn.
+test('an effort change needs a fresh Codex child, and a model change does not', () => {
+  const plan = (target: { model: string; reasoning_effort: string | null }) =>
+    codex_selection_transition({
+      current: { model: 'terra', reasoning_effort: 'medium' },
+      target,
+      session_capabilities: codex_driver.capabilities,
+    }).type;
+  expect(plan({ model: 'terra', reasoning_effort: 'high' })).toBe('restart_session');
+  expect(plan({ model: 'terra', reasoning_effort: null })).toBe('restart_session');
+  expect(plan({ model: 'sol', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
+});
 
 // Existing post-request failure coverage does not distinguish local input failure from a send.
 test('missing prompt input refuses before any native start and leaves no active turn', async () => {
