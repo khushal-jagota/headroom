@@ -165,7 +165,7 @@ test('Another machine declares its setup while its start is open, and every sett
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
   });
-  const ticket = create(database, { locale: 'macos', machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   one_minute_into_setup();
   try {
     // One start per settlement: finished, withdrawn and expired each close the setup.

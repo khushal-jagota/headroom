@@ -4,16 +4,10 @@ import { read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/vps_presence_store.ts';
 import type { ExecutorRefusal } from '../executor/contracts.ts';
-import type { TicketLocale } from './contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { MACHINE_UNAVAILABLE } from '../conversation/contracts.ts';
-export const CURRENT_EXECUTION_LOCALE: TicketLocale = 'vps';
-export function mac_is_present(
-  sql: ReadSql,
-  now_ms: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
-): boolean {
+export function machine_is_present(sql: ReadSql, now_ms: number, machine_id: string): boolean {
   return judge_presence(read_presence(sql, machine_id), now_ms).presence === 'present';
 }
 function render_refusal(name: string, refusal: ExecutorRefusal): string {

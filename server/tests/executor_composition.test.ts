@@ -58,7 +58,7 @@ function retained_fixture() {
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
   });
-  const ticket = create(database, { locale: 'macos' });
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const initial = new ConversationStore(database, { integer_now: () => 100 });
   const materials = (id: string) =>
     new ConversationRoleMaterials({
@@ -260,7 +260,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
         ORIGINAL_MAC_MACHINE_ID,
       ),
     );
-    const away_ticket = create(context.database, { locale: 'macos' });
+    const away_ticket = create(context.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const away = new ResolvedConversationStart({
       ...start,
       conversation_id: 'away',
@@ -531,7 +531,7 @@ test('production constructs its real executor and reconciles that executor inven
 test("a remote Ticket start follows its machine's advertised driver kinds, or the legacy set without them", () => {
   const database = fixture();
   try {
-    const ticket = create(database, { locale: 'macos' });
+    const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const materials = new ConversationRoleMaterials({
       role_text: 'Synthetic Worker',
       identity_environment_variables: [

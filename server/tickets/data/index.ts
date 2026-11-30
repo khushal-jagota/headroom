@@ -32,7 +32,6 @@ import * as codec from '../logic/fields_codec.ts';
 import * as resolution from '../logic/resolution.ts';
 import * as routing from '../logic/proposal_routing.ts';
 import * as employee from '../logic/employee_configuration.ts';
-import { require_ticket_locale } from '../logic/locale.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination } from '../../machines/data.ts';
 import type { Decision } from '../logic/decisions.ts';
@@ -277,7 +276,6 @@ export interface CreationOptions {
   deadline?: string | null;
   manager_id?: string | null;
   manager_kind?: string | null;
-  locale?: string | null;
   machine_id?: string | null;
   employee_backend?: string | null;
   employee_launch_model?: string | null;
@@ -329,11 +327,7 @@ export function resolve_ticket_draft_context(
     configured_worker_type_registry().require(o.worker_type);
   }
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
-  const { machine_id, locale } = resolve_destination(
-    sql,
-    o.machine_id ?? null,
-    o.locale == null ? null : require_ticket_locale(o.locale),
-  );
+  const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null);
   require_usable_model(
     sql,
     require_conversation_backend_key(launch_configuration.employee_backend),

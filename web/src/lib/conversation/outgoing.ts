@@ -20,14 +20,13 @@ export function theServerRefusedTheSend(error: unknown): boolean {
 }
 
 /** Whether the server turned the send away because the machine the conversation runs on
- *  is away (the Ticket's execution admission: its refusal names the Ticket's locale and
- *  this machine's). Nothing reached the conversation, and nothing will until the machine
+ *  is away (the Ticket's execution admission: its refusal names that machine). Nothing reached the conversation, and nothing will until the machine
  *  is back, so the message is shown as not delivered rather than as an error. */
 export type MachineOfflineRefusal = { reason: string; detail: string };
 export function theMachineIsOfflineRefusal(error: unknown): MachineOfflineRefusal | null {
   if (!theServerRefusedTheSend(error)) return null;
   const detail = (error as { detail?: unknown }).detail;
-  if (detail === null || typeof detail !== "object" || !("machine_locale" in detail)) return null;
+  if (detail === null || typeof detail !== "object" || !("away_machine_id" in detail)) return null;
   return {
     reason: "The machine is offline",
     detail: (error as Error).message

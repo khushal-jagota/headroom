@@ -180,9 +180,6 @@ export function write_create_ticket(
     blocked_by_ticket_ids = body_str_list(raw, 'blocked_by_ticket_ids'),
     stated_ceiling = body_opt_str(raw, 'ceiling');
   const workflow = 'workflow' in raw ? custom_workflow_from_dict(raw.workflow) : undefined;
-  const locale = 'locale' in raw ? raw.locale : undefined;
-  if (locale !== undefined && locale !== 'vps' && locale !== 'macos')
-    throw new PlannerError('validation', 'locale must be vps or macos', { locale: String(locale) });
   const employee_backend =
       'employee_backend' in raw ? body_str(raw, 'employee_backend') : undefined,
     employee_launch_model =
@@ -206,7 +203,6 @@ export function write_create_ticket(
     manager_kind: manager.kind,
     worker_type,
     workflow,
-    locale,
     machine_id: 'machine_id' in raw ? body_str(raw, 'machine_id') : undefined,
     employee_backend,
     employee_launch_model,

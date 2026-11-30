@@ -86,7 +86,7 @@ The machine destination defaults to the home at creation. The owner can move a T
 
 The browser accepts a move before it completes. Panels stores its progress, so the owner can leave and return. The move dialog shows five phases for one piece of work, or one row per item for Move everything, with a clock in tenths of a second. It draws each time from the phases the server recorded, and it ends in a finish mark. A refusal or startup failure shows its reason and a next step. A finished move shows once, then the dialog opens idle again. The page button shows the move while the dialog is closed. A server interruption ends the progress with an explicit failure rather than replaying a partial move. The command line keeps its final-result response.
 
-The clients use `machine_id`. Legacy `locale` requests remain compatible: `vps` names only the original home, and `macos` names only the original Mac. Requests that supply both must agree. The owner registers extra destinations in Settings → Machines. See [Extra machines](executor.md).
+Creation takes only `machine_id`. Each Ticket also stores a `locale`, derived from its machine: `vps` for the home and `macos` for any other machine. Installed iPhone builds still read it. The owner registers extra destinations in Settings → Machines. See [Extra machines](executor.md).
 
 ## Where it shows up
 

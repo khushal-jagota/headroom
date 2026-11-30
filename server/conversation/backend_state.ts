@@ -3,7 +3,7 @@ import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID, legacy_machine_id } from '../execution_identity.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { read_presence } from '../executor/vps_presence_store.ts';
 import { snapshot_for_wire } from '../executor/backend_snapshot.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
@@ -208,11 +208,7 @@ export function save_machine_model_list(
     'INSERT INTO machine_backend_snapshots VALUES (?,?,?) ' +
       'ON CONFLICT(machine_id,backend_key) DO UPDATE SET snapshot_json=excluded.snapshot_json ' +
       'WHERE snapshot_json != excluded.snapshot_json',
-    [
-      snapshot_machine_id(machine),
-      snapshot.backend_key,
-      JSON.stringify(snapshot_for_wire(snapshot)),
-    ],
+    [machine, snapshot.backend_key, JSON.stringify(snapshot_for_wire(snapshot))],
   );
   if (!snapshot.models_complete) return;
   const offered = new Set<string>();
@@ -239,7 +235,7 @@ export function offered_model_ids(
 ): readonly string[] | null {
   const row = sql.get<{ snapshot_json: string }>(
     'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
-    [snapshot_machine_id(machine), backend_key],
+    [machine, backend_key],
   );
   if (!row) return null;
   const snapshot = JSON.parse(row.snapshot_json) as BackendSnapshot;
@@ -268,11 +264,7 @@ export function model_refusal(
   const choices = offered.filter((model) => !disabled.has(model)).join(', ');
   return `Model "${model_id}" is not offered by ${backend_key} on ${machine_name(sql, machine)}. Choose one of: ${choices}.`;
 }
-function snapshot_machine_id(machine: string): string {
-  return machine === 'vps' || machine === 'macos' ? legacy_machine_id(machine) : machine;
-}
-function machine_name(sql: ReadSql, machine: string): string {
-  const machine_id = snapshot_machine_id(machine);
+function machine_name(sql: ReadSql, machine_id: string): string {
   const row = sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
     machine_id,
   ]);

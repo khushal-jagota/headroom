@@ -58,7 +58,7 @@ async function machine_code_endpoint() {
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
   });
-  const ticket = create(database, { locale: 'macos', machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   return { database, registry, endpoint, ticket };
 }
 
@@ -189,8 +189,8 @@ test('the seven-day removal is authorized after clearing the checkout changed th
 // Reuses the endpoint setup above.
 test('a deleted server-era Ticket reads as deleted without stopping the batch, and its folder is retired', async () => {
   const { database, registry, endpoint, ticket } = await machine_code_endpoint();
-  const server_era = create(database, { locale: 'macos', machine_id: ORIGINAL_MAC_MACHINE_ID });
-  const foreign = create(database, { locale: 'vps', machine_id: HOME_MACHINE_ID });
+  const server_era = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const foreign = create(database, { machine_id: HOME_MACHINE_ID });
   const data_tree = '55555555555545558555555555555555';
   try {
     database.write((tx) => {

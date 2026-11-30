@@ -68,7 +68,6 @@ test('MacRuns populates StartRun.workspace_repository from the Ticket effective 
     );
   });
   const ticket = create(database, {
-    locale: 'macos',
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     manager_id,
     project_id: null,
