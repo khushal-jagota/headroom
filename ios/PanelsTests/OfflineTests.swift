@@ -456,6 +456,8 @@ import XCTest
         let failed = try XCTUnwrap(outbox.work(server, id: video.id))
         XCTAssertEqual(failed.state, .failed)
         XCTAssertEqual(failed.note, Outbox.droppedUploadNote)
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: video.id)?.attempted, false,
+                       "The message itself never went out, so Edit cannot send it twice")
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent, "The line moves on past the failed upload")
         XCTAssertEqual(OfflineProtocol.state.uploadTransfers.count, Outbox.unsettledAttemptBound)

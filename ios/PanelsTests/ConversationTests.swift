@@ -117,12 +117,22 @@ import UniformTypeIdentifiers
         }
         try failed("edit-me", [.init(text: "Words to keep"), photo, gone])
         try failed("remove-me", [.init(text: "Drop this")])
+        // Its send went out and never settled, so the server may hold it: no Edit.
+        let held = PendingWork(id: "maybe-held", created: .now, kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Maybe held"), photo], senderMessageId: "maybe-held", sentAtUnixMilliseconds: 1))
+        try LocalStore.shared.outgoing.enqueue(held, server: server)
+        try LocalStore.shared.outgoing.beginAttempt(server: server, id: "maybe-held")
+        _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: "maybe-held", bound: 1, note: Outbox.droppedUploadNote)
         let model = ConversationModel()
         model.restore(owner: .ticket("ticket"), api: api)
         model.draft = "Already typed"
         let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })
         XCTAssertTrue(row.savedFailure)
         XCTAssertFalse(row.retryable, "Try Again cannot upload a video whose file is gone")
+        XCTAssertTrue(row.editable)
+        let maybeHeld = try XCTUnwrap(model.outgoing.first { $0.id == "maybe-held" })
+        XCTAssertTrue(maybeHeld.retryable && maybeHeld.savedFailure)
+        XCTAssertFalse(maybeHeld.editable, "Edit would send it again under a new identity")
 
         model.editFailed("edit-me")
         XCTAssertEqual(model.draft, "Already typed\nWords to keep")
@@ -131,6 +141,7 @@ import UniformTypeIdentifiers
 
         model.removeFailed("remove-me")
         XCTAssertNil(Outbox.shared.work(server, id: "remove-me"))
+        model.removeFailed("maybe-held")
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 

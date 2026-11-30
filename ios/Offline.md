@@ -130,7 +130,9 @@ and only it offers Try Again:
 
 - A failed message gets a red mark in its conversation. Tapping it shows the
   reason with Try Again, Edit and Remove. Edit puts its words and files back in the
-  composer and removes it. Remove deletes it. Try Again sends the same words in the same place: with a new ID
+  composer and removes it. It is not offered when the message itself went out and
+  never settled, because the server may hold it and only Try Again keeps its ID.
+  Remove deletes it. Try Again sends the same words in the same place: with a new ID
   after a refusal, naming the refused row so the view folds it, with its own ID otherwise. A Review reply's Try Again does the
   same; after a refusal it sends the card's corrected words. A refused photo message puts its draft
   back in the composer.
