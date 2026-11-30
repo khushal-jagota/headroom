@@ -25,6 +25,7 @@ import { coalesced_change_pings, type ChangePings } from './change_pings.ts';
 import {
   LIVE_BACKPRESSURE_CLOSE_CODE,
   LIVE_CLOSE_CODES,
+  LIVE_COMPRESSION_MIN_BYTES,
   LIVE_FIRST_FRAME_MS,
   LIVE_HEARTBEAT_MS,
   LIVE_MAX_BUFFERED_BYTES,
@@ -319,7 +320,17 @@ const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length
  * client. Raw upgrades skip the request hooks, so this runs the same login check itself.
  */
 export function install_live_socket(app: FastifyInstance, services: LiveSocketServices): void {
-  const server = new WebSocketServer({ noServer: true, maxPayload: LIVE_MAX_CLIENT_FRAME_BYTES });
+  // Compression is offered, never forced: a client that does not ask gets plain frames. Each
+  // frame stands alone, so the server keeps no compression memory for each socket.
+  const server = new WebSocketServer({
+    noServer: true,
+    maxPayload: LIVE_MAX_CLIENT_FRAME_BYTES,
+    perMessageDeflate: {
+      threshold: LIVE_COMPRESSION_MIN_BYTES,
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+    },
+  });
   const sessions = new Set<LiveSession>();
   const counter = new ClientLiveStreams();
   let stopping = false;

@@ -24,6 +24,8 @@ export const LIVE_HEARTBEAT_MS = 15_000;
 export const LIVE_FIRST_FRAME_MS = 10_000;
 /** The navigation view request alone can be 128 KiB. */
 export const LIVE_MAX_CLIENT_FRAME_BYTES = 192 * 1024;
+/** A server frame below this size goes out plain. A larger one is compressed when the client asks. */
+export const LIVE_COMPRESSION_MIN_BYTES = 8 * 1024;
 export const LIVE_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
 export type LiveSubscriptionKind = 'navigation' | 'conversation_view' | 'conversation_events';
