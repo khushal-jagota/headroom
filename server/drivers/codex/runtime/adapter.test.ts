@@ -96,6 +96,19 @@ async function setup(
   return { child, client, handler, report, calls, token, prompt, reply, pending };
 }
 
+// Risk: a thread starts on Codex's default effort, which Codex pins, so the chosen effort only
+// reaches the model as a later "Juice" note (the "Why Codex Workers report juice 2" diagnosis).
+// Gap: no test read the thread/start parameters.
+test('a thread starts with its chosen reasoning effort', async () => {
+  const state = await setup();
+  const started = state.calls.find(([method]) => method === 'thread/start');
+  expect(started?.[1]).toMatchObject({
+    model: 'test-model',
+    config: { model_reasoning_effort: 'low' },
+  });
+  await state.child.stop();
+});
+
 // Existing post-request failure coverage does not distinguish local input failure from a send.
 test('missing prompt input refuses before any native start and leaves no active turn', async () => {
   const state = await setup({

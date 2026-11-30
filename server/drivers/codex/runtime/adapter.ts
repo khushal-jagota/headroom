@@ -299,7 +299,14 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         approvalsReviewer: 'user',
         sandbox: 'danger-full-access',
         developerInstructions: resolved_start.role_materials?.role_text,
-        config: { 'features.wake_on_agent_messages': false },
+        // Codex pins the request effort when the thread starts or resumes. An effort sent only
+        // with a turn reaches the model as a later note and leaves the pinned default in force.
+        config: {
+          'features.wake_on_agent_messages': false,
+          ...(resolved_start.reasoning_effort === null
+            ? {}
+            : { model_reasoning_effort: resolved_start.reasoning_effort }),
+        },
       });
       const cursor = options.vendor_session_cursor;
       const method = cursor === null ? 'thread/start' : 'thread/resume';
