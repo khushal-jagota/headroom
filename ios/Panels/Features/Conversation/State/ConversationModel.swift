@@ -285,6 +285,24 @@ import UniformTypeIdentifiers
         if composerRevision == revision { reloadDraft() }
         clearedPhotoDrafts[next] = (composerRevision, draftKey)
     }
+    /// A failed saved message goes back to the composer, words and files, and leaves the
+    /// outbox. A video whose file is gone stays out. The composer keeps what it held.
+    func editFailed(_ id: String) {
+        guard let api = persistenceAPI, !sending, !preparingPhoto,
+              let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
+        let text = message.content.compactMap(\.text).joined(separator: "\n")
+        if !text.isEmpty { draft = draft.isEmpty ? text : draft + "\n" + text }
+        attachments += message.content.filter { piece in
+            piece.piece != "text" && (piece.localVideo.map { FileManager.default.fileExists(atPath: $0.fileURL.path) } ?? true)
+        }
+        removeFailed(id)
+    }
+    func removeFailed(_ id: String) {
+        guard let api = persistenceAPI else { return }
+        do { try Outbox.shared.removeFailed(id, server: LocalStore.server(api.baseURL)) }
+        catch { self.error = "The message could not be removed: \(error.localizedDescription)" }
+        syncOutbox()
+    }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
         refreshRejectedPhotoDrafts(api: api)
@@ -303,7 +321,9 @@ import UniformTypeIdentifiers
             var row = row
             let failed = state == PendingWork.State.failed.rawValue
             row.note = failed || (state == PendingWork.State.sent.rawValue && !note.isEmpty) ? note : nil
-            row.retryable = failed
+            // Try Again cannot upload a video whose file is gone; Edit and Remove still can act.
+            row.retryable = failed && !row.attachments.contains { $0.localVideo.map { !FileManager.default.fileExists(atPath: $0.fileURL.path) } ?? false }
+            row.savedFailure = failed
             return row
         }
         if let savedWork {
@@ -349,6 +369,8 @@ import UniformTypeIdentifiers
         let text: String
         var note: String?
         var retryable = false
+        /// Failed in the outbox, so Edit and Remove apply.
+        var savedFailure = false
         var attachments: [ConversationSend.Piece] = []
     }
     struct VideoPreparation: Identifiable {
@@ -654,7 +676,8 @@ import UniformTypeIdentifiers
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
         var combined = remote + outgoing.filter { !received.contains($0.id) }.map {
-            ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil, attachments: $0.attachments)
+            ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
+                failedID: $0.savedFailure ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
         let positions = Dictionary(uniqueKeysWithValues: rowOrder.enumerated().map { ($0.element, $0.offset) })

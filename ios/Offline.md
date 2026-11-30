@@ -108,7 +108,8 @@ Every message, approval, send-back, mark read, Review recording and ask answer g
 through one outbox. It saves the action first and shows it as done at once. It then
 sends it while the app is in the foreground and again by itself: without limit while
 the network is down, five times when the server answers 5xx, 408 or 429, then it
-fails. An unreadable reply fails at once. Activation, a new item and a network
+fails. A message with a video or photo whose connection drops or times out also fails
+after five attempts ("the upload kept dropping"). An unreadable reply fails at once. Activation, a new item and a network
 change wake it. After a failed attempt an item
 waits 5 seconds, doubling up to 30; that delay lives only in memory, so a relaunch or
 a regained network tries again at once. Outside the foreground nothing is sent,
@@ -128,7 +129,8 @@ never resent, and shows "Delivery unconfirmed". A failed item leaves its lane,
 and only it offers Try Again:
 
 - A failed message gets a red mark in its conversation. Tapping it shows the
-  reason and Try Again, which sends the same words in the same place: with a new ID
+  reason with Try Again, Edit and Remove. Edit puts its words and files back in the
+  composer and removes it. Remove deletes it. Try Again sends the same words in the same place: with a new ID
   after a refusal, naming the refused row so the view folds it, with its own ID otherwise. A Review reply's Try Again does the
   same; after a refusal it sends the card's corrected words. A refused photo message puts its draft
   back in the composer.
@@ -173,7 +175,8 @@ in the background. The next launch sweep can then reclaim the unreferenced file.
 Clips over 250 MiB receive a system 1080p export on the phone before upload.
 An export that fails or remains too large stays on the attachment with its draft.
 
-A cancelled or timed-out upload restarts from zero. An upload still marked
+A cancelled or timed-out upload restarts from zero. If the saved video file is gone,
+the message fails at once without Try Again, and Edit brings back the rest of it. An upload still marked
 `transferring` after a lost response is sent again. The final message and decision
 keep their identities across these retries.
 

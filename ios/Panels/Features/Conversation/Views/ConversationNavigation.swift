@@ -387,7 +387,7 @@ private struct ConversationSurface: View {
 }
 
 struct ConversationThread: View {
-    @State private var refusedNote: (note: String, retryID: String?)?
+    @State private var refusedNote: (note: String, retryID: String?, failedID: String?)?
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     var readOnly = false
@@ -412,8 +412,8 @@ struct ConversationThread: View {
         return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
     /// The server refused this message. Like Messages: a red mark that offers Try Again.
-    private func refusedMark(note: String, retryID: String?) -> some View {
-        Button { refusedNote = (note, retryID) } label: {
+    private func refusedMark(note: String, retryID: String?, failedID: String?) -> some View {
+        Button { refusedNote = (note, retryID, failedID) } label: {
             Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
                 .frame(minWidth: 44, minHeight: 44)
         }
@@ -440,7 +440,7 @@ struct ConversationThread: View {
                     ForEach(model.rows) { row in
                         HStack {
                             if row.own { Spacer(minLength: 28) }
-                            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID) }
+                            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID) }
                             ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
                                 .layoutPriority(1)
                             if !row.own { Spacer(minLength: 0) }
@@ -477,6 +477,12 @@ struct ConversationThread: View {
                 if let id = refusedNote?.retryID {
                     Button("Try Again") { Task { await model.retry(id, to: owner, using: store.client) } }
                         .accessibilityIdentifier("conversation.retry")
+                }
+                if let id = refusedNote?.failedID {
+                    Button("Edit") { model.editFailed(id) }
+                        .accessibilityIdentifier("conversation.edit-failed")
+                    Button("Remove", role: .destructive) { model.removeFailed(id) }
+                        .accessibilityIdentifier("conversation.remove-failed")
                 }
                 Button("Cancel", role: .cancel) { refusedNote = nil }
             }
