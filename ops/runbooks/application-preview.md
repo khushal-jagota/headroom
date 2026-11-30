@@ -1,6 +1,8 @@
 # Share a running application through a preview
 
-For a Worker that needs the owner to open its application on the assigned machine. The design,
+Workers and Managers do not publish previews. `panels preview` refuses them on every machine.
+A Worker starts its application on `127.0.0.1` and sends the port to the Chief, who publishes it.
+The steps below describe the preview commands themselves. The design,
 the trust boundary, and the limits are in [docs/previews.md](../../docs/previews.md).
 Only put code you trust behind a preview: it runs in Headroom's own browser origin.
 

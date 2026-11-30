@@ -254,7 +254,8 @@ export function insert_model_list_request(
   machine_id = ORIGINAL_MAC_MACHINE_ID,
 ): WireValue<'MailboxCommand'> {
   const incarnation = current_incarnation(tx, machine_id);
-  if (incarnation === null) throw new ExecutorValidationError('no Mac executor process is known');
+  if (incarnation === null)
+    throw new ExecutorValidationError('no machine executor process is known');
   return insert(
     tx,
     {
@@ -1279,7 +1280,7 @@ export function tracked_waits(
         wait_key: row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
-        detail: `The Mac has not fetched a ${row.operation} command`,
+        detail: `The machine has not fetched a ${row.operation} command`,
         started_at_ms: row.created_at_ms,
       });
     if (row.operation === 'stop')

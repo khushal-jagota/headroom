@@ -10,8 +10,9 @@ export type ExecutorIdentity = {
   executor_incarnation: string;
 };
 export type ExecutorRefusal = {
+  /** Completes a sentence that starts with the machine's name, such as "needs an update". */
   reason: string;
-  // An old WebSocket Mac is refused before it can name itself.
+  // A machine on the old WebSocket transport is refused before it can name itself.
   peer_identity: ExecutorIdentity | null;
   server_identity: ExecutorIdentity;
   refused_at_ms: number;
@@ -68,7 +69,7 @@ export function macPresenceLabel(health: MacStatus | undefined, now: number = Da
     case "asleep": return `Asleep${since}`;
     case "not_heard_from": return `Not heard from${since}`;
     case "never": return `${name} has not connected yet.`;
-    case "refused": return health.refusal?.reason ?? null;
+    case "refused": return health.refusal ? `${name} ${health.refusal.reason}` : null;
     default: return null;
   }
 }
@@ -83,7 +84,7 @@ export type MacTicketFacts = AgentHoldFacts & {
 export function macTicketActivityLabel(health: MacStatus | undefined, ticket: MacTicketFacts, name = "the machine"): string | null {
   if (ticket.locale !== "macos") return null;
   const presence = health?.presence;
-  if (presence === "refused") return health?.refusal?.reason ?? null;
+  if (presence === "refused") return health?.refusal ? `${name} ${health.refusal.reason}` : null;
   if (presence !== "asleep" && presence !== "not_heard_from" && presence !== "never") return null;
   if (ticket.conversation_signal?.working) return `Paused: ${name} is away`;
   return ticket.group === "agent" ? `Waiting for ${name}` : null;

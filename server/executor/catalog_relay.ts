@@ -18,7 +18,7 @@ import { MODEL_LIST_LIMIT_SECONDS, CATALOG_CLEANUP_SECONDS } from './configurati
 import { CommandSettlementReason } from './contracts.ts';
 import { decode_json, ExecutorValidationError } from './protocol.ts';
 
-export const MAC_AWAY_DIAGNOSIS = 'The Mac is away.';
+export const MACHINE_AWAY_DIAGNOSIS = 'The machine is away.';
 export interface CatalogRunAuthority {
   owns_conversation(conversation_id: string): boolean;
 }
@@ -106,7 +106,7 @@ export class VpsCatalogRelay implements RemoteCatalogSource {
     const kept = this.retained(backend_key);
     if (!this.presence.is_present()) {
       const answer = this.answer(backend_key, kept);
-      return { ...answer, diagnoses: [...answer.diagnoses, MAC_AWAY_DIAGNOSIS] };
+      return { ...answer, diagnoses: [...answer.diagnoses, MACHINE_AWAY_DIAGNOSIS] };
     }
     if (kept !== null && !refresh) return kept;
     let active = this.tasks.get(backend_key);
@@ -300,7 +300,7 @@ export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendS
     default_model_id: null,
     default_reasoning_effort: null,
     update_advisory: null,
-    diagnoses: ['No model list has been read from the Mac yet.'],
+    diagnoses: ['No model list has been read from the machine yet.'],
     models_complete: false,
   };
 }

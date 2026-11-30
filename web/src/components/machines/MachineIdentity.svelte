@@ -9,7 +9,7 @@
   const name = $derived(machineName(locale, machineId, machines.data?.machines));
 </script>
 <span class="machine-identity" class:with-name={showName} data-ticket-locale={locale} data-machine-id={machineId} data-machine-color={machine?.color} role={accessible ? "img" : undefined} aria-label={accessible ? `Runs on ${name}` : undefined} title={`Runs on ${name}`} aria-hidden={accessible ? undefined : "true"}>
-  <MachineSymbol {locale} icon={machine?.icon} />{#if showName}<span>{name}</span>{/if}
+  <MachineSymbol icon={machine?.icon} />{#if showName}<span>{name}</span>{/if}
 </span>
 <style>
   .machine-identity { display:inline-flex; align-items:center; gap:var(--space-1); flex:none; color:var(--machine-color, var(--text-faint)); }

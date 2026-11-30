@@ -956,7 +956,7 @@ try {
   const original_error = console.error;
   let retry_errors = 0;
   console.error = (...values: unknown[]) => {
-    if (String(values[0]).startsWith('The run of a replaced Mac process failed to retire'))
+    if (String(values[0]).startsWith('The run of a replaced machine process failed to retire'))
       retry_errors++;
     else original_error(...values);
   };

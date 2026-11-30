@@ -6,7 +6,7 @@ A preview lets the owner open a running application from a Ticket. The applicati
 
 - **A registry.** One preview per Ticket, each with a fresh generation in its address: `/dev/tickets/<ticket-id>/<generation>/` on the existing tailnet HTTPS origin.
 - **A proxy inside Headroom.** It routes that generation to the assigned machine. Machine code forwards requests to the Worker's dev server on loopback. It does not rewrite pages or strip the prefix, so the app must serve under that exact base path.
-- **The Worker's commands.** `panels preview prepare`, `register`, `show`, and `stop`, which act only on the Worker's own Ticket. The steps a Worker follows are in [ops/runbooks/application-preview.md](../ops/runbooks/application-preview.md).
+- **The preview commands.** `panels preview prepare`, `register`, `show`, and `stop`, which act only on the caller's own Ticket. Workers and Managers do not publish previews: the CLI refuses them on every machine and tells them to send the port to the Chief, who publishes it. The steps are in [ops/runbooks/application-preview.md](../ops/runbooks/application-preview.md).
 
 ```
  Reader ──tailnet HTTPS──► server ──restricted relay──► machine code ──loopback──► application
