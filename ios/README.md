@@ -494,6 +494,14 @@ field for larger catalogs. HTML runs from its Panels URL in a persistent WKWebVi
 desktop. Fit desktop scales a 1024-point canvas into the available width; pinch
 zoom lets the reader inspect a fixed-width design without changing its styles. Folder sections show five files before
 expanding, with image thumbnails.
+The HTML viewer is a small browser. Its Back steps back through the page's own history
+and closes the viewer only on the first page. A swipe from the leading edge does the same.
+The ••• menu holds Forward, Refresh, Open in Safari, Copy link and Share, and the title
+names the page on screen. Refresh reloads the artifact that was opened, not a page it
+moved to. Pages on the Panels server, images included, load in the viewer, and so does a
+new window. Outside web pages open in Safari. Email, phone and app links open directly.
+A Markdown link to a Ticket, Manager, Goal or the Chief opens that screen on top of the
+artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
 supported files use Quick Look. Text wraps and previews at most 256 KB.
@@ -746,8 +754,7 @@ finishes. Artifact previews also retain their downloaded document after a failed
 
 Ticket supports pull-to-refresh. Chief and Orchestrator use the system pull
 feedback without an extra haptic. Review's summary keeps its running-agent line and its return button.
-Artifact image, PDF, media and Quick Look viewers keep the existing Reload
-menu; text, markdown and HTML retain their existing refresh gestures.
+Artifact image, PDF, media and Quick Look viewers keep Refresh in the ••• menu; text, markdown and HTML retain their existing refresh gestures.
 
 These states are verified by a generic iOS Simulator SDK build only. The existing
 four macOS host model tests also pass, but do not exercise SwiftUI states. No new

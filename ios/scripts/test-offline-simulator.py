@@ -559,6 +559,7 @@ def main() -> int:
             "(/files/tickets/t_8rmd1ebk/artifacts/migration-verification.txt) before approval."
             "\n\n[HTML preview](/files/tickets/t_8rmd1ebk/artifacts/merge-preview.html)"
             "\n\n[Review photo](/files/tickets/t_8rmd1ebk/artifacts/review-photo.png)"
+            "\n\n[Ticket notes](/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md)"
         )
     lock = threading.RLock()
 
@@ -1870,17 +1871,36 @@ def main() -> int:
             if ARTIFACT_LINKS_PROOF and path == (
                 "/files/tickets/t_8rmd1ebk/artifacts/merge-preview.html"
             ):
+                # Only the web view's own loads count; the app also reads the page once more
+                # to save its offline copy, through URLSession.
                 with lock:
-                    state["artifact_reads"]["html"] += 1
+                    if "AppleWebKit" in (self.headers.get("User-Agent") or ""):
+                        state["artifact_reads"]["html"] += 1
                     read = state["artifact_reads"]["html"]
                 content = (
                     "<!doctype html><html><head><meta name='viewport' "
                     "content='width=device-width, initial-scale=1'>"
-                    "</head><body><h1>Merged HTML preview " + str(read) + "</h1></body></html>"
+                    "</head><body><h1>Merged HTML preview " + str(read) + "</h1>"
+                    # The viewer's browser links: an image, a new window and an outside page.
+                    "<p><a href='review-photo.png'>Open screenshot</a></p>"
+                    "<p><a href='review-photo.png' target='_blank'>Screenshot in a new window</a></p>"
+                    "<p><a href='https://example.com/outside'>Outside page</a></p>"
+                    "<p><a href='#' onclick=\"window.open(''); return false\">Blank window</a></p>"
+                    "</body></html>"
                 ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+                return
+            if ARTIFACT_LINKS_PROOF and path == "/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md":
+                # A Panels screen written as agents write it, relative to the artifact.
+                content = (b"# Ticket notes\n\n[Open the ticket](#/workspace/offline-1)\n\n"
+                           b"[Review this ticket](#/review?ticket=offline-1)\n")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/markdown")
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
@@ -1962,7 +1982,8 @@ def main() -> int:
                     b"<img src='shots/proof-shot.png' width='120' alt='' "
                     b"onload=\"document.getElementById('shot').textContent='Screenshot loaded'\">"
                     b"<p id='shot'></p><p id='post'></p>"
-                    b"<p><a href='http://127.0.0.1:1/nowhere'>Broken link</a></p>"
+                    # A link on the server whose connection drops, so its load fails in place.
+                    b"<p><a href='broken-link'>Broken link</a></p>"
                     b"<script>fetch('page-post', {method: 'POST', body: 'proof'}).then(r => { if (r.ok) "
                     b"document.getElementById('post').textContent = 'Page post landed' })</script></body></html>"
                 )
@@ -1971,6 +1992,9 @@ def main() -> int:
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
+                return
+            elif path == "/files/tickets/offline-1/broken-link" and REVIEW_MESSAGES:
+                self.close_connection = True
                 return
             elif path == "/files/tickets/offline-1/shots/proof-shot.png" and REVIEW_MESSAGES:
                 content = (ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
