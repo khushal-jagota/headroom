@@ -283,7 +283,7 @@ extension PanelsTheme {
         static let remaining = Color(hex: 0x676767)
         static let palette = [Color(hex: 0x9aadd2), Color(hex: 0x647998), Color(hex: 0x414f65)]
         static let activePalette = [Color(hex: 0xbccceb), Color(hex: 0x839bbd), Color(hex: 0x667d9e)]
-        static let composition = [Color(hex: 0x9aadd2), Color(hex: 0x646f87), Color(hex: 0x474b55)]
+        static let composition = [Color(hex: 0x9aadd2), Color(hex: 0xd9b170), Color(hex: 0x79b0b0)]
         static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false) -> Color {
             let slot = name == "blue" ? 0 : name == "blue-muted" ? 1 : name == "blue-dark" ? 2 : index % 3
             return (composed ? composition : active ? activePalette : palette)[slot]

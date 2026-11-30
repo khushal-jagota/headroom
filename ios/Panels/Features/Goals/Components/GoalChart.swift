@@ -32,6 +32,8 @@ struct GoalChart: View {
         let ranges = !block["binding"].isNull ? [] : block["ranges"].array
         return ranges.isEmpty ? [("week", "Week"), ("month", "Month"), ("all", "All time")] : ranges.map { ($0.id, $0["label"].text) }
     }
+    /// A full chart with no readings, or only zeros, in the range on screen shows one line, not an empty plot.
+    private var empty: Bool { !supporting && ["line", "bar"].contains(block.kind) && !data.contains { $0.values.contains { $0.key != "target" && $0.value != 0 } } }
     private var hasRange: Bool { !block["binding"].isNull || !block["ranges"].array.isEmpty || ["line", "bar"].contains(block.kind) && block["stacked"].bool != true }
     private var color: Color {
         if block.kind == "progress", block["binding"].isNull, let value = headline.value, let target = headline.target, value < target { return PanelsTheme.accent }
@@ -78,28 +80,24 @@ struct GoalChart: View {
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + GoalChartPresentation.format(block, headline.value)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
             } else {
                 title
-                if !["gauge", "time-budget", "allocation"].contains(block.kind) {
+                if empty {
+                    Text("No data yet").textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.Goal.faint)
+                } else if !["gauge", "time-budget", "allocation"].contains(block.kind) {
                     VStack(alignment: .leading, spacing: 8) {
                         if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.Goal.faint) }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             GoalCounter(block: block, value: headline.value, size: PanelsTheme.Goal.compactReading)
                             if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + GoalChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(PanelsTheme.Goal.faint) }
                         }
-                        comparison
+                        if block["stacked"].bool != true { comparison }
                     }
                 }
             }
             if !supporting || preference.expanded {
                 VStack(alignment: .leading, spacing: 20) {
-                    plot
+                    if !empty { plot }
                     if hasRange {
                         GoalRangeSwitch(choices: choices, selection: Binding(get: { range }, set: { value in active = nil; var next = preference; next.range = value; session.remember(block.id, next) }))
-                    }
-                    let details = GoalChartPresentation.observationDetails(headline)
-                    if !details.isEmpty {
-                        DisclosureGroup("Observation details") {
-                            VStack(alignment: .leading, spacing: 6) { ForEach(details, id: \.self) { Text($0).textSelection(.enabled) } }.font(.caption).foregroundStyle(PanelsTheme.Goal.faint)
-                        }.font(.caption).tint(PanelsTheme.Goal.faint)
                     }
                     if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.Goal.faint) }
                 }.opacity(!supporting || bodyVisible || reduceMotion ? 1 : 0)
@@ -126,7 +124,7 @@ struct GoalChart: View {
     }
     @ViewBuilder private var comparison: some View {
         let split = block.kind == "allocation" ? GoalChartPresentation.allocationSummary(block, data: data, projection: projection, range: range) : nil
-        let text = block["stacked"].bool == true ? "\(GoalChartPresentation.selectedSeries(block, range: range, projection: projection).count) " + (block["total_label"].string ?? "categories") : split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : GoalChartPresentation.comparison(block, headline: headline))
+        let text = split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : GoalChartPresentation.comparison(block, headline: headline))
         let label = Text(text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? " · \(headline.missingCount) missing readings" : ""))
             .font(supporting ? .caption : .footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         if supporting { label } else { label.textSelection(.enabled) }

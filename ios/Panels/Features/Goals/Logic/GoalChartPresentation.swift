@@ -299,8 +299,9 @@ enum GoalChartPresentation {
         let unit = suffix(block)
         let f = NumberFormatter(); f.locale = Locale(identifier: "en_US"); f.numberStyle = .decimal
         f.usesSignificantDigits = true; f.maximumSignificantDigits = 12; f.usesGroupingSeparator = !prefix.isEmpty
-        let compact = !prefix.isEmpty && abs(value) >= 1000
-        return prefix + (f.string(from: NSNumber(value: compact ? value / 1000 : value)) ?? "—") + (compact ? "k" : "") + (!prefix.isEmpty || unit == "%" ? unit : "")
+        // Axis labels shorten from 1,000 up (600k, 1.5M); readings keep full precision.
+        let (scaled, scale) = abs(value) >= 1_000_000 ? (value / 1_000_000, "M") : abs(value) >= 1000 ? (value / 1000, "k") : (value, "")
+        return prefix + (f.string(from: NSNumber(value: scaled)) ?? "—") + scale + (!prefix.isEmpty || unit == "%" ? unit : "")
     }
     static func allocationSummary(_ block: GoalJSON, data: [GoalChartDatum], projection: GoalJSON, range: String) -> String {
         let series = selectedSeries(block, range: range, projection: projection)
@@ -319,25 +320,5 @@ enum GoalChartPresentation {
         return shares.indices.sorted { shares[$0] == shares[$1] ? $0 < $1 : shares[$0] > shares[$1] }.map { index in
             (bound ? number(shares[index], decimals: 1, trim: true) : String(rounded[index])) + "% " + series[index]["name"].text.lowercased()
         }.joined(separator: " · ")
-    }
-    static func observationDetails(_ headline: GoalChartHeadline) -> [String] {
-        var details: [String] = []
-        func collect(_ node: GoalJSON) {
-            details += node["coverage_reasons"].array.compactMap(\.string) + node["reasons"].array.compactMap(\.string)
-            if let limitation = node["limitation"].string { details.append(limitation) }
-            if let coverage = node["coverage_status"].string, coverage != "not_applicable" { details.append("Source coverage: \(coverage).") }
-            let missing = node["missing_dates"].array.compactMap(\.string)
-            if !missing.isEmpty { details.append("\(missing.count) missing dates: " + missing.prefix(3).joined(separator: ", ") + (missing.count > 3 ? "…" : "") + ".") }
-            if !node["query_start_at"].isNull || !node["query_end_at"].isNull {
-                func bound(_ field: String) -> String { node[field].number.map { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: $0)) } ?? "an unavailable bound" }
-                details.append("Retained query for \(node["date"].text) starts at \(bound("query_start_at")) and ends at \(bound("query_end_at")).")
-            }
-        }
-        for evidence in headline.evidence {
-            collect(evidence)
-            for input in evidence["inputs"].array { collect(input) }
-            for key in ["actual", "comparison"] where !evidence[key].isNull { collect(evidence[key]) }
-        }
-        var seen = Set<String>(); return details.filter { seen.insert($0).inserted }
     }
 }
