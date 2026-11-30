@@ -5,6 +5,7 @@ import { ticket_worker_setups_step } from './ts_0003_ticket_worker_setups.ts';
 import { drop_ideas_step } from './ts_0004_drop_ideas.ts';
 import { client_versions_step } from './ts_0005_client_versions.ts';
 import { machine_backend_state_step } from './ts_0007_machine_backend_state.ts';
+import { backend_card_reads_step } from './ts_0023_backend_card_reads.ts';
 import { server_link_step } from './ts_0006_server_link.ts';
 import { conversation_machine_step } from './ts_0008_conversation_machine.ts';
 import { work_moves_step } from './ts_0009_work_moves.ts';
@@ -66,6 +67,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
   credential_fields_step,
   fast_start_step,
   cheap_readiness_scan_step,
+  backend_card_reads_step,
 ];
 
 /** The steps a database at `current` still needs to reach `head`. */

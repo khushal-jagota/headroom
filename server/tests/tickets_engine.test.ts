@@ -351,11 +351,14 @@ test('worker model overrides use the named destination rather than the legacy Ma
       [ORIGINAL_MAC_MACHINE_ID, 'original-model'],
       [grant.machine_id, 'remote-model'],
     ])
-      tx.run('INSERT INTO machine_backend_snapshots VALUES (?,?,?)', [
-        machine_id,
-        'codex',
-        JSON.stringify({ models_complete: true, available_models: [{ model_id }] }),
-      ]);
+      tx.run(
+        'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
+        [
+          machine_id,
+          'codex',
+          JSON.stringify({ models_complete: true, available_models: [{ model_id }] }),
+        ],
+      );
   });
   const options = { workspace_folder: '/synthetic' };
   expect(() => worker_resolve(db, ticket, { model: 'original-model' }, options)).toThrow(
