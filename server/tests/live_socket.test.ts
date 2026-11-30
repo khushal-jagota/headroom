@@ -135,6 +135,28 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
   }
 });
 
+// Distinct gap: the other tests never read the negotiated extension, so a lost compression option
+// would pass them all. The size limit is proven on a scratch server, because no fixture frame is large.
+test('compression is offered to a client that asks, and a client that does not ask works plain', async () => {
+  const asks = connect();
+  await asks.hello();
+  expect((await asks.next(0)).kind).toBe('ready');
+  expect(asks.socket.extensions).toContain('permessage-deflate');
+  asks.socket.close();
+  await asks.closed;
+
+  const plain = new WebSocket(address + '/api/live', {
+    headers: headers(),
+    perMessageDeflate: false,
+  });
+  await once(plain, 'open');
+  const ready = once(plain, 'message');
+  plain.send(JSON.stringify({ op: 'hello', client: browser }));
+  expect(JSON.parse(String((await ready)[0])).kind).toBe('ready');
+  expect(plain.extensions).toBe('');
+  plain.close();
+});
+
 test('the first frame decides: a bad one and an old desktop get their named closes', async () => {
   const bad = connect();
   await once(bad.socket, 'open');
