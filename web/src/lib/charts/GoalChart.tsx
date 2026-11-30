@@ -127,8 +127,9 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
       open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{plot}</SupportingMetric></section>;
   }
   if (empty) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>
-    <div className="metric-top"><h2>{title}</h2>{hasRange && range}</div>
+    <div className="metric-top"><h2>{title}</h2>{rangeOnTop && hasRange && range}</div>
     <p className="caption chart-empty-note">No data yet</p>
+    {!rangeOnTop && hasRange && <div className="chart-range-footer">{range}</div>}
   </article>;
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
     <div className="metric-top"><h2>{title}</h2>{rangeOnTop && hasRange && range}</div>
