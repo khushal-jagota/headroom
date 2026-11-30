@@ -117,7 +117,7 @@ export async function run_watchdog(
   return { due, raised, pushes_delivered, chief_accepted };
 }
 /**
- * Schema step ts_0024 renamed stall finding keys from `mac_` to `machine_`, and the lease wait
+ * Schema step ts_0025 renamed stall finding keys from `mac_` to `machine_`, and the lease wait
  * key from `mac` to `machine`. A state file from before it still holds the old keys. Reading
  * them in the new form keeps an open alarm from being raised a second time.
  */

@@ -14,6 +14,7 @@
   import { backendCanBeReSignedIn, backendCanBeSignedIn, backendNeedsGuidedSignIn, signInIsPending } from "../../lib/conversation/backendSignIn";
   import { BackendSignInSession, type SignInPageState } from "../../lib/conversation/backendSignInSession";
   import { backendLabel } from "../../lib/drivers/presentation";
+  import { cardFailureSentence } from "../../lib/conversation/backendCardLine";
   import { queries } from "../../lib/queryCatalogue";
   import {
     cancelBackendSignIn,
@@ -187,6 +188,9 @@
             </div>
           {/snippet}
           {#snippet after()}
+            {#if snapshot?.refresh_failure && !refreshing}
+              <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
+            {/if}
             {#if result && !updating[backend.key]}
               <div class="backend-after">
                 <p class="backend-result" role={result.outcome === "failed" ? "alert" : "status"}>{result.detail}</p>
@@ -215,6 +219,7 @@
 <style>
   .backend-refresh-error { margin:var(--page-block-gap) 0 0; font-size:var(--type-small); color:var(--accent-error); }
   .backend-controls { display:flex; align-items:center; gap:var(--space-2); flex:none; }
+  .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-after { display:grid; gap:var(--space-2); padding:0 0 var(--space-4); }
   .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }

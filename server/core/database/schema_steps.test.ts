@@ -14,7 +14,7 @@ import {
 } from './index.ts';
 import { application_schema_seed } from './admission.ts';
 import { SCHEMA_STEPS } from './schema_steps/contracts.ts';
-import { machine_names_step } from './schema_steps/ts_0024_machine_names.ts';
+import { machine_names_step } from './schema_steps/ts_0025_machine_names.ts';
 import {
   LIVE_NAVIGATION_VIEW_ORDERED_TABLE,
   LIVE_SIGNAL_SOURCE_AGENTS_TRIGGERS,
@@ -329,7 +329,7 @@ it('step 1 brings a baseline database, with either trigger text and with or with
 
     assert.deepEqual(release_steps(path), {
       from_revision: BASELINE_SEED.alembicRevision,
-      to_revision: 'ts_0024_machine_names',
+      to_revision: 'ts_0025_machine_names',
       applied: [
         'ts_0001_open_backend_keys',
         'ts_0002_project_repository',
@@ -354,11 +354,12 @@ it('step 1 brings a baseline database, with either trigger text and with or with
         'ts_0021_fast_start',
         'ts_0022_cheap_readiness_scan',
         'ts_0023_worker_step_owner',
-        'ts_0024_machine_names',
+        'ts_0024_backend_card_reads',
+        'ts_0025_machine_names',
       ],
     });
     assert.deepEqual(state(path), {
-      revision: ['ts_0024_machine_names'],
+      revision: ['ts_0025_machine_names'],
       statements: application_schema_seed.statements,
     });
     const project_reader = createReadAccess(path);
