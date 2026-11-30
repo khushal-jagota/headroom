@@ -350,6 +350,30 @@ export function askChoiceForDigit(
  * did not get anywhere, and the sentence says why. It is never dressed up as a failed
  * request.
  */
+/** How one send from the composer ended, which decides what the composer does next.
+ *
+ * ``accepted``: home holds the message, so the box empties and moves on. ``refused``: the
+ * message got nowhere, so its words come back to the box and the reason shows under it.
+ * ``uncertain``: the agent may or may not have it, so the words come back to the box and the
+ * message keeps its uncertain marker. */
+export type ConversationSendOutcome = "accepted" | "refused" | "uncertain";
+
+/** The composer's outcome for a send answer. Every success fate is ``accepted``. */
+export function conversationSendOutcomeOfFate(fate: PromptDeliveryFate): ConversationSendOutcome {
+  switch (fate.fate) {
+    case "accepted":
+    case "started":
+    case "queued":
+    case "injected":
+      return "accepted";
+    case "refused":
+    case "suppressed":
+      return "refused";
+    case "uncertain":
+      return "uncertain";
+  }
+}
+
 export function fateSentence(fate: PromptDeliveryFate): string | null {
   switch (fate.fate) {
     case "accepted":

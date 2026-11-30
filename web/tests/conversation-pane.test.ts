@@ -8,7 +8,7 @@ import type { HeldPromptRow } from "../src/lib/conversation/heldPrompts";
 import type { ConversationViewItem, CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 import { ConversationViewReader } from "../src/lib/conversation/view/reader.svelte";
 
-const base = { conversationId: "c-1", draftKey: "conversation-pane", onSend: async () => true };
+const base = { conversationId: "c-1", draftKey: "conversation-pane", onSend: async () => "accepted" as const };
 const ask = { askId: "a-1", title: "Upload build 41", detail: null, options: [{ option_id: "allow", label: "Allow once", option_kind: "allow_once" as const }] };
 const userInput = { requestId: "q-1", questions: [
   { question_id: "a", header: "Style", question: "Which style?", multi_select: false, allow_other: true, options: [{ label: "Soft", description: "" }] }
