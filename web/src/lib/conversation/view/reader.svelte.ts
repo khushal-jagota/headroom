@@ -6,7 +6,7 @@ import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry'
 import { SvelteSet } from 'svelte/reactivity';
 import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewBodyReference, ViewMessageReceipts } from './contracts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
-import { keepConversation, keptConversation } from './keptConversations';
+import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
@@ -83,6 +83,14 @@ export class ConversationViewReader {
         this.changed();
     }
     entryPhase = $state<'idle' | 'loading' | 'placing' | 'error' | 'complete'>('idle');
+    /** A reader drawn from a kept window is resuming until its first tail frame lands. */
+    private resuming = false;
+    /** The tail refused the kept window (a reset, a gap, a new runtime). Its owner replaces
+     *  this reader with a fresh one, which enters hidden and is placed like a first open. */
+    keptWindowRefused = $state(false);
+    /** Messages up to here were written while the conversation was away, not now. The
+     *  viewport does not animate them in as arrivals. */
+    caughtUpThroughSequence = 0;
     private receivedSnapshot = false;
     private initialLiveOutput: string | null = null;
     private initialLiveOutputTurn: string | null = null;
@@ -223,7 +231,28 @@ export class ConversationViewReader {
             this.initialLiveOutput = held.status.live_output ? JSON.stringify(held.status.live_output.reference) : null;
             this.initialLiveOutputTurn = held.status.live_output ? JSON.stringify([held.status.live_output.runtime_epoch, held.status.live_output.turn_key]) : null;
             this.entryPhase = 'placing';
+            this.resuming = true;
+            this.caughtUpThroughSequence = Number.MAX_SAFE_INTEGER;
         }
+    }
+    /** The first tail frame after a kept window. What it brings happened while the
+     *  conversation was away, so it is caught up, not arriving. */
+    private resumed(status: ConversationViewStatus, through: number): void {
+        if (!this.resuming) return;
+        this.resuming = false;
+        this.caughtUpThroughSequence = through;
+        this.initialLiveOutput = status.live_output ? JSON.stringify(status.live_output.reference) : null;
+        this.initialLiveOutputTurn = status.live_output ? JSON.stringify([status.live_output.runtime_epoch, status.live_output.turn_key]) : null;
+    }
+    /** The kept window cannot be brought up to date. Forget it and let the owner start over. */
+    private refuseKeptWindow(source: { close(): void }): void {
+        this.resuming = false;
+        forgetKeptConversation(this.id, this.lens);
+        source.close();
+        this.source = null;
+        this.loading = false;
+        this.keptWindowRefused = true;
+        this.changed();
     }
     /** Hand what this reader holds at the newest line to the next reader of it. Only a
      *  whole, current newest window is kept: not a scrolled-back window, not one that is
@@ -231,7 +260,7 @@ export class ConversationViewReader {
     private keep(): void {
         const timelinePage = this.pages.find(page => page.scope.kind === 'timeline');
         if (!this.transcript || !this.receivedSnapshot || this.wholeHistoryIsSuspect || this.restoring || this.status === null
-            || this.coverage === 0 || !timelinePage || timelinePage.newer !== null) return;
+            || this.tailTrouble || this.resuming || this.keptWindowRefused || this.coverage === 0 || !timelinePage || timelinePage.newer !== null) return;
         keepConversation(this.id, this.lens, { timeline: timelinePage, status: this.status, coverage: this.coverage,
             safeReadThroughSequence: this.safeReadThroughSequence, newestReadWitness: this.newestReadWitness });
     }
@@ -514,6 +543,11 @@ export class ConversationViewReader {
                     if (value.conversation_id !== this.id || value.lens !== this.lens || value.from_sequence !== this.coverage || value.upserts.length > 128)
                         throw new Error('Conversation view gap');
                     const epochChanged = this.status !== null && this.status.runtime_epoch !== value.status.runtime_epoch;
+                    if (epochChanged && this.resuming) {
+                        this.refuseKeptWindow(source);
+                        if (!settled) { settled = true; resolve(); }
+                        return;
+                    }
                     if (epochChanged) {
                         this.rereadHistory();
                         source.close();
@@ -525,6 +559,7 @@ export class ConversationViewReader {
                         }
                         return;
                     }
+                    this.resumed(value.status, value.coverage.through_sequence);
                     const stoppedChanged = this.status?.stopped_without_ending !== value.status.stopped_without_ending;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
@@ -583,11 +618,24 @@ export class ConversationViewReader {
                     ready();
                 }
                 catch (error) {
+                    if (this.resuming) {
+                        this.refuseKeptWindow(source);
+                        if (!settled) { settled = true; resolve(); }
+                        return;
+                    }
                     this.rereadHistory();
                     fail(error);
                 }
             });
-            source.addEventListener('reset', () => { if (!active()) return; this.rereadHistory(); fail(new Error('Conversation view reset')); });
+            source.addEventListener('reset', () => {
+                if (!active()) return;
+                if (this.resuming) {
+                    this.refuseKeptWindow(source);
+                    if (!settled) { settled = true; resolve(); }
+                    return;
+                }
+                this.rereadHistory(); fail(new Error('Conversation view reset'));
+            });
             const probe = new AbortController();
             onLost = async (refusal) => {
                 if (!active() || this.source !== source) return;

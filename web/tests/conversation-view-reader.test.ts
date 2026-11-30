@@ -71,10 +71,31 @@ it('hands a closed reader\'s newest window to the next reader, which resumes aft
   tail.send('changes', viewChanges(update, 1));
   await ready;
   expect(next.pages[0].items.map(item => item.key)).toEqual(update.page.items.map(item => item.key));
+  // What the first frame brought was written while the conversation was away.
+  expect(next.caughtUpThroughSequence).toBe(update.coverage.through_sequence);
   // Another lens, or a reader that only shows status, starts from nothing.
   const full = new ConversationViewReader('c', 'full', true); readers.push(full);
   expect(full.pages).toEqual([]);
   expect(full.entryPhase).toBe('loading');
+});
+
+// A kept window the tail cannot bring up to date (too much happened while it was away)
+// must not stay on screen as if it were placed: it is forgotten and its owner starts over.
+it('forgets a kept window that the tail resets and asks its owner for a fresh reader', async () => {
+  const first = await start();
+  first.close();
+  const changed = vi.fn();
+  const next = new ConversationViewReader('c', 'focus', true, changed); readers.push(next);
+  const ready = next.connect();
+  Source.all.at(-1)!.send('reset', { kind: 'reset', reason: 'overflow' });
+  await ready;
+  expect(next.keptWindowRefused).toBe(true);
+  expect(changed).toHaveBeenCalled();
+  expect(Source.all.at(-1)!.closed).toBe(true);
+  next.close();
+  const fresh = new ConversationViewReader('c', 'focus', true); readers.push(fresh);
+  expect(fresh.pages).toEqual([]);
+  expect(fresh.entryPhase).toBe('loading');
 });
 
 it('does not replay existing live output when its first body read races a newer version', async () => {

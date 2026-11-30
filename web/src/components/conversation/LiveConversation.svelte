@@ -624,6 +624,8 @@
     let lastCoverage=-1;
     const local=new ConversationViewReader(id,lens,transcript,()=>{
       if(reader!==local)return;
+      // The kept window could not be brought up to date: read it again from nothing.
+      if(local.keptWindowRefused){const next=attachReader(id,local.transcript);void next.connect().catch(()=>{if(reader===next)connectionTrouble=true;});return;}
       connectionTrouble=local.trouble;
       if(!local.trouble&&failedOpen?.id===id)finishFailedOpen(local);
       if(local.coverage!==lastCoverage){

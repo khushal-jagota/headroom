@@ -38,4 +38,6 @@ export function keptConversation(conversationId: string, lens: ConversationViewL
     return value;
 }
 
+export function forgetKeptConversation(conversationId: string, lens: ConversationViewLens): void { kept.delete(keyFor(conversationId, lens)); }
+
 export function forgetKeptConversations(): void { kept.clear(); }
