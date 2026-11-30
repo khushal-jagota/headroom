@@ -211,7 +211,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
       return { response, rows: response.managers };
     });
-    await add_work_attention(database, services.conversationSystem, [], result.rows);
+    await add_work_attention(database, [], result.rows);
     return result.response;
   });
   app.get<{ Params: { item_id: string } }>(
@@ -234,7 +234,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       ...workspace,
       conversation_history: conversation_start.read_manager_conversation_history(database, id),
     };
-    await add_work_attention(database, services.conversationSystem, result.tickets, [result]);
+    await add_work_attention(database, result.tickets, [result]);
     return {
       ...result,
       artifacts: await list_artifact_entries(services.config.db_path, id),

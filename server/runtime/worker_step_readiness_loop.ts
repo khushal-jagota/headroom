@@ -36,15 +36,19 @@ import type { ConversationMessageFiles } from '../conversation/message_files.ts'
 import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import * as tickets_data from '../tickets/data/index.ts';
-import * as decision_messages from '../tickets/decision_messages.ts';
-import { deliver_ticket_decision_messages } from './decision_message_delivery.ts';
+import * as worker_step from '../tickets/data/worker_step.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
+  step_continue_prompt,
 } from './logic/worker_step_prompt.ts';
+import { published_attention } from '../conversation/publication/persistence.ts';
+import { recipient_outcome } from '../message_delivery/data/recipient_deliveries.ts';
+import { blocked_ticket_ids } from '../core/ticket_blocks.ts';
+import { gating_field } from '../tickets/logic/machine.ts';
 export const LOOP_SENDER_LABEL = 'loop';
 export type WorkerStepDeliveryFate =
   'started' | 'queued' | 'injected' | 'refused' | 'uncertain' | 'suppressed';
@@ -92,6 +96,15 @@ function decision_attachments(command_json: string | null): SentPiece[] {
   const command = JSON.parse(command_json) as { attachments?: SentPiece[] };
   return command.attachments ?? [];
 }
+/** A delivery fate as the step owner reads it. */
+function opener_outcome(fate: PromptDeliveryFate): worker_step.StepOpenerOutcome {
+  if (fate instanceof PromptDeliveryRefused)
+    return { kind: 'refused', reason: fate.refusal_reason };
+  if (fate instanceof PromptDeliverySuppressed)
+    return { kind: 'discarded', reason: fate.reason ?? null };
+  if (fate instanceof PromptDeliveryUncertain) return { kind: 'uncertain' };
+  return { kind: 'accepted' };
+}
 export async function start_ready_worker_step(
   ticket_id: string,
   options: WorkerStepStartOptions,
@@ -106,8 +119,6 @@ export async function start_ready_worker_step(
         )
     )
       return new WorkerStepStartResult({ started: false });
-    const decision_fate = await deliver_ticket_decision_messages(ticket_id, options);
-    if (decision_fate !== null) return WorkerStepStartResult.from_delivery_fate(decision_fate);
     return _admitted_start_ready_worker_step(ticket_id, options);
   });
 }
@@ -135,7 +146,12 @@ async function _admitted_start_ready_worker_step(
           () => system.is_running(conversation_id!),
           options.signal,
         ));
-      if (conversation_is_running) starts?.finish_unbound(`worker-preparation:${ticket.id}`);
+      // A step opener never waits behind a running turn: it would arrive stale, after the
+      // Worker has moved on. The turn's end wakes the loop again.
+      if (conversation_is_running) {
+        starts?.finish_unbound(`worker-preparation:${ticket.id}`);
+        return new WorkerStepStartResult({ started: false });
+      }
       if (
         database.read((sql) =>
           conversation_start.configured_ticket_execution_refusal(database, sql, ticket),
@@ -152,7 +168,7 @@ async function _admitted_start_ready_worker_step(
         )
       )
         return new WorkerStepStartResult({ started: false });
-      if (starts && !conversation_is_running) {
+      if (starts) {
         automatic_identity = `worker-preparation:${ticket.id}`;
         if (
           !starts.try_start({
@@ -172,7 +188,6 @@ async function _admitted_start_ready_worker_step(
         }),
       );
       if (claimed === null) return new WorkerStepStartResult({ started: false });
-      const taken_claim = claimed.worker_step_claim;
       const taken_claim_revision = claimed.worker_step_claim_revision;
       const paired_opener = database.read(
         (sql) =>
@@ -194,32 +209,16 @@ async function _admitted_start_ready_worker_step(
         });
         automatic_identity = sender_message_id;
       }
-      if (starts && conversation_is_running) {
-        automatic_identity = sender_message_id;
-        starts.register_queued({
-          identity: sender_message_id,
-          work_class: 'worker',
-          destination: claimed.machine_id,
-        });
-      }
-      function give_the_claim_back(opener_succeeded = false): void {
-        database.write((sql) => {
-          const released = tickets_data.release_worker_step_claim(sql, ticket_id, {
-            expected_claim: taken_claim,
-            expected_claim_revision: taken_claim_revision,
-            now: options.now(),
-          });
-          if (released && paired_opener && !opener_succeeded) {
-            tickets_data.forget_user_stage_opener(sql, ticket_id, { stage: claimed!.stage });
-          }
-        });
-      }
+      const step_event = (event: worker_step.WorkerStepEvent) =>
+        database.write((sql) =>
+          worker_step.apply_worker_step_event(sql, ticket_id, event, options.now()),
+        );
       if (!dispatch_admitted) {
-        give_the_claim_back();
+        step_event({ kind: 'opener_not_sent', claim_revision: taken_claim_revision });
         return new WorkerStepStartResult({ started: false });
       }
       let fate: PromptDeliveryFate;
-      let feedback_started = false;
+      let admitted = false;
       let prepared_feedback: readonly { decision_id: string }[] = [];
       const feedback_identity_prefix = `${sender_message_id}|decision|`;
       const upload_checks: CheckedVideoUpload[] = [];
@@ -245,7 +244,7 @@ async function _admitted_start_ready_worker_step(
                 model_text: string;
                 command_json: string | null;
               }>(
-                "SELECT m.decision_id,m.model_text,o.command_json FROM ticket_decision_messages m LEFT JOIN ticket_decision_operations o ON o.operation_id=m.decision_id AND o.ticket_id=m.ticket_id WHERE m.ticket_id=? AND m.delivery_status='pending' ORDER BY m.created_at,m.rowid",
+                "SELECT m.decision_id,m.model_text,o.command_json FROM ticket_decision_messages m LEFT JOIN ticket_decision_operations o ON o.operation_id=m.decision_id AND o.ticket_id=m.ticket_id WHERE m.ticket_id=? AND m.travel_state='waiting' ORDER BY m.created_at,m.rowid",
                 [ticket_id],
               );
               return rows;
@@ -293,13 +292,13 @@ async function _admitted_start_ready_worker_step(
                 tickets_data.mark_worker_step_dispatch_started(tx, ticket_id, taken_claim_revision);
                 for (const row of prepared_feedback) {
                   tx.run(
-                    "UPDATE ticket_decision_messages SET delivery_status='sending',conversation_id=?,sender_message_id=? WHERE decision_id=? AND delivery_status='pending'",
+                    "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id=?,sender_message_id=? WHERE decision_id=? AND travel_state='waiting'",
                     [sending_into, feedback_identity_prefix + row.decision_id, row.decision_id],
                   );
                 }
               },
               admitted: () => {
-                feedback_started = prepared_feedback.length > 0;
+                admitted = true;
               },
             },
             worker_type_registry: options.worker_type_registry,
@@ -321,24 +320,6 @@ async function _admitted_start_ready_worker_step(
             );
         }
         automatic_sent = true;
-        if (feedback_started) {
-          const status =
-            fate instanceof PromptDeliveryStarted || fate instanceof PromptDeliveryInjected
-              ? 'delivered'
-              : fate instanceof PromptDeliveryQueued
-                ? 'queued'
-                : fate instanceof PromptDeliveryRefused
-                  ? 'refused'
-                  : fate instanceof PromptDeliverySuppressed
-                    ? 'discarded'
-                    : 'uncertain';
-          database.write((sql) =>
-            sql.run(
-              "UPDATE ticket_decision_messages SET delivery_status=? WHERE ticket_id=? AND delivery_status='sending' AND substr(sender_message_id,1,?)=?",
-              [status, ticket_id, feedback_identity_prefix.length, feedback_identity_prefix],
-            ),
-          );
-        }
       } catch (error) {
         for (const checked of upload_checks) options.upload_service!.finish(checked, 'uncertain');
         if (error instanceof ConversationStartAborted || is_shutdown_business_cancellation(error))
@@ -347,20 +328,10 @@ async function _admitted_start_ready_worker_step(
           `worker step could not be started (ticket=${ticket_id} conversation=${conversation_id})`,
           error,
         );
-        if (feedback_started) {
-          database.write((sql) => {
-            sql.run(
-              "UPDATE ticket_decision_messages SET delivery_status='uncertain' WHERE ticket_id=? AND delivery_status='sending' AND substr(sender_message_id,1,?)=?",
-              [ticket_id, feedback_identity_prefix.length, feedback_identity_prefix],
-            );
-            tickets_data.mark_worker_step_claim_errored(sql, ticket_id, {
-              expected_claim: taken_claim,
-              expected_claim_revision: taken_claim_revision,
-              now: options.now(),
-              error_reason: 'delivery uncertain',
-            });
-          });
-        } else give_the_claim_back();
+        // Once admitted, the recipient ledger owns the opener and settles its outcome, which
+        // reaches the step owner from there. Before admission, nothing was sent.
+        if (!admitted)
+          step_event({ kind: 'opener_not_sent', claim_revision: taken_claim_revision });
         return new WorkerStepStartResult({ started: false });
       }
       if (starts && automatic_identity !== null) {
@@ -368,46 +339,19 @@ async function _admitted_start_ready_worker_step(
           starts.finish(automatic_identity);
         else if (fate instanceof PromptDeliveryUncertain) starts.uncertain(automatic_identity);
       }
-      if (fate instanceof PromptDeliveryRefused) {
+      if (fate instanceof PromptDeliveryRefused)
         console.error(
           `worker step send was refused (ticket=${ticket_id} conversation=${conversation_id} reason=${fate.refusal_reason})`,
         );
-        if (
-          !paired_opener &&
-          (fate.refusal_reason === 'backend_did_not_start' ||
-            fate.refusal_reason === 'model_resolution_failed')
-        ) {
-          database.write((sql) =>
-            tickets_data.mark_worker_step_claim_errored(sql, ticket_id, {
-              expected_claim: taken_claim,
-              expected_claim_revision: taken_claim_revision,
-              now: options.now(),
-              error_reason: `could not start (${fate.refusal_reason})`,
-            }),
-          );
-        } else give_the_claim_back();
-        return WorkerStepStartResult.from_delivery_fate(fate);
-      }
-      if (fate instanceof PromptDeliverySuppressed) {
-        give_the_claim_back();
-        return WorkerStepStartResult.from_delivery_fate(fate);
-      }
-      if (fate instanceof PromptDeliveryUncertain) {
-        const marked = database.write((sql) =>
-          tickets_data.mark_worker_step_claim_errored(sql, ticket_id, {
-            expected_claim: taken_claim,
-            expected_claim_revision: taken_claim_revision,
-            now: options.now(),
-            error_reason: 'delivery uncertain',
-          }),
+      if (fate instanceof PromptDeliveryUncertain)
+        console.error(
+          `worker step delivery was uncertain (ticket=${ticket_id} conversation=${conversation_id})`,
         );
-        if (marked)
-          console.error(
-            `worker step delivery was uncertain (ticket=${ticket_id} conversation=${conversation_id})`,
-          );
-        return WorkerStepStartResult.from_delivery_fate(fate);
-      }
-      if (paired_opener) give_the_claim_back(true);
+      step_event({
+        kind: 'opener',
+        claim_revision: taken_claim_revision,
+        outcome: opener_outcome(fate),
+      });
       return WorkerStepStartResult.from_delivery_fate(fate);
     }, options.signal);
   } finally {
@@ -475,6 +419,160 @@ export async function tell_a_worker_it_lost_its_memory(
           throw error;
         console.error(
           `memory-loss notice could not be sent (ticket=${ticket_id} conversation=${conversation_id})`,
+          error,
+        );
+        return false;
+      }
+    }, options.signal);
+  });
+}
+
+/** The one prompt that asks a Worker whose run went idle mid-step to continue. */
+export function step_continue_message_id(ticket_id: string, claim_revision: number): string {
+  return `${worker_memory.worker_step_message_id_for_claim(ticket_id, claim_revision)}:continue`;
+}
+/**
+ * The Worker's own run stopped: its activity is idle, and the turn that ended was started by
+ * Panels (an opener, a continue prompt or a background notice), not by a person or an agent
+ * talking to it, and was not interrupted. A failed turn already wakes its supervisor.
+ */
+function run_stopped_on_its_own(
+  sql: import('../core/database/contracts.ts').ReadSql,
+  conversation_id: string,
+): boolean {
+  if (published_attention(sql, [conversation_id]).get(conversation_id)?.activity !== 'idle')
+    return false;
+  const ending = sql.get<{ ending: string | null }>(
+    "SELECT json_extract(payload,'$.ending') AS ending FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
+    [conversation_id],
+  );
+  if (ending === undefined || ending.ending !== 'completed') return false;
+  const prompt = sql.get<{ system_generated: number | null }>(
+    "SELECT json_extract(payload,'$.system_generated') AS system_generated FROM conversation_events WHERE conversation_id=? AND kind='prompt' ORDER BY sequence DESC LIMIT 1",
+    [conversation_id],
+  );
+  return prompt !== undefined && !!prompt.system_generated;
+}
+const IDLE_MID_STEP_SQL = `SELECT id,conversation_id FROM tickets INDEXED BY idx_tickets_stage
+    WHERE (stage<'done' OR stage>'done') AND worker_step_claim='out' AND pending_proposal IS NULL
+      AND is_backlogged=0 AND conversation_id IS NOT NULL`;
+/**
+ * Tickets whose step is out while their Worker's run stopped on its own and no proposal was
+ * filed. A live background task, a running turn or a blocker is not that.
+ */
+export function ticket_ids_idle_mid_step(sql: import('../core/database/contracts.ts').ReadSql) {
+  const blocked = blocked_ticket_ids(sql);
+  return sql
+    .all<{ id: string; conversation_id: string }>(IDLE_MID_STEP_SQL)
+    .filter((row) => !blocked.has(row.id) && run_stopped_on_its_own(sql, row.conversation_id))
+    .map((row) => row.id);
+}
+function ticket_is_idle_mid_step(
+  sql: import('../core/database/contracts.ts').ReadSql,
+  ticket_id: string,
+): boolean {
+  const row = sql.get<{ conversation_id: string }>(`${IDLE_MID_STEP_SQL} AND id=?`, [ticket_id]);
+  return (
+    row !== undefined &&
+    !blocked_ticket_ids(sql).has(ticket_id) &&
+    run_stopped_on_its_own(sql, row.conversation_id)
+  );
+}
+/**
+ * A Worker's run went idle with its step out and no proposal. The first time, ask it once to
+ * continue. If that prompt has an outcome and the run is idle again, the step stopped.
+ */
+export async function continue_or_stop_idle_step(
+  ticket_id: string,
+  options: WorkerStepStartOptions,
+): Promise<boolean> {
+  return options.conversation_system.write_admission.lease('save', async (admitted) => {
+    if (!admitted) return false;
+    const database = options.connect_database();
+    const system = options.conversation_system;
+    if (
+      !database.read((sql) =>
+        automatic_ticket_admitted(sql, ticket_id, options.automatic_tickets_created_after),
+      )
+    )
+      return false;
+    return conversation_start.conversation_link_lock(`ticket:${ticket_id}`).run(async () => {
+      const ticket = database.read((sql) => tickets_data.read_ticket(sql, ticket_id));
+      const conversation_id = ticket.conversation_id;
+      if (
+        conversation_id === null ||
+        ticket.worker_step_claim !== 'out' ||
+        ticket.pending_proposal !== null ||
+        !database.read((sql) => ticket_is_idle_mid_step(sql, ticket_id)) ||
+        database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
+      )
+        return false;
+      if (
+        (await observe_conversation_operation(
+          () => system.is_running(conversation_id),
+          options.signal,
+        )) ||
+        (
+          await observe_conversation_operation(
+            () => system.sender_message_ids_awaiting_outcome(conversation_id),
+            options.signal,
+          )
+        ).size > 0
+      )
+        return false;
+      const revision = ticket.worker_step_claim_revision;
+      const continue_id = step_continue_message_id(ticket_id, revision);
+      const field = gating_field(ticket.workflow, ticket.stage);
+      const label = ticket.workflow.fields.find((value) => value.id === field)?.label ?? 'Stage';
+      const stop = () =>
+        database.write((sql) =>
+          worker_step.apply_worker_step_event(
+            sql,
+            ticket_id,
+            { kind: 'stopped_without_proposal', claim_revision: revision, stage_label: label },
+            options.now(),
+          ),
+        );
+      const asked = database.read(
+        (sql) =>
+          sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
+            `${conversation_id}:${continue_id}`,
+          ]) !== undefined || recipient_outcome(sql, conversation_id, continue_id) !== null,
+      );
+      if (asked) {
+        // Still on its way: the run is not idle for this purpose yet.
+        if (database.read((sql) => recipient_outcome(sql, conversation_id, continue_id)) === null)
+          return false;
+        stop();
+        return true;
+      }
+      try {
+        const delivered = await conversation_start.send_to_ticket_conversation(
+          system,
+          database,
+          ticket_id,
+          text_message_content(step_continue_prompt(ticket, label)),
+          {
+            conversation_id,
+            sender_label: LOOP_SENDER_LABEL,
+            mode: 'queue',
+            sender_message_id: continue_id,
+            worker_type_registry: options.worker_type_registry,
+            now: options.now(),
+            signal: options.signal,
+          },
+        );
+        if (
+          delivered.fate instanceof PromptDeliveryRefused ||
+          delivered.fate instanceof PromptDeliverySuppressed
+        )
+          stop();
+        return true;
+      } catch (error) {
+        if (error instanceof ConversationStartAborted || is_shutdown_business_cancellation(error))
+          throw error;
+        console.error(
+          `continue prompt could not be sent (ticket=${ticket_id} conversation=${conversation_id})`,
           error,
         );
         return false;
@@ -570,15 +668,10 @@ export class WorkerStepReadinessLoop {
         ready.push(group.shift()!);
         if (group.length) destinations.push(destination);
       }
-      for (const id of decision_messages.pending_ticket_ids(sql)) {
-        if (ready.includes(id)) continue;
-        ready.push(id);
-        this.ticket_destinations.set(id, tickets_data.read_ticket(sql, id).machine_id);
-      }
       return ready;
     });
   }
-  private schedule(ticket_id: string, notice = false): boolean {
+  private schedule(ticket_id: string, task: 'step' | 'memory' | 'idle' = 'step'): boolean {
     if (this.stop_requested || this.in_flight.has(ticket_id)) return false;
     const destination =
       this.ticket_destinations.get(ticket_id) ??
@@ -603,14 +696,16 @@ export class WorkerStepReadinessLoop {
     const operations = conversation_operation_scope(controller.signal);
     this.controllers.set(ticket_id, controller);
     const options = { ...this.options, signal: controller.signal };
-    const task = Promise.resolve().then<unknown>(() =>
-      notice
+    const work = Promise.resolve().then<unknown>(() =>
+      task === 'memory'
         ? tell_a_worker_it_lost_its_memory(ticket_id, options)
-        : start_ready_worker_step(ticket_id, options),
+        : task === 'idle'
+          ? continue_or_stop_idle_step(ticket_id, options)
+          : start_ready_worker_step(ticket_id, options),
     );
-    this.in_flight.set(ticket_id, task);
+    this.in_flight.set(ticket_id, work);
     this.last_destination = destination;
-    const actual = task
+    const actual = work
       .then(
         () => {},
         () => {},
@@ -618,7 +713,7 @@ export class WorkerStepReadinessLoop {
       .then(() => operations.settled());
     this.actual.add(actual);
     void actual.finally(() => this.actual.delete(actual)).catch(() => {});
-    void task
+    void work
       .catch((error) => {
         if (error instanceof ConversationStartAborted) return;
         console.error(
@@ -640,13 +735,19 @@ export class WorkerStepReadinessLoop {
     } catch (error) {
       console.error('memory-loss notices could not be scanned for', error);
     }
+    try {
+      for (const id of this.options.connect_database().read(ticket_ids_idle_mid_step))
+        this.schedule(id, 'idle');
+    } catch (error) {
+      console.error('idle steps could not be scanned for', error);
+    }
     return ids;
   }
   tell_every_worker_that_lost_its_memory(): string[] {
     return this.options
       .connect_database()
       .read(worker_memory.ticket_ids_holding_an_unanswered_memory_loss)
-      .filter((id) => this.schedule(id, true));
+      .filter((id) => this.schedule(id, 'memory'));
   }
   async drain(): Promise<void> {
     const results = await Promise.allSettled([...this.in_flight.values()]);

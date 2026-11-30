@@ -1,5 +1,6 @@
 <script lang="ts">
   import { conversationPreview } from "../lib/conversation/preview.svelte";
+  import { activity_holds_work } from "../../../server/conversation/activity.ts";
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../lib/conversation/transcript";
   import ManagerGoalPreview from "./goals/ManagerGoalPreview.svelte";
@@ -34,8 +35,8 @@
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
-  // A Worker being prepared is a Ticket fact, often before any conversation; a live turn outranks it.
-  let workerSetup = $derived(preview.activity === "Working" ? null : currentWorker?.worker_setup ?? null);
+  // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
+  let workerSetup = $derived(preview.status?.activity && activity_holds_work(preview.status.activity) ? null : currentWorker?.worker_setup ?? null);
   let activity = $derived(preview.activity === "Working" ? elapsed.seconds !== null ? `Working · ${formatDuration(elapsed.seconds)}` : preview.activity
     : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === "macos"}));

@@ -1,4 +1,5 @@
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
+import type { ConversationActivity } from './activity.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
 /** The Python conversation boundary, with caller-owned conversation identities. */
 import { homedir } from 'node:os';
@@ -406,6 +407,7 @@ export interface ConversationSignal {
   message_for_owner: boolean;
 }
 export interface ConversationAttention {
+  readonly activity: ConversationActivity;
   readonly signal: ConversationSignal;
   readonly awaiting_answer: boolean;
   readonly last_turn_failed: boolean;
@@ -494,6 +496,7 @@ export interface SignalDurableFacts {
   readonly message_for_owner: boolean;
   readonly last_turn_failed: boolean;
   readonly has_live_background_task: boolean;
+  readonly turn_starting: boolean;
 }
 export interface SignalAvailability {
   readonly generation: number;

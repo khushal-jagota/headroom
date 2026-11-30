@@ -500,7 +500,7 @@ export class ConversationViewReader {
             const fail = (error: unknown) => { if (!active())
                 return; source.close(); this.source = null; this.preparingHistory = false; this.loading = false; this.tailTrouble = true; this.updateTrouble();
                 if (this.entryPhase === 'loading') this.entryPhase = 'error';
-                if (this.status) this.status = { ...this.status, authority: 'unknown', turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
+                if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                 this.changed();
                 if (!settled) {
                 settled = true;
@@ -646,7 +646,7 @@ export class ConversationViewReader {
                 // A dropped socket is not this tail's trouble: the connection card reports it.
                 // Subscribe again at once. The subscribe goes out when the next socket is ready.
                 if (loss === 'dropped') {
-                    if (this.status) this.status = { ...this.status, authority: 'unknown', turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
+                    if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                     this.changed();
                     if (!settled) {
                         settled = true;

@@ -1,4 +1,5 @@
 /** Publish current runtime and durable facts within ordinary source transactions. */
+import { activity_holds_work, conversation_activity } from '../activity.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { CurrentAuthority } from '../../../web/src/lib/navigation/contracts.ts';
@@ -134,15 +135,23 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     // that made it. Creating or settling one appends its card event to the conversation, and
     // that append marks the conversation dirty, so this is read again whenever it changes.
     const key_pending = pendingCredentialConversations(tx, new Set([id])).has(id);
+    const open_ask =
+      turn !== null &&
+      (turn.pending_permission_ask_ids.size > 0 || turn.pending_user_input_questions.size > 0);
+    const activity = conversation_activity({
+      turn_running: turn !== null,
+      open_ask,
+      turn_starting: durable.turn_starting,
+      live_background_task: durable.has_live_background_task,
+      last_turn_failed: durable.last_turn_failed,
+    });
     return {
+      activity,
       signal: {
-        working: turn !== null || durable.has_live_background_task,
+        working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },
-      awaiting_answer:
-        key_pending ||
-        (turn !== null &&
-          (turn.pending_permission_ask_ids.size > 0 || turn.pending_user_input_questions.size > 0)),
+      awaiting_answer: key_pending || open_ask,
       last_turn_failed: durable.last_turn_failed,
     };
   }

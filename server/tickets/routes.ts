@@ -503,19 +503,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return { matches, filters, not_shown };
     });
     if ('rows' in read) {
-      await add_work_attention(services.database, services.conversationSystem, read.rows);
+      await add_work_attention(services.database, read.rows);
       return read.body;
     }
     // A live need reads its conversation, so need filtering and ordering precede the page.
     await add_work_attention(
       services.database,
-      services.conversationSystem,
       read.matches.filter((match) => match.row.needs === undefined).map((match) => match.row),
     );
     const result = page_ticket_summaries(read.matches, read.filters.needs, page);
     await add_work_attention(
       services.database,
-      services.conversationSystem,
       result.tickets.filter((row) => !('conversation_signal' in row)),
     );
     return {
@@ -537,7 +535,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       }
       return ticket_detail(sql, t.id, services.clock.nowUnix());
     });
-    await add_work_attention(services.database, services.conversationSystem, [body]);
+    await add_work_attention(services.database, [body]);
     return body;
   });
   app.patch<{ Params: { ticket_id: string } }>('/tickets/:ticket_id', async (request, reply) => {

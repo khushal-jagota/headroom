@@ -121,7 +121,6 @@ test('remote prompt acceptance releases only the matching live source after its 
     await f.core.confirm_remote_prompt_accepted(final_source, token);
     expect(bindings()).toEqual([]);
     expect(f.core.start_admission.snapshots()).toEqual([]);
-    expect(state.last_touched_monotonic).toBe(101);
     detach_released.resolve();
     await closing;
     owned = false;

@@ -88,7 +88,6 @@ async function send_owned(
   options: SendOptions,
 ): Promise<PromptDeliveryFate> {
   const mode = options.mode ?? PromptDeliveryMode.queue;
-  state.last_touched_monotonic = host.monotonic_now();
   const boundary = await state.lock.run(() => {
     if (options.owner_read_through_sequence != null) {
       if (options.sender?.kind !== 'owner')

@@ -146,7 +146,6 @@ export async function confirm_remote_prompt_accepted(
       try {
         host.options.require_runtime_ownership?.();
         if (!same_turn(state.running_turn?.token ?? null, turn)) return;
-        state.last_touched_monotonic = host.monotonic_now();
         if (same_reference(state.retained_child_reference, reference))
           await contention_only_write(() => {
             host.options.require_runtime_ownership?.();
@@ -392,7 +391,6 @@ export function initialize_retained_runs(
           state.retained_child_reference = run.reference;
           state.child_is_quarantined = false;
           state.delivery_uncertain = false;
-          state.last_touched_monotonic = host.monotonic_now();
           adopted.add(record.conversation_id);
         }
       }

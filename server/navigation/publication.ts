@@ -1,4 +1,5 @@
 /** Navigation installation and storage for the injected conversation fact source. */
+import { is_complete_attention } from '../conversation/publication/attention_shape.ts';
 import type {
   ConversationAttention,
   ConversationSignalPublicationV1,
@@ -247,18 +248,8 @@ interface Installation {
   sequence: string;
 }
 function checkedAttention(value: ConversationAttention): void {
-  if (
-    Object.keys(value).sort().join(',') !== 'awaiting_answer,last_turn_failed,signal' ||
-    Object.keys(value.signal).sort().join(',') !== 'message_for_owner,working' ||
-    [
-      value.signal.working,
-      value.signal.message_for_owner,
-      value.awaiting_answer,
-      value.last_turn_failed,
-    ].some((item) => typeof item !== 'boolean')
-  ) {
+  if (!is_complete_attention(value))
     throw new Error('Signal publication requires complete attention');
-  }
 }
 /** SQL installation checks run inside the same read snapshot as navigation content. */
 export function validateInstallation(sql: ReadSql, value: CurrentAuthority): void {

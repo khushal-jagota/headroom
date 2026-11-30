@@ -1,5 +1,9 @@
 import type { Database } from './core/database/contracts.ts';
-import type { ConversationSystem } from './conversation/contracts.ts';
+import type { ConversationAttention } from './conversation/contracts.ts';
+import type { ReadSql } from './core/database/contracts.ts';
+import { published_attention } from './conversation/publication/persistence.ts';
+import { idle_attention } from './conversation/publication/idle.ts';
+import { supervisor_agent_state } from './tickets/logic/status_presentation.ts';
 import { readDurableFactsFor } from './conversation/publication/durable.ts';
 import { pendingCredentialConversations } from './conversation/publication/coordinator.ts';
 import {
@@ -8,35 +12,23 @@ import {
   type TicketPresentation,
 } from './navigation/views/logic.ts';
 import { TICKET_NEEDS, type TicketNeed } from './tickets/contracts.ts';
-async function signals(
-  durableRows: ReturnType<typeof readDurableFactsFor>,
-  system: ConversationSystem | undefined,
-  ids: Set<string>,
-  pending_keys: ReadonlySet<string> = new Set(),
-) {
-  const durable = new Map(durableRows.map((r) => [r.conversation_id, r.durable]));
-  const result = new Map<
-    string,
-    {
-      signal: { working: boolean; message_for_owner: boolean };
-      awaiting_answer: boolean;
-      last_turn_failed: boolean;
-    }
-  >();
-  for (const id of ids) {
-    const d = durable.get(id);
-    result.set(id, {
-      signal: {
-        working: !!(await system?.is_running(id)) || !!d?.has_live_background_task,
-        message_for_owner: !!d?.message_for_owner,
-      },
-      awaiting_answer:
-        pending_keys.has(id) ||
-        !!(await system?.has_pending_permission_ask(id)) ||
-        !!(await system?.has_pending_user_input(id)),
-      last_turn_failed: !!d?.last_turn_failed,
+type Attention = ConversationAttention;
+/** Each conversation's published attention. A conversation with none yet reads as idle. */
+function attention_for(
+  sql: ReadSql,
+  ids: ReadonlySet<string>,
+  pending_keys: ReadonlySet<string>,
+): Map<string, Attention> {
+  const published = published_attention(sql, ids);
+  const result = new Map<string, Attention>(published);
+  for (const { conversation_id, durable } of readDurableFactsFor(
+    sql,
+    [...ids].filter((id) => !published.has(id)),
+  ))
+    result.set(conversation_id, {
+      ...idle_attention(durable),
+      awaiting_answer: pending_keys.has(conversation_id),
     });
-  }
   return result;
 }
 type WorkAttention = TicketPresentation & { awaiting_reply: boolean; awaiting_answer: boolean };
@@ -64,65 +56,63 @@ function count_needs(needs: TicketNeed[]): Partial<Record<TicketNeed, number>> {
 }
 export async function add_work_attention(
   database: Database,
-  system: ConversationSystem | undefined,
   tickets: Record<string, unknown>[] = [],
   managers: Record<string, unknown>[] = [],
 ): Promise<void> {
   const manager_ids = new Set(managers.map((row) => String(row.id)));
   const requested = new Set(tickets.map((row) => String(row.id)));
   const ticket_ids = new Set(requested);
-  const { records, children, links, conversation_ids, durable, pending_keys } = database.read(
-    (sql) => {
-      const children = new Map<string, string[]>([...manager_ids].map((id) => [id, []]));
-      const links = new Map<string, string>();
-      if (manager_ids.size) {
-        const ids = [...manager_ids].sort();
-        const placeholders = ids.map(() => '?').join(',');
-        for (const row of sql.all<{ id: string; manager_id: string }>(
-          `SELECT id, manager_id FROM tickets WHERE manager_id IN (${placeholders})`,
-          ids,
-        )) {
-          children.get(row.manager_id)!.push(row.id);
-          ticket_ids.add(row.id);
-        }
-        for (const row of sql.all<{ id: string; conversation_id: string | null }>(
-          'SELECT m.id, a.conversation_id FROM managers m LEFT JOIN agents a ' +
-            "ON a.agent_key='manager_'||m.id " +
-            `WHERE m.id IN (${placeholders})`,
-          ids,
-        )) {
-          if (row.conversation_id !== null) links.set(row.id, row.conversation_id);
-        }
+  const { records, children, links, conversations } = database.read((sql) => {
+    const children = new Map<string, string[]>([...manager_ids].map((id) => [id, []]));
+    const links = new Map<string, string>();
+    if (manager_ids.size) {
+      const ids = [...manager_ids].sort();
+      const placeholders = ids.map(() => '?').join(',');
+      for (const row of sql.all<{ id: string; manager_id: string }>(
+        `SELECT id, manager_id FROM tickets WHERE manager_id IN (${placeholders})`,
+        ids,
+      )) {
+        children.get(row.manager_id)!.push(row.id);
+        ticket_ids.add(row.id);
       }
-      const records = new Map<string, Record<string, unknown>>();
-      if (ticket_ids.size) {
-        const ids = [...ticket_ids].sort();
-        for (const row of sql.all<{ id: string; value: string }>(
-          "SELECT id,value FROM navigation_records WHERE kind='ticket' AND id IN (" +
-            ids.map(() => '?').join(',') +
-            ')',
-          ids,
-        ))
-          records.set(row.id, JSON.parse(row.value) as Record<string, unknown>);
+      for (const row of sql.all<{ id: string; conversation_id: string | null }>(
+        'SELECT m.id, a.conversation_id FROM managers m LEFT JOIN agents a ' +
+          "ON a.agent_key='manager_'||m.id " +
+          `WHERE m.id IN (${placeholders})`,
+        ids,
+      )) {
+        if (row.conversation_id !== null) links.set(row.id, row.conversation_id);
       }
-      const conversation_ids = new Set(links.values());
-      // A requested row still shows its conversation's signal. A child counted only for its
-      // Manager's needs reads no conversation when it is done or backlogged.
-      for (const [id, row] of records) {
-        if (typeof row.conversation_id === 'string' && (requested.has(id) || !settled(row)))
-          conversation_ids.add(row.conversation_id);
-      }
-      return {
-        records,
-        children,
-        links,
+    }
+    const records = new Map<string, Record<string, unknown>>();
+    if (ticket_ids.size) {
+      const ids = [...ticket_ids].sort();
+      for (const row of sql.all<{ id: string; value: string }>(
+        "SELECT id,value FROM navigation_records WHERE kind='ticket' AND id IN (" +
+          ids.map(() => '?').join(',') +
+          ')',
+        ids,
+      ))
+        records.set(row.id, JSON.parse(row.value) as Record<string, unknown>);
+    }
+    const conversation_ids = new Set(links.values());
+    // A requested row still shows its conversation's signal. A child counted only for its
+    // Manager's needs reads no conversation when it is done or backlogged.
+    for (const [id, row] of records) {
+      if (typeof row.conversation_id === 'string' && (requested.has(id) || !settled(row)))
+        conversation_ids.add(row.conversation_id);
+    }
+    return {
+      records,
+      children,
+      links,
+      conversations: attention_for(
+        sql,
         conversation_ids,
-        durable: readDurableFactsFor(sql, conversation_ids),
-        pending_keys: pendingCredentialConversations(sql, conversation_ids),
-      };
-    },
-  );
-  const conversations = await signals(durable, system, conversation_ids, pending_keys);
+        pendingCredentialConversations(sql, conversation_ids),
+      ),
+    };
+  });
   const attention = new Map<string, WorkAttention>();
   for (const [id, stored] of records) {
     const c = conversations.get(String(stored.conversation_id));
@@ -146,6 +136,7 @@ export async function add_work_attention(
       },
       {
         conversation_signal: c?.signal ?? { working: false, message_for_owner: false },
+        conversation_activity: c?.activity ?? 'idle',
         worker_setup: stored?.worker_setup ?? null,
       },
     );
@@ -158,10 +149,11 @@ export async function add_work_attention(
     const signal = own?.signal ?? { working: false, message_for_owner: false };
     Object.assign(row, {
       conversation_signal: signal,
+      conversation_activity: own?.activity ?? 'idle',
       ...empty_attention(),
       awaiting_reply: signal.message_for_owner,
       awaiting_answer: own?.awaiting_answer ?? false,
-      agent_state: signal.working ? 'working' : own?.last_turn_failed ? 'errored' : 'idle',
+      agent_state: supervisor_agent_state(own?.activity ?? 'idle'),
       ticket_needs: count_needs(
         (children.get(id) ?? []).flatMap((child) => {
           const need = attention.get(child)?.needs;

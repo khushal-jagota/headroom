@@ -160,10 +160,30 @@ struct ViewProjectValue: Codable, Sendable { let name: String }
 
 struct ViewAttention: Codable, Sendable {
     struct Signal: Codable, Sendable { let working: Bool; let messageForOwner: Bool }
-    struct Current: Codable, Sendable { let signal: Signal; let awaitingAnswer: Bool; let lastTurnFailed: Bool }
+    struct Current: Codable, Sendable {
+        let signal: Signal
+        let awaitingAnswer: Bool
+        let lastTurnFailed: Bool
+        /// What the agent is doing now, as the server decides it.
+        let activity: ConversationActivity
+        enum CodingKeys: String, CodingKey { case signal, awaitingAnswer, lastTurnFailed, activity }
+    }
     struct Durable: Codable, Sendable { let messageForOwner: Bool; let lastTurnFailed: Bool }
     let current: Current?
     let durable: Durable
+}
+
+extension ViewAttention.Current {
+    /// An older server sends no activity, and this build may not name a newer one: the
+    /// signal and the last turn's failure then decide, as before.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        signal = try c.decode(ViewAttention.Signal.self, forKey: .signal)
+        awaitingAnswer = try c.decode(Bool.self, forKey: .awaitingAnswer)
+        lastTurnFailed = try c.decode(Bool.self, forKey: .lastTurnFailed)
+        activity = (try? c.decodeIfPresent(ConversationActivity.self, forKey: .activity))
+            ?? (signal.working ? .working : lastTurnFailed ? .failed : .idle)
+    }
 }
 
 struct ViewConversationValue: Codable, Sendable {

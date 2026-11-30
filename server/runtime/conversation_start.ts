@@ -592,12 +592,17 @@ async function finish_retired_ticket_renewal(
       delivered.conversation_id !== null &&
       delivered.conversation_id !== renewal.fresh_conversation_id
     ) {
-      database.write((tx) =>
+      database.write((tx) => {
         tx.run(
           "UPDATE recipient_deliveries SET state='discarded',settled_at=? WHERE submission_id=? AND state='awaiting_lifecycle'",
           [Date.now(), renewal.submission_id],
-        ),
-      );
+        );
+        // Decision notes travelled with the message, so their outcome is the admitting row's.
+        tx.run(
+          "UPDATE ticket_decision_messages SET conversation_id=? WHERE ticket_id=? AND conversation_id=? AND travel_state='sent'",
+          [delivered.conversation_id, ticket_id, renewal.fresh_conversation_id],
+        );
+      });
       return;
     }
   } catch (error) {
