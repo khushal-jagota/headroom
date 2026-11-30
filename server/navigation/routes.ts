@@ -145,7 +145,16 @@ export function createRoutes(): PreparedAreaRoutes {
       );
     services.live_subscriptions?.register('navigation', (request, sink) => {
       const value = view(request.params);
-      return open_events(value, begin_events(), sink);
+      const begun = begin_events();
+      const stream = open_events(value, begun, sink);
+      return {
+        close: () => stream.close(),
+        // A scope change keeps the subscription. Its answer holds only the rows the client lacks.
+        rescope: (params: Record<string, string>) => {
+          const next = view(params);
+          stream.rescope(next, () => capture(begun.authority, services, next, begun.token).current);
+        },
+      };
     });
     app.get('/content', async (request, reply) => {
       const value = query(

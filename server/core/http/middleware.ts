@@ -163,9 +163,6 @@ export function installMiddleware(
         reject(reply, error.message);
         return;
       }
-      if (login !== null) {
-        Object.assign(request, { authenticatedOwner: true, trustedLogin: login });
-      }
       let client: ClientIdentity | null;
       try {
         client = parse_client_identity(raw.get('x-panels-client'));
@@ -175,6 +172,10 @@ export function installMiddleware(
           .send({ error: { code: 'validation', message: (error as Error).message, detail: {} } });
         return;
       }
+      // The owner uses the web, desktop and iOS apps. The CLI on the owner's device is an
+      // external sender. The client header can only withhold owner authority, never grant it.
+      if (login !== null)
+        Object.assign(request, { authenticatedOwner: client?.kind !== 'cli', trustedLogin: login });
       if (client) identities.set(request, client);
       const identified = client;
       let counted = false;
@@ -206,7 +207,7 @@ export function installMiddleware(
           .send({
             error: {
               code: 'desktop_update_required',
-              message: 'Update the Panels desktop app.',
+              message: 'Update the Panels desktop app: quit it with Cmd+Q, then open it again.',
               details: CLIENT_COMPATIBILITY.desktop_shell,
             },
           });

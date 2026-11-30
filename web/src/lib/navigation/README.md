@@ -4,7 +4,7 @@
 
 `navigationApplication()` reads that context. An isolated component host without the provider receives `undefined`. It never creates another owner.
 
-The owner requests bounded views as `navigation` subscriptions on the page's one live socket (`docs/live-updates.md`). The first frame of a subscription is the snapshot. Mounted consumers register their selected owner and required windows with the owner. The server supplies coherent records, window membership, global counts, and authority for that scope. A replacement scope retains the last coherent display until the new view arrives.
+The owner requests bounded views as `navigation` subscriptions on the page's one live socket (`docs/live-updates.md`). The first frame of a subscription is the snapshot. Mounted consumers register their selected owner and required windows with the owner. The server supplies coherent records, window membership, global counts, and authority for that scope. A replacement scope retains the last coherent display until the new view arrives. On a ready socket, the owner changes the scope of its open subscription, and the server answers with only the rows and windows that the page does not hold. Patches of the old scope that arrive before that answer still apply. Without an open subscription, the owner opens a new one and waits for its snapshot.
 
 `publication.ts` defines the shared immutable publication. The current scoped owner publishes raw immutable views directly. No TanStack navigation collection or whole-workspace replay client runs beside it. Tests of active consumer projections use a synthetic publication fixture in `web/tests/support/navigation/collection.ts`.
 

@@ -155,6 +155,7 @@ class LiveSession {
     if (frame?.op === 'subscribe') return void this.#subscribe(frame);
     if (frame?.op === 'unsubscribe' && typeof frame.id === 'string')
       return this.#unsubscribe(frame.id);
+    if (frame?.op === 'rescope' && typeof frame.id === 'string') return this.#rescope(frame);
     this.#close(LIVE_PROTOCOL_CLOSE_CODE, 'unknown frame');
   }
 
@@ -236,6 +237,32 @@ class LiveSession {
     }
     // An unsubscribe or a close can arrive while the opener ran.
     if (subscription.ended) subscription.handle.close();
+  }
+
+  /** A refused scope change ends the subscription with the status a subscribe would get. */
+  #rescope(frame: Extract<LiveClientFrame, { op: 'rescope' }>): void {
+    const subscription = this.#subscriptions.get(frame.id);
+    // The subscription can end while the frame travels. Its client already knows.
+    if (!subscription) return;
+    const { handle } = subscription;
+    const params = frame.params;
+    const refuse = (data: { status: number; detail: unknown }) => {
+      this.#end(frame.id, subscription, data);
+      handle?.close();
+    };
+    if (!handle?.rescope)
+      return refuse({ status: 422, detail: 'this subscription cannot change its scope' });
+    if (
+      typeof params !== 'object' ||
+      params === null ||
+      Object.values(params).some((value) => typeof value !== 'string')
+    )
+      return refuse({ status: 422, detail: 'subscription parameters must be strings' });
+    try {
+      handle.rescope(params);
+    } catch (error) {
+      refuse(failure_of(error));
+    }
   }
 
   #unsubscribe(id: string): void {
