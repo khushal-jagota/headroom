@@ -404,7 +404,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The agent is busy. A review reply steers into its running turn, so no queue holds it.
   await expect(card.locator('[data-review-outgoing]')).toHaveCount(0);
-  await expect(card.locator('[data-review-reply]')).toHaveValue('');
+  // The accepted reply finishes the card: it leaves with its box, and no draft holds it.
+  await expect(card.locator('[data-review-reply]')).toHaveCount(0);
   expect(snapshot.held_prompts).toEqual([]);
   await captureSuccess(page, 'review-reply-steered.png');
   await post(server, `/api/test/signals/${conversation}/finish`);
