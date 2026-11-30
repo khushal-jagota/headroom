@@ -1,5 +1,6 @@
 /** Physical workspace custody shares the native-start lock and exact-stop publication owner. */
-import { dirname, join } from 'node:path';
+import { retired_ticket_folders } from '../../../files/logic/ticket_folder.ts';
+import { join } from 'node:path';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import {
@@ -102,7 +103,7 @@ export class MacWorkspaceCleanup {
     const { paths, workspace_home, workspace_lock, workspace_git, native_children } =
       this.dependencies;
     const result = await cleanup_local_workspaces(
-      paths.artifacts,
+      paths.ticket_folders,
       new Map(states.map((state) => [state.ticket_id, state])),
       now,
       {
@@ -131,7 +132,7 @@ export class MacWorkspaceCleanup {
             return retire_workspace(path, state, {
               git_execution: workspace_git,
               identity: workspace,
-              retired_root: join(dirname(paths.artifacts), '.ticket-retired'),
+              retired_root: retired_ticket_folders(paths.ticket_folders),
               checkout_only,
             });
           }),

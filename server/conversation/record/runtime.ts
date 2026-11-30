@@ -3,7 +3,7 @@ import { recover_owner_sends } from './owner_send_receipts.ts';
 import { dirname, join } from 'node:path';
 import type { Database } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';
-import { SSE_HEARTBEAT_MS } from '../../core/config.ts';
+import { LIVE_HEARTBEAT_MS } from '../../live_updates/contracts.ts';
 import { ConversationLiveTail } from '../live_tail.ts';
 import { createConversationViewRoutes } from '../views/routes.ts';
 import type { ConversationViewRuntime } from '../views/routes.ts';
@@ -64,7 +64,7 @@ export function createConversationRuntime() {
         store,
         prioritize_view: (id) => rebuilder.prioritize(id),
         live_tail,
-        sse_heartbeat_ms: SSE_HEARTBEAT_MS,
+        sse_heartbeat_ms: LIVE_HEARTBEAT_MS,
         async runtime_facts(conversation_id) {
           // Stored requests never recreate process-local callbacks after a restart.
           const retained = database.read((sql) => retained_run_is_unresolved(sql, conversation_id));

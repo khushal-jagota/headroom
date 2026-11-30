@@ -268,7 +268,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   });
   const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const folder = join(railServer.environment.PLAN_TICKET_FILES_DIR, 'tickets', ticket, 'artifacts');
+  const folder = join(railServer.root, 'files', 'tickets', ticket, 'artifacts');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'proof.md'), '# Paste proof');
   await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);

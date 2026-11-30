@@ -62,7 +62,6 @@ export function privateEnvironment(root: string): Record<string, string> {
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
     PLAN_TICKET_SCRATCH_ROOT: join(root, 'tickets'),
-    PLAN_TICKET_FILES_DIR: join(root, 'files'),
   };
   for (const path of Object.values(directories)) mkdirSync(path, { recursive: true });
   writeFileSync(join(root, 'test-config.yaml'), '{}\n');

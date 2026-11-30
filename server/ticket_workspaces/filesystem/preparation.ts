@@ -2,7 +2,12 @@ import { inspect_workspace_safety } from './safety.ts';
 import { mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { prepare_agent_home } from '../../agent_homes/agent_home.ts';
 import { dirname, join, resolve } from 'node:path';
-import { OWNERSHIP_FILE, WORKTREE_DIRECTORY } from '../contracts.ts';
+import { OWNERSHIP_FILE } from '../contracts.ts';
+import {
+  retired_ticket_folders,
+  ticket_artifacts_folder,
+  ticket_worktree,
+} from '../../files/logic/ticket_folder.ts';
 import type {
   ProjectRepository,
   RetirementRecord,
@@ -105,7 +110,7 @@ async function repair_previous(
   ticket_id: string,
   options: WorkspaceOptions,
 ): Promise<void> {
-  const retired = join(dirname(dirname(root)), '.ticket-retired');
+  const retired = retired_ticket_folders(dirname(root));
   const info = await entry_stat(retired);
   if (!info) return;
   if (info.isSymbolicLink()) throw new Error('Retirement directory must not be a symlink');
@@ -126,10 +131,10 @@ async function repair_previous(
     if (marker.ticket_id !== ticket_id)
       throw new Error('Retired checkout ownership does not match');
     if (marker.worktree === undefined) continue;
-    if (marker.worktree !== join(root, WORKTREE_DIRECTORY))
+    if (marker.worktree !== ticket_worktree(root))
       throw new Error('Retired checkout ownership does not match');
     if (marker.repository !== repository) continue;
-    const checkout = join(target, WORKTREE_DIRECTORY),
+    const checkout = ticket_worktree(target),
       checkout_info = await entry_stat(checkout);
     if (!checkout_info) {
       removed = true;
@@ -154,7 +159,7 @@ async function repair_previous(
       throw new Error(`Cannot repair retired Ticket worktree: ${repaired.stderr.trim()}`);
     await validate(repository, checkout, null, options);
   }
-  if (removed && (await registered(repository, join(root, WORKTREE_DIRECTORY), null, options)))
+  if (removed && (await registered(repository, ticket_worktree(root), null, options)))
     throw new Error('Retired checkout is missing but its former path remains registered');
 }
 async function fetch_published_revision(
@@ -232,13 +237,14 @@ export async function prepare_workspace(
   root = admit(root, options);
   const identity = workspace_identity(root);
   root = await realpath(root);
-  const destination = join(root, WORKTREE_DIRECTORY),
+  const destination = ticket_worktree(root),
     marker_path = join(root, OWNERSHIP_FILE);
   if ((await entry_stat(destination))?.isSymbolicLink())
     throw new Error('Ticket workspace must not be a symlink');
   const marker = await json<WorkspaceMarker>(marker_path);
   if (marker.ticket_id !== ticket_id) throw new Error('Ticket workspace ownership does not match');
   await prepare_agent_home(root, 'worker');
+  await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
   const default_branch = repository?.default_branch ?? null;
   if (default_branch !== null && repository_url === null)
@@ -262,7 +268,6 @@ export async function prepare_workspace(
     if (repository?.published_revision != null)
       marker.recovered_published_revision = repository.published_revision;
     if (marker.preparing) await prove_complete(destination, options);
-    await mkdir(join(root, 'artifacts'), { recursive: true });
     marker.preparing = false;
     await write_json(marker_path, marker);
     return destination;
@@ -330,7 +335,6 @@ export async function prepare_workspace(
       } finally {
         if (!recorded && (await entry_stat(temporary))) await rm(temporary, { recursive: true });
       }
-      await mkdir(join(root, 'artifacts'), { recursive: true });
       marker.preparing = false;
       await write_json(marker_path, marker);
       return destination;
@@ -368,7 +372,6 @@ export async function prepare_workspace(
       throw new Error(`Cannot prepare Ticket worktree: ${result.stderr.trim()}`);
     await validate(selected, destination, marker.branch, options);
   }
-  await mkdir(join(root, 'artifacts'), { recursive: true });
   marker.preparing = false;
   await write_json(marker_path, marker);
   return destination;
