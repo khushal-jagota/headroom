@@ -100,14 +100,14 @@ export function startShellUpdates(serverAddress: () => string | null, readinessC
   function check(): Promise<void> {
     if (checking) return checking;
     // Squirrel cannot stage a second release in this process. The next launch checks again.
-    if (stopped || verified !== null) return Promise.resolve();
+    if (stopped || verified !== null || verifying !== null) return Promise.resolve();
     lastCheckStarted = Date.now();
     checking = (async () => {
       try {
         autoUpdater.setFeedURL({ provider: 'generic', url: await updateFeed() });
         const result = await autoUpdater.checkForUpdates();
         // The error event reports a failed download but does not consume its rejection.
-        if (!stopped && result?.isUpdateAvailable && verifying === null && verified === null) await autoUpdater.downloadUpdate();
+        if (!stopped && result?.isUpdateAvailable) await autoUpdater.downloadUpdate();
         checkOutcome = 'done';
       } catch (error) {
         // A download can fail after its candidate event with no native result.
