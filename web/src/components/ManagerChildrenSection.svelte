@@ -2,10 +2,8 @@
   import { onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
-  import { railPreview } from "../lib/workspaceRailInteraction";
   import { managerPageGroups } from "../lib/managerPage";
   import { workspaceGroupLabel } from "../lib/workspaceRail";
-  import { railFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import { WORK_ITEM_TICKET_GROUPS, workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import type { ManagerPrincipal, ManagerChildFilter } from "../lib/types";
@@ -16,7 +14,7 @@
   import { viewWindow } from "../lib/navigation/views/owner";
   import { navigationWindow } from "../lib/navigation/presentation";
   import ResourceState from "./ResourceState.svelte";
-  import WorkerRow from "./WorkerRow.svelte";
+  import TicketGroups from "./TicketGroups.svelte";
 
   let { principal, publication, filter, onHover, onLeave }: {
     principal: ManagerPrincipal;
@@ -45,9 +43,18 @@
   }));
   let rows = $derived(scopedGroups?ordinaryGroups.flatMap(group=>group.tickets):scopedWindow ? windowRows(scopedWindow) : []);
   let classified = $derived(scopedGroups?ordinaryGroups:filter === "active" ? managerPageGroups<WorkItemTicketFacts>(rows).map(group=>({...group,count:group.tickets.length,window:undefined as ViewWindow|undefined})) : []);
-  // The sidebar's groups and Focus rule: every group open, named as the sidebar names it. With
-  // Focus on, the agent groups keep only the Tickets that have a message for the owner.
-  let groups = $derived(focusVisibleGroups(classified.map(group=>({...group,label:workspaceGroupLabel(group.key,group.label),cards:group.tickets})),railFocus.on));
+  // The sidebar's groups, named as the sidebar names them. TicketGroups applies Focus.
+  let groups = $derived(classified.map(group=>({...group,label:workspaceGroupLabel(group.key,group.label),cards:group.tickets})));
+  const ticketHref=(ticket:WorkItemTicketFacts)=>workspaceAddress(principal.kind === "manager"
+    ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
+  const rowHover=(target:HTMLElement,ticket:WorkItemTicketFacts,immediate?:boolean)=>onHover?.(target,ticket.id,immediate);
+  // Each Manager group pages its own window as the reader scrolls (the Chief pages with buttons).
+  const groupPaging=(group:{key:string})=>({window:groups.find(item=>item.key===group.key)?.window,activate:()=>navigation?.owner.prioritizeWindow(groups.find(item=>item.key===group.key)?.window?.request),
+    selector:'[data-ticket-id]',key:(node:HTMLElement)=>node.dataset.ticketId ?? '',move:(next:string,nextDirection:'before'|'after')=>{groupPages[group.key]={anchor:next,direction:nextDirection};}});
+  const pageGroup=(node:HTMLElement,group:{key:string})=>{
+    const handle=navigationScrollWindow(node,groupPaging(group));
+    return {update:(next:{key:string})=>handle.update?.(groupPaging(next)),destroy:()=>handle.destroy?.()};
+  };
   let sectionOpen = $state(false);
   // The section first draws when its own windows have all answered. It never draws from
   // rows that another surface happened to load.
@@ -79,31 +86,14 @@
 
 </script>
 
-<div data-worker-section={filter} data-empty={filter !== "active" && count === 0 ? "true" : undefined} use:navigationScrollWindow={{window:principal.kind==='chief'||scopedGroups||(filter!=='active'&&!sectionOpen)?undefined:scopedWindow,activate:()=>navigation?.owner.prioritizeWindow(scopedWindow?.request),selector:'[data-worker-ticket-id]',key:node=>node.dataset.workerTicketId ?? '',move:(next,nextDirection)=>{anchor=next;direction=nextDirection;}}}>
-  {#snippet ticketRows(items: readonly WorkItemTicketFacts[])}
-    {#each items as ticket (ticket.id)}
-      <div use:railPreview={onHover ? {show:(element, immediate) => onHover?.(element, ticket.id, immediate), leave:onLeave} : null}>
-        <!-- The sidebar's row: its approval mark comes from the Ticket, as the sidebar's does. -->
-        <WorkerRow class="worker-row" agentHold={ticket} approval={ticket.awaiting_approval ? "owner" : ticket.awaiting_agent_approval ? "agent" : null} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id}
-          quiet={ticket.stage === "done"}
-          href={workspaceAddress(principal.kind === "manager"
-            ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id })}
-          data-worker-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} />
-      </div>
-    {/each}
-  {/snippet}
+<div data-worker-section={filter} data-empty={filter !== "active" && count === 0 ? "true" : undefined} use:navigationScrollWindow={{window:principal.kind==='chief'||scopedGroups||(filter!=='active'&&!sectionOpen)?undefined:scopedWindow,activate:()=>navigation?.owner.prioritizeWindow(scopedWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:(next,nextDirection)=>{anchor=next;direction=nextDirection;}}}>
   {#snippet contents()}
     <div class:known-child-count={filter !== 'active' && count !== undefined} style:--child-placeholder-height={placeholderHeight}>
     <ResourceState shape="rows" loading={!ready} hasData={ready} loadingText={`Loading ${filter === "active" ? "Workers" : label}…`}>
       {#if filter === "active"}
-        {#each groups as group (group.key)}
-          <div class="bucket workspace-ticket-bucket" data-bucket-key={group.key} data-workspace-group={group.key} use:navigationScrollWindow={{window:group.window,activate:()=>navigation?.owner.prioritizeWindow(group.window?.request),selector:'[data-worker-ticket-id]',key:node=>node.dataset.workerTicketId ?? '',move:(next,nextDirection)=>{groupPages[group.key]={anchor:next,direction:nextDirection};}}}>
-            <div class="bucket-label">{group.label}</div>
-            {@render ticketRows(group.cards)}
-          </div>
-        {/each}
+        <TicketGroups id={`page:${principal.kind}:${principal.id}`} {groups} href={ticketHref} onWorkerHover={rowHover} {onLeave} groupAction={scopedGroups ? pageGroup : undefined} />
       {:else}
-        <div class="bucket workspace-ticket-bucket" data-bucket-key={filter === "backlogged" ? "backlog" : "done"}>{@render ticketRows([...rows].sort(workItemTicketOrder))}</div>
+        <TicketGroups id={`page:${principal.kind}:${principal.id}`} heading={false} groups={[{key:filter === "backlogged" ? "backlog" : "done",label,cards:[...rows].sort(workItemTicketOrder)}]} href={ticketHref} onWorkerHover={rowHover} {onLeave} />
       {/if}
       {#if (scopedGroups?count:rows.length) === 0}<div class="manager-workspace-empty">No {filter === "active" ? "active Workers" : label === "Done" ? "completed Workers" : "backlogged Workers"}</div>{/if}
       {#if scopedWindow && principal.kind==='chief'}

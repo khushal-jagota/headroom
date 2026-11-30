@@ -59,7 +59,7 @@ Manager and Chief pages display their text without owner edits. Agents still upd
 
 The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need, then the Settled fold. A Manager page has its header, recap, conversation, and current work. If it holds exactly one goal, that goal's document appears under the Manager name. Otherwise, its own document appears with active held goals as cards.
 
-The Tickets box appears below the header, before goals and the page document. See [Goals](goals.md).
+The Tickets box appears below the header, before goals and the page document. See [Goals](goals.md). It shows the same Ticket groups as that holder's sidebar card, drawn by the same component: the same headings, rows and marks, and the same Focus rule, which hides the Agent owned and Awaiting an agent's approval groups except their Tickets with a message for the owner. Blocked Tickets appear in a Blocked group on both. The page adds only its title, Backlogged and Done folders, and paging.
 
 Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
