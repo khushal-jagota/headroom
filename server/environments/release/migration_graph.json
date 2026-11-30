@@ -153,6 +153,9 @@
     "ts_0021_fast_start": [
       "ts_0020_credential_fields"
     ],
+    "ts_0022_cheap_readiness_scan": [
+      "ts_0021_fast_start"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

@@ -20,6 +20,7 @@ import { backup_failed_preference_step } from './ts_0018_backup_failed_preferenc
 import { live_activities_step } from './ts_0019_live_activities.ts';
 import { credential_fields_step } from './ts_0020_credential_fields.ts';
 import { fast_start_step } from './ts_0021_fast_start.ts';
+import { cheap_readiness_scan_step } from './ts_0022_cheap_readiness_scan.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -64,6 +65,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
   live_activities_step,
   credential_fields_step,
   fast_start_step,
+  cheap_readiness_scan_step,
 ];
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import { TestClock } from '../core/clock.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { page_readings } from '../managers/pages.ts';
+import { page_readings, page_readings_snapshot } from '../managers/pages.ts';
+import { configure_manager_documents } from '../managers/document_dependencies.ts';
 import { GoalResources, configure_goal_resources } from '../goals/resource_versions.ts';
 
 // The fixed-date HTTP comparison cannot expose a RealClock DST boundary.
@@ -57,4 +58,35 @@ test('an aggregate Goal change preserves the selected saved document token', () 
   expect(token('/api/goals/selected')).toBe(selected);
   saved.revision++;
   expect(token('/api/goals/selected')).not.toBe(selected);
+});
+
+// The kept charts answer must never outlive its revision: a data set run moves the data
+// revision, and the next read must compute again. No database is needed for this seam.
+test('a page keeps its charts answer only while the revision holds', () => {
+  let data = 1,
+    computed = 0;
+  configure_manager_documents({
+    manager_goals: () => [],
+    prepare_rich_document: (document) => document as never,
+    validate_page_bindings: () => {},
+    document_readings: () => ({ computed: ++computed }),
+    document_readings_revision: () => String(data),
+  });
+  const chartPage: ReadSql = {
+    get<Row>() {
+      return { page: '{"blocks":[{"type":"chart","id":"c"}]}', page_revision: 3 } as Row;
+    },
+    all<Row>() {
+      return [] as Row[];
+    },
+  };
+  const server = {},
+    now = new Date('2026-11-04T12:00:00Z'),
+    read = (owner: object) => page_readings_snapshot(chartPage, null, now, undefined, owner);
+  expect(read(server).read()).toEqual({ computed: 1 });
+  expect(read(server).read()).toEqual({ computed: 1 });
+  data++;
+  expect(read(server).revision).toBe('3:2');
+  expect(read(server).read()).toEqual({ computed: 2 });
+  expect(read({}).read()).toEqual({ computed: 3 });
 });

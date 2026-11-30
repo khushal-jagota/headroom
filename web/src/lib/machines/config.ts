@@ -1,4 +1,4 @@
-// Health can change without a database write; mounted machine surfaces poll the read.
+// A Mac update in progress reports its phases without a change signal; its readers poll this often.
 export const MACHINE_HEALTH_POLL_MS = 5000;
 
 // The browser change signal can be held while the server pauses, so an active move polls its read.

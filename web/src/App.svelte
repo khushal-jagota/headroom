@@ -20,7 +20,7 @@
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
-  import { updateConfirmationUntil, updatePresentation } from "./lib/updates/logic/presentation";
+  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation } from "./lib/updates/logic/presentation";
   import { settleUpdateStarting, updateStarting } from "./lib/updates/api";
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
@@ -52,8 +52,11 @@
   let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? navigation.presentationFor(displayed).review.items.length : 0);
 
   const updates = createQuery(() => ({ ...queries.updates(),
-    // Another client can start an update without a database change signal.
-    refetchInterval: UPDATE_RECOVERY_POLL_MS,
+    // The status follows its revision: the server announces discovery, a new attempt, and an
+    // attempt that another client started. While an update runs, or the server holds writes,
+    // the change signal can pause with the server, so the read polls until that ends.
+    refetchInterval: (query: {state: {data?: {body: import("./lib/updates/contracts").UpdateStatus}}}) =>
+      updateNeedsPolling(query.state.data?.body, $updateStarting !== null) ? UPDATE_RECOVERY_POLL_MS : false,
     refetchIntervalInBackground: true, retry: false
   }));
   let updateClock = $state(Date.now());

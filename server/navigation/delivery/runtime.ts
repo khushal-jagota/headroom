@@ -65,28 +65,48 @@ function notice(sql: ReadSql, previous: Coverage | null): Notice {
   }
   return result;
 }
+/** A rescope answers a scope change on the same subscription: only the rows the client lacks. */
 export function difference(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
+  rescope = false,
 ): Record<string, unknown> & { event: string } {
   const { event: _event, mode: _mode, content, ...common } = current;
-  if (current.content_version === previous.content_version)
+  if (!rescope && current.content_version === previous.content_version)
     return { ...common, event: 'checkpoint', previous_coverage: previous.coverage };
   const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), compact(row)]));
   const fresh = new Set(content.records.map((row) => key(row.kind, row.id)));
   return {
     ...common,
-    event: 'patch',
+    event: rescope ? 'rescope' : 'patch',
     previous_coverage: previous.coverage,
     previous_content_version: previous.content_version,
     upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== compact(row)),
     evictions: previous.content.records
       .filter((row) => !fresh.has(key(row.kind, row.id)))
       .map(({ kind, id }) => ({ kind, id })),
-    windows: content.windows,
+    ...(rescope ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
     review_context: content.review_context,
     review_summary: content.review_summary,
+  };
+}
+/** A rescope sends only the windows the client lacks, and the order of all of them. */
+function changedWindows(
+  previous: CurrentViewSnapshot,
+  current: CurrentViewSnapshot,
+): { windows: CurrentViewSnapshot['content']['windows']; window_order?: string[] } {
+  const windows = current.content.windows;
+  const order = windows.map((window) => window.window_id);
+  const held = new Map(
+    previous.content.windows.map((window) => [window.window_id, compact(window)]),
+  );
+  // Identities must be unique on both sides, or the client could not rebuild the list.
+  if (new Set(order).size !== order.length || held.size !== previous.content.windows.length)
+    return { windows };
+  return {
+    windows: windows.filter((window) => held.get(window.window_id) !== compact(window)),
+    window_order: order,
   };
 }
 function frame(value: object & { event: string }): LiveFrame {
@@ -96,8 +116,9 @@ class ScopedStream {
   private readonly lifetime: HttpRequestScope;
   private previous: CurrentViewSnapshot;
   private keys: Set<string>;
-  private readonly sections: Set<string>;
-  private readonly reviewContext: boolean;
+  private sections = new Set<string>();
+  private reviewContext = false;
+  private nextScope: { request: ViewRequest; snapshot: () => CurrentViewSnapshot } | undefined;
   private closed = false;
   private sending = true;
   private dirty = false;
@@ -108,7 +129,7 @@ class ScopedStream {
   private readonly sink: LiveSink;
   private readonly authority: NavigationAuthority;
   private readonly token: CurrentAuthority;
-  private readonly snapshot: () => CurrentViewSnapshot;
+  private snapshot: () => CurrentViewSnapshot;
   private readonly forget: () => void;
   constructor(
     sink: LiveSink,
@@ -128,14 +149,7 @@ class ScopedStream {
     this.forget = forget;
     this.previous = initial;
     this.keys = new Set(initial.content.records.map((row) => key(row.kind, row.id)));
-    this.sections = new Set(request.windows.map(windowKey));
-    this.reviewContext = !!(
-      request.review_conversation_ids.length ||
-      request.review_skipped_keys.length ||
-      request.review_priority_keys.length
-    );
-    if (request.review_skipped_keys.length || request.review_priority_keys.length)
-      this.sections.add(compact(['review', null, 'all', 'all']));
+    this.scope(request);
     this.unwatch = authority.watch(token, () => this.close());
     if (this.closed) {
       this.unwatch();
@@ -151,6 +165,22 @@ class ScopedStream {
         this.sending = false;
         void this.flush();
       });
+  }
+  private scope(request: ViewRequest): void {
+    this.sections = new Set(request.windows.map(windowKey));
+    this.reviewContext = !!(
+      request.review_conversation_ids.length ||
+      request.review_skipped_keys.length ||
+      request.review_priority_keys.length
+    );
+    if (request.review_skipped_keys.length || request.review_priority_keys.length)
+      this.sections.add(compact(['review', null, 'all', 'all']));
+  }
+  /** The client changed its scope. The next send compares the new view with what this stream sent. */
+  rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void {
+    if (this.closed) return;
+    this.nextScope = { request, snapshot };
+    void this.flush();
   }
   private send(body: LiveFrame | null): Promise<void> {
     return this.lifetime.track(() => this.send_owned(body));
@@ -188,9 +218,26 @@ class ScopedStream {
     return this.lifetime.track(() => this.flush_owned());
   }
   private async flush_owned(): Promise<void> {
-    if (this.closed || this.sending || !this.pending) return;
+    if (this.closed || this.sending || (!this.pending && !this.nextScope)) return;
     this.sending = true;
     try {
+      const scope = this.nextScope;
+      if (scope) {
+        this.nextScope = undefined;
+        this.authority.validate(this.token);
+        const current = scope.snapshot();
+        if (current.coverage.epoch !== this.previous.coverage.epoch) {
+          this.close();
+          return;
+        }
+        this.snapshot = scope.snapshot;
+        this.scope(scope.request);
+        await this.send(frame(difference(this.previous, current, true)));
+        this.previous = current;
+        this.keys = new Set(current.content.records.map((row) => key(row.kind, row.id)));
+        return;
+      }
+      if (!this.pending) return;
       const target = this.pending,
         dirty = this.dirty;
       this.pending = undefined;
@@ -211,7 +258,7 @@ class ScopedStream {
       this.close();
     } finally {
       this.sending = false;
-      if (this.pending && !this.closed) void this.flush();
+      if ((this.pending || this.nextScope) && !this.closed) void this.flush();
     }
   }
   heartbeat(): void {
@@ -285,7 +332,7 @@ export class ScopedDelivery {
     token: CurrentAuthority,
     request: ViewRequest,
     snapshot: () => CurrentViewSnapshot,
-  ): { close(): void } {
+  ): { close(): void; rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void } {
     let stream: ScopedStream | undefined;
     try {
       const initial = snapshot();
@@ -306,7 +353,10 @@ export class ScopedDelivery {
       console.error('navigation stream snapshot failed', error);
       sink.end();
     }
-    return { close: () => stream?.close() };
+    return {
+      close: () => stream?.close(),
+      rescope: (request, next) => stream?.rescope(request, next),
+    };
   }
   close(): void {
     clearInterval(this.timer);

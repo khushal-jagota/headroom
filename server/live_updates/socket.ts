@@ -25,6 +25,7 @@ import { coalesced_change_pings, type ChangePings } from './change_pings.ts';
 import {
   LIVE_BACKPRESSURE_CLOSE_CODE,
   LIVE_CLOSE_CODES,
+  LIVE_COMPRESSION_MIN_BYTES,
   LIVE_FIRST_FRAME_MS,
   LIVE_HEARTBEAT_MS,
   LIVE_MAX_BUFFERED_BYTES,
@@ -155,6 +156,7 @@ class LiveSession {
     if (frame?.op === 'subscribe') return void this.#subscribe(frame);
     if (frame?.op === 'unsubscribe' && typeof frame.id === 'string')
       return this.#unsubscribe(frame.id);
+    if (frame?.op === 'rescope' && typeof frame.id === 'string') return this.#rescope(frame);
     this.#close(LIVE_PROTOCOL_CLOSE_CODE, 'unknown frame');
   }
 
@@ -238,6 +240,32 @@ class LiveSession {
     if (subscription.ended) subscription.handle.close();
   }
 
+  /** A refused scope change ends the subscription with the status a subscribe would get. */
+  #rescope(frame: Extract<LiveClientFrame, { op: 'rescope' }>): void {
+    const subscription = this.#subscriptions.get(frame.id);
+    // The subscription can end while the frame travels. Its client already knows.
+    if (!subscription) return;
+    const { handle } = subscription;
+    const params = frame.params;
+    const refuse = (data: { status: number; detail: unknown }) => {
+      this.#end(frame.id, subscription, data);
+      handle?.close();
+    };
+    if (!handle?.rescope)
+      return refuse({ status: 422, detail: 'this subscription cannot change its scope' });
+    if (
+      typeof params !== 'object' ||
+      params === null ||
+      Object.values(params).some((value) => typeof value !== 'string')
+    )
+      return refuse({ status: 422, detail: 'subscription parameters must be strings' });
+    try {
+      handle.rescope(params);
+    } catch (error) {
+      refuse(failure_of(error));
+    }
+  }
+
   #unsubscribe(id: string): void {
     const subscription = this.#subscriptions.get(id);
     if (!subscription) return;
@@ -292,7 +320,17 @@ const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length
  * client. Raw upgrades skip the request hooks, so this runs the same login check itself.
  */
 export function install_live_socket(app: FastifyInstance, services: LiveSocketServices): void {
-  const server = new WebSocketServer({ noServer: true, maxPayload: LIVE_MAX_CLIENT_FRAME_BYTES });
+  // Compression is offered, never forced: a client that does not ask gets plain frames. Each
+  // frame stands alone, so the server keeps no compression memory for each socket.
+  const server = new WebSocketServer({
+    noServer: true,
+    maxPayload: LIVE_MAX_CLIENT_FRAME_BYTES,
+    perMessageDeflate: {
+      threshold: LIVE_COMPRESSION_MIN_BYTES,
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+    },
+  });
   const sessions = new Set<LiveSession>();
   const counter = new ClientLiveStreams();
   let stopping = false;

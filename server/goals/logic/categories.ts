@@ -457,6 +457,8 @@ export interface ProjectionOptions {
   earliest_date: string | null;
   first_date?: string | null;
   last_date?: string | null;
+  /** Build only these ranges. Absent: week, month and all time. */
+  ranges?: ReadonlySet<'week' | 'month' | 'all'>;
 }
 export function dataset_chart_projection(
   input: ChartInput,
@@ -477,7 +479,7 @@ export function dataset_chart_projection(
       options.earliest_date,
       options.first_date ?? null,
       options.last_date ?? null,
-    );
+    ).filter(([id]) => options.ranges === undefined || options.ranges.has(id));
   const lower = bounds.map((item) => item[1]).sort()[0]!,
     upper = bounds
       .map((item) => item[2])
@@ -669,7 +671,7 @@ export function scalar_inputs_chart_projection(
       options.earliest_date,
       options.first_date ?? null,
       options.last_date ?? null,
-    );
+    ).filter(([id]) => options.ranges === undefined || options.ranges.has(id));
   const identifiers = new Set(binding.inputs.map((item) => item.measure_id));
   const actuals = new Map(
     values

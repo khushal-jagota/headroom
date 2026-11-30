@@ -27,14 +27,16 @@ export function update_interrupted_work(
   machine_ids?: readonly string[],
 ): readonly string[] {
   const background = host.options.store.read_live_background_task_ids();
-  const metadata = host.options.store.update_work_metadata();
+  const working = [...host.conversations].filter(
+    ([identity, state]) => state_has_update_work(state) || background.has(identity),
+  );
+  const metadata = host.options.store.update_work_metadata(working.map(([identity]) => identity));
   const affected = machine_ids === undefined ? null : new Set(machine_ids);
   return [
     ...new Set(
-      [...host.conversations]
-        .filter(([identity, state]) => state_has_update_work(state) || background.has(identity))
+      working
         .filter(
-          ([identity, state]) =>
+          ([identity]) =>
             affected === null || affected.has(metadata.get(identity)?.[1] ?? HOME_MACHINE_ID),
         )
         .map(

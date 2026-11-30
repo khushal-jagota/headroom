@@ -570,6 +570,16 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(1);
   expect(db.read(decisions.pending_ticket_ids)).not.toContain(ticket.id);
+  // The notes of the approvals that reached done were never sent, and they are closed.
+  const undelivered = db.read((sql) =>
+    sql.all<{ delivery_status: string }>(
+      "SELECT delivery_status FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status!='delivered'",
+      [ticket.id],
+    ),
+  );
+  expect(undelivered.length).toBeGreaterThan(0);
+  expect(undelivered.every((row) => row.delivery_status === 'closed')).toBe(true);
+  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
 });
 test('successful user-stage opener releases its claim and cannot run twice', async () => {
   const { db, system, options } = setup();
