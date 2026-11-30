@@ -69,7 +69,7 @@ describe("manager rail projection", () => {
     expect(rows[0].awaiting_approval).toBe(true);
   });
 
-  it("filters ineligible overlap before grouping and keeps quiet work in the sidebar", () => {
+  it("keeps blocked and quiet work in the sidebar and leaves out backlogged and done", () => {
     const rows = [card("working", { conversation_signal:{working:true,message_for_owner:false} }),
       card("closeout", { ticket_status:"empty", gating_field:"consequences" }),
       card("agent-review", { ticket_status:"awaiting_approval", awaiting_agent_approval:true, agent_state:"working" }),
@@ -87,7 +87,9 @@ describe("manager rail projection", () => {
     const rail = buildWorkspaceRail(rows, managers(rows));
     for (const groups of [rail.chiefGroups, rail.items[0].groups, rail.settledItems[0].groups]) {
       expect(groups.map((group) => [group.label, group.cards.map((row) => row.id)]))
-        .toEqual([[WORKER_STATUS_LABEL, ["working"]], ["Awaiting an agent's approval", ["agent-review"]], ["Other", ["closeout", "idle"]]]);
+        .toEqual([["Needs your approval", ["blocked", "blocked-status"]], [WORKER_STATUS_LABEL, ["working"]],
+          ["Awaiting an agent's approval", ["agent-review"]], ["Other", ["closeout", "idle"]],
+          ["Blocked", ["dependent-failed", "dependent-idle", "dependent-working"]]]);
     }
     expect(rail.groups.find((group) => group.key === "empty")?.label).toBe("Empty");
     const released = rows.map((row) => dependencies.includes(row) ? {...row, blocked:false, activity_at:100} : row);

@@ -159,12 +159,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       }
       const parentValue = record(sql, parent);
       const eligible =
-        broken ||
-        (!value.is_backlogged &&
-          !value.blocked &&
-          value.ticket_status !== 'blocked' &&
-          value.stage !== 'done' &&
-          !parentValue?.settled);
+        broken || (!value.is_backlogged && value.stage !== 'done' && !parentValue?.settled);
       if (eligible) {
         const railGroup = group(value, signal, true);
         for (const grouping of ['all', railGroup]) {

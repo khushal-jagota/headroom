@@ -1,7 +1,7 @@
 /* Focus (owner): a switch at the foot of the sidebar. While it is on, the sidebar shows only the
  * work that needs the person: the groups of Tickets an agent is doing or an agent must approve
- * leave the sidebar, except a Ticket with a message for the person, which stays in its group
- * (pages keep their full lists). The choice is kept for the next visit. */
+ * leave the sidebar and the Tickets section of Manager and Chief pages, except a Ticket with a
+ * message for the person, which stays in its group. The choice is kept for the next visit. */
 const KEY = "panels.rail-focus";
 
 function stored(): boolean {
