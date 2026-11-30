@@ -5,8 +5,8 @@
   import type {PendingConversationFile} from '../lib/conversation/pendingFiles';
   import type {PendingConversationImage} from '../lib/conversation/pendingImages';
   import {createVoiceCapture,voiceCaptureSupported,type VoiceCapture,type VoiceCaptureState} from '../lib/conversation/voiceCapture';
-  let {uploads=$bindable([]),uploadDestination,text=$bindable(''),files=$bindable([]),images=$bindable([]),intakeBusy=$bindable(false),voiceActive=$bindable(false),draftKey,attachmentDisabled=false,sendDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,sending=false,result,sendTitle,note,onSend,onError}: {
-    uploads?:PendingAttachment[];uploadDestination:UploadDestination;text?:string;files?:PendingConversationFile[];images?:PendingConversationImage[];intakeBusy?:boolean;voiceActive?:boolean;draftKey:string;attachmentDisabled?:boolean;sendDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;sending?:boolean;result?:'sent'|'failed'|'unsure';sendTitle?:string;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
+  let {uploads=$bindable([]),uploadDestination,text=$bindable(''),files=$bindable([]),images=$bindable([]),intakeBusy=$bindable(false),voiceActive=$bindable(false),draftKey,attachmentDisabled=false,sendDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,clipResize=false,sending=false,result,sendTitle,note,onSend,onError}: {
+    uploads?:PendingAttachment[];uploadDestination:UploadDestination;text?:string;files?:PendingConversationFile[];images?:PendingConversationImage[];intakeBusy?:boolean;voiceActive?:boolean;draftKey:string;attachmentDisabled?:boolean;sendDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;clipResize?:boolean;sending?:boolean;result?:'sent'|'failed'|'unsure';sendTitle?:string;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
   }=$props();
   let root=$state<HTMLDivElement|null>(null);
   let input=$state<HTMLTextAreaElement|null>(null);
@@ -35,7 +35,7 @@
 <!-- The composer's field (ComposerField): the + attaches pictures and files, the mic speaks a
      reply, and the arrow sends it, as Enter does (Shift+Enter adds a line). -->
 <div class="review-reply" bind:this={root} data-review-voice={voiceState.phase}>
-  <ComposerField {draftKey} {uploadDestination} bind:uploads bind:value={text} bind:input bind:images bind:files bind:intakeBusy {onError} {placeholder} {label} {attachmentDisabled} {held}
+  <ComposerField {draftKey} {uploadDestination} bind:uploads bind:value={text} bind:input bind:images bind:files bind:intakeBusy {onError} {placeholder} {label} {attachmentDisabled} {held} {clipResize}
     inputAttributes={{'data-review-reply':''}}
     onsubmit={()=>void submit()}
     record={{label:'Speak a reply',disabled:!voiceSupported,onclick:()=>void voice?.startRecording(),attributes:{'data-voice-record':''}}}

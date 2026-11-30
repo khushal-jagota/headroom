@@ -18,6 +18,7 @@ import {
 } from './contracts.ts';
 import {
   conversation_attention,
+  keep_attention_checkpoint,
   NOTHING_WAITING,
   reconcile_attention as reconcile_source_attention,
   TASK_ALERT_IS_CURRENT,
@@ -150,6 +151,9 @@ export function prune_missing_subjects(sql: TransactionSql): void {
 export function reconcile_attention(sql: TransactionSql): void {
   prune_missing_subjects(sql);
   const conversations = conversation_attention(sql);
+  // The next start resumes each conversation from here.
+  for (const conversation_id of conversations.keys())
+    keep_attention_checkpoint(sql, conversation_id);
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
   for (const row of sql.all<{
     id: string;

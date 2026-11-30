@@ -1,10 +1,13 @@
+import { copyFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { fixture } from '../tests/ticket_fixture.ts';
+import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
+import { createDatabase } from '../core/database/index.ts';
 import type { ReadSql, TransactionSql } from '../core/database/index.ts';
 import {
   advance_conversation_attention,
   conversation_attention,
   conversation_attention_snapshot,
+  kept_attention_matches_replay,
   replay_conversation_attention,
 } from './attention.ts';
 
@@ -136,4 +139,87 @@ test('one append to a 20,000-event conversation reads only the head rows', () =>
   });
   // The kept-state check, the sequence lookup in this test, and the head after the write.
   expect(rows).toBe(3);
+});
+
+/** The next server process: the same rows, and no attention kept in memory. */
+function restarted(db: { close(): void }, path: string, name: string) {
+  db.close();
+  const copy = `${path}.${name}.sqlite`;
+  copyFileSync(path, copy);
+  return { database: createDatabase(copy), path: copy };
+}
+
+// Risk: a start resumes from a checkpoint that does not equal the history, or still reads it all.
+test('a new process resumes from the kept checkpoint and equals the full replay', () => {
+  const db = fixture();
+  db.write(insert_conversation);
+  db.write((tx) => {
+    for (let index = 0; index < 2_000; index++)
+      append(tx, [EVENTS[index % EVENTS.length]!], 1000 + index);
+    append(tx, [{ kind: 'permission_asked', ask_id: 'open' }], 4000);
+  });
+  // Events written without the attention step, so the checkpoint is behind the head.
+  db.write((tx) => {
+    for (const [sequence, kind] of [
+      [2_002, 'message_to_owner'],
+      [2_003, 'user_input_requested'],
+    ] as const)
+      tx.run('INSERT INTO conversation_events VALUES (?,?,?,?,?)', [
+        ID,
+        sequence,
+        kind,
+        JSON.stringify({ kind, request_id: 'later' }),
+        5000,
+      ]);
+    tx.run('UPDATE conversations SET latest_sequence=2003 WHERE conversation_id=?', [ID]);
+  });
+  const next = restarted(db, fixture_path(db), 'resume').database;
+  try {
+    let rows = 0;
+    const resumed = next.read((sql) => {
+      const counted: ReadSql = {
+        ...sql,
+        all: (statement, parameters) => {
+          const all = sql.all(statement, parameters);
+          rows += all.length;
+          return all as never;
+        },
+      };
+      return conversation_attention_snapshot(counted, ID);
+    });
+    // Only the two events after the checkpoint are read.
+    expect(rows).toBe(2);
+    next.read((sql) => {
+      expect(resumed).toEqual(replay_conversation_attention(sql, ID));
+      expect(kept_attention_matches_replay(sql, ID)).toBe(true);
+    });
+  } finally {
+    next.close();
+  }
+});
+
+// Risk: a checkpoint from other rules, or a wrong one, is used without notice.
+test('a checkpoint from other rules is replayed, and the check finds a wrong one', () => {
+  const db = fixture();
+  db.write(insert_conversation);
+  db.write((tx) => append(tx, [{ kind: 'permission_asked', ask_id: 'a' }], 1000));
+  db.write((tx) => tx.run('UPDATE conversation_attention_checkpoints SET rules_version=0'));
+  const old_rules = restarted(db, fixture_path(db), 'rules');
+  old_rules.database.read((sql) => {
+    expect(conversation_attention(sql, ID).get(ID)?.pending_ask).toBe(true);
+  });
+  old_rules.database.write((tx) =>
+    tx.run(
+      "UPDATE conversation_attention_checkpoints SET rules_version=1,snapshot=json_set(snapshot,'$.pending_permission_ask_ids',json('[]'))",
+    ),
+  );
+  const wrong = restarted(old_rules.database, old_rules.path, 'wrong').database;
+  try {
+    wrong.read((sql) => {
+      expect(conversation_attention(sql, ID).get(ID)?.pending_ask).toBe(false);
+      expect(kept_attention_matches_replay(sql, ID)).toBe(false);
+    });
+  } finally {
+    wrong.close();
+  }
 });
