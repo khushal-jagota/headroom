@@ -39,7 +39,7 @@ describe("the composer's controls row", () => {
     expect(body).toMatch(/data-conversation-stop[^>]*aria-label="Stop turn"|aria-label="Stop turn"[^>]*data-conversation-stop/);
     expect(body).not.toContain("data-conversation-send=");
     expect(body).toMatch(/class="chat-box[^"]*is-compact/);
-    expect(body).toContain('data-conversation-box-shape="line"');
+    expect(body).toContain('data-composer-shape="line"');
   });
 
   it("makes the round Stop its last control while a turn works with nothing waiting on the person", () => {

@@ -145,9 +145,11 @@ test('test_review_reply_that_queues_behind_a_busy_agent_shows_its_tick_before_th
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  const seen = await page.evaluate(() => (window as unknown as { __tick: { ticked: number; gone: number } }).__tick);
+  // The final screen arrives while the card is still sliding out, so wait for the card to be gone.
+  const tick = () => page.evaluate(() => (window as unknown as { __tick: { ticked: number; gone: number } }).__tick);
+  await expect.poll(async () => (await tick()).gone, { message: 'the card left' }).toBeGreaterThan(0);
+  const seen = await tick();
   expect(seen.ticked, 'the tick showed on the card').toBeGreaterThan(0);
-  expect(seen.gone, 'the card left').toBeGreaterThan(0);
   expect(seen.gone - seen.ticked, 'the tick stayed on the card before it left').toBeGreaterThanOrEqual(500);
   // The reply is still held: the turn has not ended, and the card left anyway.
   const events: { kind: string }[] = (await api.get(server, '/api/conversation/conversations/reply-proof/events')).events;
@@ -198,7 +200,7 @@ test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sen
   page.setDefaultTimeout(WAIT_MS);
   const chief = page.locator('[data-review-chief-composer]');
   const input = chief.locator('[data-review-reply]');
-  const height = async () => (await chief.locator('.composer-field').boundingBox())!.height;
+  const height = async () => (await chief.locator('.chat-box').boundingBox())!.height;
   const oneLine = await height();
   const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of a long message to the Chief.`).join('\n');
   const evidence = process.env.PANELS_SHRINK_CAPTURE_DIR;
