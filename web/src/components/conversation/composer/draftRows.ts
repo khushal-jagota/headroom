@@ -79,7 +79,7 @@ export function moveBetweenDraftRows(
   movers: readonly HTMLElement[],
   running: readonly Animation[],
   change: () => void,
-  timing: { duration: number; easing: string }
+  timing: { duration: number; easing: string; clipResize?: boolean }
 ): Animation[] {
   const before = movers.map((element) => element.getBoundingClientRect());
   const boxBefore = box.getBoundingClientRect().height;
@@ -89,7 +89,8 @@ export function moveBetweenDraftRows(
   const started: Animation[] = [];
   if (Math.abs(boxAfter - boxBefore) >= 0.5) {
     started.push(box.animate(
-      [{ height: `${boxBefore}px` }, { height: `${boxAfter}px` }],
+      [{ height: `${boxBefore}px`, ...(timing.clipResize && { overflow: "clip" }) },
+       { height: `${boxAfter}px`, ...(timing.clipResize && { overflow: "clip" }) }],
       timing
     ));
   }

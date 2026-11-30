@@ -253,3 +253,51 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   const after = await page.evaluate(() => document.querySelector('.review-keys')!.getBoundingClientRect().top);
   expect(after).toBeLessThan(before.keysTop);
 });
+
+// The artifact footer is bottom anchored. A large paste must not lift its decisions while
+// the note changes rows. DOM-only tests cannot observe the browser's animated layout.
+test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {
+  const project = await api.post(railServer, '/api/projects', { name: 'Paste proof' });
+  const created = await api.post(railServer, '/api/tickets', {
+    title: 'Paste proof', worker_type: 'coding', brief: 'Approved task.', project_id: project.id,
+    manager: { kind: 'chief', id: 'chief' },
+  });
+  const ticket = String(created.id);
+  await api.post(railServer, `/api/tickets/${ticket}/accept/brief`, {
+    next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
+  });
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const folder = join(railServer.environment.PLAN_TICKET_FILES_DIR, 'tickets', ticket, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'proof.md'), '# Paste proof');
+  await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await openPage(context, railServer, '#/review', '[data-review-ticket-card]');
+    await page.locator('a[href*="proof.md"]').first().click();
+    const input = page.locator('[data-artifact-bar] textarea');
+    await input.waitFor();
+    await page.waitForTimeout(500);
+    await input.click();
+    await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in the note.`).join('\n')));
+    const initial = await page.locator('[data-artifact-bar] [data-accept]').evaluate(el => el.getBoundingClientRect().bottom);
+    await page.evaluate(() => {
+      const state = window as unknown as { pasteBottoms: number[] };
+      state.pasteBottoms = [];
+      const start = performance.now();
+      const frame = () => {
+        state.pasteBottoms.push(document.querySelector('[data-artifact-bar] [data-accept]')!.getBoundingClientRect().bottom);
+        if (performance.now() - start < 350) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    await page.keyboard.press('Control+V');
+    await page.waitForTimeout(400);
+    expect((await input.inputValue()).length).toBeGreaterThan(1000);
+    const bottoms = await page.evaluate(() => (window as unknown as { pasteBottoms: number[] }).pasteBottoms);
+    expect(bottoms.length).toBeGreaterThan(3);
+    expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
+    await context.close();
+  }
+});
