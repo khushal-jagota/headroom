@@ -342,7 +342,10 @@ export interface ConversationRecordStore {
   /** The first error that made the database unusable, or null. Every later save refuses with it. */
   readonly database_unusable_error: unknown;
   finish_writes(): Promise<void>;
-  update_work_metadata(): ReadonlyMap<string, readonly [string, string]>;
+  /** The title and machine of each named conversation, for the update card. */
+  update_work_metadata(
+    conversation_ids: readonly string[],
+  ): ReadonlyMap<string, readonly [string, string]>;
   /** `machine_id` defaults to the server's own machine. */
   create_conversation(start: ResolvedConversationStart, machine_id?: string): ConversationRecord;
   read_conversation(conversation_id: string): ConversationRecord | null;

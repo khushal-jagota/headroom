@@ -8,6 +8,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { forget_notification_subject } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type {
@@ -243,6 +244,8 @@ export function delete_manager_rows(
     );
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
+  forget_notification_subject(tx, 'manager', id);
+  forget_notification_subject(tx, 'agent', item.manager_agent_key);
   return { manager_id: id, title: item.title };
 }
 export function set_manager_settled(

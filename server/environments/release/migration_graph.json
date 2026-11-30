@@ -150,6 +150,9 @@
     "ts_0020_credential_fields": [
       "ts_0019_live_activities"
     ],
+    "ts_0021_cheap_readiness_scan": [
+      "ts_0020_credential_fields"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

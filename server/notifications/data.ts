@@ -130,6 +130,10 @@ export function active_subscription_ids(sql: ReadSql): string[] {
     )
     .map((row) => row.subscription_id);
 }
+/**
+ * Deletes notification rows whose Ticket, Manager or agent is gone. Each delete of a subject
+ * forgets its rows itself, so this runs only at start, for rows from before that rule.
+ */
 export function prune_missing_subjects(sql: TransactionSql): void {
   for (const table of [
     'notification_attention_edges',
@@ -228,7 +232,6 @@ export function queue_deliveries(
   now: number,
   allowed: { edge: EdgeKey; intent: NotificationIntent }[] = [],
 ): number {
-  prune_missing_subjects(sql);
   const preferences = resolved_preferences(sql);
   const subscriptions = active_subscription_ids(sql);
   const rows = sql.all<
