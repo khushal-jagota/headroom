@@ -48,5 +48,6 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 - [Backups](backups.md) — verified snapshots and the stopped restore.
 - [Previews](previews.md) — one tailnet link to a Ticket's own dev server.
 - [Diagnostics](vps.md) — home machine measurements.
+- [Measuring speed](../ops/runbooks/measuring-speed.md) — the scripts that time reads, stalls and clicks, and how to run them.
 
 _Last verified: 2026-11-04._
