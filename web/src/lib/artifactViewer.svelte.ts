@@ -67,8 +67,8 @@ export function frameLinkAction(
 
 /** What a key does to the viewer, or null.
  *
- * `page` is a key that belongs to the Panels page under the viewer: Escape, which closes the
- * viewer, and on desktop ⌃⌘S, which shows the sidebar. A key pressed inside the frame never
+ * `page` is a key that belongs to the Panels page under the viewer: Escape outside a text
+ * field, which closes the viewer, and on desktop ⌃⌘S, which shows the sidebar. A key pressed inside the frame never
  * reaches that page by itself. On desktop, Command-[ and Command-Left go back, and
  * Command-] and Command-Right go forward, except in a text field. A browser already does
  * those itself. */
@@ -79,7 +79,8 @@ export function viewerKeyAction(
 ): "page" | "back" | "forward" | null {
   if (key.defaultPrevented) return null;
   const others = key.ctrlKey || key.altKey || key.shiftKey;
-  if (key.key === "Escape" && !key.metaKey && !others) return "page";
+  // Escape in a text field belongs to the field, as it does on the Panels page.
+  if (key.key === "Escape" && !key.metaKey && !others) return editable ? null : "page";
   if (desktop && key.ctrlKey && key.metaKey && !key.altKey && !key.shiftKey && key.key.toLowerCase() === "s") return "page";
   if (!desktop || editable || !key.metaKey || others) return null;
   if (key.key === "[" || key.key === "ArrowLeft") return "back";
@@ -103,8 +104,37 @@ export function framePageLabel(opened: URL, current: URL | null): string | null 
   try { return decodeURIComponent(name); } catch { return name; }
 }
 
-/** The frame's own history and the page it is on. */
-export type FrameState = { url: URL | null; canGoBack: boolean; canGoForward: boolean };
+/** The frame's own history and the page it is on.
+ *
+ * `outside` is a page the viewer cannot read: another site that the frame reached through a
+ * form, a redirect or a script. The viewer then knows only `lastKnownUrl`, the last page it
+ * could read, and that Back leads toward it. */
+export type FrameState = {
+  url: URL | null;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  outside: boolean;
+  lastKnownUrl: URL | null;
+};
+
+export const EMPTY_FRAME_STATE: FrameState = { url: null, canGoBack: false, canGoForward: false, outside: false, lastKnownUrl: null };
+
+/** What the frame reports after a move: its page and history, or nothing for a page of
+ *  another site, which the browser closes to the viewer. */
+export type FrameReading =
+  | { readable: true; url: URL | null; canGoBack: boolean; canGoForward: boolean }
+  | { readable: false };
+
+/** The frame's state after a move. A page the viewer cannot read keeps Back live when the
+ *  viewer knew a page before it, because the frame's history still holds that page. */
+export function nextFrameState(previous: FrameState, reading: FrameReading): FrameState {
+  if (reading.readable) {
+    return { url: reading.url, canGoBack: reading.canGoBack, canGoForward: reading.canGoForward,
+      outside: false, lastKnownUrl: reading.url ?? previous.lastKnownUrl };
+  }
+  const known = previous.lastKnownUrl;
+  return { url: null, canGoBack: known !== null, canGoForward: false, outside: true, lastKnownUrl: known };
+}
 
 /** The Navigation API of the frame's page. The browser closes it for a page of another
  *  site, and a browser without the API has none. */
@@ -118,17 +148,27 @@ function navigationOf(frame: HTMLIFrameElement): FrameNavigation | null {
   }
 }
 
-function urlOf(frame: HTMLIFrameElement): URL | null {
+function readFrame(frame: HTMLIFrameElement): FrameReading {
+  let href: string | undefined;
   try {
-    const href = frame.contentWindow?.location.href;
-    return href && href !== "about:blank" ? new URL(href) : null;
+    href = frame.contentWindow?.location.href;
   } catch {
-    return null;
+    return { readable: false };
   }
+  const navigation = navigationOf(frame);
+  return {
+    readable: true,
+    url: href && href !== "about:blank" ? new URL(href) : null,
+    canGoBack: navigation?.canGoBack ?? false,
+    canGoForward: navigation?.canGoForward ?? false
+  };
 }
 
-export function frameBack(frame: HTMLIFrameElement): void {
-  void navigationOf(frame)?.back();
+/** One step back in the frame. A page of another site keeps its history to itself, so the
+ *  step goes through the window's history, where the frame's last move is the newest entry. */
+export function frameBack(frame: HTMLIFrameElement, state: FrameState): void {
+  if (state.outside) window.history.back();
+  else void navigationOf(frame)?.back();
 }
 
 export function frameForward(frame: HTMLIFrameElement): void {
@@ -147,13 +187,10 @@ export function watchArtifactFrame(
   }
 ): () => void {
   let detach: (() => void) | null = null;
+  let state = EMPTY_FRAME_STATE;
   function report(): void {
-    const navigation = navigationOf(frame);
-    handlers.changed({
-      url: urlOf(frame),
-      canGoBack: navigation?.canGoBack ?? false,
-      canGoForward: navigation?.canGoForward ?? false
-    });
+    state = nextFrameState(state, readFrame(frame));
+    handlers.changed(state);
   }
   function click(event: MouseEvent): void {
     if (event.defaultPrevented) return;
@@ -198,9 +235,13 @@ export function watchArtifactFrame(
     navigation?.addEventListener("currententrychange", report);
     const page = inside;
     detach = () => {
-      page.removeEventListener("click", click);
-      page.removeEventListener("keydown", keydown);
-      navigation?.removeEventListener("currententrychange", report);
+      // The frame can have moved to a page of another site, which refuses the call. Its
+      // listeners left with the page they were on.
+      try {
+        page.removeEventListener("click", click);
+        page.removeEventListener("keydown", keydown);
+        navigation?.removeEventListener("currententrychange", report);
+      } catch { /* nothing left to remove */ }
     };
   }
   frame.addEventListener("load", attach);

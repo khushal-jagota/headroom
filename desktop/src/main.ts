@@ -10,8 +10,10 @@ import {
   dialog,
   ipcMain,
   Menu,
+  session,
   shell,
   type IpcMainInvokeEvent,
+  type WebContents,
   type MenuItemConstructorOptions,
 } from 'electron';
 import { join } from 'node:path';
@@ -38,6 +40,7 @@ import { prepareApplicationLocation } from './application_location';
 import type { ShellUpdates } from './updates/contracts';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
 import { desktopIdentity } from './client_identity';
+import { routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS } from './screens/configuration';
@@ -166,8 +169,10 @@ async function switchServer(typed: string): Promise<ServerAddressResult> {
 }
 
 // Every link the page follows or opens in a new window passes here, and each ends in one of
-// three places: the default browser, a page of the app, or a message that says why not.
+// five places: the default browser, a page of the app, the app that owns its scheme, nowhere,
+// or a message that says why not. link_routing.ts holds the rule.
 function sendLinksToTheBrowser(window: BrowserWindow): void {
+  watchUserActions(window.webContents);
   window.webContents.setWindowOpenHandler(({ url }) => {
     openLink(window, url);
     return { action: 'deny' };
@@ -179,46 +184,57 @@ function sendLinksToTheBrowser(window: BrowserWindow): void {
   });
 }
 
-function openLink(window: BrowserWindow, link: string): void {
-  const url = parseLink(link);
-  if (!url) return void refuseLink(window, link, 'It is not a valid address.');
-  const address = serverAddress();
-  const ownServer = address !== null && url.protocol !== 'mailto:' && url.origin === new URL(address).origin;
-  // A page of the connected server opens in the app. The server's data and files stay with
-  // the browser, which can show or download them.
-  if (ownServer && !/^\/(api|files)(\/|$)/.test(url.pathname)) {
-    if (!window.isDestroyed()) void window.loadURL(`${SCREENS_URL.slice(0, -1)}${url.pathname}${url.search}${url.hash}`);
-    return;
-  }
-  if (['http:', 'https:', 'mailto:'].includes(url.protocol)) {
-    shell.openExternal(url.href).catch((error: Error) => refuseLink(window, link, `The browser would not open it: ${error.message}`));
-    return;
-  }
-  // A link to a server path in a new window, such as a file opened in another tab, opens at the server's address.
-  if (url.protocol === 'panels:' && url.host === SCREENS_HOST && address) {
-    shell.openExternal(`${address}${url.pathname}${url.search}${url.hash}`).catch((error: Error) => refuseLink(window, link, `The browser would not open it: ${error.message}`));
-    return;
-  }
-  // An app link (slack:, zoommtg:, vscode:) opens its app directly, as the owner chose. Links
-  // to files, shares, remote documents and terminals stay refused: see REFUSED_LINK_SCHEMES.
-  if (url.protocol !== 'panels:' && !REFUSED_LINK_SCHEMES.has(url.protocol)) {
-    shell.openExternal(url.href).catch((error: Error) => refuseLink(window, link, `No app would open it: ${error.message}`));
-    return;
-  }
-  refuseLink(window, link, 'Panels does not open links to files, network shares or its own internal pages.');
+/** When the person last clicked or pressed a key in each window. Only native input counts, so
+ *  a page script cannot fake it. */
+const lastUserAction = new WeakMap<WebContents, number>();
+
+function watchUserActions(contents: WebContents): void {
+  contents.on('input-event', (_event, input) => {
+    if (USER_ACTION_INPUTS.has(input.type)) lastUserAction.set(contents, Date.now());
+  });
 }
 
-/** Link schemes that reach a file, a network share, a remote document or a terminal, or the
- *  browser's own internals. Each of these can run something on the Mac from a page. */
-const REFUSED_LINK_SCHEMES = new Set([
-  'file:', 'smb:', 'afp:', 'nfs:', 'cifs:', 'ftp:', 'ftps:', 'sftp:', 'webdav:', 'dav:',
-  'ssh:', 'telnet:', 'x-man-page:', 'vnc:', 'help:', 'itms-services:', 'applescript:',
-  'ms-word:', 'ms-excel:', 'ms-powerpoint:', 'ms-visio:', 'ms-access:', 'ms-project:', 'ms-publisher:',
-  'javascript:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:', 'view-source:',
-]);
+function linkRoute(contents: WebContents, link: string): LinkRoute {
+  return routeLink(link, {
+    serverAddress: serverAddress(),
+    screensUrl: SCREENS_URL,
+    userJustActed: userJustActed(lastUserAction.get(contents) ?? 0, Date.now()),
+  });
+}
 
-function parseLink(link: string): URL | null {
-  try { return new URL(link); } catch { return null; }
+function openLink(window: BrowserWindow, link: string): void {
+  if (window.isDestroyed()) return;
+  const route = linkRoute(window.webContents, link);
+  switch (route.kind) {
+    case 'screen':
+      void window.loadURL(route.url);
+      return;
+    case 'browser':
+      shell.openExternal(route.url).catch((error: Error) => refuseLink(window, link, `The browser would not open it: ${error.message}`));
+      return;
+    case 'app':
+      shell.openExternal(route.url).catch((error: Error) => refuseLink(window, link, `No app would open it: ${error.message}`));
+      return;
+    case 'ignore':
+      return;
+    case 'refuse':
+      refuseLink(window, link, route.reason);
+  }
+}
+
+/**
+ * A frame inside the page, such as an artifact, that navigates to a scheme the browser cannot
+ * show asks Electron to open it outside, and Electron asks this permission first. The same
+ * rule answers it, so a page script cannot open an app or a refused scheme that way either.
+ * Every other permission keeps Electron's default, which grants it.
+ */
+function answerPermissionRequests(): void {
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (permission !== 'openExternal') return callback(true);
+    const link = 'externalURL' in details ? details.externalURL : undefined;
+    const route = link ? linkRoute(contents, link) : null;
+    callback(route?.kind === 'browser' || route?.kind === 'app');
+  });
 }
 
 /** The click had no result the person could see, so say why. */
@@ -398,6 +414,7 @@ function applicationMenu(): Menu {
 void app.whenReady().then(async () => {
   if (!await prepareApplicationLocation()) return;
   handleAppScheme();
+  answerPermissionRequests();
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
   if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, () => Menu.setApplicationMenu(applicationMenu()));

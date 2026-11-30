@@ -11,6 +11,7 @@
     isEditableTarget,
     viewerKeyAction,
     watchArtifactFrame,
+    EMPTY_FRAME_STATE,
     type FrameState
   } from "../lib/artifactViewer.svelte";
   import FileDocument from "./FileDocument.svelte";
@@ -48,19 +49,20 @@
 
   /** The frame of an HTML artifact, and where it is in its own history. */
   let frame = $state<HTMLIFrameElement | null>(null);
-  let frameState = $state<FrameState>({ url: null, canGoBack: false, canGoForward: false });
+  let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
   // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
     resolved.href;
-    frameState = { url: null, canGoBack: false, canGoForward: false };
+    frameState = EMPTY_FRAME_STATE;
   });
 
   let canGoBack = $derived(frameState.canGoBack || Boolean(history?.canGoBack));
   let canGoForward = $derived(frameState.canGoForward || Boolean(history?.canGoForward));
-  let page = $derived(framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
+  let page = $derived(frameState.outside ? "outside page"
+    : framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
 
   function back(): void {
-    if (frame && frameState.canGoBack) frameBack(frame);
+    if (frame && frameState.canGoBack) frameBack(frame, frameState);
     else history?.back();
   }
   function forward(): void {
@@ -68,9 +70,10 @@
     else history?.forward();
   }
   /** The page the viewer is on, in a browser: Chrome on desktop, a new tab on the web. A
-   *  Panels file goes to the browser at the server's address, as before. */
+   *  Panels file goes to the browser at the server's address, as before. The address of a
+   *  page of another site is closed to the viewer, so it opens the last page it could read. */
   function openOutside(): void {
-    const address = frameState.url?.href ?? new URL(resolved.href, window.location.href).href;
+    const address = (frameState.url ?? frameState.lastKnownUrl)?.href ?? new URL(resolved.href, window.location.href).href;
     window.open(address, "_blank", "noopener");
   }
 

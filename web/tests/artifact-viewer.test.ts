@@ -7,7 +7,9 @@
 import { describe, expect, it } from "vitest";
 import {
   artifactViewerOpened,
+  EMPTY_FRAME_STATE,
   frameLinkAction,
+  nextFrameState,
   framePageLabel,
   viewerKeyAction
 } from "../src/lib/artifactViewer.svelte";
@@ -62,8 +64,9 @@ describe("a key pressed while the viewer is open", () => {
   const key = (value: string, extra: Partial<KeyboardEvent> = {}) =>
     ({ key: value, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: false, ...extra });
 
-  it("hands Escape to the page under the viewer, unless the artifact already answered it", () => {
+  it("hands Escape to the page under the viewer, unless the artifact or a text field takes it", () => {
     expect(viewerKeyAction(key("Escape"), false, false)).toBe("page");
+    expect(viewerKeyAction(key("Escape"), true, true)).toBeNull();
     expect(viewerKeyAction(key("Escape", { defaultPrevented: true }), false, true)).toBeNull();
   });
 
@@ -96,6 +99,27 @@ describe("the page the bar names", () => {
   it("names the file the artifact moved to, and the site of an outside page", () => {
     expect(framePageLabel(opened, new URL("https://panels.test/files/tickets/t_1/artifacts/first%20shot.png"))).toBe("first shot.png");
     expect(framePageLabel(opened, new URL("https://example.test/page"))).toBe("example.test");
+  });
+});
+
+describe("the frame's history after it reaches a page of another site", () => {
+  const design = new URL("https://panels.test/files/tickets/t_1/artifacts/design.html");
+  const opened = nextFrameState(EMPTY_FRAME_STATE, { readable: true, url: design, canGoBack: false, canGoForward: false });
+
+  it("keeps Back live and remembers the last page it could read", () => {
+    const outside = nextFrameState(opened, { readable: false });
+    expect(outside).toEqual({ url: null, canGoBack: true, canGoForward: false, outside: true, lastKnownUrl: design });
+    expect(nextFrameState(outside, { readable: false }).lastKnownUrl).toEqual(design);
+  });
+
+  it("reads the frame again once Back returns it to a Panels page", () => {
+    const outside = nextFrameState(opened, { readable: false });
+    expect(nextFrameState(outside, { readable: true, url: design, canGoBack: false, canGoForward: true }))
+      .toEqual({ url: design, canGoBack: false, canGoForward: true, outside: false, lastKnownUrl: design });
+  });
+
+  it("offers no Back for an unreadable page when it knew no page before", () => {
+    expect(nextFrameState(EMPTY_FRAME_STATE, { readable: false }).canGoBack).toBe(false);
   });
 });
 
