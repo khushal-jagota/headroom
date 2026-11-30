@@ -2,13 +2,27 @@
   import type { Snippet } from "svelte";
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { resolvePreview, type ManagedFileTarget } from "../lib/filePreview";
+  import { isDesktopWindow } from "../lib/desktopWindow/windowState.svelte";
+  import {
+    artifactViewerOpened,
+    frameBack,
+    frameForward,
+    framePageLabel,
+    isEditableTarget,
+    viewerKeyAction,
+    watchArtifactFrame,
+    type FrameState
+  } from "../lib/artifactViewer.svelte";
   import FileDocument from "./FileDocument.svelte";
 
+  /** The artifact viewer: the artifact over the page it was opened from, with the controls of
+   *  a small browser in its bar. */
   let {
     target,
     reloadSignal = 0,
     registerArtifactFrame,
     element = $bindable(),
+    history,
     onRefresh,
     onClose,
     bar
@@ -17,6 +31,8 @@
     reloadSignal?: number;
     registerArtifactFrame?: RegisterManagedArtifactFrame;
     element?: HTMLElement | null;
+    /** The artifacts the viewer moved through, when a link inside one opened another. */
+    history?: { canGoBack: boolean; canGoForward: boolean; back(): void; forward(): void };
     onRefresh: () => void;
     onClose: () => void;
     /** The controls of what held the link, such as a proposal's note and decisions. Given,
@@ -25,7 +41,76 @@
     bar?: Snippet;
   } = $props();
   let resolved = $derived(resolvePreview(target));
+  const desktop = isDesktopWindow();
+
+  // The open viewer covers the whole window, so the sidebar steps aside while it is here.
+  $effect(() => artifactViewerOpened());
+
+  /** The frame of an HTML artifact, and where it is in its own history. */
+  let frame = $state<HTMLIFrameElement | null>(null);
+  let frameState = $state<FrameState>({ url: null, canGoBack: false, canGoForward: false });
+  $effect(() => {
+    target;
+    frameState = { url: null, canGoBack: false, canGoForward: false };
+  });
+
+  let canGoBack = $derived(frameState.canGoBack || Boolean(history?.canGoBack));
+  let canGoForward = $derived(frameState.canGoForward || Boolean(history?.canGoForward));
+  let page = $derived(framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
+
+  function back(): void {
+    if (frame && frameState.canGoBack) frameBack(frame);
+    else history?.back();
+  }
+  function forward(): void {
+    if (frame && frameState.canGoForward) frameForward(frame);
+    else history?.forward();
+  }
+  /** The page the viewer is on, in a browser: Chrome on desktop, a new tab on the web. A
+   *  Panels file goes to the browser at the server's address, as before. */
+  function openOutside(): void {
+    const address = frameState.url?.href ?? new URL(resolved.href, window.location.href).href;
+    window.open(address, "_blank", "noopener");
+  }
+
+  function registerFrame(element: HTMLIFrameElement): () => void {
+    const stopShared = registerArtifactFrame?.(element);
+    frame = element;
+    const stopWatching = watchArtifactFrame(element, {
+      desktop,
+      changed: (state) => { if (frame === element) frameState = state; },
+      link: (action, url) => {
+        if (action === "inside") element.contentWindow?.location.assign(url.href);
+        else window.open(url.href, "_blank", "noopener");
+      },
+      key: (action, event) => {
+        // Escape and the sidebar key belong to the page under the viewer, which knows whether
+        // the conversation is open over it. A key pressed inside the frame never reaches it.
+        if (action === "page") window.dispatchEvent(new KeyboardEvent("keydown", {
+          key: event.key, code: event.code, metaKey: event.metaKey, ctrlKey: event.ctrlKey, bubbles: true, cancelable: true
+        }));
+        else if (action === "back") back();
+        else forward();
+      }
+    });
+    return () => {
+      stopWatching();
+      stopShared?.();
+      if (frame === element) frame = null;
+    };
+  }
+
+  /** Command-[ and the other history keys on the Panels page itself. Escape is the page's. */
+  function onKeydown(event: KeyboardEvent): void {
+    const action = viewerKeyAction(event, isEditableTarget(event.target), desktop);
+    if (action !== "back" && action !== "forward") return;
+    event.preventDefault();
+    if (action === "back") back();
+    else forward();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <aside
   class="ticket-artifact"
@@ -36,17 +121,30 @@
   data-artifact-with-bar={bar ? "" : undefined}
 >
   <div class="ticket-artifact-bar">
-    <span class="ticket-artifact-name">{resolved.label}</span>
+    <div class="ticket-artifact-history">
+      <button type="button" class="ticket-artifact-step" aria-label="Back" title="Back" disabled={!canGoBack}
+        data-ticket-artifact-back onclick={back}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
+      </button>
+      <button type="button" class="ticket-artifact-step" aria-label="Forward" title="Forward" disabled={!canGoForward}
+        data-ticket-artifact-forward onclick={forward}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
+      </button>
+    </div>
+    <span class="ticket-artifact-name" data-ticket-artifact-page>
+      {resolved.label}{#if page}<span class="ticket-artifact-separator" aria-hidden="true">{" › "}</span><span class="ticket-artifact-page">{page}</span>{/if}
+    </span>
     <div class="ticket-artifact-actions">
       {#if resolved.kind === "html"}
         <button type="button" class="ticket-artifact-action" data-ticket-artifact-refresh onclick={onRefresh}>Refresh</button>
       {/if}
+      <button type="button" class="ticket-artifact-action" data-ticket-artifact-outside onclick={openOutside}>Open outside</button>
       <button type="button" class="ticket-artifact-action" data-ticket-artifact-close onclick={onClose}>Close</button>
     </div>
   </div>
   <div class="ticket-artifact-body">
     <div class="ticket-artifact-slot">
-      <FileDocument retainWhileSelected {target} {reloadSignal} {registerArtifactFrame} />
+      <FileDocument retainWhileSelected {target} {reloadSignal} registerArtifactFrame={registerFrame} />
     </div>
   </div>
   {#if bar}

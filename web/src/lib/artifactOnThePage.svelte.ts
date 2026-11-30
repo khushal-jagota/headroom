@@ -28,6 +28,18 @@ export function createArtifactOnThePage(host: {
   let openedFrom = $state<{ file: string; origin: string } | null>(null);
   let element = $state<HTMLElement | null>(null);
   let whatHadFocus: HTMLElement | null = null;
+  /** The artifacts this viewer showed since it opened, in order, and the one it is on. A
+   *  link inside the shown artifact adds one; Back and Forward walk them. A frame's own
+   *  moves inside one artifact are the frame's history, not these. */
+  let places = $state<ManagedFileTarget[]>([]);
+  let placeIndex = $state(0);
+  /** The places, while the artifact shown is still the one they were on. The host keeps
+   *  the artifact, and something else (the browser's Back, on the web) can change it. */
+  function currentPlaces(): ManagedFileTarget[] {
+    const shown = host.shown();
+    const place = places[placeIndex];
+    return shown && place && previewHashHref(place) === previewHashHref(shown) ? places : [];
+  }
 
   /** Hand the keyboard to the artifact as soon as the artifact can hold it.
    *
@@ -99,6 +111,8 @@ export function createArtifactOnThePage(host: {
     if (file && !host.shown()) {
       whatHadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
+    places = file ? [file] : [];
+    placeIndex = 0;
     host.keep(file);
     // A full conversation is the whole pane, and an artifact opened behind it is an
     // artifact nobody can see, so the conversation steps out of the way to let it through.
@@ -110,7 +124,33 @@ export function createArtifactOnThePage(host: {
     }
   }
 
+  /** Move the viewer to another artifact without leaving it. The holder's controls stay
+   *  under it, as they were for the artifact first opened. */
+  function moveTo(file: ManagedFileTarget, index: number, next: ManagedFileTarget[]): void {
+    if (openedFrom) openedFrom = { file: previewHashHref(file), origin: openedFrom.origin };
+    places = next;
+    placeIndex = index;
+    host.keep(file);
+  }
+
+  const history = {
+    get canGoBack(): boolean {
+      return currentPlaces().length > 0 && placeIndex > 0;
+    },
+    get canGoForward(): boolean {
+      return placeIndex < currentPlaces().length - 1;
+    },
+    back(): void {
+      if (history.canGoBack) moveTo(places[placeIndex - 1], placeIndex - 1, places);
+    },
+    forward(): void {
+      if (history.canGoForward) moveTo(places[placeIndex + 1], placeIndex + 1, places);
+    }
+  };
+
   return {
+    /** The artifacts this viewer moved through, for its Back and Forward. */
+    history,
     get shown(): ManagedFileTarget | null {
       return host.shown();
     },
@@ -143,7 +183,11 @@ export function createArtifactOnThePage(host: {
       const file = artifactForPressOnThePage(event);
       if (!file) return;
       event.preventDefault();
-      show(file, artifactOriginOfPress(event));
+      // A link inside the shown artifact moves the viewer, and Back returns from it.
+      const inside = host.shown() !== null && element?.contains(event.target as Node);
+      const opened = currentPlaces();
+      if (inside && opened.length > 0) moveTo(file, placeIndex + 1, [...opened.slice(0, placeIndex + 1), file]);
+      else show(file, artifactOriginOfPress(event));
     },
     /** Escape closes the artifact, unless the conversation is open over it.
      *

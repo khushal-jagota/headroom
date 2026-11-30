@@ -199,8 +199,21 @@ function openLink(window: BrowserWindow, link: string): void {
     shell.openExternal(`${address}${url.pathname}${url.search}${url.hash}`).catch((error: Error) => refuseLink(window, link, `The browser would not open it: ${error.message}`));
     return;
   }
-  refuseLink(window, link, 'Panels opens web and email links only.');
+  // An app link (slack:, zoommtg:, vscode:) opens its app directly, as the owner chose. Links
+  // to files and network shares stay refused: a file or a share opened from a page can run
+  // something on the Mac.
+  if (url.protocol !== 'panels:' && !REFUSED_LINK_SCHEMES.has(url.protocol)) {
+    shell.openExternal(url.href).catch((error: Error) => refuseLink(window, link, `No app would open it: ${error.message}`));
+    return;
+  }
+  refuseLink(window, link, 'Panels does not open links to files, network shares or its own internal pages.');
 }
+
+/** Link schemes that reach a file, a network share, or the browser's own internals. */
+const REFUSED_LINK_SCHEMES = new Set([
+  'file:', 'smb:', 'afp:', 'nfs:', 'cifs:', 'ftp:', 'ftps:', 'sftp:', 'webdav:', 'dav:',
+  'javascript:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:', 'view-source:',
+]);
 
 function parseLink(link: string): URL | null {
   try { return new URL(link); } catch { return null; }

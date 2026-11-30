@@ -648,11 +648,14 @@
   </div>
   {#key layerOpening}
   {#if artifact.shown && currentItem && !showFinal}
-    <!-- The artifact is a layer over the card: it rises to open and drops to close. -->
+    <!-- The artifact is a layer over the card: it rises to open and drops to close. A link
+         inside a Markdown artifact opens the next artifact in the same viewer. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
-      in:deckLayerIn={{ deck }} out:deckLayerOut={{ deck }} onoutroend={() => { deck.covering = false; }}>
+      in:deckLayerIn={{ deck }} out:deckLayerOut={{ deck }} onoutroend={() => { deck.covering = false; }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
-        onRefresh={artifact.refresh} onClose={artifact.close} bar={reviewBar} />
+        history={artifact.history} onRefresh={artifact.refresh} onClose={artifact.close} bar={reviewBar} />
     </div>
   {/if}
   {/key}
