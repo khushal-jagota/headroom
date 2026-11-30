@@ -104,7 +104,6 @@ async function answer_request(
   state: ConversationState,
   select: (running: RunningTurn, child: BackendChild) => PendingAnswer | null,
 ): Promise<AnswerFate> {
-  state.last_touched_monotonic = host.monotonic_now();
   const reserved = await state.lock.run(async () => {
     const running = state.running_turn;
     const child = state.child;

@@ -125,7 +125,6 @@ export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
-  state.last_touched_monotonic = host.monotonic_now();
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
@@ -145,7 +144,6 @@ export async function discard_held_prompt(
   identity: string,
   withdrawn_for_edit = false,
 ): Promise<boolean> {
-  state.last_touched_monotonic = host.monotonic_now();
   return state.lock.run(async () => {
     const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
     if (index < 0 || state.held_prompts[index].delivery_uncertain) return false;
@@ -260,7 +258,6 @@ async function kill_owned(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
-  state.last_touched_monotonic = host.monotonic_now();
   if (await kill_initial_delivery(host, state, () => discard_all(host, state))) {
     return;
   }

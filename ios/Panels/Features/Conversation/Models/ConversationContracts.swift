@@ -199,6 +199,14 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var diagnosticsExpired: Bool? = nil
     var liveToolKey: String? = nil
     var liveToolProgress: ConversationBodyReference? = nil
+    /// What the agent is doing now, as the server decides it. Nil while home has no
+    /// current authority for the conversation.
+    var activity: ConversationActivity? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
+        case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
+    }
 
     struct RequestIdentity: Equatable, Codable, Sendable {
         let kind: String
@@ -212,9 +220,6 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     }
     struct LatestTurn: Equatable, Codable, Sendable {
         let startedAtUnixMilliseconds: Int64?
-    }
-    var hasBackgroundTaskAfterTheTurn: Bool {
-        turnRunning == false && backgroundTasks?.isEmpty == false
     }
     struct Rest: Equatable, Codable, Sendable {
         let latestHappened: Happened?
@@ -235,8 +240,31 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var line: String {
         if authority != "current" { return "Connection status unavailable" }
         if let title = rest.permissionTitleExcerpt { return title }
-        if turnRunning == true { return rest.planProgress.currentTextExcerpt ?? rest.latestTool?.title ?? "Working…" }
+        if activity == .working { return rest.planProgress.currentTextExcerpt ?? rest.latestTool?.title ?? "Working…" }
         return rest.latestHappened?.excerpt ?? "Conversation"
+    }
+}
+extension ConversationStatus {
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        authority = try c.decode(String.self, forKey: .authority)
+        turnRunning = try c.decodeIfPresent(Bool.self, forKey: .turnRunning)
+        liveOutput = try c.decodeIfPresent(ConversationLiveOutput.self, forKey: .liveOutput)
+        rest = try c.decode(Rest.self, forKey: .rest)
+        stoppedWithoutEnding = try c.decodeIfPresent(Bool.self, forKey: .stoppedWithoutEnding)
+        runtimeEpoch = try c.decodeIfPresent(String.self, forKey: .runtimeEpoch)
+        pendingPermission = try c.decodeIfPresent(RequestIdentity.self, forKey: .pendingPermission)
+        pendingUserInput = try c.decodeIfPresent(RequestIdentity.self, forKey: .pendingUserInput)
+        backgroundTasks = try c.decodeIfPresent([BackgroundTask].self, forKey: .backgroundTasks)
+        diagnosticsExpired = try c.decodeIfPresent(Bool.self, forKey: .diagnosticsExpired)
+        liveToolKey = try c.decodeIfPresent(String.self, forKey: .liveToolKey)
+        liveToolProgress = try c.decodeIfPresent(ConversationBodyReference.self, forKey: .liveToolProgress)
+        // An older server sends no activity, and this build may not name a newer one: the
+        // turn, its asks and its background tasks then decide, as they did here before.
+        guard authority == "current" else { activity = nil; return }
+        if let sent = try? c.decodeIfPresent(ConversationActivity.self, forKey: .activity) { activity = sent }
+        else if turnRunning == true { activity = pendingPermission != nil || pendingUserInput != nil ? .waitingForYou : .working }
+        else { activity = backgroundTasks?.isEmpty == false ? .background : .idle }
     }
 }
 struct ConversationSend: Codable, Sendable {
