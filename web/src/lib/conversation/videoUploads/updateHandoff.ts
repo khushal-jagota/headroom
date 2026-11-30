@@ -6,7 +6,6 @@ interface StoredAttachment { key: string; attachment: PendingAttachment }
 const restored = new Map<string, PendingAttachment>();
 const known = new Map<string, PendingAttachment>();
 const safe = new Map<string, string | true>();
-const resumed = new Set<string>();
 const owners = new Set<() => void>();
 let pending = Promise.resolve();
 let failure: unknown;
@@ -51,7 +50,7 @@ export function rememberAttachmentFile(value: PendingAttachment): void {
 }
 export function forgetAttachmentFile(value: PendingAttachment): void {
   const id = identity(value);
-  known.delete(id); restored.delete(id); safe.delete(id); resumed.delete(id);
+  known.delete(id); restored.delete(id); safe.delete(id);
   if (typeof indexedDB !== 'undefined' && typeof sessionStorage !== 'undefined') {
     const key = session() + ':' + id;
     pending = pending.then(async () => { await storage('readwrite', store => store.delete(key)); }).catch(error => { failure = error; });
@@ -81,11 +80,9 @@ export function watchRestoredAttachments(callback: () => void): () => void {
 export function takeRefusedAttachment(value: PendingAttachment): string | true | undefined {
   const key = identity(value);
   const result = safe.get(key);
-  if (result) resumed.add(key);
   safe.delete(key);
   return result;
 }
-export function wasRefusedAttachmentResumed(value: PendingAttachment): boolean { return resumed.has(identity(value)); }
 /** Restore bytes first. Only an explicit pre-handler refusal permits automatic transfer. */
 export async function restoreAttachmentUpdateHandoff(refusals: readonly RefusedUploadWrite[]): Promise<void> {
   if (!loaded) {

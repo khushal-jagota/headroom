@@ -22,7 +22,8 @@ export type SentMessageFate =
   | { kind: "waiting"; paused?: string }
   | { kind: "sending" }
   | { kind: "checking" }
-  | { kind: "no_answer" }
+  /** No answer came. `neverArrived`: home was asked since, and has no record of it. */
+  | { kind: "no_answer"; neverArrived?: true }
   | { kind: "accepted" }
   /** Home holds it for a busy agent. A held prompt id comes from the server's queue. */
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
@@ -61,8 +62,6 @@ export type SentMessage = {
   uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */
   composerAttempt?: ComposerSendAttempt;
-  /** Saved for an app update: it goes by itself after the reload. */
-  resumeAfterUpdate?: boolean;
   /** When its request last went out. The wait for an answer counts from here. */
   postedAtUnixMilliseconds?: number;
   fate: SentMessageFate;
@@ -112,12 +111,13 @@ export function queuePosition(message: SentMessage): number {
   return message.fate.kind === "held" && message.fate.position > 0 ? message.fate.position : Number.MAX_SAFE_INTEGER;
 }
 
-/** A send of the conversation composer still in this tab's line: not gone yet, refused here,
- *  or gone with no answer. A later composer send waits behind it, so none overtakes another. */
-export function holdsComposerLine(message: SentMessage): boolean {
-  if (message.sentFrom || message.fromServer) return false;
-  if (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local)) return true;
-  return message.composerAttempt !== undefined && (message.fate.kind === "checking" || message.fate.kind === "no_answer");
+/** A send still in the destination's one line, from any screen: not gone yet, or gone without an
+ *  answer and not yet known to home. A later send waits behind it, so none overtakes another.
+ *  A message that failed for good, or that waits for the person, has stepped out of the line. */
+export function holdsTheLine(message: SentMessage): boolean {
+  if (message.fromServer || !message.request) return false;
+  const fate = message.fate;
+  return (fate.kind === "waiting" && !fate.paused) || fate.kind === "checking" || (fate.kind === "no_answer" && !fate.neverArrived);
 }
 
 /** A message the record will answer for, so a conversation holding one reads the record again. */
@@ -188,7 +188,7 @@ export type SentMessageInput =
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
   | { kind: "retry"; messageId: string }
-  | { kind: "update"; messageId: string; changes: Pick<SentMessage, "uploads" | "resumeAfterUpdate">; fate?: SentMessageFate }
+  | { kind: "update"; messageId: string; changes: Pick<SentMessage, "uploads">; fate?: SentMessageFate }
   | { kind: "remove"; messageId: string };
 
 export type SentMessageState = {
@@ -263,7 +263,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       return replace(input.messageId, message => {
         // Home has no record: a message being checked never arrived. A request still on its
         // way may yet arrive, so it is left to its own answer.
-        if (input.outcome === null) return message.fate.kind === "checking" ? { ...message, fate: { kind: "no_answer" } } : message;
+        if (input.outcome === null) return message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
+          ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message;
         return moveTo(message, fateOfOwnerSend(input.outcome), input.outcome.conversation_id);
       });
     case "receipts": {
@@ -355,7 +356,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     case "record_read": {
       if (!messages.some(message => message.fate.kind === "checking" && message.conversationId === input.conversationId)) return state;
       return { ...state, messages: messages.map(message => message.fate.kind === "checking" && message.conversationId === input.conversationId
-        ? { ...message, fate: { kind: "no_answer" } } : message) };
+        ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message) };
     }
     case "deadline": {
       const late = (message: SentMessage) => message.fate.kind === "sending"
