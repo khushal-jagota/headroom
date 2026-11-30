@@ -291,7 +291,9 @@
   /** A send in flight or accepted. Each owns the placement of its own message. */
   const PLACEABLE_SEND = '[data-conversation-outgoing][data-conversation-accepted="true"], [data-conversation-outgoing][data-conversation-sending="true"]';
   let pendingPresentationTarget: Element | null = null;
-  let heldSent = $state<{ messageId: string; displayKey: string | null; rowKey: string | null } | null>(null);
+  /** The send held at the top. `roomed` says it has had answer room under it. A message taller
+   *  than the thread never has, so an empty room does not mean that its answer filled it. */
+  let heldSent = $state<{ messageId: string; displayKey: string | null; rowKey: string | null; roomed: boolean } | null>(null);
   let liveArrivalPixels = 0;
   const streamWrites = new Map<object, { following: boolean; generation: number; messageKey: string | null; streaming: boolean; top: number; motionPixels: number }>();
   const arrivingMessages = new Map<string, boolean>();
@@ -884,6 +886,8 @@
         const gesture = gestureGeneration;
         let followingMore = false;
         let provisionalNewest = false;
+        // A tall send let go: its answer starts below the view, so the thread moves there once.
+        let answerBelowTheView = false;
         // Svelte and managed Markdown finish their DOM writes before the reading.
         await tick();
         if (startedIn !== generation || gesture !== gestureGeneration || !canMeasure()) return;
@@ -939,7 +943,7 @@
           tailGap = geometry.gap();
           reservedSpacePixels = geometry.answerRoomPixels(accepted);
           const wrapper = accepted.closest<HTMLElement>('[data-conversation-view-key]');
-          heldSent = { messageId: id, displayKey: wrapper?.dataset.conversationDisplayKey ?? null, rowKey: wrapper?.dataset.conversationViewKey ?? null };
+          heldSent = { messageId: id, displayKey: wrapper?.dataset.conversationDisplayKey ?? null, rowKey: wrapper?.dataset.conversationViewKey ?? null, roomed: heldSent?.messageId === id && heldSent.roomed || reservedSpacePixels > 0 };
           liveArrivalPixels = 0;
         } else if (waitingForTheDock) {
           // The earlier send's room is not this send's room. Drop it now, so the thread ends at
@@ -954,8 +958,13 @@
           const asking = heldSentElement(thread) ?? geometry.sentMessage(answerRoomMessageId);
           if (asking !== null) {
             reservedSpacePixels = geometry.answerRoomPixels(asking);
-            if (reservedSpacePixels > 0 && heldSent !== null) { liveArrivalPixels = 0; pendingFullMessageKey = null; arrivingMessages.clear(); }
-            if (reservedSpacePixels === 0 && heldSent !== null && sentMessageToPlace === null) {
+            if (reservedSpacePixels > 0 && heldSent !== null) { heldSent.roomed = true; liveArrivalPixels = 0; pendingFullMessageKey = null; arrivingMessages.clear(); }
+            // The send lets go when its answer has filled the room. A message that never had room
+            // stays at the top, through its status change, until what came after it has drawn.
+            const after = heldSent !== null && !heldSent.roomed ? geometry.rowAfter(asking) : null;
+            if (reservedSpacePixels === 0 && heldSent !== null && sentMessageToPlace === null
+              && (heldSent.roomed || after !== null && presentationReady(after))) {
+              answerBelowTheView = !heldSent.roomed;
               heldSent = null;
               answerRoomMessageId = null;
               withTheNewestLineBeforeTheWrite = true;
@@ -1083,6 +1092,11 @@
         } else if (heldSent !== null) {
           const sent = heldSentElement(thread);
           if (sent) place(thread, { kind: 'sent', message: sent });
+        } else if (answerBelowTheView && !latestPending) {
+          // This move is the answer's arrival, so the arrival does not move the thread again.
+          arrivingMessages.clear();
+          pendingFullMessageKey = null;
+          await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
         } else if (pendingFullMessageKey !== null && withTheNewestLineBeforeTheWrite && !latestPending) {
           const key = pendingFullMessageKey;
           const message = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key], [data-conversation-source-key]')].find(node => node.dataset.conversationViewKey === key || node.dataset.conversationSourceKey === key);
