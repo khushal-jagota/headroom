@@ -65,11 +65,11 @@ The window is never narrower than 900px, so the phone layout never appears in it
 
 ## App updates
 
-The native side uses electron-updater to download the newest stable desktop release quietly. It selects desktop release tags explicitly, so a server release cannot become an app update. A ready update installs when the app quits, or after the app remains without a window. A reopened window cancels that delay. A failed check or download leaves the installed app usable.
+The native side uses electron-updater to download the newest stable desktop release quietly. It selects desktop release tags explicitly, so a server release cannot become an app update. macOS stages one update for each run of the app, and the update counts as ready only after macOS verifies it. A ready update installs when the app quits, or after the app remains without a window. A reopened window cancels that delay. A ready update also adds Restart to Update to the app menu. A failed check or download leaves the installed app usable.
 
-The main process owns the restart dialog when new screens require a newer shell. New screens wait until the installed bridge meets their requirement. The dialog offers a restart only after a verified update meets that requirement. It adds no bridge action for artifact pages.
+The main process owns the restart dialog when new screens require a newer shell. New screens wait until the installed bridge meets their requirement. The dialog offers a restart only after a verified update meets that requirement. If the staged update is too old, the dialog offers a restart that installs it, and the relaunched app fetches the newer release. If no update can be ready, a dialog says so and offers Try Again. While the server waits for a newer app, the app checks again and repeats a dismissed dialog every few minutes. These actions stay native, so artifact pages gain no bridge action. An installed app without this behavior updates when it quits, so the server's refusal tells the reader to quit with Cmd+Q and open the app again.
 
-Panels supports the publisher’s official desktop builds. The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and matching updater metadata on GitHub Releases. The ZIP remains the update package. Manual runs produce two signed builds for a private feed and publish no release. See the [private update proof](../ops/desktop/private-update-proof.md).
+Panels supports the publisher’s official desktop builds. The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and matching updater metadata on GitHub Releases. The ZIP remains the update package. Manual runs produce three signed builds for a private feed. The third declares the next bridge version. Manual runs publish no release. See the [private update proof](../ops/desktop/private-update-proof.md).
 
 ## Notifications
 
@@ -85,4 +85,4 @@ Artifact HTML runs at the screens' own origin, so a script in an artifact can re
 
 `desktop/` holds the app: `src/main.ts` (lifecycle, window, menus, links), `src/app_scheme.ts` (the scheme and the forward), `src/server_address.ts`, `src/last_session.ts`, `src/notifications.ts` (the stream and macOS notifications), `src/updates/` (native updates), `src/screens/` (verified copies and activation), `src/bridge.ts` (the bridge type), `web/src/desktop/` for setup, with the connection dialog in `web/src/components/ShellStatus.svelte`, and `web/src/components/desktopWindow/` with `web/src/lib/desktopWindow/` for the window's top row. The screens' side of the last session is `web/src/lib/savedSession.ts`. Its build packs the `web/` build. The checks in `tests/e2e/desktop/` drive the built app with Playwright under a virtual display against a test server, through `tests/e2e/desktop.config.ts`. The "Desktop app" workflow runs them.
 
-_Last verified: 2026-11-28._
+_Last verified: 2026-11-30._
