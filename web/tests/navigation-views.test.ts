@@ -135,6 +135,36 @@ describe('bounded navigation owner',()=>{
 
     }finally{owner.dispose();}
   });
+  // Distinct gap: the scope change on the same stream. A patch of the old scope can still arrive
+  // before the rescope answer, and the answer keeps the rows that the page already holds.
+  it('changes scope on the active stream and keeps the rows it holds',async()=>{
+    const updates:ViewRequest[]=[];const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void}[]=[];
+    const transport:ViewTransport={snapshot:async(request)=>snapshot(request),
+      connect(request,callbacks){connections.push({request,send:callbacks.frame});return Object.assign(()=>{},{update:(next:ViewRequest)=>{updates.push(next);return true;}});}};
+    const owner=createScopedNavigationOwner({transport,reconnectDelayMs:100000});
+    try{
+      const started=owner.start();const initial=snapshot(connections[0].request,'1');
+      const window=(id:string)=>({window_id:id,request:viewWindow('unread'),members:[{kind:'project' as const,id:'p'}],total:1,previous:null,next:null,forward_overlap:null,backward_overlap:null});
+      initial.content.windows=[window('held')];connections[0].send(initial);await started;
+      owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
+      expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
+      const base={wire_version:3 as const,projection_version:7 as const,ordering_generation:initial.ordering_generation,authority:initial.authority,
+        windows:[window('held')],review_context:[],review_summary:{skipped:0,new:0},counts:initial.content.counts,evictions:[]};
+      connections[0].send({...base,event:'patch',view_id:initial.view_id,scope_generation:initial.scope_generation,
+        coverage:{...continuity,revision:'2'},previous_coverage:initial.coverage,content_version:'old-scope',previous_content_version:initial.content_version,
+        upserts:[{kind:'project',id:'p',value:{name:'renamed'}}]});
+      expect(owner.getState().publication!.records.find(row=>row.kind==='project')!.value).toEqual({name:'renamed'});
+      const added={kind:'project' as const,id:'q',value:{name:'added'}};
+      connections[0].send({...base,event:'rescope',view_id:'view-next',scope_generation:updates[0].scope_generation,
+        coverage:{...continuity,revision:'3'},previous_coverage:{...continuity,revision:'2'},content_version:'new-scope',previous_content_version:'old-scope',upserts:[added],
+        windows:[window('new')],window_order:['new','held']});
+      const publication=owner.getState().publication!;
+      expect(publication.view!.scopeGeneration).toBe(updates[0].scope_generation);
+      expect(publication.records.map(row=>row.id).sort()).toEqual(['c','p','q']);
+      expect(publication.view!.windows.map(item=>item.window_id)).toEqual(['new','held']);
+      expect(owner.getState()).toMatchObject({connection:'subscribed',error:null});
+    }finally{owner.dispose();}
+  });
   it('replaces lean/full records under one key',async()=>{
     const {owner,connections}=fixture();
     const presentationFor=createNavigationPresentationCache();

@@ -29,7 +29,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 ## How it works
 
-The writer records the flag and the edge in the same transaction as the change that caused them. A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. Each device gets its own delivery, retried with backoff. An expired subscription disables that device. Before each send, Headroom checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
+The writer records the flag and the edge in the same transaction as the change that caused them. A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Headroom checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
 Backlog suppresses Ticket approval, assignment, and pending-answer alerts, including queued delivery. Resume restores eligibility for the current obligation. Unread-message and failure alerts still describe real events.
 

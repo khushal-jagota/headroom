@@ -48,7 +48,7 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 
 ## How a step is sent
 
-Decision notes travel with the next eligible stage opener in one prompt. They preserve the actor, action, proposal, and complete note. Pictures and files sent with a note follow its words in the same prompt. A note does not change the stage or authorize further work. Feedback waits when the next step cannot start, and a done Ticket receives no new step. A late failure for an older decision cannot change a newer proposal’s claim. Its delivery outcome remains recorded for explicit recovery. Panels checks for a later receipt and updates the outcome if one appears; it does not replay an uncertain note automatically. See [Review](review.md).
+Decision notes travel with the next eligible stage opener in one prompt. They preserve the actor, action, proposal, and complete note. Pictures and files sent with a note follow its words in the same prompt. A note does not change the stage or authorize further work. Feedback waits when the next step cannot start, and a done Ticket receives no new step. When a Ticket reaches done, its notes that still wait are closed, so the loop never visits them again. A late failure for an older decision cannot change a newer proposal’s claim. Its delivery outcome remains recorded for explicit recovery. Panels checks for a later receipt and updates the outcome if one appears; it does not replay an uncertain note automatically. See [Review](review.md).
 
 One guarded write repeats every readiness check and takes the claim, so two passes cannot both win. On a user-owned stage, it records the opener fact. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The step uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the claim or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
 
@@ -76,6 +76,8 @@ Database work runs on worker threads, so a database wait does not stop the serve
 - Readiness is computed from the record, never stored as its own state.
 - A send that may have reached the Worker is never repeated automatically.
 - The loop wakes on the [change signal](live-updates.md) and on a timer. The database is the answer, so a missed signal only delays a check.
+- Commits in one turn of the event loop share one pass, and the pass runs after the server answers the request that made them. A request does not wait for the scan.
+- A pass costs about the same however much history there is. It reads only open Tickets, open decision notes, and one index row for the newest step prompt of each claimed conversation.
 
 ## Code
 

@@ -655,10 +655,11 @@ export class WorkerStepReadinessLoop {
         throw result.reason;
     }
   }
+  /** Commits in one turn of the event loop share one poll, and it runs after their answer. */
   wake(): void {
     if (this.stop_requested || this.interval_ms === undefined || this.poll_queued) return;
     this.poll_queued = true;
-    queueMicrotask(() => {
+    setImmediate(() => {
       this.poll_queued = false;
       if (!this.stop_requested) this.tick();
     });

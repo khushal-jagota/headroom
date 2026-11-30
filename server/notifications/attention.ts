@@ -304,6 +304,22 @@ export function record_attention(
     [subject_kind, subject_id, notification_type, Number(active), generation],
   );
 }
+/** A deleted Ticket, Manager or agent takes its notification rows with it, in the same transaction. */
+export function forget_notification_subject(
+  sql: TransactionSql,
+  subject_kind: 'ticket' | 'manager' | 'agent',
+  subject_id: string,
+): void {
+  for (const table of [
+    'notification_attention_edges',
+    'notification_attention_state',
+    'notification_deliveries',
+  ])
+    sql.run(`DELETE FROM ${table} WHERE subject_kind=? AND subject_id=?`, [
+      subject_kind,
+      subject_id,
+    ]);
+}
 export function has_live_blocker(sql: ReadSql, id: string): boolean {
   return !!sql.get(
     "SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=? AND blocker.stage != 'done'",

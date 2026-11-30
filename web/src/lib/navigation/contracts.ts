@@ -625,7 +625,14 @@ export interface ViewReset {
   reason: "authority_changed" | "source_changed" | "overflow" | "view_unavailable";
 }
 
-export type ViewFrame = ViewSnapshot | ViewPatch | ViewCheckpoint | ViewReset;
+/** The answer to a scope change on the same subscription: a patch that also moves the view and scope. */
+export interface ViewRescope extends Omit<ViewPatch, "event"> {
+  event: "rescope";
+  /** Present when `windows` holds only the changed windows: the identities of all windows, in order. */
+  window_order?: Array<string>;
+}
+
+export type ViewFrame = ViewSnapshot | ViewPatch | ViewRescope | ViewCheckpoint | ViewReset;
 
 export interface ReviewProposalItem {
   review_item_type: "proposal";

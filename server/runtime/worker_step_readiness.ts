@@ -30,7 +30,7 @@ export function worker_step_blocker(
   }
   if (
     sql.get(
-      "SELECT 1 FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('pending','delivered') LIMIT 1",
+      "SELECT 1 FROM ticket_decision_messages WHERE ticket_id=? AND delivery_status NOT IN ('pending','delivered','closed') LIMIT 1",
       [ticket.id],
     )
   )

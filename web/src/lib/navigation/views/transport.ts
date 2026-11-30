@@ -13,17 +13,21 @@ export function createViewTransport() {
       if(!response.ok) throw new Error(`Navigation view unavailable (${response.status})`);
       return await response.json() as ViewSnapshot;
     },
-    connect(view:ViewRequest,callbacks:{frame(value:ViewFrame):void;error():void},signal:AbortSignal):()=>void {
+    connect(view:ViewRequest,callbacks:{frame(value:ViewFrame):void;error():void},signal:AbortSignal):ViewConnection {
       const stop=subscribeLive({kind:'navigation',params:{view:JSON.stringify(view)}},{
         frame(event,data){
-          if(!['snapshot','patch','checkpoint','reset'].includes(event))return;
+          if(!['snapshot','patch','rescope','checkpoint','reset'].includes(event))return;
           try{callbacks.frame(data as ViewFrame);}catch{stop();callbacks.error();}
         },
         lost(){callbacks.error();},
       });
       signal.addEventListener('abort',stop,{once:true});
-      return ()=>{signal.removeEventListener('abort',stop);stop();};
+      return Object.assign(()=>{signal.removeEventListener('abort',stop);stop();},{
+        update:(next:ViewRequest)=>stop.update({view:JSON.stringify(next)}),
+      });
     },
   };
 }
+/** Ends the stream. `update` changes its scope in place, and is false when the stream cannot take it now. */
+export type ViewConnection=(()=>void)&{update?:(view:ViewRequest)=>boolean};
 export type ViewTransport=ReturnType<typeof createViewTransport>;
