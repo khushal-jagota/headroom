@@ -225,3 +225,66 @@ test('revoking the producer ends an open navigation subscription and reattachmen
   expect(fresh.authority.permit.installation_id).not.toBe(old.authority.permit.installation_id);
   expect(fresh.authority.delivery_session_id).toBe(old.authority.delivery_session_id);
 });
+
+// Distinct gap: a scope change used to open a new subscription and resend every row. This proves,
+// on the real socket and delivery, that the same subscription answers with only the rows it lacks.
+test('a scope change on an open navigation subscription answers with a rescope, not a snapshot', async () => {
+  const client = connect();
+  await client.hello();
+  await client.next(0);
+  client.socket.send(
+    JSON.stringify({ op: 'subscribe', id: 'nav', kind: 'navigation', params: { view } }),
+  );
+  const first = (await client.next(1)).data as CurrentViewSnapshot;
+  expect(first.content.records.length).toBeGreaterThan(0);
+  const next = JSON.stringify({
+    ...JSON.parse(view),
+    scope_generation: 2,
+    windows: [
+      {
+        section: 'rail_parents',
+        owner: null,
+        group: 'all',
+        child_filter: 'all',
+        anchor: null,
+        direction: 'after',
+        limit: 60,
+      },
+    ],
+  });
+  client.socket.send(JSON.stringify({ op: 'rescope', id: 'nav', params: { view: next } }));
+  const rescope = await client.next(2);
+  expect(rescope).toMatchObject({ sub: 'nav', kind: 'rescope' });
+  const data = rescope.data as {
+    scope_generation: number;
+    view_id: string;
+    previous_content_version: string;
+    upserts: Array<{ kind: string; id: string }>;
+  };
+  expect(data.scope_generation).toBe(2);
+  expect(data.view_id).not.toBe(first.view_id);
+  expect(data.previous_content_version).toBe(first.content_version);
+  const held = new Set(first.content.records.map((row) => `${row.kind}:${row.id}`));
+  expect(data.upserts.filter((row) => held.has(`${row.kind}:${row.id}`))).toEqual([]);
+  // Unchanged windows stay with the client. A scope that repeats itself sends no window.
+  client.socket.send(
+    JSON.stringify({
+      op: 'rescope',
+      id: 'nav',
+      params: { view: JSON.stringify({ ...JSON.parse(next), scope_generation: 3 }) },
+    }),
+  );
+  const repeat = (await client.next(3)).data as {
+    window_order: string[];
+    windows: unknown[];
+    upserts: unknown[];
+  };
+  expect(repeat).toMatchObject({ windows: [], upserts: [] });
+  expect(repeat.window_order).toHaveLength(1);
+
+  // A refused scope ends only that subscription, with the status a subscribe would get.
+  client.socket.send(JSON.stringify({ op: 'rescope', id: 'nav', params: {} }));
+  expect(await client.next(4)).toMatchObject({ sub: 'nav', kind: 'ended', data: { status: 422 } });
+  changes.emit();
+  expect(await client.next(5)).toMatchObject({ sub: null, kind: 'change' });
+});
