@@ -233,7 +233,7 @@ export class MacNativeChildren implements MacNativeChildrenContract {
           await this.options.register_workspace(entry.reference, prepared.workspace);
         } catch (error) {
           throw new BackendSpawnFailed(
-            `Mac workspace registration failed: ${error instanceof Error ? error.message : String(error)}`,
+            `Workspace registration failed: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       }

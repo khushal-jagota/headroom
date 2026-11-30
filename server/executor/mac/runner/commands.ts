@@ -214,7 +214,7 @@ export async function dispatch_command(
         error_message:
           failed && same_reference(failed.child, command.child)
             ? outcome_detail(failed, 'unknown')
-            : 'the Mac has no agent for this conversation',
+            : 'this machine has no agent for this conversation',
       });
     }
     if (!same_reference(child.reference, command.child))

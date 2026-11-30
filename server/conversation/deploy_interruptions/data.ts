@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { manager_agent_key } from '../../managers/data.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { blocked_ticket_ids } from '../../core/ticket_blocks.ts';
-import { can_execute_locale } from '../../tickets/locale_configuration.ts';
+import { can_execute_machine } from '../../tickets/locale_configuration.ts';
 import { stage_definition, stage_index } from '../../tickets/logic/machine.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { DeploymentRecoveryReference } from '../contracts.ts';
@@ -461,7 +461,7 @@ export function recovery_blocker(
   const definition = ticket.workflow;
   if (ticket.stage !== reference.expected_stage) return 'the Ticket Stage changed';
   if (ticket.is_backlogged) return 'the Ticket is backlogged';
-  if (!can_execute_locale(sql, ticket.locale)) return "the Ticket's machine cannot run it";
+  if (!can_execute_machine(ticket.machine_id, sql)) return "the Ticket's machine cannot run it";
   const stage = stage_definition(definition, ticket.stage);
   if (stage.is_terminal || stage.gating_field === null)
     return 'the Ticket has no eligible worker step';

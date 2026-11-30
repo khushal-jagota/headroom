@@ -839,7 +839,7 @@ async function deliver_rewritten(
       return;
     }
     console.error(
-      `conversation ${state.record.conversation_id}: a fresh Mac child did not take a prompt that never ran`,
+      `conversation ${state.record.conversation_id}: a fresh machine agent did not take a prompt that never ran`,
       error,
     );
     await interrupt_rewritten(host, state, running);

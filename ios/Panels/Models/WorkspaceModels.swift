@@ -87,6 +87,7 @@ struct MachineCatalog: Decodable, Sendable {
     struct Machine: Decodable, Sendable {
         let machineId: String
         let name: String
+        var icon: String? = nil
     }
     let machines: [Machine]
 }
@@ -95,6 +96,15 @@ enum TicketMachine {
     static func name(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) { return machine.name }
         switch locale { case "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
+    }
+    /** The SF Symbol for the machine's own icon. A machine not yet read shows the neutral server. */
+    static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
+        switch machines.first(where: { $0.machineId == machineId })?.icon {
+        case "laptop": "laptopcomputer"
+        case "desktop": "desktopcomputer"
+        case "cloud": "cloud"
+        default: "server.rack"
+        }
     }
     static func activityUnknown(_ locale: String?, health: ExecutorHealth?) -> Bool {
         switch locale {

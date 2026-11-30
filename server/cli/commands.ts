@@ -690,16 +690,30 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('preview', "Publish your Ticket's application preview.", 'worker');
-  command('preview prepare', 'Reserve a preview prefix before starting your application.', [
+  // Only the Chief publishes previews. The parser refuses Workers and Managers.
+  group('preview', "Publish a Ticket's running application as a preview link.", 'supervisor');
+  const preview_ticket = () =>
+    option('ticket_id', '--ticket <TICKET_ID>', text, {
+      required: true,
+      description: 'The Ticket whose application this is.',
+    });
+  command('preview prepare', "Reserve a preview base path on the Ticket's machine.", [
+    preview_ticket(),
     json_output(),
   ]);
-  command('preview register', 'Check a loopback listener and return its preview link.', [
+  command('preview register', "Check the Ticket's loopback listener and return its link.", [
+    preview_ticket(),
     option('port', '--port <INTEGER>', integer(1024, 65535), { required: true }),
     json_output(),
   ]);
-  command('preview show', 'Show the current preview and its link.', [json_output()]);
-  command('preview stop', 'End the preview and close its open requests.', [json_output()]);
+  command('preview show', "Show the Ticket's current preview and its link.", [
+    preview_ticket(),
+    json_output(),
+  ]);
+  command('preview stop', "End the Ticket's preview and close its open requests.", [
+    preview_ticket(),
+    json_output(),
+  ]);
 
   group('project', 'List, read, create, and change projects.', 'data');
   command('project create', 'Create one project.', [
@@ -876,7 +890,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Destination from panels machine list. Default: the home.',
     }),
     option('locale', '--locale <CHOICE>', choice(['vps', 'macos']), {
-      description: 'Legacy name for the original home or the Mac.',
+      description: 'Legacy name for the original home or the original external machine.',
     }),
     json_output(),
   ]);

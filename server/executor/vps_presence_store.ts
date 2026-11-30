@@ -70,7 +70,7 @@ export const read_stall_presence = read_presence;
 export function not_current(executor_incarnation: string): PlannerError {
   return new PlannerError(
     'executor_incarnation_not_current',
-    'This Mac executor process is not the current one.',
+    "This machine's executor process is not the current one.",
     { executor_incarnation },
   );
 }

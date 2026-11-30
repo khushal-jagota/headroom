@@ -45,6 +45,7 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
     const service = new PreviewService(
       services.database,
       services.config.trusted_ingress_canonical_origin ?? '',
+      app.executor_registry,
     );
     remote = service.remote;
     const transport = new PreviewTransport(service, lifetime);
@@ -135,20 +136,12 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
       }
       throw error;
     });
-    const ticket = (request: Parameters<AreaServices['identity']>[0]): string => {
-      const principal = services.identity(request).principal;
-      if (principal.kind !== 'ticket')
-        throw new PlannerError(
-          'agent_forbidden',
-          'preview commands require your Ticket Worker identity',
-        );
-      return principal.id;
+    // Only the Chief publishes previews, and it names the Ticket whose app it publishes.
+    const chief = (request: Parameters<AreaServices['identity']>[0]): void => {
+      if (services.identity(request).principal.kind !== 'chief')
+        throw new PlannerError('agent_forbidden', 'Only the Chief publishes previews.');
     };
-    app.post('/api/previews/prepare', async (request) =>
-      result(await service.prepare(ticket(request))),
-    );
-    app.post('/api/previews/register', async (request) => {
-      const body = request.body;
+    const object_body = (body: unknown): Record<string, unknown> => {
       if (body === undefined || body === null)
         throw new HttpError(422, [
           { type: 'missing', loc: ['body'], msg: 'Field required', input: null },
@@ -162,14 +155,39 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
             input: body,
           },
         ]);
-      const ticket_id = ticket(request);
-      if (Object.keys(body).length !== 1 || !('port' in body) || !Number.isInteger(body.port))
-        throw new PlannerError('validation', 'register requires one integer port');
-      return result(await service.register(ticket_id, body.port as number));
+      return body as Record<string, unknown>;
+    };
+    const ticket_id = (value: unknown): string => {
+      if (typeof value !== 'string' || !value.trim())
+        throw new PlannerError('validation', 'a preview command names one Ticket');
+      return value.trim();
+    };
+    const queried = (request: { query: unknown }): string =>
+      ticket_id((request.query as Record<string, unknown> | undefined)?.ticket_id);
+    app.post('/api/previews/prepare', async (request) => {
+      chief(request);
+      const body = object_body(request.body);
+      if (Object.keys(body).some((key) => key !== 'ticket_id'))
+        throw new PlannerError('validation', 'prepare takes one Ticket');
+      return service.prepare(ticket_id(body.ticket_id));
     });
-    app.get('/api/previews', async (request) => result(await service.show(ticket(request))));
+    app.post('/api/previews/register', async (request) => {
+      chief(request);
+      const body = object_body(request.body);
+      if (
+        Object.keys(body).some((key) => key !== 'ticket_id' && key !== 'port') ||
+        !Number.isInteger(body.port)
+      )
+        throw new PlannerError('validation', 'register takes one Ticket and one integer port');
+      return service.register(ticket_id(body.ticket_id), body.port as number);
+    });
+    app.get('/api/previews', async (request) => {
+      chief(request);
+      return service.show(queried(request));
+    });
     app.delete('/api/previews', async (request) => {
-      const record = await service.stop(ticket(request));
+      chief(request);
+      const record = service.stop(queried(request));
       if (record) transport.revoke(record.generation);
       return result(record);
     });

@@ -345,7 +345,7 @@ function failing_mac(options: {
     )
       if ((options.awake ?? (() => true))(t)) attempts.push(t);
     const contact = attempts.at(-1) ?? options.last_accepted_ms;
-    const refusal = options.refusal === undefined ? 'Mac needs update' : options.refusal;
+    const refusal = options.refusal === undefined ? 'needs an update' : options.refusal;
     return {
       executor_incarnation: IDENTITY.executor_incarnation,
       identity: IDENTITY,
@@ -369,7 +369,7 @@ function failing_mac(options: {
 test.each([LEASE_MS, 30 * S])(
   'failing leases alarm within the limit even on a lossy link: %s',
   (every_ms) => {
-    for (const refusal of ['Mac needs update', null]) {
+    for (const refusal of ['needs an update', null]) {
       const mac = failing_mac({ last_accepted_ms: 0, contact_from_ms: 10 * S, every_ms, refusal });
       const episodes = simulate(mac, 10 * 60 * S);
       expect(episodes).toHaveLength(1);

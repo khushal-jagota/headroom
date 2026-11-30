@@ -18,11 +18,12 @@ import type {
   ConversationEvent,
   OwnerSendBody,
   PermissionAskOption,
-  PromptDeliveryFate
+  PromptDeliveryFate,
+  PromptDeliveryMode,
+  SentMessagePiece
 } from "./wire";
 import type { ConversationBackendKey } from "./wire";
 import type { ProviderOptionDescriptor, SelectProviderOptionDescriptor } from "../usage/contracts/model";
-import type { OutgoingMessage } from "./outgoing";
 import type { TranscriptRow } from "./transcript";
 import { messageNotDelivered, refusalSentence } from "./transcript";
 import { latestMessageOutcomes } from "./messageOutcome";
@@ -173,11 +174,14 @@ export function runSelectionToSend(
  * runs, or a new one starts on the stored choice.
  */
 export function sendBodyFor(input: {
-  message: OutgoingMessage;
+  message: { content: SentMessagePiece[]; senderLabel: string; mode: PromptDeliveryMode; messageId: string;
+    sentAtUnixMilliseconds: number; reconcilesSequence?: number };
   runsNow: RunValues;
+  /** The owner's pick for this message, or null for none. */
+  selection: RunSelection | null;
   conversationId: string | null;
 }): OwnerSendBody {
-  const selection = runSelectionToSend(input.runsNow, input.message.runSelection ?? null);
+  const selection = runSelectionToSend(input.runsNow, input.selection);
   return {
     conversation_id: input.conversationId,
     content: input.message.content,

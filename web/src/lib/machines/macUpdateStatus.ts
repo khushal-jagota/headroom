@@ -12,7 +12,7 @@ const labels: Record<Update["phase"], string> = {
   unavailable: "needs a manual update",
 };
 
-export const macUpdateLabel = (update: Update, name = "Mac"): string => `${name} ${labels[update.phase]}`;
+export const macUpdateLabel = (update: Update, name = "Machine"): string => `${name} ${labels[update.phase]}`;
 
 export function macUpdateNeedsAttention(update: MacStatus["update"]): boolean {
   return Boolean(update && ["failed", "reverted", "unavailable"].includes(update.phase));

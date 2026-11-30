@@ -120,8 +120,8 @@ export function owed_outputs(command: ChildCommand, value: CommandOutcome): read
   const detail = bounded_detail(outcome_detail(value, value.disposition));
   const text =
     value.disposition === 'refused'
-      ? `The Mac could not deliver this message: ${detail}`
-      : `The Mac lost track of this message; it may have reached the agent: ${detail}`;
+      ? `The machine could not deliver this message: ${detail}`
+      : `The machine lost track of this message; it may have reached the agent: ${detail}`;
   const [method, arguments_] = encode_backend_event(
     new TurnEnded({ ending: 'failed', error_summary: text }),
   );

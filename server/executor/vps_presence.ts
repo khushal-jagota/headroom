@@ -13,7 +13,7 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource, TrackedWait } from '../stalls/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import {
-  MAC_NEEDS_UPDATE,
+  NEEDS_UPDATE,
   ORIGINAL_MAC_MACHINE_ID,
   ProtocolRefused,
   refusal_reason_for_versions,
@@ -188,7 +188,7 @@ export class MacPresenceService {
         refused_at_ms: arrived,
       };
       await this.keep_refusal(refusal);
-      const error = new PlannerError('executor_version_refused', refusal.reason, {
+      const error = new PlannerError('executor_version_refused', `This machine ${refusal.reason}`, {
         protocol_version: PROTOCOL_VERSION,
         spool_format_version: SPOOL_FORMAT_VERSION,
       });
@@ -241,7 +241,7 @@ export class MacPresenceService {
         this.drains_owed = false;
       } catch (error) {
         if (!is_os_error(error) && !is_sqlite_error(error)) throw error;
-        console.warn("The replaced Mac process's drains did not start:", error);
+        console.warn("The replaced machine process's drains did not start:", error);
       }
     }
     if (!this.closed && returned && this.returned !== null) this.returned();
@@ -388,7 +388,7 @@ export class MacPresenceService {
     this.admit();
     return this.own(() =>
       this.keep_refusal({
-        reason: MAC_NEEDS_UPDATE,
+        reason: NEEDS_UPDATE,
         peer_identity: null,
         server_identity: this.server_identity(),
         refused_at_ms: this.clock(),
@@ -464,7 +464,7 @@ export class MacPresenceService {
     )
       throw new PlannerError(
         'executor_version_refused',
-        'This Mac executor speaks another protocol.',
+        "This machine's executor speaks another protocol.",
         { protocol_version: PROTOCOL_VERSION },
       );
     const record = this.get_record();
@@ -493,6 +493,9 @@ export class MacPresenceService {
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
       (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
     );
+  }
+  supports_ticket_previews(): boolean {
+    return this.get_record()?.lease?.ticket_previews === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();
@@ -599,7 +602,7 @@ export class MacPresenceService {
         wait_key: `${turn.conversation_id}:${turn.turn_number}`,
         conversation_id: turn.conversation_id,
         machine_id: null,
-        detail: `Turn ${turn.turn_number} is working on the Mac but sends nothing`,
+        detail: `Turn ${turn.turn_number} is working on the machine but sends nothing`,
         started_at_ms: Math.max(
           turn.first_seen_ms,
           this.activity_ms.get(turn.conversation_id) ?? 0,

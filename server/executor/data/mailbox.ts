@@ -254,7 +254,8 @@ export function insert_model_list_request(
   machine_id = ORIGINAL_MAC_MACHINE_ID,
 ): WireValue<'MailboxCommand'> {
   const incarnation = current_incarnation(tx, machine_id);
-  if (incarnation === null) throw new ExecutorValidationError('no Mac executor process is known');
+  if (incarnation === null)
+    throw new ExecutorValidationError('no machine executor process is known');
   return insert(
     tx,
     {
@@ -285,6 +286,28 @@ export function insert_backend_request(
       child_command: null,
       model_list_request: null,
       backend_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
+export function insert_preview_request(
+  tx: TransactionSql,
+  request: WireValue<'PreviewRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      preview_request: request,
     },
     incarnation,
     machine_id,
@@ -976,6 +999,14 @@ function result_refusal(
   if (row.executor_incarnation !== incarnation) return 'command_of_another_executor_process';
   if (row.state === 'withdrawn' || row.state === 'expired') return `command_${row.state}`;
   const child = row.command.child_command;
+  if (row.command.preview_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null
+      ? 'malformed_result'
+      : null;
+  if (value.preview_result != null) return 'malformed_result';
   // An executor that could not read its model list answers with an empty result.
   if (row.command.work_move_request != null)
     return value.child_outcome != null || value.model_list != null || value.backend_result != null
@@ -1279,7 +1310,7 @@ export function tracked_waits(
         wait_key: row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
-        detail: `The Mac has not fetched a ${row.operation} command`,
+        detail: `The machine has not fetched a ${row.operation} command`,
         started_at_ms: row.created_at_ms,
       });
     if (row.operation === 'stop')

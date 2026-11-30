@@ -13,9 +13,7 @@
   import { DOCK_TRANSITION_END } from "../../../lib/conversation/layout/dock";
   import type { ConversationState } from "../../../lib/conversation/conversationState";
   import type { ConversationLens } from "../../../lib/conversation/lens";
-  import {
-    type OutgoingMessage
-  } from "../../../lib/conversation/outgoing";
+  import type { SentMessage } from "../../../lib/conversation/sentMessages/fate";
   import type { TranscriptRow } from "../../../lib/conversation/transcript";
   import type {
     BackendModel,
@@ -28,7 +26,7 @@
   import { copyViewReaderAnchor } from '../../../lib/conversation/view/copyAnchor';
   import { conversationTextPresentations, TextPresentationRegistry } from '../../../lib/conversation/view/textPresentation';
   import { releaseTextRestoration, type TextRestorationPlacement, type LatestPlacementIntent } from './placement';
-  import { homeHasTheSend, outgoingMessageIsSending } from "../../../lib/conversation/outgoing";
+  import { homeHasTheSend, isSending } from "../../../lib/conversation/sentMessages/fate";
   import { threadPlacement, currentPlacement, presentationReady, scrollTarget, streamArrivalBudget, streamTravelFits, type ThreadPlacement } from "./placement";
 
   let {
@@ -41,7 +39,6 @@
     lens,
     outgoingMessages,
     withdrawnDisplayIds = new Set<string>(),
-    acknowledgedMessageIds = new Set<string>(),
     onStopDrawingMessage,
     onSendAgain,
     models,
@@ -63,9 +60,8 @@
     rows: readonly TranscriptRow[];
     visibleRows: readonly TranscriptRow[];
     lens: ConversationLens;
-    outgoingMessages: readonly OutgoingMessage[];
+    outgoingMessages: readonly SentMessage[];
     withdrawnDisplayIds?: ReadonlySet<string>;
-    acknowledgedMessageIds?: ReadonlySet<string>;
     onStopDrawingMessage?: (messageId: string) => Promise<void> | void;
     onSendAgain?: (messageId: string) => Promise<void> | void;
     models: readonly BackendModel[];
@@ -688,7 +684,7 @@
   }
 
   function hasUnplacedAcceptedSend(): boolean {
-    if (outgoingMessages.some(message => (homeHasTheSend(message) || outgoingMessageIsSending(message)) && !message.restored && !settledMessageIds.has(message.messageId))) return true;
+    if (outgoingMessages.some(message => (homeHasTheSend(message) || isSending(message)) && !message.restored && !settledMessageIds.has(message.messageId))) return true;
     return [...(contentElement?.querySelectorAll<HTMLElement>(PLACEABLE_SEND) ?? [])]
       .some(element => !settledMessageIds.has(element.dataset.conversationOutgoing!) &&
         !outgoingMessages.some(message => message.messageId === element.dataset.conversationOutgoing && message.restored));
@@ -1456,7 +1452,7 @@
       {@render emptyState()}
     {/if}
     {#if reader!==null}
-      <ProjectedTranscript {activityUncertain} {destinationName} {reader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {acknowledgedMessageIds} {onStopDrawingMessage} {onSendAgain}/>
+      <ProjectedTranscript {activityUncertain} {destinationName} {reader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
     {:else}
     <ConversationTranscript
       {rows}
@@ -1468,7 +1464,6 @@
       {destinationName}
       {conversationId}
       {outgoingMessages}
-      {acknowledgedMessageIds}
       {onStopDrawingMessage}
       {onSendAgain}
     />
