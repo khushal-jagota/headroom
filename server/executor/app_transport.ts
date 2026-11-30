@@ -26,7 +26,7 @@ import {
   close_original_handover,
   issue_original_credential,
 } from '../machines/executor_credentials.ts';
-import type { VpsExecutorRegistry } from './registry.ts';
+import type { HomeExecutorRegistry } from './registry.ts';
 import {
   decode_bounded,
   decode_json,
@@ -73,7 +73,7 @@ export interface ExecutorHttpServices {
   readonly trial?: HomeUpdateTrial | null;
   readonly config: Config;
   readonly database: Database;
-  readonly registry: VpsExecutorRegistry | null;
+  readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {

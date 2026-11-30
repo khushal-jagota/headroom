@@ -1,7 +1,7 @@
 /** Per-server composition. External release and executor operations remain explicit. */
 import { dirname, join } from 'node:path';
 import { list_machines } from '../machines/data.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
 import { executor_platform } from '../machines/executor_credentials.ts';

@@ -25,7 +25,7 @@ import { issue_original_credential } from '../machines/executor_credentials.ts';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { EXECUTOR_HANDOVER_CLOSE_PATH } from './configuration.ts';
-import { VpsExecutorRegistry } from './registry.ts';
+import { HomeExecutorRegistry } from './registry.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
 import { MacHttpClient } from './mac/transport/http.ts';
 import { read_bounded } from './mac/transport/sessions.ts';
@@ -37,7 +37,7 @@ test('only an explicit credentialed close commits the original executor handover
   const database = fixture(),
     path = fixture_path(database);
   const grant = issue_original_credential(database, '11111111-1111-4111-8111-111111111111');
-  const registry = new VpsExecutorRegistry(database, new RealClock(), {
+  const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
@@ -169,7 +169,7 @@ test('a machine saves and removes files for its own Ticket only', async () => {
   database.write((tx) =>
     tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]),
   );
-  const registry = new VpsExecutorRegistry(database, new RealClock(), {
+  const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
@@ -347,7 +347,7 @@ test('a machine saves and removes files for its own Ticket only', async () => {
 test('machine code on the home account reaches executor routes, and only those, over the local link', async () => {
   const database = fixture(),
     path = fixture_path(database);
-  const registry = new VpsExecutorRegistry(database, new RealClock(), {
+  const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,

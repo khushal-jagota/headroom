@@ -47,7 +47,7 @@ There is no general application WebSocket route.
 
 Navigation `createRoutes()` returns `{routes,start}`. Previews use `createPreviewRoutes()` instead of a global routes export. `areas.initialize()` prepares the record without starting replay or stale-epoch cleanup. Explicit route services and replay start after application readiness. Production composition starts one idle-child janitor in normal mode, even without dispatcher admission. Test mode skips that janitor. The explicit checker can run in test mode, but only writes findings/heartbeat and cannot notify.
 
-Environment composition preserves the actual executor object's members. It does not spread away prototype methods. A genuine `executor:null` remains absence. The invocation-owned `VpsExecutor` supplies remote factories, retained runs, recovery, catalog, health, and stalls. `startServer` reads the explicit `readOpenRuns` hook before the single record reconciliation, then creates the core. Production passes this hook explicitly from the real executor. Retained Mac children adopt those preserved turns and keep exact retirement custody. A replay kill ends the recorded turn and its asks before a late native reply can finish. Shutdown observes the original deadline separately from raw settlement. The environment's actual Mac update service reaches the executor routes and presence checks as one shared instance. The [executor guide](executor/README.md) describes these bindings. The default production dependency table uses these same locale bindings. These contracts do not authorize a production provider, release, or service operation in tests.
+Environment composition preserves the actual executor object's members. It does not spread away prototype methods. A genuine `executor:null` remains absence. The invocation-owned `HomeExecutor` supplies remote factories, retained runs, recovery, catalog, health, and stalls. `startServer` reads the explicit `readOpenRuns` hook before the single record reconciliation, then creates the core. Production passes this hook explicitly from the real executor. Retained Mac children adopt those preserved turns and keep exact retirement custody. A replay kill ends the recorded turn and its asks before a late native reply can finish. Shutdown observes the original deadline separately from raw settlement. The environment's actual Mac update service reaches the executor routes and presence checks as one shared instance. The [executor guide](executor/README.md) describes these bindings. The default production dependency table uses these same locale bindings. These contracts do not authorize a production provider, release, or service operation in tests.
 
 Create `server/<area>/contracts.ts`, `logic/`, `data/`, and `routes.ts` as needed. Keep pure rules in `logic/`. Import the hand-maintained frontend contracts in `web/src/lib/**/contracts.ts` with `import type`.
 
@@ -306,7 +306,7 @@ Runtime imports resolve their files from the pinned package entrypoint. Relative
 interface. Pin checks cover the consumed internal symbols. Any SDK upgrade requires
 a new review of `drivers/acp/client.ts` before approval.
 
-`executor/vps_presence.ts` supplies the lease cache and work-route incarnation fence.
+`executor/home_presence.ts` supplies the lease cache and work-route incarnation fence.
 Its constructor receives the invocation database, mailbox, and change signal.
 It owns its contact flush, presence timer, drain waits, and started callbacks.
 Composition supplies the update, replacement, and returned callbacks before requests start.

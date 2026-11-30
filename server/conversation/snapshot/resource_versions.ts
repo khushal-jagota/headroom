@@ -5,7 +5,7 @@ import type { ResourceProvider, ResourceSnapshot } from '../../resource_versions
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
 import { read_machine } from '../../machines/data.ts';
-import { read_presence } from '../../executor/vps_presence_store.ts';
+import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import {
   MACHINE_AWAY_DIAGNOSIS,

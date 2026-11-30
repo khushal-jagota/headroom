@@ -13,7 +13,7 @@ import type { ConversationCompositionContext } from '../../../core/start.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { bootstrap_application } from '../../../environments/bootstrap.ts';
 import { create_test_environment_runtime } from '../../../environments/testing/composition.ts';
-import { VpsExecutorRegistry } from '../../registry.ts';
+import { HomeExecutorRegistry } from '../../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { issue_original_credential } from '../../../machines/executor_credentials.ts';
@@ -80,11 +80,11 @@ export async function start_native_server(
   }
   let context!: ConversationCompositionContext;
   let core!: SqliteProcessConversationSystem;
-  let registry!: VpsExecutorRegistry;
+  let registry!: HomeExecutorRegistry;
   let bound!: ReturnType<typeof compose_production_backends>;
   const server = await startServer({
     createExecutor(current) {
-      registry = new VpsExecutorRegistry(current.database, current.clock, {
+      registry = new HomeExecutorRegistry(current.database, current.clock, {
         db_path: path,
         changes: current.changes,
         media_signal: current.media_signal,

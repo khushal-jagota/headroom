@@ -5,7 +5,7 @@ import {
   valid_uuid,
 } from '../../../execution_identity.ts';
 import { counter } from '../../../executor/logic/counters.ts';
-import { same_identity } from '../../../executor/vps_presence_store.ts';
+import { same_identity } from '../../../executor/home_presence_store.ts';
 /** Pinned Mac bytes and reports survive publication expiry and later VPS failures. */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, openSync, readFileSync, statSync } from 'node:fs';

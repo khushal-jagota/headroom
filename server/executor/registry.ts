@@ -25,10 +25,10 @@ import type { StallSource } from '../stalls/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
-import type { MacRemoteChild } from './vps_remote_child.ts';
-import { VpsExecutor } from './vps_transport.ts';
+import type { MacRemoteChild } from './home_remote_child.ts';
+import { HomeExecutor } from './home_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
-import type { VpsExecutorOptions } from './vps_transport.ts';
+import type { HomeExecutorOptions } from './home_transport.ts';
 import type { PreviewRequest, ServerMoveNotice } from './wire.generated.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
@@ -36,20 +36,20 @@ import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
-    executor_registry?: VpsExecutorRegistry | null;
+    executor_registry?: HomeExecutorRegistry | null;
   }
 }
 
-export class VpsExecutorRegistry {
+export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
   private readonly clock: Clock;
-  private readonly options: VpsExecutorOptions;
+  private readonly options: HomeExecutorOptions;
   private readonly original_enabled: boolean;
-  private readonly owners = new Map<string, VpsExecutor>();
+  private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
-  private readonly owned = new Set<VpsExecutor>();
-  private readonly pending = new Map<string, Promise<VpsExecutor>>();
+  private readonly owned = new Set<HomeExecutor>();
+  private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
     | {
         core: SqliteProcessConversationSystem;
@@ -68,7 +68,7 @@ export class VpsExecutorRegistry {
   constructor(
     database: Database,
     clock: Clock,
-    options: VpsExecutorOptions & { readonly original_enabled?: boolean },
+    options: HomeExecutorOptions & { readonly original_enabled?: boolean },
   ) {
     this.database = database;
     this.clock = clock;
@@ -82,8 +82,8 @@ export class VpsExecutorRegistry {
     if (this.closed) throw new ServerLifecycleError('Executor registry is closed.');
   }
 
-  private new_owner(machine_id: string): VpsExecutor {
-    const owner = new VpsExecutor(this.database, this.clock, { ...this.options, machine_id });
+  private new_owner(machine_id: string): HomeExecutor {
+    const owner = new HomeExecutor(this.database, this.clock, { ...this.options, machine_id });
     this.owned.add(owner);
     const configuration = this.configuration;
     if (configuration)
@@ -104,11 +104,11 @@ export class VpsExecutorRegistry {
     }
   }
 
-  get(machine_id: string): VpsExecutor | null {
+  get(machine_id: string): HomeExecutor | null {
     return this.owners.get(machine_id) ?? null;
   }
 
-  ensure(machine_id: string): Promise<VpsExecutor> {
+  ensure(machine_id: string): Promise<HomeExecutor> {
     this.admit();
     const pending = this.pending.get(machine_id);
     if (pending) return pending;
@@ -209,7 +209,7 @@ export class VpsExecutorRegistry {
     for (const owner of this.owned) this.bind_owner_updates(owner, service);
   }
 
-  private bind_owner_updates(owner: VpsExecutor, service: MacUpdateServiceContract): void {
+  private bind_owner_updates(owner: HomeExecutor, service: MacUpdateServiceContract): void {
     owner.bind_updates(service.for_machine(owner.machine_id));
     // Authentication can change the persisted platform after this endpoint loads.
     owner.presence.update_check = () => service.for_machine(owner.machine_id).check();
@@ -223,7 +223,7 @@ export class VpsExecutorRegistry {
   }
 
   private bind_owner_server_move(
-    owner: VpsExecutor,
+    owner: HomeExecutor,
     notice: (machine_id: string) => ServerMoveNotice | null,
   ): void {
     owner.presence.server_move_notice = () => notice(owner.machine_id);
@@ -304,7 +304,7 @@ export class VpsExecutorRegistry {
     return retained_open_runs([factory]);
   }
 
-  private owner_of(source: ChildReference, ticket_id: string | null = null): VpsExecutor | null {
+  private owner_of(source: ChildReference, ticket_id: string | null = null): HomeExecutor | null {
     const row = this.database.read((sql) =>
       sql.get<{ machine_id: string }>(
         "SELECT i.machine_id FROM executor_incarnations i JOIN executor_child_assignments a USING(executor_incarnation) WHERE i.executor_incarnation=? AND a.child_id=? AND a.conversation_id=? AND (? IS NULL OR (a.principal_kind='ticket' AND a.principal_id=?))",

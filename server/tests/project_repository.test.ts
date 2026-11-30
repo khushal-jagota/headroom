@@ -7,9 +7,9 @@ import { configure_conversation_start, worker_resolve } from '../runtime/convers
 import { createProject, readProject, updateProject } from '../projects/data/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import { MacPresenceService } from '../executor/vps_presence.ts';
-import { SqliteCommandMailbox } from '../executor/vps_mailbox.ts';
-import { MacRuns } from '../executor/vps_runs.ts';
+import { MacPresenceService } from '../executor/home_presence.ts';
+import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
+import { MacRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { create, fixture, fixture_path, now } from './ticket_fixture.ts';

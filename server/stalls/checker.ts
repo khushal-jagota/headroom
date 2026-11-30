@@ -1,5 +1,5 @@
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_stall_presence } from '../executor/vps_presence_store.ts';
+import { read_stall_presence } from '../executor/home_presence_store.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { STALL_CHECK_INTERVAL_SECONDS } from './configuration.ts';
 import { finding_key, TRACKED_WAIT_KINDS } from './contracts.ts';

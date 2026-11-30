@@ -19,9 +19,9 @@ import type {
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
-import { MacPresenceService } from './vps_presence.ts';
-import { SqliteCommandMailbox } from './vps_mailbox.ts';
-import { MacRuns } from './vps_runs.ts';
+import { MacPresenceService } from './home_presence.ts';
+import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MacRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 
@@ -133,7 +133,7 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
 async function remote_fixture(early_result = false) {
   const { for_every_built_in_backend, registry_of_factories } =
     await import('../drivers/testing/registry.ts');
-  const { MacRemoteChild } = await import('./vps_remote_child.ts');
+  const { MacRemoteChild } = await import('./home_remote_child.ts');
   const { Deferred } = await import('../core/deferred.ts');
   const { RetainedBackendRun } = await import('../conversation/backends/contracts.ts');
   const reference = { ...answer.child, conversation_id: 'core' };
@@ -142,12 +142,12 @@ async function remote_fixture(early_result = false) {
   const prompts: WireValue<'ChildCommand'>[] = [];
   let steer = async (
     _command: WireValue<'ChildCommand'>,
-  ): Promise<WireValue<'CommandOutcome'> | import('./vps_remote_child.ts').LateSteer | null> => {
+  ): Promise<WireValue<'CommandOutcome'> | import('./home_remote_child.ts').LateSteer | null> => {
     throw new Error('unexpected steer');
   };
   let may_have_sent = false;
   let present = true;
-  const commands: import('./vps_remote_child.ts').RemoteChildCommands = {
+  const commands: import('./home_remote_child.ts').RemoteChildCommands = {
     async put(command) {
       if (command.operation === 'write_prompt') {
         prompts.push(command);
@@ -1182,7 +1182,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
 });
 
 test('a recovered steer settles from its exact late native result without resending', async () => {
-  const { LateSteer } = await import('./vps_remote_child.ts');
+  const { LateSteer } = await import('./home_remote_child.ts');
   const { link_recipient_command } =
     await import('../message_delivery/data/recipient_deliveries.ts');
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');

@@ -50,9 +50,9 @@ import {
 import { worker_ticket_id } from '../worker_supervision/logic/worker_launch.ts';
 import type { MacRunConversations } from './run_contracts.ts';
 import { read_canonical_skill_snapshot } from './data/skills.ts';
-import { SqliteCommandMailbox } from './vps_mailbox.ts';
-import { MacPresenceService } from './vps_presence.ts';
-import { LateSteer, MacRemoteChild } from './vps_remote_child.ts';
+import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MacPresenceService } from './home_presence.ts';
+import { LateSteer, MacRemoteChild } from './home_remote_child.ts';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;

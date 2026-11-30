@@ -23,7 +23,7 @@ import { LiveSubscriptions } from './live_updates/registry.ts';
 import { install_live_socket } from './live_updates/socket.ts';
 import { registerArea } from './core/authority/register.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
-import type { VpsExecutorRegistry } from './executor/registry.ts';
+import type { HomeExecutorRegistry } from './executor/registry.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
 import { PlannerError } from './core/contracts.ts';
 import type { Area } from './core/authority/register.ts';
@@ -46,7 +46,7 @@ export interface AppServices {
   writeAdmission?: WriteAdmission;
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
-  executor?: VpsExecutorRegistry | null;
+  executor?: HomeExecutorRegistry | null;
   /** More executor routes that authenticate machines themselves, such as the server move. */
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;

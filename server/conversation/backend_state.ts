@@ -4,7 +4,7 @@ import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import { snapshot_for_wire } from '../executor/backend_snapshot.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import type { BackendSnapshot } from './snapshot/contracts.ts';

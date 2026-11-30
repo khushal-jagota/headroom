@@ -21,7 +21,7 @@ import {
   workspace_identity,
 } from '../ticket_workspaces/filesystem.ts';
 import { create, fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
-import { VpsExecutorRegistry } from './registry.ts';
+import { HomeExecutorRegistry } from './registry.ts';
 
 const identity = {
   protocol_version: PROTOCOL_VERSION,
@@ -33,7 +33,7 @@ const identity = {
 
 async function machine_code_endpoint() {
   const database = fixture();
-  const registry = new VpsExecutorRegistry(
+  const registry = new HomeExecutorRegistry(
     database,
     new TestClock(new Date(now * 1000).toISOString()),
     {

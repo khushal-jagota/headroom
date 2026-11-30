@@ -1,7 +1,7 @@
 /** Final production switches, with one fresh composition closure for EVERY invocation. */
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
-import { VpsExecutorRegistry } from '../executor/registry.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { now_ms } from '../executor/clock.ts';
 import { close_run_and_record_mac_process_interruption } from '../executor/interruption_coordinator.ts';
 import { close_mac_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
@@ -71,7 +71,7 @@ export async function start_production_server(
       transcript_sources = await driver_transcript_sources(bindings.drivers, process.env);
     },
     createExecutor(context) {
-      return new VpsExecutorRegistry(context.database, context.clock, {
+      return new HomeExecutorRegistry(context.database, context.clock, {
         db_path: context.config.db_path,
         changes: context.changes,
         media_signal: context.media_signal,

@@ -7,7 +7,7 @@ import { expect, vi } from 'vitest';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
 import type { BackendChild } from '../../conversation/backends/contracts.ts';
 import { FifoLock } from '../../conversation/runtime/state.ts';
-import type { VpsExecutor } from '../vps_transport.ts';
+import type { HomeExecutor } from '../home_transport.ts';
 import type { ChildCommand, ChildReference } from '../wire.generated.ts';
 import { ExecutorPaths } from '../mac/configuration.ts';
 import { FilesService } from '../mac/files.ts';
@@ -19,7 +19,7 @@ import { MacFileTransport } from '../mac/transport/files.ts';
 import type { MacHttpClient } from '../mac/transport/http.ts';
 
 export async function prove_prompt_input_delivery(
-  endpoint: VpsExecutor,
+  endpoint: HomeExecutor,
   client: MacHttpClient,
   reference: ChildReference,
   root: string,
@@ -63,7 +63,7 @@ export async function prove_prompt_input_delivery(
       mode: 'queue',
     },
   };
-  // Linux descriptor custody has separate VpsFiles coverage. Supply its admitted bytes
+  // Linux descriptor custody has separate HomeFiles coverage. Supply its admitted bytes
   // here so this HTTP/provider-boundary regression also runs on a native Mac host.
   const served = new Map([
     [image.stored_file_id, image_bytes],

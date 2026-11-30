@@ -21,20 +21,20 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
 import type { MacUpdateServiceContract } from '../environments/updates/mac/contracts.ts';
 import type { InputFile, UploadSource, WireValue } from './contracts.ts';
-import { SqliteCommandMailbox } from './vps_mailbox.ts';
-import { MacPresenceService } from './vps_presence.ts';
-import { MacRuns } from './vps_runs.ts';
-import { MacInbox } from './vps_inbox.ts';
+import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MacPresenceService } from './home_presence.ts';
+import { MacRuns } from './home_runs.ts';
+import { MacInbox } from './home_inbox.ts';
 import {
   agent_request_context,
   agent_response_json,
   inject_agent_request,
-} from './vps_agent_writes.ts';
+} from './home_agent_writes.ts';
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
 import { current_agent_owner } from './data/child_custody.ts';
-import { FileStaging, VpsFiles } from './vps_files.ts';
-import { VpsCatalogRelay } from './catalog_relay.ts';
-import { VpsBackendControlRelay } from './backend_control_relay.ts';
+import { FileStaging, HomeFiles } from './home_files.ts';
+import { HomeCatalogRelay } from './catalog_relay.ts';
+import { HomeBackendControlRelay } from './backend_control_relay.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { as_object, decode_event_arguments } from './protocol.ts';
 import {
@@ -46,7 +46,7 @@ import {
 import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
-} from './vps_presence_store.ts';
+} from './home_presence_store.ts';
 
 import {
   COMMAND_POLL_HOLD_SECONDS,
@@ -63,7 +63,7 @@ const LIVE_METHODS = new Set([
   'model_thinking_happened',
   'tool_call_progress',
 ]);
-export interface VpsExecutorOptions {
+export interface HomeExecutorOptions {
   readonly db_path: string;
   readonly changes: ChangeSignal;
   readonly media_signal: AbortSignal;
@@ -71,7 +71,7 @@ export interface VpsExecutorOptions {
   readonly machine_id?: string;
 }
 /** The supplied database and every child-process owner belong to the server invocation. */
-export class VpsExecutor {
+export class HomeExecutor {
   readonly machine_id: string;
   private readonly database: Database;
   private readonly clock: Clock;
@@ -81,10 +81,10 @@ export class VpsExecutor {
   readonly presence: MacPresenceService;
   readonly runs: MacRuns;
   readonly inbox: MacInbox;
-  readonly catalog: VpsCatalogRelay;
-  readonly backend_controls: VpsBackendControlRelay;
+  readonly catalog: HomeCatalogRelay;
+  readonly backend_controls: HomeBackendControlRelay;
   readonly message_files: ConversationMessageFiles;
-  readonly files: VpsFiles;
+  readonly files: HomeFiles;
   app!: FastifyInstance;
   updates: MacUpdateServiceContract | null = null;
   write_admission: WriteAdmission | undefined;
@@ -97,7 +97,7 @@ export class VpsExecutor {
     this.resolve_settlement = resolve;
     this.reject_settlement = reject;
   });
-  constructor(database: Database, clock: Clock, options: VpsExecutorOptions) {
+  constructor(database: Database, clock: Clock, options: HomeExecutorOptions) {
     this.database = database;
     this.clock = clock;
     this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
@@ -112,10 +112,10 @@ export class VpsExecutor {
     this.runs = new MacRuns(database, this.presence, this.mailbox);
     const staging = new FileStaging(options.db_path, this.machine_id);
     this.inbox = new MacInbox(new InboxStore(database, staging), clock, this.runs);
-    this.catalog = new VpsCatalogRelay(database, this.runs, this.presence, this.mailbox);
-    this.backend_controls = new VpsBackendControlRelay(this.mailbox, this.presence);
+    this.catalog = new HomeCatalogRelay(database, this.runs, this.presence, this.mailbox);
+    this.backend_controls = new HomeBackendControlRelay(this.mailbox, this.presence);
     this.message_files = new ConversationMessageFiles(options.db_path);
-    this.files = new VpsFiles(options.db_path, this.inbox, this.mailbox, this.message_files, {
+    this.files = new HomeFiles(options.db_path, this.inbox, this.mailbox, this.message_files, {
       signal: options.media_signal,
     });
     this.presence.incarnation_replaced = (replaced, current) =>

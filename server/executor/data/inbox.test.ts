@@ -9,9 +9,9 @@ import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../../execution_
 import { buildClock } from '../../core/clock.ts';
 import { loadConfig } from '../../core/config.ts';
 import { InboxStore } from './inbox.ts';
-import { MacInbox } from '../vps_inbox.ts';
-import { write_ticket_mutation } from '../vps_agent_writes.ts';
-import type { FileStaging } from '../vps_files.ts';
+import { MacInbox } from '../home_inbox.ts';
+import { write_ticket_mutation } from '../home_agent_writes.ts';
+import type { FileStaging } from '../home_files.ts';
 import type { CliWrite, QueuedEnvelope } from '../wire.generated.ts';
 
 test('send-back commits once with its receipt and a retry-later leaves no effects or receipt', () => {

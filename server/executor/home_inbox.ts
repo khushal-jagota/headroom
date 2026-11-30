@@ -29,7 +29,7 @@ import { InboxStore, MissingFiles } from './data/inbox.ts';
 import type { PublishedFiles } from './data/inbox.ts';
 import { AgentTurnStarted } from '../conversation/backends/contracts.ts';
 import { record_agent_turn_in_transaction, open_child_assignment } from './data/child_custody.ts';
-import { AgentWrites } from './vps_agent_writes.ts';
+import { AgentWrites } from './home_agent_writes.ts';
 import { now_ms } from './clock.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { is_record as is_json_object } from './../core/records.ts';

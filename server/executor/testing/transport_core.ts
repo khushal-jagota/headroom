@@ -16,14 +16,14 @@ import { ConversationLiveTail } from '../../conversation/live_tail.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { executor_remote_recovery } from '../../lifecycle/production.ts';
 import { BackendStateStore } from '../../conversation/backend_state.ts';
-import type { VpsExecutor } from '../vps_transport.ts';
+import type { HomeExecutor } from '../home_transport.ts';
 import type { WireValue } from '../contracts.ts';
 import type { BackendEventMethod, EnvelopeKind } from '../wire.generated.ts';
-import type { MacRemoteChild } from '../vps_remote_child.ts';
+import type { MacRemoteChild } from '../home_remote_child.ts';
 import { native_message_content } from '../backend_events.ts';
 import { as_object, decode_json } from '../protocol.ts';
 
-export async function continue_core(database: Database, endpoint: VpsExecutor) {
+export async function continue_core(database: Database, endpoint: HomeExecutor) {
   const store = new ConversationStore(database, {
     ...deployment_participants(endpoint.db_path),
     integer_now: () => 1760000000,

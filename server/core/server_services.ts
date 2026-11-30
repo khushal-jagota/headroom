@@ -63,7 +63,7 @@ import type {
   TestCompositionContext,
   ServerOptions,
 } from './start.ts';
-import type { VpsExecutorRegistry } from '../executor/registry.ts';
+import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { ServiceResources } from './service_resources.ts';
 import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
 import { LocalChildCustody } from '../conversation/child_custody.ts';
@@ -106,7 +106,7 @@ export class ServerServices {
     (value, stop) => value.shutdown?.(stop),
     (value) => value.settled(),
   );
-  readonly executor = this.resources.service<VpsExecutorRegistry>(
+  readonly executor = this.resources.service<HomeExecutorRegistry>(
     'executor services',
     (value, stop) => value.stop(stop),
     (value) => value.settled(),

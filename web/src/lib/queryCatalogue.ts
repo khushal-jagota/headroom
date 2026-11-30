@@ -60,7 +60,7 @@ export const queries = {
       state.state.data?.body.operations.some(operation => operation.finished_at_ms === null) ? WORK_MOVE_POLL_MS : false
   }),
   // No revision: its worker counts come from the conversation system, which a revision cannot
-  // read. It needs no timer either. Presence moves announce a change (server/executor/vps_presence.ts),
+  // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
@@ -81,7 +81,7 @@ export const queries = {
     backendQuery(["ticket", ticketId, "backends", ...context], ticketId, refresh),
   // No revision: health comes from the executor's presence service, which can read the database
   // itself and so cannot answer inside the revision check's read. It needs no timer: presence
-  // moves announce a change (server/executor/vps_presence.ts), and the change check reads it
+  // moves announce a change (server/executor/home_presence.ts), and the change check reads it
   // again then. Only a Mac update in progress reports its phases without one, so it polls then.
   executorHealth: (machineId = ORIGINAL_MAC_MACHINE_ID) => ({
     ...jsonQuery<ExecutorHealth>(["executor-health", machineId],

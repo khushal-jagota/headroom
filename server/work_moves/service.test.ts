@@ -43,7 +43,7 @@ import type { WorkMoveProof } from './contracts.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
-import type { VpsExecutorRegistry } from '../executor/registry.ts';
+import type { HomeExecutorRegistry } from '../executor/registry.ts';
 
 function setup() {
   const database = fixture();
@@ -287,7 +287,7 @@ test('work move routes refuse an agent before any machine request', async () => 
     PLAN_DB_PATH: fixture_path(services.database),
   });
   const app = Fastify();
-  app.decorate('executor_registry', services.registry as unknown as VpsExecutorRegistry);
+  app.decorate('executor_registry', services.registry as unknown as HomeExecutorRegistry);
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
     else reply.send(error);
@@ -351,7 +351,7 @@ test('browser operation returns before the move, survives reread, rejects duplic
     PLAN_DB_PATH: fixture_path(services.database),
   });
   const app = Fastify();
-  app.decorate('executor_registry', services.registry as unknown as VpsExecutorRegistry);
+  app.decorate('executor_registry', services.registry as unknown as HomeExecutorRegistry);
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
     else reply.send(error);

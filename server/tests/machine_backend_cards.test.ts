@@ -1,6 +1,6 @@
 import type { Database } from '../core/database/contracts.ts';
 import { seed_machine_lease } from '../machines/testing/lease.ts';
-import { MacPresenceService } from '../executor/vps_presence.ts';
+import { MacPresenceService } from '../executor/home_presence.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
@@ -17,7 +17,7 @@ import {
   backend_resource_key,
 } from '../conversation/snapshot/resource_versions.ts';
 import { createRoutes as createResourceRoutes } from '../resource_versions/routes.ts';
-import { VpsCatalogRelay } from '../executor/catalog_relay.ts';
+import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
 import { BackendStateStore, save_machine_model_list } from '../conversation/backend_state.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
@@ -28,7 +28,7 @@ import { run_backend_request } from '../executor/backend_controls.ts';
 import { decode_machine_usage } from '../conversation/backend_usage/machine.ts';
 import type { BackendUsageAdapter } from '../conversation/backend_usage/contracts.ts';
 import { usage_window } from '../conversation/backend_usage/logic/windows.ts';
-import { VpsBackendControlRelay } from '../executor/backend_control_relay.ts';
+import { HomeBackendControlRelay } from '../executor/backend_control_relay.ts';
 import { Deferred } from '../core/deferred.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { AntigravityUsageAdapter } from '../drivers/antigravity/runtime/allowance_usage.ts';
@@ -286,7 +286,7 @@ test('relay stop retains a committed control until its mailbox withdrawal settle
     await withdrawal.promise;
     return true;
   });
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request() {
         entered.resolve();
@@ -326,7 +326,7 @@ test('browser return addresses cross a one-time owner channel and never enter th
   let command: Record<string, unknown> | undefined;
   const waiting = new Deferred<void>();
   const release = new Deferred<void>();
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
         command = { ...request };
@@ -358,7 +358,7 @@ test('browser return addresses cross a one-time owner channel and never enter th
   await waiting.promise;
   expect(JSON.stringify(command)).not.toContain('one-time-secret');
   const secret_id = command!.secret_id as string;
-  const other = new VpsBackendControlRelay(
+  const other = new HomeBackendControlRelay(
     { put_backend_request: vi.fn(), wait_result: vi.fn(), withdraw_waiting: vi.fn() },
     { is_present: () => true, supports_backend_controls: () => true },
   );
@@ -373,7 +373,7 @@ test('browser return addresses cross a one-time owner channel and never enter th
 // An adjacent older executor accepts the lease but cannot decode the new mailbox payload.
 test('a machine without control support receives no backend command', async () => {
   const put_backend_request = vi.fn();
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     { put_backend_request, wait_result: vi.fn(), withdraw_waiting: vi.fn() },
     { is_present: () => true, supports_backend_controls: () => false },
   );
@@ -387,7 +387,7 @@ test('a machine without control support receives no backend command', async () =
 // A machine reply must not turn a failed action into an HTTP success or an invalid status.
 test('backend relay admits only the statuses its provider control protocol defines', async () => {
   let status = 200;
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request() {
         return {
@@ -472,7 +472,7 @@ test('provider update crosses the backend relay and executes in the machine acco
     });
   };
   let peer = peer_at_version(26);
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
         admitted = decode_value(request, 'BackendRequest');
@@ -535,7 +535,7 @@ test('provider update crosses the backend relay and executes in the machine acco
 test('warm catalog reads admit no command while explicit refresh does', async () => {
   const database = fixture();
   const put = vi.fn(async () => ({ command_id: 'catalog' }) as never);
-  const relay = new VpsCatalogRelay(
+  const relay = new HomeCatalogRelay(
     database,
     { owns_conversation: () => false },
     {
@@ -905,7 +905,7 @@ test('a joined machine answers its recorded usage summary through the backend re
   const machine_scan = vi.fn(async () => summary('mac-1') as never);
   let admitted: BackendRequest | undefined;
   let wait_seconds: number | null | undefined;
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
         admitted = decode_value(request, 'BackendRequest');

@@ -20,10 +20,10 @@ import type {
 } from '../../conversation/backends/contracts.ts';
 import { as_object, decode_value, encode_value } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';
-import { MacPresenceService } from '../vps_presence.ts';
-import { SqliteCommandMailbox } from '../vps_mailbox.ts';
-import { MacRuns } from '../vps_runs.ts';
-import { VpsExecutorRegistry } from '../registry.ts';
+import { MacPresenceService } from '../home_presence.ts';
+import { SqliteCommandMailbox } from '../home_mailbox.ts';
+import { MacRuns } from '../home_runs.ts';
+import { HomeExecutorRegistry } from '../registry.ts';
 import { close_run_and_record_mac_process_interruption } from '../interruption_coordinator.ts';
 import { LocaleBackendChildFactory } from '../routing.ts';
 import { read_canonical_skill_snapshot } from '../data/skills.ts';
@@ -31,7 +31,7 @@ import { ConversationStore } from '../../conversation/record/data/store.ts';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
 import { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import { adopted_running_turn } from '../../conversation/logic/retained_turn.ts';
-import { accept_lease_in_transaction } from '../vps_presence_store.ts';
+import { accept_lease_in_transaction } from '../home_presence_store.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { write_bindings } from '../../conversation/start_admission/index.ts';
 import { setImmediate as yield_turn } from 'node:timers/promises';
@@ -51,7 +51,7 @@ if (spec.mode === 'machines') {
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
   };
-  const registry = new VpsExecutorRegistry(db, clock, {
+  const registry = new HomeExecutorRegistry(db, clock, {
     ...options,
     original_enabled: true,
   });
@@ -497,7 +497,7 @@ if (spec.mode === 'machines') {
   };
   let result;
   try {
-    const named_registry = new VpsExecutorRegistry(db, clock, options);
+    const named_registry = new HomeExecutorRegistry(db, clock, options);
     let named_only: boolean[];
     try {
       db.read((sql) => named_registry.load(sql));

@@ -2,7 +2,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID, supports_executor_versions } from '../execution_identity.ts';
 import { read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import type { ExecutorRefusal } from '../executor/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { PlannerError } from '../core/contracts.ts';
