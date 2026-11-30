@@ -151,7 +151,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phon
     await page.setViewportSize({ width: size.width, height: size.height });
     await page.waitForTimeout(800);
     await page.evaluate(() => {
-      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number }>; __stop: boolean };
+      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
       w.__arrive = [];
       w.__stop = false;
       const tick = () => {
@@ -159,7 +159,12 @@ for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phon
         if (node) {
           const style = getComputedStyle(node);
           const box = node.getBoundingClientRect();
-          w.__arrive.push({ shown: style.visibility !== 'hidden' && Number(style.opacity) > 0, height: box.height, top: box.top });
+          w.__arrive.push({
+            shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
+            height: box.height,
+            top: box.top,
+            bar: node.querySelector('[data-review-top-decisions]')?.getBoundingClientRect().top ?? null,
+          });
         }
         if (!w.__stop) requestAnimationFrame(tick);
       };
@@ -169,7 +174,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phon
     await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
     await page.waitForTimeout(900);
     const frames = await page.evaluate(() => {
-      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number }>; __stop: boolean };
+      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
       w.__stop = true;
       return w.__arrive;
     });
@@ -179,6 +184,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phon
     for (const frame of seen) {
       expect(frame.height, 'the card is shown only at the height it keeps').toBeCloseTo(settled.height, 0);
       expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
+      expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
     }
   });
 }
