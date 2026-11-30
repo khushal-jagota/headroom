@@ -20,7 +20,7 @@ import {
   type NamedChoice,
   type RunChoice,
 } from '../conversation/logic/run_choice.ts';
-import { read_conversation_run_choice } from '../conversation/record/data/run_choice.ts';
+import { read_next_run_choice } from '../conversation/record/data/run_choice.ts';
 import { read_ticket, ticket_run_choice } from '../tickets/data/index.ts';
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
@@ -135,9 +135,8 @@ async function send_message_owned(
     names_a_choice(named)
       ? whole_pick(
           named,
-          (target === null
-            ? null
-            : database.read((sql) => read_conversation_run_choice(sql, target))) ?? saved(),
+          (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
+            saved(),
           { backend_fixed: target !== null },
         )
       : null;

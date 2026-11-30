@@ -328,7 +328,18 @@ export function requested_ticket_launch_configuration(
       reasoning_effort: profile.default_reasoning_effort ?? null,
     };
   }
-  const choice = whole_pick(named, base, { backend_fixed: false }) ?? base;
+  // A creator who names another model than the Worker type's, and no effort, gets that
+  // model's default: the type's effort was chosen for its own model.
+  const other_model =
+    named.model != null && named.model.trim() !== '' && named.model !== base.model;
+  const choice =
+    whole_pick(
+      other_model && named.reasoning_effort === undefined
+        ? { ...named, reasoning_effort: null }
+        : named,
+      base,
+      { backend_fixed: false },
+    ) ?? base;
   return {
     employee_backend: choice.backend_key,
     employee_launch_model: choice.model,

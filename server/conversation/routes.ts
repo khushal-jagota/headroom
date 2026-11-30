@@ -53,7 +53,7 @@ import {
   whole_pick,
   type SelectionChange,
 } from './logic/run_choice.ts';
-import { read_conversation_run_choice } from './record/data/run_choice.ts';
+import { read_next_run_choice } from './record/data/run_choice.ts';
 import {
   message_content_json_entries,
   MessageContentEmpty,
@@ -303,7 +303,7 @@ function direct_selection_change(
 ): SelectionChange | null {
   const named = named_choice(body);
   if (!names_a_choice(named)) return null;
-  const running = database.read((sql) => read_conversation_run_choice(sql, conversation_id));
+  const running = database.read((sql) => read_next_run_choice(sql, conversation_id));
   if (running === null)
     throw new PlannerError('validation', 'this conversation has no recorded model to change');
   return selection_change_of(whole_pick(named, running, { backend_fixed: true }));

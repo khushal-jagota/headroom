@@ -414,19 +414,19 @@ export async function deliver_prompt(
   let rebound = false;
   try {
     // A local child implies a live instance. A remote child's backend may have none on this
-    // home; then the machine's adapter refuses a selection its child cannot carry.
+    // home; its driver still says how a running child takes the change.
     const entry = host.options.backend_registry.get(state.record.backend_key);
-    if (had_child && entry?.kind === 'live') {
-      const instance = entry.instance;
+    const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
+    if (had_child && planner !== null) {
       const current = selection_of(child);
-      const plan = instance.plan_selection_transition({
+      const plan = planner.plan_selection_transition({
         current,
         target: first.selection_change ?? current,
-        session_capabilities: instance.capabilities,
+        session_capabilities: planner.capabilities,
       });
       if (plan.type === 'restart_session')
         throw new NeedsRebind(
-          `${instance.driver_kind} needs a fresh child for this model or reasoning effort`,
+          `${planner.driver_kind} needs a fresh child for this model or reasoning effort`,
         );
       if (plan.type === 'reject')
         return result({

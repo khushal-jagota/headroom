@@ -13,6 +13,7 @@ import type {
   TransactionSql,
 } from '../../core/database/contracts.ts';
 import type { Message } from '../../conversation/runtime/contracts.ts';
+import { with_stored_selection_change } from '../../conversation/record/data/run_choice.ts';
 import {
   message_content_json_entries,
   message_content_from_stored,
@@ -261,8 +262,12 @@ export function finish_recipient_delivery(
     ),
   );
 }
-export function decode_recipient_message(payload: string): Message {
-  const stored = JSON.parse(payload);
+export function decode_recipient_message(
+  sql: ReadSql,
+  conversation_id: string,
+  payload: string,
+): Message {
+  const stored = with_stored_selection_change(sql, conversation_id, JSON.parse(payload));
   return {
     ...stored,
     content: message_content_from_stored(stored),
@@ -271,7 +276,7 @@ export function decode_recipient_message(payload: string): Message {
         new DeploymentRecoveryReference(values),
     ),
     recording_receipt: null,
-  };
+  } as Message;
 }
 
 /** Terminal conversation evidence settles the same delivery, including late native results. */
@@ -376,11 +381,11 @@ export function recipient_messages_for_command(
 ): readonly Message[] {
   return database.read((sql) =>
     sql
-      .all<{ payload: string }>(
-        'SELECT r.payload FROM recipient_deliveries r JOIN recipient_delivery_commands c ON c.submission_id=r.submission_id AND c.attempt_id=r.attempt_id WHERE c.command_id=? ORDER BY r.delivery_order',
+      .all<{ payload: string; conversation_id: string }>(
+        'SELECT r.payload,r.conversation_id FROM recipient_deliveries r JOIN recipient_delivery_commands c ON c.submission_id=r.submission_id AND c.attempt_id=r.attempt_id WHERE c.command_id=? ORDER BY r.delivery_order',
         [command_id],
       )
-      .map((row) => decode_recipient_message(row.payload)),
+      .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
   );
 }
 

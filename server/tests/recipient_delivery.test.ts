@@ -447,7 +447,7 @@ test('a delayed queued result and an obsolete command cannot replace a newer att
         "SELECT submission_id,attempt_id,payload FROM recipient_deliveries WHERE submission_id='core:held'",
       ),
     )!;
-    const message = decode_recipient_message(held.payload);
+    const message = f.database.read((sql) => decode_recipient_message(sql, 'core', held.payload));
     await with_recipient_attempts([held], async () =>
       f.database.write((tx) => {
         tx.run(
@@ -844,7 +844,10 @@ test('the Chief door makes each app body whole against what runs', async () => {
   });
   const saved = f.database.read((sql) => read_chief_settings(sql).launch_defaults);
   const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
-  const send = (id: string, named: Parameters<typeof send_message>[7]['named_choice']) =>
+  const send = (
+    id: string,
+    named: NonNullable<Parameters<typeof send_message>[7]>['named_choice'],
+  ) =>
     send_message(
       f.core,
       f.database,
@@ -887,6 +890,54 @@ test('the Chief door makes each app body whole against what runs', async () => {
       model: saved.employee_launch_model,
       reasoning_effort: null,
     });
+    // While a turn runs, a model change waits. An effort-only change behind it keeps that model.
+    await send('busy', {});
+    await send('web model', {
+      backend_key: saved.employee_backend as never,
+      model: 'next-model',
+      reasoning_effort: null,
+    });
+    await send('iphone effort behind it', { reasoning_effort: 'low' });
+    expect(
+      f.core.conversations
+        .get('chief-conversation')!
+        .held_prompts.map((held) => held.selection_change),
+    ).toEqual([
+      { model: 'next-model', reasoning_effort: null },
+      { model: 'next-model', reasoning_effort: 'low' },
+    ]);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Risk: a message an earlier build saved before an upgrade names its change in the three older
+// fields, and recovery reads it as no change, or as a change with no value. Gap: recovery tests
+// only read rows this build wrote. Reuses the scripted core and its held row.
+test('a message saved by an earlier build reads back with a whole change', async () => {
+  const f = setup();
+  await f.start();
+  await f.send('running');
+  await f.send('held', 'held');
+  try {
+    const decode = (rewrite: (stored: Record<string, unknown>) => Record<string, unknown>) =>
+      f.database.read((sql) => {
+        const { payload } = sql.get<{ payload: string }>(
+          "SELECT payload FROM recipient_deliveries WHERE submission_id='core:held'",
+        )!;
+        const { selection_change: _new, ...older } = JSON.parse(payload);
+        return decode_recipient_message(sql, 'core', JSON.stringify(rewrite(older)))
+          .selection_change;
+      });
+    expect(
+      decode((older) => ({
+        ...older,
+        model_change: null,
+        reasoning_effort_change: 'high',
+        reasoning_effort_is_set: false,
+      })),
+    ).toEqual({ model: 'model', reasoning_effort: 'high' });
+    expect(decode((older) => ({ ...older, model_change: null }))).toBeNull();
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

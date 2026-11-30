@@ -1150,7 +1150,7 @@ test('a retained prompt observer preserves the terminal refusal already recorded
     // Recovery wins the local receipt race before the retained native observer writes.
     restarted.store.append_events('core', [
       refused_row(
-        decode_recipient_message(payload),
+        f.database.read((sql) => decode_recipient_message(sql, 'core', payload)),
         'queue',
         PromptDeliveryRefusalReason.write_to_backend_failed,
       ),
