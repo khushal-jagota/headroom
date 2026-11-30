@@ -16,10 +16,10 @@ function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapsh
     content:{review_context:[],review_summary:{skipped:0,new:0},records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0,error_acknowledged_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0}}};
 }
 function fixture(options:{reconnectDelayMs?:number}={reconnectDelayMs:100000}) {
-  const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void;error:()=>void;signal:AbortSignal;closed:boolean}[]=[];
+  const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void;error:()=>void;dropped:()=>void;signal:AbortSignal;closed:boolean}[]=[];
   const transport:ViewTransport={
     snapshot:async(request)=>snapshot(request),
-    connect(request,callbacks,signal){const connection={request,send:callbacks.frame,error:callbacks.error,signal,closed:false};connections.push(connection);return()=>connection.closed=true;},
+    connect(request,callbacks,signal){const connection={request,send:callbacks.frame,error:callbacks.error,dropped:callbacks.dropped,signal,closed:false};connections.push(connection);return()=>connection.closed=true;},
   };
   const owner=createScopedNavigationOwner({transport,...options});
   return {owner,connections,transport};
@@ -38,7 +38,7 @@ describe('bounded navigation owner',()=>{
       active.send({...initial,event:'checkpoint',previous_coverage:initial.coverage,coverage:{...continuity,revision:'1'}});
       active.send(snapshot(active.request,'1'));
       expect(owner.getState().health).toEqual({state:'reconnecting'});
-      await vi.advanceTimersByTimeAsync(1000);const replacement=connections[2];
+      await vi.advanceTimersByTimeAsync(1500);const replacement=connections[2];
       const before=notifications;
       replacement.send({...snapshot(replacement.request,'1'),view_id:initial.view_id});
       expect(notifications).toBe(before+1);
@@ -86,6 +86,20 @@ describe('bounded navigation owner',()=>{
       replacement.content.counts.running_conversations=12;
       connections[1].send(replacement);await recovering;
       expect(count()).toBe(12);
+    } finally {owner.dispose();}
+  });
+  // Distinct risk: a dropped socket is the connection card's to report. Navigation must not show
+  // its own warning for it, and must subscribe again at once with no timer.
+  it('subscribes again at once after a dropped socket, without a navigation warning',async()=>{
+    const {owner,connections}=fixture();
+    try{
+      const started=owner.start();const source=connections[0];source.send(snapshot(source.request));await started;
+      source.dropped();
+      expect(owner.getState().health).toBeNull();
+      expect(owner.getState().effective!.runtimeCurrent).toBe(false);
+      expect(connections).toHaveLength(2);
+      connections[1].send(snapshot(connections[1].request,'1'));
+      expect(owner.getState()).toMatchObject({connection:'subscribed',health:null,effective:{runtimeCurrent:true}});
     } finally {owner.dispose();}
   });
   it('advances a checkpoint without selector work and publishes changed content',async()=>{

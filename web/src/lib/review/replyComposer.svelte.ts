@@ -1,5 +1,6 @@
 import { onDestroy, untrack } from 'svelte';
-import { connectionStatus } from '../changeStream';
+import { get } from 'svelte/store';
+import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
 import { readComposerDraft, writeComposerDraft } from '../conversation/composerDraft';
 import { mintOutgoingMessage, theServerRefusedTheSend } from '../conversation/outgoing';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
@@ -165,9 +166,8 @@ export class ReviewReplyComposer {
         });
       });
       if (!this.ready) void this.#restore(scope.signal);
-      this.#unsubscribe = connectionStatus.subscribe(state => {
-        if (state === 'connected') void this.reconcile(scope.signal);
-      });
+      if (get(connectionStatus) === 'connected') void this.reconcile(scope.signal);
+      this.#unsubscribe = onConnected(() => { void this.reconcile(scope.signal); });
     }
     return () => {
       entry.mounts -= 1;
@@ -186,6 +186,7 @@ export class ReviewReplyComposer {
     const scope = new AbortController();
     let closeTail: (() => void) | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopWaitingForSocket: (() => void) | undefined;
     let reading = false;
     let requested = false;
     const refresh = async () => {
@@ -205,7 +206,8 @@ export class ReviewReplyComposer {
                 || event.kind === 'prompt_delivery_refused' || event.kind === 'prompt_delivery_uncertain'
                 || event.kind === 'prompt_discarded') void refresh();
             },
-            onTrouble: () => { closeTail = undefined; scheduleRetry(); }
+            // A dropped socket reads again when the next socket is ready, from where the record is then.
+            onTrouble: dropped => { closeTail = undefined; if (dropped) readWhenConnected(); else scheduleRetry(); }
           });
         }
       } catch {
@@ -214,12 +216,20 @@ export class ReviewReplyComposer {
         reading = false;
       }
     };
+    const readWhenConnected = () => {
+      if (scope.signal.aborted || stopWaitingForSocket !== undefined) return;
+      stopWaitingForSocket = onConnected(() => {
+        stopWaitingForSocket?.();
+        stopWaitingForSocket = undefined;
+        void refresh();
+      });
+    };
     const scheduleRetry = () => {
       if (scope.signal.aborted || retry !== undefined) return;
       retry = setTimeout(() => {
         retry = undefined;
         void refresh();
-      }, 1500);
+      }, LIVE_FEED_RETRY_MS);
     };
 
     this.#refreshQueue = refresh;
@@ -228,6 +238,7 @@ export class ReviewReplyComposer {
       this.#refreshQueue = undefined;
       scope.abort();
       clearTimeout(retry);
+      stopWaitingForSocket?.();
       closeTail?.();
     };
   }

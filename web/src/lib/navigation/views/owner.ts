@@ -7,6 +7,7 @@ import {compareRevision,sameAuthority} from '../identity';
 import {applyFrame,sameDomain} from './applyFrame';
 import {createViewTransport,type ViewConnection,type ViewTransport} from './transport';
 import {NavigationRequestError} from '../transport';
+import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 
 export type ViewDemand={review_skipped_keys?:readonly import("../contracts").ReviewHistoryKey[];review_priority_keys?:readonly import("../contracts").ReviewHistoryKey[];selected?:ViewOwner|null;selected_conversation_id?:string|null;review_conversation_ids?:readonly string[];windows:readonly ViewWindowRequest[]};
 export function viewWindow(section:ViewWindowRequest['section'],owner:ViewOwner|null=null,options:Partial<Omit<ViewWindowRequest,'section'|'owner'>>={}):ViewWindowRequest {
@@ -111,7 +112,13 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     if(disposed||generation!==state.generation)return;
     state={...state,error,health};
     const next=lose('reconnecting');
-    reconnect=setTimeout(()=>{if(!disposed&&state.generation===next)void startStream().catch(()=>undefined);},options.reconnectDelayMs ?? 1000);
+    reconnect=setTimeout(()=>{if(!disposed&&state.generation===next)void startStream().catch(()=>undefined);},options.reconnectDelayMs ?? LIVE_FEED_RETRY_MS);
+  }
+  /** The socket dropped. The connection card reports it, so no warning: subscribe again at once, and the socket sends it when it is live. */
+  function dropped(generation:number) {
+    if(disposed||generation!==state.generation)return;
+    lose('reconnecting');
+    void startStream().catch(()=>undefined);
   }
   function connect(generation:number,onSnapshot?:(value:NavigationPublication)=>void,onError?:(error:Error)=>void) {
     const signal=controller.signal;
@@ -119,7 +126,8 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       if(disposed||signal.aborted||generation!==state.generation)return;
       try{const result=admitActive(frame,generation);if(frame.event==='snapshot'&&result){onSnapshot?.(result);}}
       catch(error){onError?.(error instanceof Error?error:new Error('Invalid navigation view'));failure(generation);}
-    },error(){if(disposed||signal.aborted||generation!==state.generation)return;onError?.(new Error('Navigation stream unavailable'));failure(generation);}},signal);
+    },error(){if(disposed||signal.aborted||generation!==state.generation)return;onError?.(new Error('Navigation stream unavailable'));failure(generation);},
+    dropped(){if(disposed||signal.aborted||generation!==state.generation)return;dropped(generation);}},signal);
   }
   async function startStream():Promise<void> {
     if(disposed)return;
@@ -151,7 +159,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
         if(disposed||token!==scopeToken)return;
         cancelPending();
         state={...state,error:new NavigationRequestError(error.message,'unavailable'),health:{state:'reconnecting'}};emit();
-        reconnect=setTimeout(()=>{if(!disposed)void replaceScope().catch(()=>undefined);},options.reconnectDelayMs??1000);
+        reconnect=setTimeout(()=>{if(!disposed)void replaceScope().catch(()=>undefined);},options.reconnectDelayMs??LIVE_FEED_RETRY_MS);
       };
       pendingScope={controller:nextController,close:()=>pendingClose()};
       pendingClose=transport.connect(scope,{frame(frame){
@@ -175,7 +183,9 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
           nextController.signal.removeEventListener('abort',abort);
           admit(buffered,activeGeneration,scope);buffered=undefined;if(sameContent&&hadError&&previousHealth===state.health)emit();resolve();
         }catch(error){failed(error instanceof Error?error:new Error('Invalid navigation scope'));}
-      },error(){failed(new Error('Navigation scope unavailable'));}},nextController.signal);
+      },error(){failed(new Error('Navigation scope unavailable'));},
+      // The active stream dropped with the same socket, and its restart takes the latest scope.
+      dropped(){if(disposed||nextController.signal.aborted)return;if(activeGeneration!==undefined){reject(new Error('Navigation scope dropped'));dropped(activeGeneration);}}},nextController.signal);
     });
   }
   function setDemand(name:string,demand:ViewDemand|undefined) {
