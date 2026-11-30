@@ -49,7 +49,8 @@
   import { refreshScreen } from "../../lib/resourceVersions/refresh";
   import { withinScreenWait } from "../../lib/mutate";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
-  import { connectionStatus } from "../../lib/changeStream";
+  import { get } from "svelte/store";
+  import { connectionStatus, onConnectionReturn } from "../../lib/liveSocket";
   import SystemLine from "./SystemLine.svelte";
   import {
     afterTheRecordHasBeenRead,
@@ -610,15 +611,12 @@
       if (!retainedIds.has(id)) acknowledgedMessageIds.delete(id);
     }
   }
-  /** The open whose first read failed, and the note it left. The reader keeps retrying on its
-   *  own, and opening the pane can replace it, so the first good snapshot of any reader of
-   *  that conversation is the end of that open, as if it had never failed. */
-  let failedOpen:{id:string;note:string}|null=null;
-  function finishFailedOpen(local:ConversationViewReader):void{
-    const {note}=failedOpen!;
-    failedOpen=null;
-    // Only the note this open left. A send failure or any later note is not its to clear.
-    if(errorNote===note)errorNote=null;
+  /** The conversation whose open failed at its tail. The reader keeps retrying on its own, and
+   *  opening the pane can replace it, so the first good snapshot of any reader of that
+   *  conversation is the end of that open, as if it had never failed. */
+  let openAwaitingTail:string|null=null;
+  function finishOpen(local:ConversationViewReader):void{
+    openAwaitingTail=null;
     void reconcileReceipts(local).then(()=>{if(reader===local)theRecordHasBeenRead();}).catch(()=>undefined);
   }
   /** One cancellable reader per selected lens and visible transcript demand. */
@@ -632,7 +630,7 @@
       // The kept window could not be brought up to date: read it again from nothing.
       if(local.keptWindowRefused){const next=attachReader(id,local.transcript);void next.connect().catch(()=>{if(reader===next)connectionTrouble=true;});return;}
       connectionTrouble=local.trouble;
-      if(!local.trouble&&failedOpen?.id===id)finishFailedOpen(local);
+      if(!local.trouble&&openAwaitingTail===id)finishOpen(local);
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
         // The record is read again only when the tail passes what it already holds. A new
@@ -672,8 +670,9 @@
       view=snapshot;
       void refreshComposerCatalog(id);
       const local=attachReader(id);
+      // A failed tail shows the reader's own trouble mark, and the reader tries again by itself.
       try{await local.connect();}
-      catch(error){failedOpen={id,note:sentenceFor(error)};throw error;}
+      catch{openAwaitingTail=id;return;}
       if(reader!==local)return;
       await reconcileReceipts(local);
       theRecordHasBeenRead();
@@ -681,6 +680,9 @@
     }catch(error){
       if(openedId!==id)return;
       if(error instanceof ConversationWireError&&error.status===404)theRecordHasBeenRead();
+      // A read that never reached the server is a lost connection. While the socket is down the
+      // connection card reports it, and the return opens the conversation again.
+      else if(error instanceof ConversationWireError&&error.status===0)connectionTrouble=get(connectionStatus)==="connected";
       else{errorNote=sentenceFor(error);connectionTrouble=true;}
     }finally{if(openedId===id)opening=false;}
   }
@@ -1184,13 +1186,9 @@
     if (conversationId === null) void adoptUnopenedPersistence(persistenceKey);
     // App recovery also repairs a transcript whose own stream stalled silently.
     // Unknown sends still need receipt recovery when their transcript is not visible.
-    // The subscription's initial value is not a reconnect: opening owns that read.
-    let reachable: boolean | null = null;
-    const stopWatchingTheConnection = connectionStatus.subscribe((status) => {
-      const nowReachable = status === "connected";
-      const cameBack = nowReachable && reachable === false;
-      reachable = nowReachable;
-      if (!cameBack) return;
+    // The first connection is not a return: opening owns that read. On a return the reader is
+    // already subscribing again by itself, and reading the record again joins that.
+    const stopWatchingTheConnection = onConnectionReturn(() => {
       void checkSendReceipts();
       const transcriptIsVisible = documentIsVisible && conversationState !== "rest";
       if (!transcriptIsVisible && !anOutgoingMessageIsWaitingOnTheRecord(sentMessages)) return;

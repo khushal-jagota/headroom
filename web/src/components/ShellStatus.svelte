@@ -1,11 +1,10 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
-  import { connectionStatus } from "../lib/changeStream";
+  import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
   import type { NavigationHealth } from "../lib/navigation/owner";
-  import type { ConnectionStatus } from "../lib/changeStream";
   import { releaseState, requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import type { UpdateStatus } from "../lib/updates/contracts";
@@ -35,17 +34,13 @@
     checking = true;
     reachFailed = false;
     try {
-      const response = await fetch("/api/meta", { signal: AbortSignal.timeout(5_000) });
-      if (get(connectionStatus) !== "connected" && !response.ok) {
+      if (!await probeServer() && get(connectionStatus) !== "connected") {
         reachFailed = true;
         return;
       }
       retryChangeStream();
       void refreshScreen();
       reachDialog?.close();
-    } catch {
-      reachFailed = get(connectionStatus) !== "connected";
-      if (!reachFailed) reachDialog?.close();
     } finally { checking = false; }
   }
 
@@ -57,9 +52,9 @@
   // screen, the line says so. A navigation warning, when there is one, says more.
   const SAVED_SESSION = { state: "saved_session" } as const;
   type ShownHealth = NavigationHealth | typeof SAVED_SESSION;
-  // An update restarts Panels, which drops navigation for a moment. That is part of the
-  // one "Updating…" wait, not a second thing to report.
-  const shownHealth = $derived<ShownHealth>((presentation === "updating" || desktop && (presentation === "unreachable" || presentation === "offline")) ? null
+  // One signal at a time. While the card says Panels cannot be reached, or that it is
+  // updating, the line under it says nothing more: a lost connection is the card's to report.
+  const shownHealth = $derived<ShownHealth>(presentation === "updating" || presentation === "unreachable" || presentation === "offline" ? null
     : navigationHealth ?? (showsSavedSession ? SAVED_SESSION : null));
   const statusKey = $derived(presentation ?? (shownHealth ? "navigation" : null));
   let displayedWord = $state<UpdateCardState | "navigation" | null>(null);

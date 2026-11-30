@@ -15,7 +15,7 @@ import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
-import { SSE_HEARTBEAT_MS } from '../core/config.ts';
+import { LIVE_HEARTBEAT_MS } from '../live_updates/contracts.ts';
 import { STREAM_RETRY_FRAME } from '../core/http/live_streams/configuration.ts';
 function settings(sql: ReadSql) {
   const preferences = data.resolved_preferences(sql);
@@ -75,7 +75,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
     const timer = setInterval(() => {
       if (!stream.destroyed) stream.push(': keep-alive\n\n');
-    }, SSE_HEARTBEAT_MS);
+    }, LIVE_HEARTBEAT_MS);
     timer.unref();
     desktop_streams.add(stream);
     stream.once('close', () => {
