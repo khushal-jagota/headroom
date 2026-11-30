@@ -28,6 +28,12 @@ struct GoalChartHeadline: Equatable, Sendable {
 
 /// Port of charts/presentation.ts. No device calendar, view state or network.
 enum GoalChartPresentation {
+    /// The gap between bars is a quarter of each bar's slot, at most 8 pt, so many bars
+    /// keep a width. The gap between side-by-side series scales the same way, at most 2 pt.
+    static func barGaps(width: Double, count: Int) -> (bars: Double, series: Double) {
+        let bars = min(8, width / Double(max(count, 1)) / 4)
+        return (bars, bars / 4)
+    }
     static func suffix(_ block: GoalJSON) -> String {
         if let explicit = block["format"]["suffix"].string { return explicit }
         let unit = block["unit"].text

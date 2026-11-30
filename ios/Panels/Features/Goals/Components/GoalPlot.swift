@@ -243,7 +243,8 @@ struct GoalPlot: View {
     }
     private var bars: some View {
         GeometryReader { geometry in
-            HStack(alignment: .bottom, spacing: 8) {
+            let gaps = GoalChartPresentation.barGaps(width: geometry.size.width, count: data.count)
+            HStack(alignment: .bottom, spacing: gaps.bars) {
                 ForEach(data) { datum in
                     Button {
                         active = active == datum.id ? nil : datum.id
@@ -259,7 +260,7 @@ struct GoalPlot: View {
                                     }
                                 }.clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
                             } else {
-                                HStack(alignment: .bottom, spacing: 2) {
+                                HStack(alignment: .bottom, spacing: gaps.series) {
                                     ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
                                         let value = datum.values[key]
                                         RoundedRectangle(cornerRadius: 4).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
