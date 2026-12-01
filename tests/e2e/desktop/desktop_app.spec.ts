@@ -96,7 +96,7 @@ test('the screens reach the server through the app, and links leave it', async (
       stdin: JSON.stringify({
         worker_type: 'coding',
         title: 'Desktop ticket before the change',
-        brief: 'Agreed brief.',
+        brief: 'Agreed brief. [Outside page](https://example.com/new-window)',
         manager: { kind: 'chief', id: 'chief' },
       }),
       settleBrief: true,
@@ -212,8 +212,11 @@ test('the screens reach the server through the app, and links leave it', async (
     }, { timeout: WAIT_MS * 3 });
 
     // Links that leave the app go to the browser, and the app stays on its screens.
+    await page.locator('details[data-stage-fold]').evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    const brief = page.locator('details[data-field="brief"]').first();
+    await brief.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    await brief.locator('[data-markdown-inline-edit] a').click();
     await page.evaluate(() => {
-      window.open('https://example.com/new-window', '_blank');
       const link = Object.assign(document.createElement('a'), { href: 'https://example.org/plain-link' });
       document.body.append(link);
       link.click();
