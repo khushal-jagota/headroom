@@ -85,6 +85,17 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     )
       throw new Error('Invalid Worker launchd identity');
   }
+  let launch_steps: WorkerProcessRecord['launch_steps'];
+  if (record.launch_steps !== undefined) {
+    if (!Array.isArray(record.launch_steps)) throw new Error('Invalid Worker record launch_steps');
+    launch_steps = record.launch_steps.map((entry: unknown) => {
+      const at = numeric_value((entry as { at?: unknown } | null)?.at);
+      const step = (entry as { step?: unknown } | null)?.step;
+      if (typeof step !== 'string' || at === undefined)
+        throw new Error('Invalid Worker record launch_steps');
+      return { step, at };
+    });
+  }
   if (members !== undefined && !Array.isArray(members))
     throw new Error('Invalid Worker session evidence');
   for (const key of [
@@ -96,6 +107,7 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     'cgroup_error',
     'observation_error',
     'launchd_socket_directory',
+    'launch_failed_step',
   ])
     if (record[key] !== undefined && typeof record[key] !== 'string')
       throw new Error(`Invalid Worker record ${key}`);
@@ -120,6 +132,7 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     ...(owner === undefined ? {} : { owner }),
     ...(root === undefined ? {} : { root }),
     ...(cgroup === undefined ? {} : { cgroup }),
+    ...(launch_steps === undefined ? {} : { launch_steps }),
     ...(members === undefined
       ? {}
       : { unattributed_session_members: (members as unknown[]).map(process_from_json) }),

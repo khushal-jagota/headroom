@@ -36,7 +36,20 @@ import * as records from './records.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';
 import { local_process_identity } from './identity.ts';
 import { cleanup_transport } from '../platform_runtime/darwin/launchd/transport.ts';
+import { app_launcher_start_budget } from '../platform_runtime/darwin/launchd/configuration.ts';
+import { launch_step_summary } from '../platform_runtime/darwin/launchd/steps.ts';
 
+/** A placeholder only. It is never reported as the reason a launch failed. */
+const PENDING_REASON = 'Launch pending';
+/** The executor's own log keeps every app-launcher failure with its last step and step times. */
+function app_launcher_failure(record: WorkerProcessRecord, reason: string): Error {
+  const step = record.launch_failed_step
+    ? `failed step: ${record.launch_failed_step}`
+    : `last step: ${record.launch_steps?.at(-1)?.step ?? 'none'}`;
+  const error = new Error(`${reason} (${step}; ${launch_step_summary(record)})`);
+  console.error(error.message);
+  return error;
+}
 const expand_home = (path: string): string =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path;
 /**
@@ -209,7 +222,7 @@ export class WorkerSupervisor {
         conversation_id,
         source_child_id: environment.PLAN_EXECUTOR_CHILD_ID ?? null,
         source_incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION ?? null,
-        reason: 'Launch pending',
+        reason: PENDING_REASON,
         worker_priority: worker_ticket_id !== null,
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
@@ -311,12 +324,19 @@ export class WorkerSupervisor {
   started(pid: number): Promise<void> {
     return this.#runtime.operation(async () => {
       await this.spawned(pid);
-      const deadline = this.#runtime.clock() + START_SECONDS;
+      const deadline =
+        this.#runtime.clock() +
+        (this.#runtime.jobs ? app_launcher_start_budget().executor : START_SECONDS);
       while (this.#runtime.clock() < deadline) {
         const record = await records.read(this.path);
         if (record.launchd) {
           if (record.state === 'bootstrap_failed' || record.launch_revoked || this.#ended)
-            throw new Error(record.reason ?? 'Worker launch failed');
+            throw app_launcher_failure(
+              record,
+              record.reason && record.reason !== PENDING_REASON
+                ? record.reason
+                : 'App-launcher launch ended before registration',
+            );
           if (
             record.state === 'running' &&
             (await this.#runtime.jobs!.status(record.launchd, deadline)) === 'running'
@@ -351,6 +371,9 @@ export class WorkerSupervisor {
         },
         { clock: this.#runtime.clock },
       );
+      const record = await records.read(this.path);
+      if (record.launchd)
+        throw app_launcher_failure(record, 'App-launcher launch registration deadline expired');
       throw new Error('Worker process registration deadline expired');
     });
   }
