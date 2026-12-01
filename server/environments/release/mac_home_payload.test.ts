@@ -84,6 +84,7 @@ it('composes the Mac home from the selected files and schema frontier', async ()
       'server/worker_types/shipped_worker_types.json',
       'web/src/lib/conversation/view/contracts.ts',
       'web/src/lib/conversation/attachmentPolicy.ts',
+      'web/src/lib/navigation/views/rescopeFrame.ts',
       'server/environments/release/static_imports.ts',
       'assets/tokens.css',
       'assets/app.css',
