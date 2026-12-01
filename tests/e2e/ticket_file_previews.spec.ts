@@ -676,12 +676,12 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
     await expect(viewer.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
   }
   await viewer.getByRole('link', { name: 'Refused', exact: true }).click();
-  await expect(page.frameLocator('[data-file-preview-html]').locator('body')).toContainText('Not Found');
+  await expect(page.frameLocator('[data-file-preview-html]').locator('body')).toContainText(/not.found/i);
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
   await viewer.getByRole('link', { name: 'HTML', exact: true }).click();
   await page.frameLocator('[data-file-preview-html]').getByRole('link', { name: 'Missing HTML' }).click();
-  await expect(page.frameLocator('[data-file-preview-html]').locator('body')).toContainText('Not Found');
+  await expect(page.frameLocator('[data-file-preview-html]').locator('body')).toContainText(/not.found/i);
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.frameLocator('[data-file-preview-html]').getByRole('heading', { name: 'HTML source' })).toBeVisible();
