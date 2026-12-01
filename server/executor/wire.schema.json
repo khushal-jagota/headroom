@@ -54,7 +54,7 @@
   "FileScope": {"enum":["ticket","conversation","manager"],"type":"string"},
   "FileSnapshot": {"properties":{"local_path":{"format":"path","type":"string"},"manifest":{"$ref":"#/$defs/FileManifest"}},"required":["manifest","local_path"],"type":"object"},
   "FileUploadRequest": {"properties":{"child":{"$ref":"#/$defs/ChildReference"},"manifest":{"$ref":"#/$defs/FileManifest"}},"required":["manifest","child"],"type":"object"},
-  "IpcOperation": {"enum":["read","write","retry","health","quiesce"],"type":"string"},
+  "IpcOperation": {"enum":["read","write","retry","health","quiesce","preview"],"type":"string"},
   "IpcRequest": {"properties":{"capability":{"anyOf":[{"type":"string"},{"type":"null"}]},"child_id":{"anyOf":[{"type":"string"},{"type":"null"}]},"operation":{"$ref":"#/$defs/IpcOperation"},"payload":{"$ref":"#/$defs/JsonObject"},"request_id":{"type":"string"},"response_deadline":{"anyOf":[{"type":"number"},{"type":"null"}],"default":null}},"required":["request_id","operation","child_id","capability","payload"],"type":"object"},
   "IpcResponse": {"properties":{"error":{"anyOf":[{"$ref":"#/$defs/JsonObject"},{"type":"null"}]},"request_id":{"type":"string"},"result":{"anyOf":[{"$ref":"#/$defs/JsonObject"},{"type":"null"}]},"unconfirmed":{"anyOf":[{"$ref":"#/$defs/UnconfirmedCliResult"},{"type":"null"}],"default":null}},"required":["request_id","result","error"],"type":"object"},
   "IpcRetryPayload": {"additionalProperties":false,"properties":{"submission_id":{"type":"string"}},"required":["submission_id"],"type":"object"},

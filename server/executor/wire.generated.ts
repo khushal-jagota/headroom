@@ -251,7 +251,7 @@ export type FileManifest = {
 export type FileScope = 'ticket' | 'conversation' | 'manager';
 export type FileSnapshot = { local_path: string; manifest: FileManifest };
 export type FileUploadRequest = { child: ChildReference; manifest: FileManifest };
-export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce';
+export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce' | 'preview';
 export type IpcRequest = {
   capability: string | null;
   child_id: string | null;
