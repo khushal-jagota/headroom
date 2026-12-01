@@ -260,3 +260,35 @@ test('a retained upload can follow edited answer text after definite refusal onl
     'another message',
   );
 });
+
+// Gap: a file attached before the browser read its conversation is reserved with no
+// conversation, and the send that names the conversation was refused (Cause 2 of the
+// Chief send failures). A file reserved for another conversation must still be refused.
+test('an upload reserved before its conversation was known joins the conversation its message names', async () => {
+  const database = fixture();
+  const service = new VideoUploadService(database, fixture_path(database), {
+    disk_free_bytes: () => 20 * 1024 ** 3,
+  });
+  const ready = async (expected_conversation_id: string | null) => {
+    const bytes = Buffer.from('pasted screenshot');
+    const upload = service.reserve({
+      destination: { kind: 'chief', id: 'chief', expected_conversation_id },
+      filename: 'image.png',
+      byte_count: bytes.length,
+    });
+    await service.transfer(
+      upload.upload_id,
+      (async function* () {
+        yield bytes;
+      })(),
+    );
+    return upload.upload_id;
+  };
+  const sent_to = { kind: 'chief' as const, id: 'chief', expected_conversation_id: 'conv_now' };
+  const early = await ready(null);
+  expect(service.preflight(early, sent_to, 'message_early').upload_id).toBe(early);
+  const elsewhere = await ready('conv_before');
+  expect(() => service.preflight(elsewhere, sent_to, 'message_elsewhere')).toThrow(
+    'The conversation changed',
+  );
+});

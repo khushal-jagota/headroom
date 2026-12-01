@@ -3,7 +3,7 @@
   import DestinationIcon from "./DestinationIcon.svelte";
   import type { TicketLocale } from "../lib/ticketMachines";
   import type { ConversationSignal } from "../lib/conversationSignal";
-  import type { AgentHoldFacts } from "../lib/workAttentionPresentation";
+  import type { AgentHoldFacts } from "../lib/ticketMachines";
 
   let {
     locale, machineId,

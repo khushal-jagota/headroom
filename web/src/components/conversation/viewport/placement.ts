@@ -11,6 +11,30 @@ export function threadPlacement(reader: object | null, destination: ThreadPlacem
 export function currentPlacement(operation: ThreadPlacement | null, reader: object | null): boolean {
   return operation !== null && !operation.cancelled && operation.reader === reader;
 }
+/**
+ * Where a placed thread belongs, in order: the saved line it is being restored to, a sent
+ * message held at the top, the pin while the dock opens, or the newest line. `free` is a reader
+ * who scrolled away, and nothing moves them. `none` is a newest line that a running stream or an
+ * arriving message is still moving toward, which that motion owns.
+ */
+export type ScrollTarget = 'saved' | 'sent' | 'free' | 'pinned' | 'newest' | 'none';
+export function scrollTarget(state: { savedText: boolean; sent: boolean; free: boolean; pinned: boolean; newest: boolean }): ScrollTarget {
+  if (state.savedText) return 'saved';
+  if (state.sent) return 'sent';
+  if (state.free) return 'free';
+  if (state.pinned) return 'pinned';
+  return state.newest ? 'newest' : 'none';
+}
+/**
+ * A thread that is not placed is hidden, and so is one whose reader is still loading, placing or
+ * failed. A new send does not show an unplaced thread, because the thread would show wherever it
+ * happens to stand. Only a conversation with no history shows its first send at once: there is
+ * nothing above the message, so there is nothing to place.
+ */
+export function transcriptHidden(state: { placementReady: boolean; entryPhase: string | null; newOutgoing: boolean; history: boolean }): boolean {
+  if (state.newOutgoing && !state.history) return false;
+  return !state.placementReady || state.entryPhase !== null && ['loading', 'placing', 'error'].includes(state.entryPhase);
+}
 /** Parsed data does not establish layout. Only admitted, active presentation blocks gate placement. */
 export function presentationReady(element: Element): boolean {
   const busySelector = '[aria-busy="true"], [data-markdown-rendering]';

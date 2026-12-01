@@ -3,10 +3,10 @@ import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { readFileSync } from 'node:fs';
 import { createDatabase } from '../../core/database/index.ts';
 import { ChangeSignal } from '../../core/changes/index.ts';
-import { VpsCatalogRelay } from '../catalog_relay.ts';
+import { HomeCatalogRelay } from '../catalog_relay.ts';
 import { snapshot_for_wire } from '../backend_snapshot.ts';
-import { SqliteCommandMailbox } from '../vps_mailbox.ts';
-import { MacPresenceService } from '../vps_presence.ts';
+import { SqliteCommandMailbox } from '../home_mailbox.ts';
+import { MachinePresenceService } from '../home_presence.ts';
 import { as_object, decode_value, parse_identity } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
@@ -24,11 +24,11 @@ if (spec.scope_only) {
   const values = [];
   for (const [index, machine_id] of [ORIGINAL_MAC_MACHINE_ID, spec.other_machine].entries()) {
     const mailbox = new SqliteCommandMailbox(database, { machine_id });
-    const presence = new MacPresenceService(database, mailbox, {
+    const presence = new MachinePresenceService(database, mailbox, {
       machine_id,
       changes: new ChangeSignal(),
     });
-    const relay = new VpsCatalogRelay(
+    const relay = new HomeCatalogRelay(
       database,
       { owns_conversation: () => false },
       presence,
@@ -60,12 +60,12 @@ if (spec.scope_only) {
   const now = spec.now;
   const database = createDatabase(spec.path),
     mailbox = new SqliteCommandMailbox(database, { clock: () => now });
-  const presence = new MacPresenceService(database, mailbox, {
+  const presence = new MachinePresenceService(database, mailbox, {
     changes: new ChangeSignal(),
     clock: () => now,
   });
   const runs = { owns_conversation: () => false };
-  let relay = new VpsCatalogRelay(database, runs, presence, mailbox),
+  let relay = new HomeCatalogRelay(database, runs, presence, mailbox),
     cursor: WireTypes['MailboxCommand']['command_sequence'] = 0;
   const flags: boolean[] = [];
   async function reply(
@@ -113,7 +113,7 @@ if (spec.scope_only) {
     await presence.accept_lease(
       decode_value({ ...spec.lease, going_to_sleep: true }, 'LeaseRequest'),
     );
-    relay = new VpsCatalogRelay(database, runs, presence, mailbox);
+    relay = new HomeCatalogRelay(database, runs, presence, mailbox);
     const offline = await relay.snapshot(parse_backend_instance_id('codex'));
     const rows = database
       .read((sql) =>
@@ -143,7 +143,7 @@ if (spec.scope_only) {
     await presence.accept_lease(
       decode_value({ ...spec.lease, going_to_sleep: false }, 'LeaseRequest'),
     );
-    relay = new VpsCatalogRelay(database, runs, presence, mailbox);
+    relay = new HomeCatalogRelay(database, runs, presence, mailbox);
     const internal_abort = relay.snapshot(parse_backend_instance_id('codex'), { refresh: true });
     relay.connected();
     await internal_abort;

@@ -1,5 +1,15 @@
 import type { ConversationEvent } from "./wire";
 
+/** The record row kinds that answer for one sent message. The one list of them. */
+export const MESSAGE_OUTCOME_ROW_KINDS = ["prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded"] as const;
+export type MessageOutcomeRowKind = typeof MESSAGE_OUTCOME_ROW_KINDS[number];
+export function isMessageOutcomeRowKind(kind: string): kind is MessageOutcomeRowKind {
+  return (MESSAGE_OUTCOME_ROW_KINDS as readonly string[]).includes(kind);
+}
+
+/** What a message says when the agent did not confirm that it took it. The one copy. */
+export const AGENT_DID_NOT_CONFIRM = "The agent did not confirm receipt.";
+
 export type MessageOutcomeEvent = Extract<ConversationEvent, {
   kind: "prompt" | "prompt_delivery_refused" | "prompt_delivery_uncertain" | "prompt_discarded";
 }>;

@@ -1,5 +1,6 @@
 /** Independent facts from one exact conversation, supplied by the server. `setting_up` is the
- *  one Ticket fact beside them: its Worker is being prepared, often before any conversation. */
+ *  one Ticket fact beside them: the server's agent_state says its Worker is being prepared,
+ *  often before any conversation. */
 export type ConversationSignal = {
   working: boolean;
   message_for_owner: boolean;

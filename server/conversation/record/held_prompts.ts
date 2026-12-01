@@ -4,6 +4,7 @@ import { hold_recipient_delivery } from '../../message_delivery/data/recipient_d
 import type { Message } from '../runtime/contracts.ts';
 import { message_content_json_entries, message_content_from_stored } from '../message_content.ts';
 import { uncertain_row } from '../runtime/messages.ts';
+import { with_stored_selection_change } from './data/run_choice.ts';
 import {
   conversation_event_payload_from_canonical_json,
   conversation_event_payload_to_canonical_json,
@@ -61,14 +62,14 @@ export function save_held_prompt(
 }
 
 export function read_held_prompts(database: Database, conversation_id: string): readonly Message[] {
-  return database.read((sql) =>
-    sql
+  return database.read((sql) => {
+    return sql
       .all<{ payload: string; dispatching: number }>(
         'SELECT payload,dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position',
         [conversation_id],
       )
       .map((row) => {
-        const stored = JSON.parse(row.payload);
+        const stored = with_stored_selection_change(sql, conversation_id, JSON.parse(row.payload));
         const canonical = conversation_event_payload_from_canonical_json(
           'prompt_delivery_uncertain',
           stored.canonical,
@@ -81,8 +82,8 @@ export function read_held_prompts(database: Database, conversation_id: string): 
           recording_receipt: null,
           delivery_uncertain: stored.delivery_uncertain || Boolean(row.dispatching),
         } as Message;
-      }),
-  );
+      });
+  });
 }
 
 export function settle_held_prompt(

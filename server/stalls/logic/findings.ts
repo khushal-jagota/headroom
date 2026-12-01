@@ -1,11 +1,11 @@
 import * as configuration from '../configuration.ts';
-import { finding_key, PAUSED_WHILE_MAC_AWAY } from '../contracts.ts';
+import { finding_key, PAUSED_WHILE_MACHINE_AWAY } from '../contracts.ts';
 import type { StallFinding, TrackedWait } from '../contracts.ts';
 import type { StallPresenceRecord } from '../../executor/contracts.ts';
 import { counter } from '../../executor/logic/counters.ts';
 
-export const MAC_LEASE_FAILING_WAIT_KEY = 'mac';
-const MAC_LEASE_FAILING_FINDING_KEY = 'mac_lease_failing:mac';
+export const MACHINE_LEASE_FAILING_WAIT_KEY = 'machine';
+const MACHINE_LEASE_FAILING_FINDING_KEY = 'machine_lease_failing:machine';
 export interface ItemProgress {
   oldest_sequence: number;
   first_seen_at_ms: number;
@@ -42,14 +42,15 @@ export function observation_from_open_findings(
   for (const finding of findings) {
     if (finding.cleared_at_ms !== null) continue;
     open_findings.set(finding.finding_key, finding.stalled_since_ms);
-    if (finding.kind === 'mac_items_not_moving' && finding.conversation_id) {
+    if (finding.kind === 'machine_items_not_moving' && finding.conversation_id) {
       const sequence = finding.finding_key.split(':').at(-1)!;
       if (/^\d+$/.test(sequence))
         items.set(finding.conversation_id, {
           oldest_sequence: counter(sequence),
           first_seen_at_ms: finding.stalled_since_ms,
         });
-    } else if (finding.kind === 'mac_lease_failing') contact_since_ms = finding.stalled_since_ms;
+    } else if (finding.kind === 'machine_lease_failing')
+      contact_since_ms = finding.stalled_since_ms;
   }
   return { items, contact_since_ms, present_stretches: [], last_run_lease_ms: null, open_findings };
 }
@@ -62,10 +63,10 @@ export function presence_waits(
   const waits: TrackedWait[] = [...items.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([conversation_id, progress]) => ({
-      kind: 'mac_items_not_moving',
+      kind: 'machine_items_not_moving',
       wait_key: items_wait_key(conversation_id, progress.oldest_sequence),
       conversation_id,
-      detail: `The Mac has not delivered item ${progress.oldest_sequence}`,
+      detail: `The machine has not delivered item ${progress.oldest_sequence}`,
       started_at_ms: progress.first_seen_at_ms,
     }));
   const contact_since_ms = contact_since(record, now_ms, previous);
@@ -76,13 +77,13 @@ export function presence_waits(
   if (
     record &&
     contact_since_ms !== null &&
-    (contact_unanswered(record) || previous.open_findings.has(MAC_LEASE_FAILING_FINDING_KEY))
+    (contact_unanswered(record) || previous.open_findings.has(MACHINE_LEASE_FAILING_FINDING_KEY))
   ) {
-    let detail = 'The Mac keeps making contact, but its leases are not accepted';
+    let detail = 'The machine keeps making contact, but its leases are not accepted';
     if (record.refusal) detail += ` (${record.refusal.reason})`;
     waits.push({
-      kind: 'mac_lease_failing',
-      wait_key: MAC_LEASE_FAILING_WAIT_KEY,
+      kind: 'machine_lease_failing',
+      wait_key: MACHINE_LEASE_FAILING_WAIT_KEY,
       conversation_id: null,
       detail,
       started_at_ms:
@@ -101,7 +102,7 @@ function contact_unanswered(record: StallPresenceRecord): boolean {
   if (record.last_lease_at_ms === null) return true;
   return (
     record.last_contact_at_ms - record.last_lease_at_ms >
-    configuration.MAC_LEASE_FAILING_UNANSWERED_CONTACT_SECONDS * 1000
+    configuration.MACHINE_LEASE_FAILING_UNANSWERED_CONTACT_SECONDS * 1000
   );
 }
 function observe_items(
@@ -130,10 +131,11 @@ function contact_since(
   if (!record || record.last_contact_at_ms === null) return null;
   if (
     now_ms - record.last_contact_at_ms <=
-    configuration.MAC_LEASE_FAILING_RECENT_CONTACT_SECONDS * 1000
+    configuration.MACHINE_LEASE_FAILING_RECENT_CONTACT_SECONDS * 1000
   )
     return previous.contact_since_ms ?? record.last_contact_at_ms;
-  if (previous.open_findings.has(MAC_LEASE_FAILING_FINDING_KEY)) return previous.contact_since_ms;
+  if (previous.open_findings.has(MACHINE_LEASE_FAILING_FINDING_KEY))
+    return previous.contact_since_ms;
   return null;
 }
 function observe_present_time(
@@ -148,9 +150,9 @@ function observe_present_time(
   if (last_stretch) {
     const [first, last] = last_stretch;
     if (lease <= last) return previous;
-    if (run_start - last <= configuration.MAC_PRESENT_GAP_SECONDS * 1000)
+    if (run_start - last <= configuration.MACHINE_PRESENT_GAP_SECONDS * 1000)
       return [...previous.slice(0, -1), [first, lease]];
-    if (last - first < configuration.MAC_PRESENT_STRETCH_MIN_SECONDS * 1000)
+    if (last - first < configuration.MACHINE_PRESENT_STRETCH_MIN_SECONDS * 1000)
       kept = previous.slice(0, -1);
   }
   return [...kept, [Math.min(run_start, lease), lease]];
@@ -161,7 +163,7 @@ export function present_ms(
 ): number {
   let result = 0;
   for (const [first, last] of stretches) {
-    if (last - first >= configuration.MAC_PRESENT_STRETCH_MIN_SECONDS * 1000)
+    if (last - first >= configuration.MACHINE_PRESENT_STRETCH_MIN_SECONDS * 1000)
       result += Math.max(0, last - Math.max(first, since_ms));
   }
   return result;
@@ -174,7 +176,7 @@ export function forget_present_time_before(
   const last = stretches.at(-1);
   if (!last) return observation;
   const starts = [...waits]
-    .filter((wait) => PAUSED_WHILE_MAC_AWAY.has(wait.kind))
+    .filter((wait) => PAUSED_WHILE_MACHINE_AWAY.has(wait.kind))
     .map((wait) => wait.started_at_ms);
   const earliest = starts.length ? Math.min(...starts) : last[1];
   return {
@@ -207,16 +209,16 @@ export function overdue_waits(
   const overdue: OverdueWait[] = [];
   for (const wait of earliest.values()) {
     if (
-      wait.kind === 'mac_turn_silent' &&
+      wait.kind === 'machine_turn_silent' &&
       wait.conversation_id &&
       tool_running.has(wait.conversation_id)
     )
       continue;
-    if (wait.kind === 'mac_replacement_pending' && retiring.has(wait.conversation_id)) continue;
+    if (wait.kind === 'machine_replacement_pending' && retiring.has(wait.conversation_id)) continue;
     const counted_ms =
       observation.open_findings.get(finding_key(wait)) === wait.started_at_ms
         ? null
-        : PAUSED_WHILE_MAC_AWAY.has(wait.kind)
+        : PAUSED_WHILE_MACHINE_AWAY.has(wait.kind)
           ? present_ms(observation.present_stretches, wait.started_at_ms)
           : now_ms - wait.started_at_ms;
     if (counted_ms === null || counted_ms >= configuration.stall_limit_seconds(wait.kind) * 1000)

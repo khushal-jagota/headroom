@@ -1,4 +1,5 @@
 /** Questions about live conversation state, and workspace activity. */
+import { state_holds_work_in_flight } from './state.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import { backend_supports_active_steering, HeldPrompt } from '../contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -132,25 +133,12 @@ export function workspace_activity(
 ): 'idle' | 'busy' | 'unknown' {
   if (
     host.shutting_down ||
-    host.workspace_admission.closed ||
+    host.write_admission.sealed ||
     host.options.store.blocked_local_conversations.size
   )
     return 'unknown';
-  if (host.workspace_admission.active) return 'busy';
-  for (const state of host.conversations.values()) {
-    if (
-      state.lock.locked ||
-      state.phase !== 'idle' ||
-      state.reserved_turn ||
-      state.running_turn ||
-      state.held_prompts.length ||
-      state.admitted_sender_messages.size ||
-      state.sender_messages_being_delivered.size ||
-      state.steer_settlements.size ||
-      state.child_is_quarantined ||
-      state.settlement_tasks.size
-    )
-      return 'busy';
-  }
+  if (host.write_admission.active) return 'busy';
+  for (const state of host.conversations.values())
+    if (state_holds_work_in_flight(state)) return 'busy';
   return host.options.store.read_live_background_task_ids().size > 0 ? 'busy' : 'idle';
 }

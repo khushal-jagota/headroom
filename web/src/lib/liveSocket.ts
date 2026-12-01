@@ -1,29 +1,51 @@
-import { LIVE_CLOSE_CODES, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
+import { get, writable } from "svelte/store";
+import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
 import type { LiveClientFrame, LiveEnvelope, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { PanelsBridge } from "../../../desktop/src/bridge";
 import { browserClientIdentity } from "./clientIdentity";
-import { watchStream, type EndReason } from "./connectionLog";
-import { STREAM_SILENCE_MS, UPDATE_RECOVERY_POLL_MS } from "./updates/config";
+import {
+  flushConnectionEvents, recordProbe, startConnectionLog, stopConnectionLog, watchStream, type EndReason,
+} from "./connectionLog";
+import { CONNECTION_PROBE_TIMEOUT_MS, UPDATE_RECOVERY_POLL_MS } from "./updates/config";
 
 // One WebSocket carries every live feed of the page: the change signal and each subscription
 // (navigation view, conversation view tail, conversation tail). macOS Chromium closes every
 // HTTP/2 connection when a network interface address changes, which killed four event streams
 // at once. A WebSocket runs on its own HTTP/1.1 connection and survives that.
 //
-// This module only moves frames. A consumer keeps its own recovery: after a drop, each
-// subscriber is told and subscribes again as its old stream did. The server replays nothing.
+// This module is the one owner of "is Panels connected?". It publishes `connectionStatus`, and
+// every screen reads it. A drop is the socket's trouble, not a feed's: each subscriber is told
+// that the socket dropped and subscribes again at once, and the subscribe goes out when the
+// next socket is ready. The socket's reopen timer is the only wait. The server replays nothing.
 
 /** The page's own reopen delay after a drop of a socket that had been ready. */
 const REOPEN_AFTER_DROP_MS = 1_000;
 
-/** What ended a subscription: the server's status for a refused subscribe, or null for a drop or a plain end. */
-export type LiveRefusal = { status: number; detail: unknown } | null;
+/** The wait before a feed asks again after the server refused or broke that one feed. */
+export const LIVE_FEED_RETRY_MS = 1_500;
+
+/**
+ * Whether Panels is connected. The page is `connecting` until its first socket is ready: that is
+ * a start, so no card shows. After that, a lost socket is `unreachable` at once and the card
+ * shows. When the operating system reports no network, it is `offline` at once instead, because
+ * the server is not at fault.
+ */
+export type ConnectionStatus = "connecting" | "connected" | "unreachable" | "offline";
+
+export const connectionStatus = writable<ConnectionStatus>("connecting");
+
+/**
+ * Why a subscription ended. `dropped`: the socket went, and the subscriber subscribes again at
+ * once. `ended`: the server ended this one feed without a status. An object: the server refused
+ * the subscription with the status that the old route would send.
+ */
+export type LiveLoss = "dropped" | "ended" | { status: number; detail: unknown };
 
 export interface LiveSubscriber {
   /** One payload of the feed, already parsed. `event` is the old stream's event name. */
   frame(event: string, data: unknown): void;
   /** The subscription is over. It does not come back by itself. */
-  lost(refusal: LiveRefusal): void;
+  lost(loss: LiveLoss): void;
 }
 
 export interface LiveSocketHandlers {
@@ -31,8 +53,6 @@ export interface LiveSocketHandlers {
   ready(): void;
   /** The change signal. It carries nothing. */
   change(): void;
-  /** The socket dropped, for any reason except "update needed". The page reopens it. */
-  lost(): void;
   /** The server closed with "update needed". The page does not reopen the socket. */
   updateNeeded(): void;
 }
@@ -59,20 +79,94 @@ let reopenTimer: number | null = null;
 let watch: ReturnType<typeof watchStream> | null = null;
 const subscriptions = new Map<string, Subscription>();
 let nextSubscriptionId = 0;
+/** The server's heartbeat, from its ready frame. The contract's value stands in until one arrives. */
+let heartbeatMs = LIVE_HEARTBEAT_MS;
+let probing = false;
+/** The server said "update needed". No socket opens again until the page asks for one. */
+let updateNeeded = false;
+const connectedListeners = new Set<() => void>();
 
+/** Start the page's connection. Only a started page writes `connectionStatus`. */
 export function startLiveSocket(next: LiveSocketHandlers): void {
+  if (handlers !== null) return;
   handlers = next;
+  updateNeeded = false;
+  startConnectionLog();
+  window.addEventListener("offline", onNetworkOffline);
+  window.addEventListener("online", onNetworkOnline);
+  connectionStatus.set(navigator.onLine === false ? "offline" : "connecting");
   ensureSocket();
 }
 
 export function stopLiveSocket(): void {
   handlers = null;
+  // The page is closing its connection. Its feeds go with it, so none is told to subscribe again.
+  subscriptions.clear();
+  stopConnectionLog();
+  window.removeEventListener("offline", onNetworkOffline);
+  window.removeEventListener("online", onNetworkOnline);
   clearReopen();
   closeSocket();
+  connectionStatus.set("connecting");
+}
+
+/**
+ * Call `listener` each time a socket of the started page becomes ready: the first one, and each
+ * one after a drop or a Try now. Whatever went unseen while there was none can be read then. The
+ * returned function stops it.
+ */
+export function onConnected(listener: () => void): () => void {
+  connectedListeners.add(listener);
+  return () => { connectedListeners.delete(listener); };
+}
+
+function setStatus(next: ConnectionStatus): void {
+  if (handlers !== null) connectionStatus.set(next);
+}
+
+/**
+ * Ask the server whether it answers, and keep the answer in the connection log. A lost socket
+ * asks once. The desktop app's Try again asks too.
+ */
+export async function probeServer(): Promise<boolean> {
+  const sent = Date.now();
+  try {
+    const response = await fetch("/api/meta", { signal: AbortSignal.timeout(CONNECTION_PROBE_TIMEOUT_MS), cache: "no-store" });
+    recordProbe(response.ok, Date.now() - sent);
+    return response.ok;
+  } catch {
+    recordProbe(false, Date.now() - sent);
+    return false;
+  }
+}
+
+/**
+ * A lost socket shows the card at once. The drop of a socket that had been ready asks the server
+ * once, for the connection log. A reopen that fails asks nothing more.
+ */
+function socketLost(hadBeenReady: boolean): void {
+  if (handlers === null) return;
+  if (navigator.onLine === false) return setStatus("offline");
+  setStatus("unreachable");
+  if (!hadBeenReady || probing) return;
+  probing = true;
+  void probeServer().finally(() => { probing = false; });
+}
+
+/** The operating system's own word that the network went or came back. */
+function onNetworkOffline(): void {
+  setStatus("offline");
+}
+
+function onNetworkOnline(): void {
+  if (get(connectionStatus) !== "offline") return;
+  setStatus("unreachable");
+  retryLiveSocket();
 }
 
 /** The same path serves the reopen timer, the return of the network and the owner's Try now. */
 export function retryLiveSocket(): void {
+  updateNeeded = false;
   clearReopen();
   closeSocket();
   ensureSocket();
@@ -129,7 +223,7 @@ function sendSubscribe(subscription: Subscription): void {
 }
 
 function ensureSocket(): void {
-  if (socket !== null || reopenTimer !== null || opening) return;
+  if (socket !== null || reopenTimer !== null || opening || updateNeeded) return;
   void openSocket();
 }
 
@@ -176,8 +270,8 @@ async function openSocket(): Promise<void> {
     own.ended("close");
     wasReady = false;
     scheduleReopen();
-    loseSubscribers();
-    handlers?.lost();
+    loseSubscribers("dropped");
+    socketLost(false);
     return;
   }
   const hello = where.identity;
@@ -215,10 +309,16 @@ function receive(own: WebSocket, raw: unknown): void {
   armSilence(own);
   if (envelope.sub === null) {
     if (envelope.kind === "ready") {
+      const announced = (envelope.data as { heartbeat_ms?: unknown } | undefined)?.heartbeat_ms;
+      if (typeof announced === "number" && announced > 0) heartbeatMs = announced;
+      armSilence(own);
       ready = true;
       wasReady = true;
       watch?.opened();
       for (const subscription of subscriptions.values()) if (!subscription.sent) sendSubscribe(subscription);
+      flushConnectionEvents();
+      setStatus("connected");
+      if (handlers !== null) for (const listener of [...connectedListeners]) listener();
       handlers?.ready();
     } else if (envelope.kind === "change") handlers?.change();
     return;
@@ -228,19 +328,19 @@ function receive(own: WebSocket, raw: unknown): void {
   if (envelope.kind === "ended") {
     subscriptions.delete(subscription.id);
     const data = envelope.data as { status?: number; detail?: unknown; reason?: string } | undefined;
-    subscription.subscriber.lost(typeof data?.status === "number" ? { status: data.status, detail: data.detail } : null);
+    subscription.subscriber.lost(typeof data?.status === "number" ? { status: data.status, detail: data.detail } : "ended");
     return;
   }
   subscription.subscriber.frame(envelope.kind, envelope.data);
 }
 
-/** A socket that sends no frame for this long counts as lost. The server sends a heartbeat every 15 s. */
+/** A socket that sends no frame for two and a half heartbeats counts as lost. */
 function armSilence(own: WebSocket): void {
   if (silenceTimer !== null) window.clearTimeout(silenceTimer);
   silenceTimer = window.setTimeout(() => {
     silenceTimer = null;
     if (socket === own) end(own, "silence", undefined, "drop");
-  }, STREAM_SILENCE_MS);
+  }, heartbeatMs * 2.5);
 }
 
 /** The one place a socket ends. Every subscriber is told, and the consumers recover themselves. */
@@ -255,12 +355,15 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
   watch?.ended(reason, { close_code: closeCode, last_seq: lastSeq });
   watch = null;
   if (how === "update_needed") {
-    loseSubscribers();
+    updateNeeded = true;
+    loseSubscribers("dropped");
+    // The server answered, so Panels is reachable. The existing update prompt reads the status.
+    setStatus("connected");
     return handlers?.updateNeeded();
   }
   scheduleReopen();
-  loseSubscribers();
-  handlers?.lost();
+  loseSubscribers("dropped");
+  socketLost(wasReady);
 }
 
 /** Close the socket without reporting a drop: the page itself asked for it. */
@@ -277,14 +380,14 @@ function closeSocket(): void {
   silenceTimer = null;
   watch?.ended("close", { last_seq: lastSeq });
   watch = null;
-  loseSubscribers();
+  loseSubscribers("dropped");
 }
 
 /** Every subscriber is told once. A subscriber that subscribes again waits for the next socket. */
-function loseSubscribers(): void {
+function loseSubscribers(loss: LiveLoss): void {
   const lost = [...subscriptions.values()];
   subscriptions.clear();
-  for (const subscription of lost) subscription.subscriber.lost(null);
+  for (const subscription of lost) subscription.subscriber.lost(loss);
 }
 
 /** The page reopens a lost socket while the change stream runs or a subscriber waits. */

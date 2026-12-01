@@ -19,11 +19,11 @@ import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ConversationRoleMaterials, ResolvedConversationStart } from '../conversation/contracts.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendChildFactory } from '../conversation/backends/contracts.ts';
-import { VpsExecutor } from '../executor/vps_transport.ts';
+import { HomeExecutor } from '../executor/home_transport.ts';
 import { LocaleBackendChildFactory } from '../executor/routing.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
-import { VpsExecutorRegistry } from '../executor/registry.ts';
-import { MacRemoteChild } from '../executor/vps_remote_child.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
+import { MachineRemoteChild } from '../executor/home_remote_child.ts';
 import { ExecutorStore } from '../executor/data/runs.ts';
 import { compose_production_backends } from '../lifecycle/production_bindings.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
@@ -37,13 +37,13 @@ import {
   create_test_environment_runtime,
 } from '../environments/testing/composition.ts';
 import type { StallSource } from '../stalls/contracts.ts';
-import { MacUpdateService } from '../environments/updates/mac/service.ts';
-import type { MacUpdateServiceContract } from '../environments/updates/mac/contracts.ts';
+import { MachineUpdateService } from '../environments/updates/machine/service.ts';
+import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
 import { write_bindings } from '../conversation/start_admission/index.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { decode_value } from '../executor/protocol.ts';
-import { accept_lease_in_transaction } from '../executor/vps_presence_store.ts';
+import { accept_lease_in_transaction } from '../executor/home_presence_store.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 
@@ -58,7 +58,7 @@ function retained_fixture() {
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
   });
-  const ticket = create(database, { locale: 'macos' });
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const initial = new ConversationStore(database, { integer_now: () => 100 });
   const materials = (id: string) =>
     new ConversationRoleMaterials({
@@ -101,7 +101,7 @@ function retained_fixture() {
       now: 100,
     });
     tx.run(
-      'INSERT INTO mac_executor_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
+      'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_lease_at_ms) VALUES(?,?,?,?)',
       [
         ORIGINAL_MAC_MACHINE_ID,
         incarnation,
@@ -140,11 +140,11 @@ test('configured restart adopts before reconciliation and Mac locality never sel
   const local = vi.fn<BackendChildFactory>(() => {
     throw new Error('local constructor selected');
   });
-  let core!: SqliteProcessConversationSystem, endpoint!: VpsExecutor;
-  let registry!: VpsExecutorRegistry;
+  let core!: SqliteProcessConversationSystem, endpoint!: HomeExecutor;
+  let registry!: HomeExecutorRegistry;
   let context!: ConversationCompositionContext,
     bound!: ReturnType<typeof compose_production_backends>;
-  let mac_updates!: MacUpdateServiceContract;
+  let machine_updates!: MachineUpdateServiceContract;
   const local_source: StallSource = {
     tracked_waits: () => [
       {
@@ -160,7 +160,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
   try {
     server = await startServer({
       createExecutor(current) {
-        registry = new VpsExecutorRegistry(current.database, current.clock, {
+        registry = new HomeExecutorRegistry(current.database, current.clock, {
           db_path: path,
           changes: current.changes,
           media_signal: current.media_signal,
@@ -196,12 +196,12 @@ test('configured restart adopts before reconciliation and Mac locality never sel
       createBackendServices: () => bound.http,
       async createEnvironments(current) {
         const runtime = await create_test_environment_runtime(current);
-        mac_updates = runtime.mac_updates;
+        machine_updates = runtime.machine_updates;
         return runtime;
       },
     });
     expect(core.runtime_turn('kept')?.token.turn_number).toBe(1);
-    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MacRemoteChild);
+    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MachineRemoteChild);
     expect(endpoint.presence.is_present()).toBe(false);
     expect(bound.http.machine_catalog(ORIGINAL_MAC_MACHINE_ID)).toBe(endpoint.catalog);
     expect(bound.http.machine_backends?.(ORIGINAL_MAC_MACHINE_ID)).toBe(endpoint.backend_controls);
@@ -209,9 +209,9 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     expect(sources).toContain(local_source);
     expect(sources).toHaveLength(4);
     expect(endpoint.mailbox.start_admission).toBe(core.start_admission);
-    expect(mac_updates).toBeInstanceOf(MacUpdateService);
-    expect(endpoint.updates).toBe(mac_updates);
-    const check = vi.spyOn(mac_updates, 'check');
+    expect(machine_updates).toBeInstanceOf(MachineUpdateService);
+    expect(endpoint.updates).toBe(machine_updates);
+    const check = vi.spyOn(machine_updates, 'check');
     expect(endpoint.presence.update_check?.()).toEqual({
       schema_version: 1,
       target: null,
@@ -229,7 +229,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     ]);
     expect(named).toBe(same_named);
     expect(named.mailbox.start_admission).toBe(core.start_admission);
-    expect(named.updates).toBe(mac_updates.for_machine(named_machine));
+    expect(named.updates).toBe(machine_updates.for_machine(named_machine));
     expect(named.updates).not.toBe(endpoint.updates);
     expect(bound.http.machine_catalog(named_machine)).toBe(named.catalog);
     expect(bound.http.machine_backends?.(named_machine)).toBe(named.backend_controls);
@@ -260,7 +260,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
         ORIGINAL_MAC_MACHINE_ID,
       ),
     );
-    const away_ticket = create(context.database, { locale: 'macos' });
+    const away_ticket = create(context.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const away = new ResolvedConversationStart({
       ...start,
       conversation_id: 'away',
@@ -282,7 +282,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
         event_sink: { async report() {} },
         message_files: endpoint.message_files,
       }),
-    ).toBeInstanceOf(MacRemoteChild);
+    ).toBeInstanceOf(MachineRemoteChild);
     const unconfigured = compose_production_backends(
       { ...context, config: { ...context.config, executor_id: null }, executor: null },
       {
@@ -313,7 +313,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
 async function prompt_acknowledgement_shutdown(
   server: StartedServer,
   core: SqliteProcessConversationSystem,
-  endpoint: VpsExecutor,
+  endpoint: HomeExecutor,
   context: ConversationCompositionContext,
   path: string,
 ): Promise<void> {
@@ -412,8 +412,8 @@ async function prompt_acknowledgement_shutdown(
     );
     expect(runs_stop).not.toHaveBeenCalled();
     expect(read_database()).toEqual({ open: 1 });
-    expect(endpoint.update_barrier).toBeDefined();
-    expect(endpoint.update_barrier!.drained).toBe(false);
+    expect(endpoint.write_admission).toBeDefined();
+    expect(endpoint.write_admission!.drained).toBe(false);
     expect(() => acquireRuntimeOwnership(path)).toThrow('ConversationRuntimeAlreadyOwned');
     save_release.resolve(undefined);
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -421,7 +421,7 @@ async function prompt_acknowledgement_shutdown(
     expect(confirm).toHaveBeenCalledWith(reference, turn);
     expect(state.settlement_tasks.size).toBeGreaterThan(0);
     expect(save_settled).toBe(false);
-    expect(endpoint.update_barrier!.drained).toBe(false);
+    expect(endpoint.write_admission!.drained).toBe(false);
     expect(runs_stop).not.toHaveBeenCalled();
     expect(raw_closed || endpoint_closed).toBe(false);
     expect(read_database()).toEqual({ open: 1 });
@@ -444,7 +444,7 @@ async function prompt_acknowledgement_shutdown(
     confirmation_release.resolve(undefined);
     await save;
     expect(save_settled).toBe(true);
-    expect(endpoint.update_barrier!.drained).toBe(true);
+    expect(endpoint.write_admission!.drained).toBe(true);
     await server.shutdown_settled;
     await closing;
     expect(raw_closed && endpoint_closed).toBe(true);
@@ -475,12 +475,12 @@ test('production constructs its real executor and reconciles that executor inven
   const { root } = retained_fixture();
   const revision = 'a'.repeat(40);
   vi.stubEnv('PLAN_APP_SHA', revision);
-  const inventory = vi.spyOn(VpsExecutorRegistry.prototype, 'open_runs');
+  const inventory = vi.spyOn(HomeExecutorRegistry.prototype, 'open_runs');
   const local = vi.fn<BackendChildFactory>(() => {
     throw new Error('local constructor selected');
   });
-  let endpoint!: VpsExecutor, core!: SqliteProcessConversationSystem;
-  let registry!: VpsExecutorRegistry;
+  let endpoint!: HomeExecutor, core!: SqliteProcessConversationSystem;
+  let registry!: HomeExecutorRegistry;
   let server: StartedServer | undefined;
   try {
     server = await start_production_server({
@@ -499,7 +499,7 @@ test('production constructs its real executor and reconciles that executor inven
           application_root: root,
         },
         async factory(current, dependencies) {
-          if (!(current.executor instanceof VpsExecutorRegistry) || !current.core)
+          if (!(current.executor instanceof HomeExecutorRegistry) || !current.core)
             throw new Error('Production must supply its real invocation executor and core');
           registry = current.executor;
           endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
@@ -517,7 +517,7 @@ test('production constructs its real executor and reconciles that executor inven
       executor_process_current: true,
     });
     expect(core.runtime_turn('kept')?.token.turn_number).toBe(1);
-    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MacRemoteChild);
+    expect(core.conversation_state('kept')?.child).toBeInstanceOf(MachineRemoteChild);
     expect(local).not.toHaveBeenCalled();
   } finally {
     await server?.close({ deadline: performance.now() / 1000 + 5 });
@@ -531,7 +531,7 @@ test('production constructs its real executor and reconciles that executor inven
 test("a remote Ticket start follows its machine's advertised driver kinds, or the legacy set without them", () => {
   const database = fixture();
   try {
-    const ticket = create(database, { locale: 'macos' });
+    const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     const materials = new ConversationRoleMaterials({
       role_text: 'Synthetic Worker',
       identity_environment_variables: [

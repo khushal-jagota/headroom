@@ -4,7 +4,6 @@ import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
 import { navigationWorkspacePresentation } from '../src/lib/navigation/presentation';
 import { currentSnapshot, continuity } from './support/navigation/fixtures';
 import type { TicketRecord } from '../src/lib/navigation/contracts';
-import { railTicketEligible } from '../src/lib/workspaceRail';
 
 it('admits a diagnostic navigation record without valid stage or holder and keeps healthy Tickets visible',()=>{
   const broken:TicketRecord={kind:'ticket',id:'broken',value:{title:'Broken',recap:'',recap_preview:'',recap_updated_at:null,recap_stage_changed:false,worker_type:'removed',stage:'done',ticket_status:'errored',
@@ -20,8 +19,7 @@ it('admits a diagnostic navigation record without valid stage or holder and keep
     const presentation=navigationWorkspacePresentation(view);
     expect(presentation.tickets.map(row=>row.id)).toEqual(['broken','healthy']);
     const diagnostic=presentation.tickets.find(row=>row.id==='broken')!;
-    expect(diagnostic).toMatchObject({agent_state:'errored',awaiting_approval:false,assigned:false,integrity_error:{reason:'unknown Worker type'}});
-    expect(railTicketEligible(diagnostic)).toBe(true);
+    expect(diagnostic).toMatchObject({group:'errored',agent_state:'errored',awaiting_approval:false,assigned:false,integrity_error:{reason:'unknown Worker type'}});
     expect(presentation.review.items).toEqual([]);
   } finally {adapter.destroy();}
 });

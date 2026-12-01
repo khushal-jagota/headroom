@@ -35,6 +35,8 @@ Completion and active state are separate. A finished goal stays on its holder's 
 
 Charts read the shared, dated [measures](measures.md). A chart can also bind a retained dataset, or carry an expected-value formula for a target that moves over time. The server does the arithmetic and the browser only draws it. A chart's target describes the chart. It never creates a measurement or completes the goal.
 
+A bound chart with a date axis (a line, or stacked bars) offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per calendar month, over the last 30 days, 12 weeks or 12 months. The server groups the days of each bar: a sum adds them, a latest takes the last snapshot. A dataset that reports once a week offers no Daily, and its weekly bars keep its own report dates. Grouped bars and single readings total a window instead, so they keep Week, Month and All time. Hand-written points keep the ranges their author wrote. On web and iPhone the switch sits in one place, under or beside the chart's title. Older iPhone builds still ask for Week, Month and All time, and the server still answers them.
+
 The charts of a Goal page, and of a Chief or Manager page, come in one read with a revision. The revision moves with the page, the measure and dataset data, and the day in each time zone that the charts use. The browser reads the charts again only when the revision moves. The server keeps the last charts answer of each Chief or Manager page while its revision holds.
 
 Some charts carry manual controls, so the owner can enter a day's value or a running total on the page. Those entries write to a shared manual measure, not to the goal.
@@ -61,7 +63,7 @@ Deletion removes the goal, its page and files, and its own completion and outcom
 - **Holder pages.** Chief and each Manager have a page in the same page kit, with a fixed Tickets box above the document. A Manager with one goal is shown as that goal under the Manager's name, and both its Goal and Manager links open that page. A Manager with several goals shows active goals as cards. Chief also uses cards for active goals, even when it holds only one. `panels goal make-manager` turns a Chief goal into a new Manager that holds it.
 - **The rail header and preview.** A status tag summarizes the worst active goal status for that holder. On Manager header hover or focus, the tag slides left as Settle fades in. Reduced motion changes the positions immediately. Chief has no Settle. Chief and each Manager keep their existing goals. The preview keeps the recap and adds a chart for one numeric goal or a compact checklist for one checklist goal. A lone yes-or-no goal uses its compact completion display. Several goals use rows. Settings can restore the goal rows in the sidebar instead.
 - **All goals**, a table of every goal, opened from Goals in the main navigation.
-- `panels goal` for agents: list, show, create, edit, delete, read, and artifact commands. `panels goal schema` prints the accepted request shapes with examples, so agents read those before a write. `panels page` reads and edits the separate Manager and Chief documents. `panels manager show` identifies which document supplies a Manager's visible page.
+- `panels goal` for agents: list, show, create, edit, delete, read, and artifact commands. `panels goal schema` prints the accepted request shapes with examples, so agents read those before a write. `panels page` reads and edits the separate Manager and Chief documents, and `panels page preview --goal` renders a goal page. `panels manager show` identifies which document supplies a Manager's visible page.
 
 ## Decisions that shape it
 
@@ -76,7 +78,7 @@ Deletion removes the goal, its page and files, and its own completion and outcom
 - `server/measures/` and `server/datasets/`: the numbers that charts and rules read.
 - `web/src/components/goals/` and `web/src/lib/goals/`: the page, rail, previews, and overview.
 
-_Last verified: 2026-11-23._
+_Last verified: 2026-11-30._
 
 The iPhone shares accepted Goal lists, documents, readings, and holder pages through
 one resource owner. Each mounted page retains its unfinished edits separately.

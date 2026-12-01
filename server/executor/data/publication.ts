@@ -11,7 +11,7 @@ import {
   rename_at_sync,
   unlink_at,
 } from '../files.ts';
-import { same_version } from '../mac/file_metadata.ts';
+import { same_version } from '../machine/file_metadata.ts';
 
 export function artifact_changed(): PlannerError {
   return new PlannerError(

@@ -18,7 +18,7 @@ import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Key, WindowPosition } from './contracts.ts';
-import { project, sectionKey } from './logic.ts';
+import { project, sectionKey, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
 import type { OrderedRows } from './ordered.ts';
@@ -147,6 +147,18 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
         !full,
         review,
       );
+      // A Ticket goes out with what the server decides about it, from the conversation record
+      // this same read sends beside it.
+      if (item[0] === 'ticket')
+        Object.assign(
+          row.value,
+          ticket_presentation(
+            raw,
+            raw.conversation_id
+              ? (record(sql, ['conversation', raw.conversation_id])?.attention?.current ?? null)
+              : null,
+          ),
+        );
       found.set(encoded, row);
       keys.set(encoded, item);
       if (['ticket', 'manager', 'chief', 'goal'].includes(item[0])) {

@@ -107,23 +107,23 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(usage.reporting.map(\.backendKey), ["second", "first"])
     }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
-        let signal = ConversationSignal(working: true, messageForOwner: true)
+        let signal = ConversationSignal(activity: .working, messageForOwner: true)
         let ready = ExecutorHealth(mode: "remote", identity: .init(executorIncarnation: "current", connectionGeneration: 2), connectionState: "ready", lastContactAtMs: 1000)
         let disconnected = ExecutorHealth(mode: "remote", identity: ready.identity, connectionState: "disconnected", lastContactAtMs: 1000)
         let reconciling = ExecutorHealth(mode: "remote", identity: ready.identity, connectionState: "reconciling", lastContactAtMs: 1000)
         let unbound = ExecutorHealth(mode: "remote", identity: nil, connectionState: "ready", lastContactAtMs: nil)
         for health in [nil, disconnected, reconciling, unbound] {
-            let shown = TicketMachine.signal(signal, locale: "macos", health: health)
+            let shown = TicketMachine.signal(signal, locale: "external", health: health)
             XCTAssertFalse(try XCTUnwrap(shown).working)
             XCTAssertTrue(try XCTUnwrap(shown).messageForOwner)
         }
-        XCTAssertTrue(TicketMachine.signal(signal, locale: "macos", health: ready)?.working == true)
-        XCTAssertFalse(TicketMachine.signal(signal, locale: "macos", health: ready, completed: true)?.working == true)
+        XCTAssertTrue(TicketMachine.signal(signal, locale: "external", health: ready)?.working == true)
+        XCTAssertFalse(TicketMachine.signal(signal, locale: "external", health: ready, completed: true)?.working == true)
         XCTAssertTrue(TicketMachine.signal(signal, locale: "vps", health: nil)?.working == true)
-        XCTAssertEqual(TicketMachine.name("macos"), "Remote machine")
+        XCTAssertEqual(TicketMachine.name("external"), "Remote machine")
     }
     func testBrokenTicketIsDiagnosticWithoutHidingTheRestOfTheList() throws {
-        let json = #"{"id":"broken","title":"Needs repair","worker_type":"removed","stage":"old","ticket_status":"errored","integrity_error":{"reason":"Worker type is missing"},"recap":"Saved recap","conversation_id":"c_saved","is_backlogged":false}"#
+        let json = #"{"id":"broken","title":"Needs repair","worker_type":"removed","stage":"old","ticket_status":"errored","group":"errored","integrity_error":{"reason":"Worker type is missing"},"recap":"Saved recap","conversation_id":"c_saved","is_backlogged":false}"#
         let data = Data(json.utf8)
         let summary = try APIClient.decoder().decode(TicketSummary.self, from: data)
         let child = try APIClient.decoder().decode(ManagerTicket.self, from: data)

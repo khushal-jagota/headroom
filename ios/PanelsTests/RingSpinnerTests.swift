@@ -39,8 +39,8 @@ final class RingSpinnerTests: XCTestCase {
             VStack {
                 RingSpinner("Loading…")
                 RingSpinner(size: .small)
-                ConversationSignalMark(signal: ConversationSignal(working: true, messageForOwner: false))
-                ConversationSignalMark(signal: ConversationSignal(working: true, messageForOwner: true))
+                ConversationSignalMark(signal: ConversationSignal(activity: .working, messageForOwner: false))
+                ConversationSignalMark(signal: ConversationSignal(activity: .working, messageForOwner: true))
                 Text("Pull to refresh").frame(height: 900)
             }
         }.panelsRefreshable {

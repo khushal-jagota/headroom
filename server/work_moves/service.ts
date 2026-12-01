@@ -12,16 +12,16 @@ import { text_message_content } from '../conversation/message_content.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { read_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import {
   can_execute_machine,
-  mac_is_present,
+  machine_is_present,
   machine_unavailable_reason,
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { read_manager } from '../managers/data.ts';
-import type { VpsExecutorRegistry } from '../executor/registry.ts';
+import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
   WorkMoveRequest,
   WorkMoveResult,
@@ -39,7 +39,7 @@ import {
 export interface WorkMoveServices {
   database: Database;
   system: ConversationSystem;
-  registry: Pick<VpsExecutorRegistry, 'work_move_source'>;
+  registry: Pick<HomeExecutorRegistry, 'work_move_source'>;
   now: () => number;
 }
 export async function move_work(
@@ -65,7 +65,10 @@ export async function move_work(
           read_machine(sql, machine_id);
           if (work.machine_id === machine_id) return work;
           for (const selected of [machine_id, work.machine_id])
-            if (!can_execute_machine(selected, sql) || !mac_is_present(sql, Date.now(), selected))
+            if (
+              !can_execute_machine(selected, sql) ||
+              !machine_is_present(sql, Date.now(), selected)
+            )
               throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
           for (const selected of [machine_id, work.machine_id])
             if (read_presence(sql, selected)?.identity?.supports_work_moves !== true)

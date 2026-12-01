@@ -348,7 +348,11 @@ export class AcpBackendChild implements BackendChild {
     const { config } = this.bound();
     const previous = [config.model, config.reasoning_effort] as const;
     try {
-      await config.apply_values(options.model_change, options.reasoning_effort_change);
+      if (options.selection_change !== null)
+        await config.apply_values(
+          options.selection_change.model,
+          options.selection_change.reasoning_effort,
+        );
     } catch (error) {
       // The prompt was not sent: the agent refused the selection first.
       if (!(error instanceof ConfigurationNotApplied)) throw error;

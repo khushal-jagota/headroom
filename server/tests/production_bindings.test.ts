@@ -14,7 +14,7 @@ import {
 } from '../lifecycle/production_bindings.ts';
 import { start_production_server } from '../lifecycle/production.ts';
 import * as installation from '../environments/updates/installation.ts';
-import * as mac_composition from '../environments/updates/mac/composition.ts';
+import * as mac_composition from '../environments/updates/machine/composition.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 
 afterEach(() => {
@@ -96,7 +96,7 @@ test('default production startup binds the real installer and environment runtim
   vi.stubEnv('PLAN_UPDATE_REPOSITORY', undefined);
   vi.stubEnv('PLAN_UPDATE_TOKEN_FILE', undefined);
   const installer = vi.spyOn(installation, 'create_installer_operations');
-  const mac = vi.spyOn(mac_composition, 'create_mac_update_composition');
+  const mac = vi.spyOn(mac_composition, 'create_machine_update_composition');
   const backend = vi.spyOn(snapshot, 'create_backend_runtime');
   const stop: StopOptions = { deadline: performance.now() / 1000 + 30 };
   let server: StartedServer | undefined;

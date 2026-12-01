@@ -101,8 +101,19 @@ import UIKit
         XCTAssertEqual(headline.target, 40)
         XCTAssertEqual(GoalChartPresentation.comparison(block, headline: headline), "5.0 pp below target")
         XCTAssertEqual(GoalChartPresentation.tone(block, headline: headline), "bad")
-        XCTAssertTrue(GoalChartPresentation.observationDetails(headline).contains("Source coverage: partial."))
-        XCTAssertTrue(GoalChartPresentation.observationDetails(headline).contains("Retained history is limited"))
+    }
+    /// Each chart offers what it can draw. A weekly dataset has no Daily, a chart opens on its
+    /// smallest unit, and a Monthly bar is named by its month.
+    func testChartUnitsOfferEachChartsOwnChoices() throws {
+        let stacked = try json(#"{"type":"chart","id":"s","kind":"bar","stacked":true,"placement":"primary","binding":{"kind":"dataset","dataset_id":"d"}}"#)
+        let weekly = try json(#"{"kind":"category","range_choices":["weekly","monthly"],"ranges":[{"id":"monthly","label":"Monthly","axis":"date","series":[{"key":"a","label":"A","points":[{"key":"2026-10-01","label":"2026-10-01","date":"2026-10-01","actual":{"status":"value","value":9}}]}],"summary":{"actual":{"status":"value","value":9},"comparison":null,"difference":null,"meets_expectation":null,"date":null},"point_summaries":[]}]}"#)
+        XCTAssertEqual(GoalChartPresentation.rangeChoices(stacked, projection: weekly).map(\.1), ["Weekly", "Monthly"])
+        XCTAssertEqual(GoalChartPresentation.chosenRange("month", ["weekly", "monthly"]), "weekly")
+        XCTAssertEqual(GoalChartPresentation.chosenRange("week", ["week", "month", "all"]), "week")
+        XCTAssertEqual(GoalChartPresentation.categoryRange(weekly, "weekly")["id"].text, "monthly")
+        XCTAssertEqual(GoalChartPresentation.data(stacked, values: [], range: "monthly", projection: weekly).map(\.label), ["Oct"])
+        let authored = try json(#"{"type":"chart","id":"h","kind":"bar","placement":"primary","series":[{"name":"A","points":[]}]}"#)
+        XCTAssertTrue(GoalChartPresentation.rangeChoices(authored, projection: .null).isEmpty)
     }
     func testReferenceInterpolationAndCompositionDoNotInventMissingMembers() throws {
         let chart = try json(#"{"type":"chart","id":"x","kind":"allocation","placement":"supporting","series":[{"name":"Build","points":[{"label":"2026-11-01","value":5},{"label":"2026-11-03","value":7}]},{"name":"Read","points":[{"label":"2026-11-01","value":3},{"label":"2026-11-03","value":null}]}],"reference":[{"date":"2026-11-01","value":10},{"date":"2026-11-03","value":20}]}"#)
@@ -230,6 +241,38 @@ import UIKit
         XCTAssertEqual(session.readings?.revision, 9)
         XCTAssertFalse(session.readingsAreStale)
         XCTAssertNil(session.readError)
+    }
+    /// Holder readings are unversioned, so a good read leaves the resource flagged stale.
+    /// The page must still show them as current, and show the note only for a lag or a failure.
+    func testHolderReadingsAreStaleOnlyWhenBehindOrFailed() async throws {
+        GoalProtocol.state.reset(try goal())
+        let api = client()
+        let session = PageSession.holder(.chief, api: api, resources: ResourceOwner(api: api))
+        await session.refresh()
+        XCTAssertEqual(session.readings?.revision, 4)
+        XCTAssertFalse(session.readingsAreStale)
+        GoalProtocol.state.setReadings(revision: 3)
+        await session.refresh()
+        XCTAssertEqual(session.readings?.revision, 3)
+        XCTAssertTrue(session.readingsAreStale, "The page revision is ahead of the readings")
+        GoalProtocol.state.setReadings(revision: 9, fails: true)
+        await session.refresh()
+        XCTAssertTrue(session.readingsAreStale, "The last read failed")
+        GoalProtocol.state.setReadings(revision: 9)
+        await session.refresh()
+        XCTAssertFalse(session.readingsAreStale)
+    }
+    /// A fixed 8 pt gap left 90 bars in a phone-width plot with no width at all.
+    func testManyBarsKeepAWidthAndWeekKeepsItsGaps() {
+        let width = 284.0
+        for count in [7, 30, 90] {
+            let gaps = GoalChartPresentation.barGaps(width: width, count: count)
+            let bar = (width - gaps.bars * Double(count - 1)) / Double(count)
+            XCTAssertGreaterThan(bar, 1, "\(count) bars")
+        }
+        let week = GoalChartPresentation.barGaps(width: width, count: 7)
+        XCTAssertEqual(week.bars, 8)
+        XCTAssertEqual(week.series, 2)
     }
     func testUncertainManualWriteRetriesExactIdentityAndDoesNotRegressState() async throws {
         GoalProtocol.state.reset(try goal())
@@ -509,7 +552,8 @@ private final class GoalProtocolState: @unchecked Sendable {
             return (200, Data("{\"conversation_id\":\"\(expected)\",\"fate\":\"injected\"}".utf8))
         }
         if path == "/api/managers/holder-test/page/readings" || path == "/api/chief/page/readings" {
-            return (200, Data("{\"goal_id\":\"holder-test\",\"revision\":\(holderRevision),\"status\":\"neutral\",\"status_date\":\"2026-11-05\",\"next_refresh_at\":1794000000,\"values\":[],\"sources\":[],\"charts\":{}}".utf8))
+            if readingsFail { throw URLError(.timedOut) }
+            return (200, Data("{\"goal_id\":\"holder-test\",\"revision\":\(min(holderRevision, readingsRevision)),\"status\":\"neutral\",\"status_date\":\"2026-11-05\",\"next_refresh_at\":1794000000,\"values\":[],\"sources\":[],\"charts\":{}}".utf8))
         }
         if path == "/api/managers/holder-test/page" || path == "/api/chief/page" {
             if request.httpMethod == "PATCH" {

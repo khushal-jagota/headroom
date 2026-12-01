@@ -30,6 +30,7 @@ function dataset(fields = FIELDS): Dataset {
     source_id: 'source',
     name: 'Counts',
     timezone: 'UTC',
+    reports_every: 'day',
     dimensions: [
       { name: 'surface', label: 'Surface' },
       { name: 'country', label: 'Country' },
@@ -445,10 +446,31 @@ test('bounds clip literal calendars and refuse unbounded history', () => {
     ['week', '2026-10-23', '2026-10-29'],
     ['month', '2026-09-30', '2026-10-29'],
     ['all', '2026-10-01', '2026-10-29'],
+    // 30 days.
+    ['daily', '2026-09-30', '2026-10-29'],
+    // 12 weeks and 12 months, but no further back than the period of the oldest data.
+    ['weekly', '2026-09-28', '2026-10-29'],
+    ['monthly', '2026-10-01', '2026-10-29'],
   ]);
   expect(category_bounds('0001-01-01', null, '0001-01-01', '0001-01-02')).toEqual(
-    ['week', 'month', 'all'].map((key) => [key, '0001-01-01', '0001-01-02']),
+    ['week', 'month', 'all', 'daily', 'weekly', 'monthly'].map((key) => [
+      key,
+      '0001-01-01',
+      '0001-01-02',
+    ]),
   );
+  // A weekly dataset offers no Daily.
+  expect(
+    category_bounds('2026-10-29', '2026-10-01', null, null, 'week').map(([key]) => key),
+  ).toEqual(['week', 'month', 'all', 'weekly', 'monthly']);
+  expect(
+    category_bounds('2026-10-29', '2020-01-01', null, null, 'week').filter(([key]) =>
+      ['weekly', 'monthly'].includes(key),
+    ),
+  ).toEqual([
+    ['weekly', '2026-08-10', '2026-10-29'],
+    ['monthly', '2025-11-01', '2026-10-29'],
+  ]);
   expect(() => category_bounds('2026-10-29', '2000-01-01', null, null)).toThrow(/narrower/);
   expect(() => category_bounds('2026-10-29', null, '2026-10-30', null)).toThrow(/reversed/);
 });
@@ -627,4 +649,82 @@ test('named scalar coverage survives points comparisons and totals', () => {
         .meets_expectation,
     ).toBe(true);
   }
+});
+
+// Weekly and Monthly are the reason this unit exists: one bar per week or month, adding the
+// days of a sum and taking the last snapshot of a latest. A weekly dataset keeps its own
+// report dates and does not count its silent days as missing.
+test('weekly and monthly bars combine the days of each calendar period', () => {
+  const results = [
+    result('2026-09-29', [row('a', 1)]),
+    result('2026-10-05', [row('a', 2)]),
+    result('2026-10-07', [row('a', 3)]),
+    result('2026-10-28', [row('a', 4)]),
+  ];
+  const bars = (projection: CategoryChartProjection, id: string) =>
+    selected(projection, id).series[0]!.points.map((point) => [point.date, point.actual.value]);
+  const stacked = (aggregation: 'sum' | 'latest') => ({
+    ...dataset_chart({ kind: 'bar', aggregation }),
+    stacked: true,
+  });
+  const sum = project(stacked('sum'), results, {
+    first: '2026-09-28',
+    last: '2026-10-29',
+  });
+  expect(sum.range_choices).toEqual(['daily', 'weekly', 'monthly']);
+  expect(bars(sum, 'weekly')).toEqual([
+    ['2026-09-28', 1],
+    ['2026-10-05', 5],
+    ['2026-10-12', null],
+    ['2026-10-19', null],
+    ['2026-10-26', 4],
+  ]);
+  expect(bars(sum, 'monthly')).toEqual([
+    ['2026-09-01', 1],
+    ['2026-10-01', 9],
+  ]);
+  expect(bars(sum, 'daily')).toHaveLength(30);
+  // A range that starts mid-week still groups by calendar week.
+  const midweek = project(stacked('sum'), results, { first: '2026-09-30', last: '2026-10-29' });
+  expect(bars(midweek, 'weekly').slice(0, 2)).toEqual([
+    ['2026-09-28', null],
+    ['2026-10-05', 5],
+  ]);
+  // A daily target compares with a day, never with a week's sum.
+  const targeted = project({ ...stacked('sum'), target: 2 }, results, {
+    first: '2026-09-28',
+    last: '2026-10-29',
+  });
+  expect(selected(targeted, 'weekly').point_summaries[1]!.summary.comparison).toBeNull();
+  expect(selected(targeted, 'daily').point_summaries.at(-2)!.summary.comparison?.value).toBe(2);
+  const latest = project(stacked('latest'), results, {
+    first: '2026-09-28',
+    last: '2026-10-29',
+  });
+  expect(bars(latest, 'weekly').slice(0, 2)).toEqual([
+    ['2026-09-28', 1],
+    ['2026-10-05', 3],
+  ]);
+  expect(selected(latest, 'weekly').point_summaries[1]!.summary.date).toBe('2026-10-07');
+
+  const weekly = project(stacked('sum'), [results[0]!, results[2]!, results[3]!], {
+    definition: { ...dataset(), reports_every: 'week' },
+    first: '2026-09-28',
+    last: '2026-10-29',
+  });
+  expect(weekly.range_choices).toEqual(['weekly', 'monthly']);
+  expect(weekly.ranges.map((item) => item.id)).not.toContain('daily');
+  expect(bars(weekly, 'weekly')).toEqual([
+    ['2026-09-29', 1],
+    ['2026-10-07', 3],
+    ['2026-10-12', null],
+    ['2026-10-19', null],
+    ['2026-10-28', 4],
+  ]);
+  const october = selected(weekly, 'monthly').series[0]!.points[1]!.actual;
+  expect([october.value, october.partial, october.missing_dates]).toEqual([7, false, []]);
+  // Grouped bars have no date axis. They total a window, as before.
+  const grouped = project(dataset_chart({ kind: 'bar' }), results, { first: '2026-09-28' });
+  expect(grouped.range_choices).toEqual(['week', 'month', 'all']);
+  expect(grouped.ranges.map((item) => item.id)).toEqual(['week', 'month', 'all']);
 });

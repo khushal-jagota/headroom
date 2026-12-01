@@ -7,6 +7,7 @@ import type {
   Dataset,
   DatasetDimension,
   DatasetField,
+  DatasetReportsEvery,
   DatasetRow,
   OutputDataset,
 } from '../contracts.ts';
@@ -63,12 +64,17 @@ export function parse_fields(value: unknown): DatasetField[] {
     invalid('dataset fields must be nonempty and unique');
   return fields;
 }
+export function parse_reports_every(value: unknown): DatasetReportsEvery {
+  if (value !== 'day' && value !== 'week') invalid('reports_every must be day or week');
+  return value;
+}
 export function validate_definition(dataset: Dataset): void {
   text(dataset.id, 'id');
   text(dataset.project_id, 'Project');
   text(dataset.source_id, 'source');
   text(dataset.name, 'name');
   timezone(dataset.timezone);
+  parse_reports_every(dataset.reports_every);
   parse_dimensions(dataset.dimensions);
   parse_fields(dataset.fields);
 }

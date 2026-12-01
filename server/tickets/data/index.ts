@@ -5,10 +5,15 @@ import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
-import { PlannerError, OWNER, CHIEF, legacyActor } from '../../core/contracts.ts';
+import { PlannerError, OWNER, legacyActor } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
+import {
+  whole_pick,
+  type NamedChoice,
+  type RunChoice,
+} from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { validate_workflow, validate_completion_stage } from '../../worker_types/registry.ts';
 import {
@@ -22,8 +27,9 @@ import {
   forget_notification_subject,
 } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
-import { create_proposal_wake, create_worker_error_wake } from '../../manager_wakes/data.ts';
+import { create_proposal_wake } from '../../manager_wakes/data.ts';
 import * as decision_messages from '../decision_messages.ts';
+import * as worker_step from './worker_step.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from '../../core/ticket_blocks.ts';
 import * as admission from '../logic/admission.ts';
@@ -32,7 +38,7 @@ import * as codec from '../logic/fields_codec.ts';
 import * as resolution from '../logic/resolution.ts';
 import * as routing from '../logic/proposal_routing.ts';
 import * as employee from '../logic/employee_configuration.ts';
-import { require_ticket_locale } from '../logic/locale.ts';
+import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination } from '../../machines/data.ts';
 import type { Decision } from '../logic/decisions.ts';
 import type {
@@ -65,7 +71,7 @@ function principal_from_json(raw: string): Principal {
   return { kind, id } as Principal;
 }
 function stored_locale(raw: unknown): Ticket['locale'] {
-  if (raw === 'vps' || raw === 'macos') return raw;
+  if (raw === 'vps' || raw === 'external') return raw;
   throw new Error('invalid stored Ticket locale');
 }
 function stored_claim(raw: unknown): WorkerStepClaim {
@@ -168,17 +174,11 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     workflow.fields.map((f) => f.id),
   );
   const pending = codec.proposal_from_json(r.pending_proposal);
-  // A live blocker outranks a parked proposal: the proposal waits until the blockers are done.
-  const status =
-    pending && !r.has_live_blocker
-      ? 'awaiting_approval'
-      : r.worker_step_claim === 'errored'
-        ? 'errored'
-        : r.worker_step_claim === 'out'
-          ? 'agent_owned'
-          : r.has_live_blocker
-            ? 'blocked'
-            : 'empty';
+  const status = derive_ticket_status({
+    has_pending_proposal: pending !== null,
+    worker_step_claim: r.worker_step_claim,
+    has_live_blocker: !!r.has_live_blocker,
+  });
   return {
     id: r.id,
     title: r.title,
@@ -282,47 +282,68 @@ export interface CreationOptions {
   deadline?: string | null;
   manager_id?: string | null;
   manager_kind?: string | null;
-  locale?: string | null;
   machine_id?: string | null;
   employee_backend?: string | null;
   employee_launch_model?: string | null;
+  /** Absent keeps the Worker type's effort; null names the model's default. */
   employee_launch_reasoning_effort?: string | null;
-  reasoning_effort_is_set?: boolean;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
   stated_ceiling?: string | null;
   stated_holder?: Principal | null;
 }
+/** The choice a new Ticket saves: what the creator named, completed from its Worker type. */
 export function requested_ticket_launch_configuration(
   worker_type: string | null,
   o: Pick<
     CreationOptions,
-    | 'employee_backend'
-    | 'employee_launch_model'
-    | 'employee_launch_reasoning_effort'
-    | 'reasoning_effort_is_set'
+    'employee_backend' | 'employee_launch_model' | 'employee_launch_reasoning_effort'
   > = {},
 ): EmployeeLaunchConfiguration {
-  if (worker_type === null && (!o.employee_backend || !o.employee_launch_model?.trim()))
+  const effort = o.employee_launch_reasoning_effort;
+  if (effort != null && (typeof effort !== 'string' || !effort.trim()))
     throw new PlannerError(
       'validation',
-      'a custom Ticket without a preset requires an explicit backend and model',
+      'employee_launch_reasoning_effort must be a nonblank string',
     );
-  const profile =
-    worker_type === null
-      ? null
-      : configured_worker_type_registry().require(worker_type).worker_profile;
-  return employee.launch_configuration_for_a_new_ticket({
-    default_backend: profile?.default_backend ?? o.employee_backend!,
-    default_model: profile?.default_model ?? o.employee_launch_model!,
-    default_reasoning_effort: profile?.default_reasoning_effort ?? null,
-    employee_backend: require_conversation_backend_key(
-      o.employee_backend ?? profile!.default_backend,
-    ),
-    employee_launch_model: o.employee_launch_model ?? null,
-    employee_launch_reasoning_effort: o.employee_launch_reasoning_effort ?? null,
-    reasoning_effort_is_set: o.reasoning_effort_is_set ?? false,
-  });
+  const named: NamedChoice = {
+    backend_key: o.employee_backend ? require_conversation_backend_key(o.employee_backend) : null,
+    model: o.employee_launch_model,
+    reasoning_effort: effort,
+  };
+  let base: RunChoice;
+  if (worker_type === null) {
+    if (!named.backend_key || !named.model?.trim())
+      throw new PlannerError(
+        'validation',
+        'a custom Ticket without a preset requires an explicit backend and model',
+      );
+    base = { backend_key: named.backend_key, model: named.model, reasoning_effort: null };
+  } else {
+    const profile = configured_worker_type_registry().require(worker_type).worker_profile;
+    base = {
+      backend_key: require_conversation_backend_key(profile.default_backend),
+      model: profile.default_model,
+      reasoning_effort: profile.default_reasoning_effort ?? null,
+    };
+  }
+  // A creator who names another model than the Worker type's, and no effort, gets that
+  // model's default: the type's effort was chosen for its own model.
+  const other_model =
+    named.model != null && named.model.trim() !== '' && named.model !== base.model;
+  const choice =
+    whole_pick(
+      other_model && named.reasoning_effort === undefined
+        ? { ...named, reasoning_effort: null }
+        : named,
+      base,
+      { backend_fixed: false },
+    ) ?? base;
+  return {
+    employee_backend: choice.backend_key,
+    employee_launch_model: choice.model,
+    employee_launch_reasoning_effort: choice.reasoning_effort,
+  };
 }
 export function resolve_ticket_draft_context(
   sql: ReadSql,
@@ -334,11 +355,7 @@ export function resolve_ticket_draft_context(
     configured_worker_type_registry().require(o.worker_type);
   }
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
-  const { machine_id, locale } = resolve_destination(
-    sql,
-    o.machine_id ?? null,
-    o.locale == null ? null : require_ticket_locale(o.locale),
-  );
+  const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null);
   require_usable_model(
     sql,
     require_conversation_backend_key(launch_configuration.employee_backend),
@@ -507,7 +524,7 @@ export function _apply_decision(
   if (d.stage !== t.stage) {
     tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=?', [t.id]);
   }
-  if (d.stage === 'done' && t.stage !== 'done') decision_messages.close_for_done_ticket(tx, t.id);
+  if (d.stage === 'done' && t.stage !== 'done') worker_step.end_for_done(tx, t.id, now);
   if ((t.stage !== 'done') !== (d.stage !== 'done'))
     for (const b of blocked) {
       if (d.stage === 'done')
@@ -520,42 +537,8 @@ export function _apply_decision(
   capture_ticket_attention(tx, t.id, now);
   return read_ticket(tx, t.id);
 }
-export function _write_worker_step_claim(
-  tx: TransactionSql,
-  id: string,
-  claim: WorkerStepClaim,
-  now: number,
-  o: {
-    error_reason?: string;
-    notify_supervisor?: boolean;
-  } = {},
-): void {
-  const before = load_ticket_for_write(tx, id);
-  tx.run(
-    'UPDATE tickets SET worker_step_claim=?,updated_at=?,worker_step_claim_revision=CASE WHEN worker_step_claim=? THEN worker_step_claim_revision ELSE worker_step_claim_revision+1 END WHERE id=?',
-    [claim, now, claim, id],
-  );
-  if (o.notify_supervisor !== false && before.worker_step_claim !== claim && claim === 'errored') {
-    const target =
-      before.manager_kind === 'chief'
-        ? CHIEF
-        : before.manager_id && tx.get('SELECT 1 FROM managers WHERE id=?', [before.manager_id])
-          ? { kind: 'manager' as const, id: before.manager_id }
-          : null;
-    if (target)
-      create_worker_error_wake(tx, {
-        target,
-        ticket_id: id,
-        claim_revision: before.worker_step_claim_revision + 1,
-        ticket_title: before.title,
-        error_reason: o.error_reason!,
-        now,
-      });
-  }
-  capture_ticket_attention(tx, id, now);
-}
 function give_back(tx: TransactionSql, t: Ticket, now: number) {
-  if (t.worker_step_claim !== 'none') _write_worker_step_claim(tx, t.id, 'none', now);
+  worker_step.apply_worker_step_event(tx, t.id, { kind: 'proposal_settled' }, now);
 }
 export function file_current_proposal(
   tx: TransactionSql,
@@ -1013,6 +996,16 @@ export function unclassify_ticket(
   transfer(tx, t, u, o.principal, o.review_transfer_notices);
   return u;
 }
+/** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
+export function ticket_run_choice(t: Ticket): RunChoice {
+  if (t.employee_launch_model === null)
+    throw new PlannerError('validation', 'this Ticket has no saved model', { ticket_id: t.id });
+  return {
+    backend_key: require_conversation_backend_key(t.employee_backend),
+    model: t.employee_launch_model,
+    reasoning_effort: t.employee_launch_reasoning_effort,
+  };
+}
 export function employee_launch_configuration(t: Ticket): EmployeeLaunchConfiguration {
   return {
     employee_backend: t.employee_backend,
@@ -1152,65 +1145,6 @@ export function write_ticket_last_chosen_configuration(
     ],
   ).changes;
 }
-export function release_worker_step_claim(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    expected_claim: WorkerStepClaim;
-    expected_claim_revision: number;
-    now: number;
-  },
-): boolean {
-  const t = load_ticket_for_write(tx, id);
-  if (
-    t.worker_step_claim !== o.expected_claim ||
-    t.worker_step_claim_revision !== o.expected_claim_revision
-  )
-    return false;
-  _write_worker_step_claim(tx, id, 'none', o.now);
-  return true;
-}
-export function mark_worker_step_claim_errored(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    expected_claim: WorkerStepClaim;
-    expected_claim_revision: number;
-    now: number;
-    error_reason: string;
-    notify_supervisor?: boolean;
-    decision_delivery?: boolean;
-    decision_proposal_revision?: number | null;
-  },
-): boolean {
-  const t = load_ticket_for_write(tx, id);
-  if (
-    t.worker_step_claim !== o.expected_claim ||
-    t.worker_step_claim_revision !== o.expected_claim_revision
-  )
-    return false;
-  if (
-    o.decision_delivery &&
-    ((o.decision_proposal_revision == null && t.pending_proposal !== null) ||
-      (o.decision_proposal_revision != null &&
-        t.pending_proposal_revision > o.decision_proposal_revision))
-  )
-    return false;
-  _write_worker_step_claim(tx, id, 'errored', o.now, o);
-  return true;
-}
-export function mark_ticket_errored(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    now: number;
-    error_reason: string;
-  },
-): Ticket {
-  load_ticket_for_write(tx, id);
-  _write_worker_step_claim(tx, id, 'errored', o.now, o);
-  return load_ticket_for_write(tx, id);
-}
 export function delete_ticket_records(
   tx: TransactionSql,
   id: string,
@@ -1320,7 +1254,7 @@ export function take_worker_step_claim(
       t.stage,
       o.now,
     ]);
-  _write_worker_step_claim(tx, id, 'out', o.now);
+  worker_step.write_claim(tx, id, 'out', o.now);
   const claimed = load_ticket_for_write(tx, id);
   tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,?,?,'prepared')", [
     id,
@@ -1348,25 +1282,6 @@ export function forget_user_stage_opener(
 ): void {
   tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [id, o.stage]);
 }
-export function restore_interrupted_worker_step_claim(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    conversation_id: string;
-    expected_claim_revision: number;
-    now: number;
-  },
-): number | null {
-  const t = load_ticket_for_write(tx, id);
-  if (
-    t.conversation_id !== o.conversation_id ||
-    t.worker_step_claim !== 'errored' ||
-    t.worker_step_claim_revision !== o.expected_claim_revision
-  )
-    return null;
-  _write_worker_step_claim(tx, id, 'out', o.now);
-  return o.expected_claim_revision + 1;
-}
 const structural: Record<string, string> = {
   'unknown worker type': 'PlannerError: unknown worker type (worker_type)',
   'stage outside the linear order': 'PlannerError: stage outside the linear order (stage)',
@@ -1376,6 +1291,14 @@ const structural: Record<string, string> = {
     'PlannerError: a Ticket cannot hold its own ceiling (ceiling_holder)',
   'corrupt ticket field state': 'PlannerError: corrupt ticket field state (fields or proposal)',
 };
+/** A saved Ticket that no longer loads. It names the Ticket so a refusal can name it too. */
+export class TicketIntegrityAuditFailure extends Error {
+  readonly ticket_id: string;
+  constructor(ticket_id: string, cause: unknown) {
+    super(`ticket integrity audit failed: id=${ticket_id} reason=${String(cause)}`, { cause });
+    this.ticket_id = ticket_id;
+  }
+}
 export function audit_ticket_registry_integrity(
   tx: TransactionSql,
   o: {
@@ -1401,8 +1324,7 @@ export function audit_ticket_registry_integrity(
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
       load_ticket_for_write(tx, row.id, !!o.startup);
     } catch (error) {
-      if (!o.startup)
-        throw new Error(`ticket integrity audit failed: id=${row.id} reason=${String(error)}`);
+      if (!o.startup) throw new TicketIntegrityAuditFailure(row.id, error);
       reason =
         error instanceof PlannerError
           ? (structural[error.message] ?? 'PlannerError: invalid stored Ticket structure')

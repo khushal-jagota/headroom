@@ -9,8 +9,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { FILE_CHUNK_BYTES } from './configuration.ts';
-import { version, same_version } from './mac/file_metadata.ts';
-import type { FileVersion } from './mac/file_metadata.ts';
+import { version, same_version } from './machine/file_metadata.ts';
+import type { FileVersion } from './machine/file_metadata.ts';
 import type {
   DirectoryHandle,
   HeldFileLocation,
@@ -18,7 +18,7 @@ import type {
   FileOperationOptions,
   WireValue,
 } from './contracts.ts';
-export type { FileVersion } from './mac/file_metadata.ts';
+export type { FileVersion } from './machine/file_metadata.ts';
 
 /** Proven cleanup failures, distinct from an operation's ordinary refusal. */
 export class FileCleanupError extends AggregateError {
@@ -250,7 +250,8 @@ const read_descriptor = promisify(read);
 /** The Mac home can serve command inputs using the same no-follow open as the Mac machine. */
 export async function command_input_reader(path: string): Promise<InputFileReader> {
   if (process.platform !== 'darwin') return regular_descriptor(path);
-  const { open_regular_descriptor, close_native_descriptor } = await import('./mac/platform.ts');
+  const { open_regular_descriptor, close_native_descriptor } =
+    await import('./machine/platform.ts');
   const fd = open_regular_descriptor(path);
   return {
     read: (buffer, offset, length, position) =>

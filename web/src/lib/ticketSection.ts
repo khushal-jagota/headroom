@@ -3,8 +3,8 @@ import type { EffectiveNavigationView } from './navigation/knowledge';
 import type { TicketDetail } from './types';
 import type { WorkflowManifest } from './lifecycle';
 import { buildLifecycle, ticketStageVisualStateFor, type Lifecycle } from './lifecycle';
-import { navigationAgentState, navigationKnownBoolean, navigationConversationSignal } from './navigation/presentation';
-import { agentHoldsTicket } from './workAttentionPresentation';
+import { navigationKnownBoolean, navigationConversationSignal } from './navigation/presentation';
+import type { TicketPresentation } from '../../../server/tickets/logic/status_presentation';
 import type { FieldStageVisualState } from './ui';
 
 export type TicketSection = {
@@ -29,16 +29,24 @@ export function ticketSection(detail:TicketDetail | undefined,configuration:Work
   }}};
 }
 
-/** Conversation facts reproject independently from the loaded Ticket. */
+/** What the server decided about this Ticket. The page always asks the live view for its
+ *  Ticket. Until that view arrives, the page shows the Ticket as resting. */
+const RESTING:TicketPresentation={group:'empty',awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:'idle'};
+function decided(section:TicketSection,view:EffectiveNavigationView | null | undefined):TicketPresentation {
+  const live=view?.publication.records.find(record=>record.kind==='ticket' && record.id===section.record.id);
+  if(!live) return RESTING;
+  const value=live.value as TicketPresentation;
+  return {group:value.group,awaiting_approval:value.awaiting_approval,awaiting_agent_approval:value.awaiting_agent_approval,assigned:value.assigned,agent_state:value.agent_state};
+}
+
+/** The server's decision, with the conversation facts the live view knows. */
 export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigationView | null | undefined) {
   const row=section.record.value;
   const knowledge=row.conversation_id===null ? undefined : view?.conversations.get(row.conversation_id);
   return {
-    awaiting_approval:row.ticket_status==='awaiting_approval' && row.ceiling_holder.kind==='owner' && row.ceiling_holder.id==='owner',
-    assigned:row.stage_ownership==='user',
+    ...decided(section,view),
     awaiting_reply:navigationKnownBoolean(knowledge?.message_for_owner),
     awaiting_answer:navigationKnownBoolean(knowledge?.awaiting_answer),
-    agent_state:navigationAgentState(row.ticket_status,row.stage,knowledge,row.worker_setup ?? null),
     ticket_status:row.ticket_status,
     conversation_signal:navigationConversationSignal(view,row.conversation_id),
   };
@@ -46,26 +54,29 @@ export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigatio
 
 export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
   const row=section.record.value,facts=ticketSectionFacts(section,view);
-  return row.ticket_status==='awaiting_approval' ? 'Waiting at'
-    : row.blocked || row.ticket_status==='blocked' ? 'Blocked on'
-    : facts.agent_state==='errored' ? 'Error working on'
-      : facts.assigned ? 'Your step:' : row.stage==='needs_brief' ? 'Waiting for'
-        : facts.agent_state==='setting_up' ? 'Setting up'
-        : facts.agent_state==='working' ? 'Currently working on'
-          : agentHoldsTicket(facts) || row.gating_field==='consequences' ? 'At' : 'Waiting at';
+  switch(facts.group) {
+    case 'awaiting_approval': case 'status_awaiting_approval': return 'Waiting at';
+    case 'blocked': return 'Blocked on';
+    case 'errored': return 'Error working on';
+    case 'assigned': return 'Your step:';
+  }
+  return row.stage==='needs_brief' ? 'Waiting for'
+    : facts.agent_state==='setting_up' ? 'Setting up'
+    : facts.agent_state==='working' ? 'Currently working on'
+    : facts.group==='agent' || row.gating_field==='consequences' ? 'At' : 'Waiting at';
 }
 
 export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string | null {
-  const row=section.record.value,facts=ticketSectionFacts(section,view);
-  if(row.ticket_status!=='awaiting_approval' && (row.blocked || row.ticket_status==='blocked')) return null;
-  return facts.awaiting_approval ? 'Awaiting approval' : row.ticket_status==='awaiting_approval' ? null : facts.assigned ? "You're on it" : null;
+  const group=ticketSectionFacts(section,view).group;
+  return group==='awaiting_approval' ? 'Awaiting approval' : group==='assigned' ? "You're on it" : null;
 }
 
+const MARKER_STATUS:Partial<Record<TicketPresentation['group'],string>>={
+  awaiting_approval:'awaiting_approval',status_awaiting_approval:'awaiting_approval',assigned:'assigned',errored:'errored',agent:'agent_owned',
+};
+/** The stage marker shows the same group as the heading. */
 export function ticketSectionFieldState(section:TicketSection,view:EffectiveNavigationView | null | undefined,field:string):FieldStageVisualState {
-  const row=section.record.value,lc=section.lifecycle;
-  const facts=ticketSectionFacts(section,view);
-  const status=row.ticket_status==='awaiting_approval' ? 'awaiting_approval' : facts.assigned ? 'assigned'
-    : facts.agent_state==='errored' ? 'errored' : agentHoldsTicket(facts) ? 'agent_owned' : row.ticket_status;
-  return ticketStageVisualStateFor(lc,{ticketStage:row.stage,ticketStatus:status,fieldName:field,
-    fieldHasProposal:row.proposal_field===field});
+  const row=section.record.value,group=ticketSectionFacts(section,view).group;
+  return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:MARKER_STATUS[group] ?? row.ticket_status,fieldName:field,
+    fieldHasProposal:row.proposal_field===field && group!=='blocked'});
 }

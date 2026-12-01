@@ -28,6 +28,12 @@ struct GoalChartHeadline: Equatable, Sendable {
 
 /// Port of charts/presentation.ts. No device calendar, view state or network.
 enum GoalChartPresentation {
+    /// The gap between bars is a quarter of each bar's slot, at most 8 pt, so many bars
+    /// keep a width. The gap between side-by-side series scales the same way, at most 2 pt.
+    static func barGaps(width: Double, count: Int) -> (bars: Double, series: Double) {
+        let bars = min(8, width / Double(max(count, 1)) / 4)
+        return (bars, bars / 4)
+    }
     static func suffix(_ block: GoalJSON) -> String {
         if let explicit = block["format"]["suffix"].string { return explicit }
         let unit = block["unit"].text
@@ -110,7 +116,7 @@ enum GoalChartPresentation {
             }
             for (id, projection) in part.charts { inputs[id, default: []].append((projection, part.datasetResults ?? [])) }
         }
-        let order = ["week", "month", "all"]
+        let order = ["week", "month", "all", "daily", "weekly", "monthly"]
         var charts: [String: GoalJSON] = [:]
         for (id, list) in inputs {
             var chart = list[0].0
@@ -129,9 +135,36 @@ enum GoalChartPresentation {
         return GoalReadings(goalId: first.goalId, revision: first.revision, status: first.status, statusDate: first.statusDate, nextRefreshAt: first.nextRefreshAt,
                             values: valueOrder.map { values[$0]! }, sources: sourceOrder.map { sources[$0]! }, charts: charts, parts: first.parts, chartIds: first.chartIds == nil ? nil : covered)
     }
+    static let rangeLabels = ["week": "Week", "month": "Month", "all": "All time", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"]
+    private static let dayRanges = ["week", "month", "all"]
+    /// The ranges a chart offers, in order. A bound chart offers the server's choices: Daily,
+    /// Weekly and Monthly on a date axis, else Week, Month and All time. An authored chart
+    /// offers its own ranges. A chart that follows one measure day by day keeps Week, Month and
+    /// All time. Hand-written points with no ranges offer nothing.
+    static func rangeChoices(_ block: GoalJSON, projection: GoalJSON) -> [(String, String)] {
+        if !block["binding"].isNull {
+            guard projection.kind == "category" else { return [] }
+            let ids = projection["range_choices"].isNull ? dayRanges : projection["range_choices"].array.map(\.text)
+            return ids.map { ($0, rangeLabels[$0] ?? $0) }
+        }
+        if !block["ranges"].array.isEmpty { return block["ranges"].array.map { ($0.id, $0["label"].text) } }
+        if !block["measure_id"].isNull || !block["expectation"].isNull, ["line", "bar"].contains(block.kind) { return dayRanges.map { ($0, rangeLabels[$0]!) } }
+        return []
+    }
+    /// A chart opens on Month where it has one, else on its smallest unit.
+    static func openingRange(_ ids: [String]) -> String? { ids.contains("month") ? "month" : ids.first }
+    static func chosenRange(_ saved: String, _ ids: [String]) -> String { ids.contains(saved) ? saved : openingRange(ids) ?? saved }
     static func categoryRange(_ projection: GoalJSON, _ range: String) -> GoalJSON {
         let ranges = projection["ranges"].array
-        return ranges.first { $0.id == range } ?? ranges.first { $0.id == "all" } ?? .null
+        let opening = openingRange(projection["range_choices"].array.map(\.text))
+        return ranges.first { $0.id == range } ?? ranges.first { $0.id == opening } ?? ranges.first { $0.id == "all" } ?? ranges.first ?? .null
+    }
+    /// A bar's words: its day or week start ("Nov 24"), or its month ("Nov").
+    static func periodLabel(_ range: String, _ date: String?) -> String {
+        guard range == "monthly", let date, let day = GoalPresentation.calendarDate(date) else { return GoalPresentation.date(date) }
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US"); formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "MMM"
+        return formatter.string(from: day)
     }
     static func hasCountAxis(_ block: GoalJSON, projection: GoalJSON, range: String) -> Bool {
         let binding = block["binding"]
@@ -177,7 +210,7 @@ enum GoalChartPresentation {
                     let key = point["key"].text
                     let index: Int
                     if let found = data.firstIndex(where: { $0.id == key }) { index = found }
-                    else { index = data.count; data.append(.init(id: key, label: selected["axis"].text == "date" ? GoalPresentation.date(point["date"].string) : point["label"].text)) }
+                    else { index = data.count; data.append(.init(id: key, label: selected["axis"].text == "date" ? periodLabel(selected.id, point["date"].string) : point["label"].text)) }
                     data[index].values[series["key"].text] = validNumber(point["actual"])
                     if let summary = selected["point_summaries"].array.first(where: { $0["key"].text == key })?["summary"] {
                         data[index].values["target"] = validNumber(summary["comparison"])
@@ -293,8 +326,9 @@ enum GoalChartPresentation {
         let unit = suffix(block)
         let f = NumberFormatter(); f.locale = Locale(identifier: "en_US"); f.numberStyle = .decimal
         f.usesSignificantDigits = true; f.maximumSignificantDigits = 12; f.usesGroupingSeparator = !prefix.isEmpty
-        let compact = !prefix.isEmpty && abs(value) >= 1000
-        return prefix + (f.string(from: NSNumber(value: compact ? value / 1000 : value)) ?? "—") + (compact ? "k" : "") + (!prefix.isEmpty || unit == "%" ? unit : "")
+        // Axis labels shorten from 1,000 up (600k, 1.5M); readings keep full precision.
+        let (scaled, scale) = abs(value) >= 1_000_000 ? (value / 1_000_000, "M") : abs(value) >= 1000 ? (value / 1000, "k") : (value, "")
+        return prefix + (f.string(from: NSNumber(value: scaled)) ?? "—") + scale + (!prefix.isEmpty || unit == "%" ? unit : "")
     }
     static func allocationSummary(_ block: GoalJSON, data: [GoalChartDatum], projection: GoalJSON, range: String) -> String {
         let series = selectedSeries(block, range: range, projection: projection)
@@ -313,25 +347,5 @@ enum GoalChartPresentation {
         return shares.indices.sorted { shares[$0] == shares[$1] ? $0 < $1 : shares[$0] > shares[$1] }.map { index in
             (bound ? number(shares[index], decimals: 1, trim: true) : String(rounded[index])) + "% " + series[index]["name"].text.lowercased()
         }.joined(separator: " · ")
-    }
-    static func observationDetails(_ headline: GoalChartHeadline) -> [String] {
-        var details: [String] = []
-        func collect(_ node: GoalJSON) {
-            details += node["coverage_reasons"].array.compactMap(\.string) + node["reasons"].array.compactMap(\.string)
-            if let limitation = node["limitation"].string { details.append(limitation) }
-            if let coverage = node["coverage_status"].string, coverage != "not_applicable" { details.append("Source coverage: \(coverage).") }
-            let missing = node["missing_dates"].array.compactMap(\.string)
-            if !missing.isEmpty { details.append("\(missing.count) missing dates: " + missing.prefix(3).joined(separator: ", ") + (missing.count > 3 ? "…" : "") + ".") }
-            if !node["query_start_at"].isNull || !node["query_end_at"].isNull {
-                func bound(_ field: String) -> String { node[field].number.map { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: $0)) } ?? "an unavailable bound" }
-                details.append("Retained query for \(node["date"].text) starts at \(bound("query_start_at")) and ends at \(bound("query_end_at")).")
-            }
-        }
-        for evidence in headline.evidence {
-            collect(evidence)
-            for input in evidence["inputs"].array { collect(input) }
-            for key in ["actual", "comparison"] where !evidence[key].isNull { collect(evidence[key]) }
-        }
-        var seen = Set<String>(); return details.filter { seen.insert($0).inserted }
     }
 }

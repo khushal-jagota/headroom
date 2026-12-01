@@ -33,52 +33,27 @@ import XCTest
         XCTFail("The controlled update request did not reach its transport boundary")
     }
 
-    func testOfferKeepsRetainedTargetAndProgressUsesPressSnapshotWithoutOfferContamination() throws {
-        let offer = try status()
-        XCTAssertEqual(offer.cardMachines.first?.attemptId, "old-attempt")
-        XCTAssertTrue(offer.cardMachines.first?.canRetry == true)
-        XCTAssertEqual(offer.cardInterruption?.sentence, "Your agents keep running")
-        let progress = try status(["state": "updating"])
-        XCTAssertEqual(progress.cardInterruption?.sentence, "This update stops your agents")
-        XCTAssertEqual(progress.cardInterruption?.agents, ["Earlier worker"])
-        let historical = try status(["state": "updating", "attempt": ["attempt_id": "historical", "state": "installing"]])
-        XCTAssertNil(historical.cardInterruption, "A historical attempt must not inherit a new offer's impact")
-        let finished = try status(["state": "up_to_date", "available": NSNull(), "attempt": ["attempt_id": "new-attempt", "state": "done", "interruption": ["stops_agents": true, "agents": ["Earlier worker"], "machine_ids": []]]])
-        XCTAssertNil(finished.cardInterruption, "With nothing offered or running, the card states no impact")
-        let failed = try status(["state": "failed", "available": NSNull(), "allowed_actions": ["retry"]])
-        XCTAssertEqual(failed.cardInterruption?.sentence, "This update stops your agents", "Try again stops the agents again")
-        XCTAssertEqual(failed.cardInterruption?.agents, ["Earlier worker"])
-    }
-    func testCompletedInstallAndLatestCheckRemainSeparate() throws {
-        let attempt = ["attempt_id": "saved", "state": "done", "to_sha": "running-sha"]
-        let values: [String: Any] = ["state": "check_unavailable", "attempt": attempt, "machines": []]
-        let unchecked = try status(["state": "not_checked", "attempt": NSNull(), "machines": []])
-        XCTAssertEqual(unchecked.title, "Not checked for updates")
-        XCTAssertFalse(unchecked.needsAttention)
-        let recent = try status(["state": "not_checked", "attempt": attempt, "machines": []])
-        XCTAssertEqual(recent.title, "Update installed")
-        XCTAssertNil(recent.cardDetail)
-        let installed = try status(values)
-        XCTAssertEqual(installed.title, "Update installed")
-        XCTAssertEqual(installed.cardDetail, "Couldn’t confirm the latest version.")
-        let historical = try status(values.merging(["app_sha": "another-sha"]) { _, new in new })
-        XCTAssertEqual(historical.title, "Couldn’t check for updates")
-        XCTAssertNil(historical.cardDetail)
-        let unknown = try status(["state": "check_unavailable", "app_sha": "", "attempt": ["attempt_id": "saved", "state": "done", "to_sha": ""]])
-        XCTAssertEqual(unknown.title, "Couldn’t check for updates")
-        let failedMachine = try status(["state": "check_unavailable", "attempt": attempt])
-        XCTAssertEqual(failedMachine.title, "Machine update needs attention")
-        XCTAssertEqual(failedMachine.cardDetail, installed.cardDetail)
-    }
-    func testCandidateCompatibilityIsOptionalAndWarnsForDeclaredClientsOnly() throws {
-        XCTAssertEqual(try status().warnings, [])
-        let limits: [String: Any] = ["ios": ["minimum_build": 2], "desktop_shell": ["minimum_bridge_version": 3], "machine": ["minimum_protocol_version": 2, "maximum_protocol_version": 4], "outbox_format": 2]
-        let candidate = try status([
-            "available": ["app_sha": "offered", "compatibility": limits],
-            "client_versions": [["kind": "ios", "device_id": "phone", "build": 1], ["kind": "ios", "device_id": "other-phone", "build": 1], ["kind": "desktop", "device_id": "desktop", "bridge_version": 1], ["kind": "machine", "device_id": "machine-uuid", "protocol_version": 9, "outbox_format": 2]]
-        ])
-        XCTAssertEqual(candidate.warnings, ["Your iPhone needs the TestFlight update first.", "Your desktop app needs an update first.", "Studio needs an update to continue."])
-        XCTAssertEqual(try status(["available": NSNull()]).warnings, [])
+    /// The server owns the card's words (`server/environments/updates/logic/card.test.ts`).
+    /// The iPhone must decode them, and still read a server older than the card.
+    func testCardFromTheServerDrivesTheWordsAndAnOlderServerKeepsTheButtons() throws {
+        let card: [String: Any] = [
+            "title": "Machine update needs attention", "tone": "wrong", "detail": "Couldn’t confirm the latest version.",
+            "action": NSNull(), "track": false, "warnings": ["Your iPhone needs the TestFlight update first."],
+            "impact": ["sentence": "This update stops your agents", "agents": ["Earlier worker"]],
+            "machines": [["machine_id": "machine-uuid", "name": "Studio", "state": "failed", "present": true,
+                          "attempt_id": "old-attempt", "can_retry": true, "label": "Update failed"]]
+        ]
+        let drawn = try status(["card": card])
+        XCTAssertEqual(drawn.title, "Machine update needs attention")
+        XCTAssertTrue(drawn.needsAttention)
+        XCTAssertEqual(drawn.card?.impact?.agents, ["Earlier worker"])
+        XCTAssertEqual(drawn.card?.warnings, ["Your iPhone needs the TestFlight update first."])
+        XCTAssertEqual(drawn.card?.machines.first?.label, "Update failed")
+        XCTAssertEqual(drawn.card?.machines.first?.attemptId, "old-attempt")
+        let older = try status()
+        XCTAssertNil(older.card)
+        XCTAssertFalse(older.needsAttention)
+        XCTAssertEqual(older.allowedActions, ["update", "retry"], "An older server still offers its presses")
     }
     func testForegroundStatusReadsContinueAfterUnchangedAnswers() async throws {
         let idle: [String: Any] = ["state": "up_to_date", "allowed_actions": [], "app_sha": "running",

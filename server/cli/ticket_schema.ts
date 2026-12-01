@@ -12,7 +12,6 @@ const CREATE: Record<TicketCreateKey, string> = {
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
-  locale: 'Legacy name for the destination: vps or macos. Prefer machine_id.',
   machine_id: 'Destination from panels machine list. Default: the home.',
   title: 'Required. A short title.',
   brief: 'Required. What the Ticket is for, in Markdown.',

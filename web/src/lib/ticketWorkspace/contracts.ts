@@ -1,4 +1,5 @@
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
+import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 export interface WorkspaceProposal {
   field: string;
   body: string;
@@ -53,16 +54,14 @@ export interface WorkerTypeManifestField {
   label: string;
 }
 
-export interface ValidWorkspaceTicket {
+export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string | null> {
   id: string;
   title: string;
   worker_type: string | null;
   workflow: WorkflowControlsManifest;
+  /** The API answers `macos` for an external machine; see `EXTERNAL_LOCALE`. */
   locale: "vps" | "macos";
   machine_id: string;
-  employee_backend: string;
-  employee_launch_model: string | null;
-  employee_launch_reasoning_effort: string | null;
   employee_configuration_editable: boolean;
   stage: string;
   ticket_status: string;

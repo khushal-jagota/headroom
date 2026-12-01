@@ -29,6 +29,10 @@ import Observation
     /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds):
     /// enough to ride out a server restart, short enough that the lane soon moves on.
     nonisolated static let unsettledAttemptBound = 5
+    nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
+    nonisolated static let missingVideoNote = "Not sent · the video file is gone."
+    /// The saved video file is no longer on the phone, so no attempt can upload it.
+    private struct MissingVideoBytes: Error {}
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
     init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
@@ -239,6 +243,12 @@ import Observation
         catch { if store.outgoingError == nil { store.saveError = error.localizedDescription }; return nil }
     }
 
+    /// Remove deletes a failed item. Anything still waiting stays.
+    func removeFailed(_ id: String, server: String) throws {
+        guard work(server, id: id)?.state == .failed else { return }
+        try store.outgoing.remove(server: server, ids: [id])
+    }
+
     // MARK: Drain
 
     /// A task owns one lane until its request settles. Other lanes can use the second slot.
@@ -302,10 +312,21 @@ import Observation
             if isRefusal(error) { return .refused("Not sent · " + error.message) }
             return error.status == 0 ? .refused(error.message) : .unsettled("Not sent · " + error.message)
         }
+        if error is MissingVideoBytes { return .refused(missingVideoNote) }
         if error is DecisionResponseError { return .refused("The server returned an invalid decision response. Refresh and review again.") }
         if error is DecodingError { return .unreadable }
         if ServerReadFailure.isPassing(error) { return .later }
         return .unsettled("Not sent · " + error.localizedDescription)
+    }
+    /// A connection that drops or times out while a file travels counts toward the bound,
+    /// so a file that keeps dropping steps out of its line. No network, an unreachable
+    /// server and a cancel still wait without limit: nothing behind it could go either.
+    private static func classifyMessageFailure(_ error: Error, original: ConversationSend?) -> Failure {
+        let carriesFile = original?.content.contains { $0.localVideo != nil || $0.piece == "image" } == true
+        if carriesFile, let code = (error as? URLError)?.code, [.networkConnectionLost, .timedOut].contains(code) {
+            return .unsettled(droppedUploadNote)
+        }
+        return classify(error)
     }
     private func settleFailure(_ failure: Failure, id: String, server: String, restorePhotoDraft: Bool = false) {
         switch failure {
@@ -400,7 +421,7 @@ import Observation
                     conversationID: result.conversationId)
             }
         } catch {
-            settleFailure(Self.classify(error), id: work.id, server: server,
+            settleFailure(Self.classifyMessageFailure(error, original: work.message), id: work.id, server: server,
                 restorePhotoDraft: (error as? APIError)?.status == 422 && message.content.contains(where: { $0.piece == "image" }))
         }
     }
@@ -450,6 +471,7 @@ import Observation
                 if !["failed", "cancelled"].contains(previous.state) { try await api.cancelVideoUpload(previous.uploadId) }
                 status = nil
             }
+            if status?.state != "ready", !FileManager.default.fileExists(atPath: video.fileURL.path) { throw MissingVideoBytes() }
             if status == nil {
                 status = try await api.reserveVideoUpload(video, destination: destination)
                 delivery.uploads[video.id] = status!.uploadId

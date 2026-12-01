@@ -1,11 +1,11 @@
 /** Per-server composition. External release and executor operations remain explicit. */
 import { dirname, join } from 'node:path';
 import { list_machines } from '../machines/data.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
 import { executor_platform } from '../machines/executor_credentials.ts';
-import { UpdateBarrier, with_installer_lock } from './update_barrier.ts';
+import { with_installer_lock } from './write_admission.ts';
 import { notify_update_failure } from './updates/failure_notice.ts';
 import type { UpdateAttempt } from './updates/contracts.ts';
 import type { Config } from '../core/config.ts';
@@ -20,11 +20,10 @@ import { FileUpdateAttemptStore, attempt_path } from './updates/attempts.ts';
 import { UpdateService, installed_update_root } from './updates/service.ts';
 import { create_update_routes } from './updates/routes.ts';
 import type {
-  MacUpdateComposition,
-  MacUpdateCompositionContext,
-  MacUpdateServiceContract,
-} from './updates/mac/contracts.ts';
-import { legacy_deployment } from './updates/legacy_deployment.ts';
+  MachineUpdateComposition,
+  MachineUpdateCompositionContext,
+  MachineUpdateServiceContract,
+} from './updates/machine/contracts.ts';
 import { load_metrics_config, store_path } from './vps_metrics/configuration.ts';
 import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
@@ -44,7 +43,7 @@ export interface EnvironmentOperations {
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
   staging: ReleaseStaging;
   installer: InstallerOperations;
-  create_mac(context: MacUpdateCompositionContext): MacUpdateComposition;
+  create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
   collector: CollectorFactory | null;
   collect_status(config: Config, options: StatusOptions): Promise<VpsStatusSnapshot>;
   /** The release host for another platform's server package, when one is configured. */
@@ -52,7 +51,7 @@ export interface EnvironmentOperations {
 }
 /** The concrete composition exposes its existing Mac service for executor routes. */
 export interface ComposedEnvironmentRuntime extends EnvironmentRuntime {
-  readonly mac_updates: MacUpdateServiceContract;
+  readonly machine_updates: MachineUpdateServiceContract;
 }
 export async function createEnvironmentRuntime(
   context: TestCompositionContext,
@@ -61,8 +60,7 @@ export async function createEnvironmentRuntime(
   const { config, changes } = context;
   const database = await resolved_path(config.db_path);
   const data_directory = dirname(database);
-  const update_barrier =
-    context.update_barrier ?? new UpdateBarrier(join(data_directory, 'update-barrier.json'));
+  const { write_admission } = context;
   const current_root = dirname(data_directory);
   const installed = await installed_update_root(
     config.app_sha,
@@ -91,21 +89,20 @@ export async function createEnvironmentRuntime(
     database: context.database,
     data_directory,
     database_path: database,
-    update_barrier,
+    write_admission,
     update_running: () => {
       const attempt = attempts.read();
       return (
         (attempt !== null && attempt.state !== 'done' && attempt.state !== 'failed') ||
-        update_barrier.frozen ||
-        update_barrier.installer_active(attempt?.attempt_id ?? '')
+        write_admission.writes_closed ||
+        write_admission.installer_active(attempt?.attempt_id ?? '')
       );
     },
-    conversation: () => context.conversationSystem ?? null,
     package_source: config.test_mode ? null : (operations.server_packages?.() ?? null),
     emit_change: () => changes.emit(),
   });
   let updates: UpdateService;
-  const mac = operations.create_mac({
+  const machine_updates = operations.create_machine({
     root: join(data_directory, 'mac-updates'),
     platform_for: (machine_id) =>
       context.database.read((sql) => executor_platform(sql, machine_id)),
@@ -155,8 +152,8 @@ export async function createEnvironmentRuntime(
     service_unit: operations.service_unit ?? '',
     staging: operations.staging,
     installer: operations.installer,
-    mac: mac.operations,
-    update_barrier,
+    machine_updates: machine_updates.operations,
+    write_admission,
     install_refusal: () => move.coordinator.update_refusal(),
     // A test-mode server must never instantiate a provider transport.
     ...(config.test_mode
@@ -168,30 +165,25 @@ export async function createEnvironmentRuntime(
             ),
         }),
   });
-  const deployment = legacy_deployment(attempts, config.app_sha);
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
   return {
-    mac_updates: mac.service,
-    update_barrier,
-    async recover_update_barrier() {
-      if (!update_barrier.frozen || update_barrier.move_hold !== null) return;
-      const generation = update_barrier.generation;
+    machine_updates: machine_updates.service,
+    /** Reopen writes that an update marker holds after its attempt ended without its installer. */
+    async recover_update_pause() {
+      if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
+      const generation = write_admission.generation;
       const attempt_id = attempts.read()?.attempt_id ?? '';
       if (updates.owns_preparation(attempt_id)) return;
       const owner = await with_installer_lock(data_directory, null, async () => {
         if (updates.owns_preparation(attempt_id)) return;
         const released = await updates.recover_orphaned_attempt(attempt_id, generation);
-        if (released !== null) update_barrier.remove(released);
+        if (released !== null) write_admission.remove(released);
       });
       if (!owner.acquired) updates.installer_observed(attempt_id);
     },
-    update_attempt_id: () => attempts.read()?.attempt_id ?? '',
     waiting_screens_root: () => updates.ready_screens_root(),
-    reopen_update_work(attempt_id) {
-      updates.reopen_trial_work(attempt_id);
-    },
     executor_routes: [move.executor_routes],
     server_move_notice: (machine_id) => move.coordinator.notice(machine_id),
     areas: [
@@ -207,14 +199,7 @@ export async function createEnvironmentRuntime(
           }),
         ),
       },
-      {
-        prefix: '/api',
-        routes: async (app) => {
-          app.get('/deployment-status', async () => deployment.status());
-        },
-      },
     ],
-    resourceProviders: [deployment.resource],
     stream_close_sink: (record) => metrics.record_stream_close(record),
     before_worker_readiness_poll: () => {
       const updating = updates.poll();
@@ -239,7 +224,7 @@ export async function createEnvironmentRuntime(
         const actuals = [
           () => metrics.settled(),
           () => updates.settled(),
-          () => mac.service.settled(),
+          () => machine_updates.service.settled(),
           () => move.coordinator.settled(),
         ];
         for (const actual of actuals) {
@@ -287,7 +272,7 @@ export async function createEnvironmentRuntime(
       Promise.all([
         metrics.settled(),
         updates.settled(),
-        mac.service.settled(),
+        machine_updates.service.settled(),
         move.coordinator.settled(),
         starting?.catch(() => {}),
       ]).then(() => {}),

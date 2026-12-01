@@ -18,12 +18,12 @@ struct UpdateCard: View {
                         Image(systemName: status.needsAttention ? "exclamationmark.triangle" : "arrow.triangle.2.circlepath")
                             .foregroundStyle(status.needsAttention ? PanelsTheme.error : PanelsTheme.strong)
                     }
-                    if let interruption = status.cardInterruption {
-                        impact(interruption)
+                    if let impact = status.card?.impact {
+                        self.impact(impact)
                     }
-                    machineRows(status.cardMachines, status: status, actionable: connected)
-                    if status.state == "available" { warnings(status.warnings) }
-                    if let detail = status.cardDetail, !detail.isEmpty {
+                    machineRows(status.card?.machines ?? [], status: status, actionable: connected)
+                    warnings(status.card?.warnings ?? [])
+                    if let detail = status.card?.detail, !detail.isEmpty {
                         MoreSelectableText(detail, style: .footnote, color: PanelsTheme.faint)
                     }
                     if connected && status.allowedActions.contains("update") && status.available != nil {
@@ -57,10 +57,10 @@ struct UpdateCard: View {
         }
     }
 
-    private func impact(_ value: PanelsUpdateStatus.Interruption) -> some View {
+    private func impact(_ value: PanelsUpdateStatus.Card.Impact) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
             MoreSelectableText(value.sentence, color: PanelsTheme.strong)
-            if value.stopsAgents && !value.agents.isEmpty {
+            if !value.agents.isEmpty {
                 MoreSelectableText(value.agents.joined(separator: ", "), style: .footnote, color: PanelsTheme.faint)
             }
         }
@@ -79,7 +79,7 @@ struct UpdateCard: View {
                 layout {
                     MoreSelectableText(machine.name, color: PanelsTheme.strong)
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: PanelsTheme.Space.sm) }
-                    MoreSelectableText(machine.label, color: ["failed", "unavailable"].contains(machine.state) ? PanelsTheme.error : PanelsTheme.faint)
+                    MoreSelectableText(machine.label ?? "", color: ["failed", "unavailable"].contains(machine.state) ? PanelsTheme.error : PanelsTheme.faint)
                 }
                 if let detail = machine.detail { MoreSelectableText(detail, style: .footnote, color: PanelsTheme.faint) }
                 if actionable && machine.canRetry && machine.attemptId != nil {

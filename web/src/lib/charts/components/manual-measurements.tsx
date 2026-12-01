@@ -250,7 +250,8 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
     : current === currentTarget ? 'Target reached' : block.direction === 'atmost' ? comparison : `${numberText(current - currentTarget)} beyond target`;
   const inspectionIndex = inspectedDate === null ? -1 : dates.indexOf(inspectedDate);
   const inspectionValue = readings[inspectionIndex], inspectionTarget = targets[inspectionIndex];
-  const range = block.ranges?.length ? <div className="chart-range-footer"><Range block={block} value={preferences.range} id={preferenceKey} onChange={range => { void runAction(async () => {
+  // The switch stands in the title row, as on every chart.
+  const range = block.ranges?.length ? <Range choices={block.ranges.map(item => [item.id, item.label])} value={preferences.range} onChange={range => { void runAction(async () => {
     if (!await control.current?.prepare() || retryRequest.current) return;
     const date = chartData(block, history, range).at(-1)?.key;
     if (date && !cumulative) {
@@ -260,9 +261,9 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
       finally { selectionPending.current = false; if (refreshSkipped.current) setReadRefreshVersion(value => value + 1); }
     }
     preference({ range });
-  }); }} /></div> : null;
+  }); }} /> : null;
   const card = <article className="manual-measurement" data-embedded={foldable || integrated || undefined} data-compact={compact || block.placement === 'supporting' || undefined} data-manual-model={block.manual!.model} aria-busy={pending || undefined}>
-    {!foldable && <div className="card-heading"><h3>{title}</h3></div>}
+    {foldable ? range && <div className="card-heading">{range}</div> : <div className="card-heading"><h3>{title}</h3>{range}</div>}
     {cumulative ? <><GaugeVisual className="radial" trackClassName="radial-track" fillClassName="radial-fill" readoutClassName="radial-center"
       svgProps={{ role: 'meter', 'aria-label': title, 'aria-valuemin': Math.min(0, current ?? 0), 'aria-valuemax': currentTarget, 'aria-valuenow': current === undefined || currentTarget === undefined ? undefined : Math.min(current, currentTarget), 'aria-valuetext': current === undefined ? 'No reading' : `${current}${currentTarget === undefined ? '' : ` of ${currentTarget}`}${chartTone(block, current, currentTarget) === 'good' ? ', target reached' : ''}` }}
       fillProps={{ pathLength: '1', initial: false, animate: { strokeDasharray: `${Math.max(0, Math.min(1, fraction))} 1`, stroke: toneColor(current, currentTarget), opacity: current === undefined || currentTarget === undefined || fraction <= 0 ? 0 : 1 }, transition: reduce ? { duration: 0 } : motionTokens.spring.smooth }}>
@@ -298,7 +299,6 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
           ]} />
         </div>}</div>}
     </>}
-    {range}
     {error && retryRequest.current?.operation !== 'replace' && <div className="manual-write-error error" role="alert">{error}<button type="button" disabled={pending} onClick={() => { const retry = retryRequest.current; if (retry && !(isManualWriteConflict(session.current?.error))) void send(retry).catch(() => {}); else void refresh().then(() => { session.discard(); setError(''); }).catch(cause => setError(manualErrorMessage(cause))); }}>Retry</button></div>}
   </article>;
   return <section ref={host} onFocusCapture={() => { focusInside.current = true; }} onBlurCapture={event => { if (event.relatedTarget && !host.current?.contains(event.relatedTarget as Node)) focusInside.current = false; }}>

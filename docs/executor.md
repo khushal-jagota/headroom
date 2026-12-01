@@ -35,11 +35,11 @@ A moved server opens only an address responder, and every machine follows its ne
 
 The extra machine opens every request. A lost connection does not lose ownership or decide whether work ran. Catalogs, update progress, files, and workspace access follow the authenticated destination too. Display names, icons, and colors do not grant authority.
 
-An extra machine normally reaches the home at its trusted HTTPS origin, and the Tailscale login proves the request came through that ingress. Machine code can also run on the home's own machine and account. Then its home address is the local executor link: a socket file at `executor-link/server.sock` in the server's data folder, in a folder only that account can open. The link takes the place of the Tailscale login. It serves executor routes and the server identity check only, and it never grants owner authority. Machine code on the link keeps it while the server is active, and follows a new address only after a move. If the socket path is too long for the system, the server runs without the link and logs that. The machine credential still says which machine is asking. Before each connection, machine code checks that the folder and socket belong to its own account, so it knows the other side is the home (`server/core/http/executor_link.ts`, `server/executor/mac/transport/sessions.ts`).
+An extra machine normally reaches the home at its trusted HTTPS origin, and the Tailscale login proves the request came through that ingress. Machine code can also run on the home's own machine and account. Then its home address is the local executor link: a socket file at `executor-link/server.sock` in the server's data folder, in a folder only that account can open. The link takes the place of the Tailscale login. It serves executor routes and the server identity check only, and it never grants owner authority. Machine code on the link keeps it while the server is active, and follows a new address only after a move. If the socket path is too long for the system, the server runs without the link and logs that. The machine credential still says which machine is asking. Before each connection, machine code checks that the folder and socket belong to its own account, so it knows the other side is the home (`server/core/http/executor_link.ts`, `server/executor/machine/transport/sessions.ts`).
 
 An agent of machine code runs `panels` through its machine code. The home judges each request by the identity of that agent, with the same ordinary authority as for a local agent, so a Worker, a Manager and the Chief keep their commands on every machine. Ticket writes commit together with their receipt. For an agent message to the owner, home commits the visible message, retained files, and original receipt together. Receipt replay returns that same answer after later writes or a home restart. A message to an agent answers at acceptance too: home commits the full message, its files, its receipt, and the recipient's delivery obligation together, and the recipient delivers it afterwards. Neither kind waits for native conversation work. A dispatch reservation left from before delivery journals takes its answer from the recipient's conversation event with the same ID, and stays uncertain without one. Each other write gets one receipt too, and a lost reply leaves it uncertain: nothing repeats it. All machines belong to one owner. Machine isolation covers transport: commands, child authority, receipts, files, and workspaces. It does not change ordinary agent permissions.
 
-Settings → Machines shows availability, current Worker activity, and Tickets that wait while a destination is away. Unknown activity stays unknown. The old `vps` and `macos` names remain aliases for the original home and Mac destinations.
+Settings → Machines shows availability, current Worker activity, and Tickets that wait while a destination is away. Unknown activity stays unknown. A Ticket stores its destination as `machine_id`. Its `locale` is derived from it; see [Tickets](tickets.md).
 
 ## Credentials and the original Mac
 
@@ -65,7 +65,7 @@ Presence comes from leases, judged by the home clock. A silent machine becomes a
 
 A lease reads pending work and the current cleanup evidence. The slower workspace maintenance pass refreshes retained history. Startup and explicit Worker actions still refresh their cleanup evidence directly.
 
-On the Mac, background and start-time cleanup refreshes run in order. A start checks its Ticket after any older refresh has finished, so an older scan cannot replace its newer evidence. Native child starts and mailbox polling remain independent of that reconciliation.
+On each machine, background and start-time cleanup refreshes run in order. A start checks its Ticket after any older refresh has finished, so an older scan cannot replace its newer evidence. Native child starts and mailbox polling remain independent of that reconciliation.
 
 Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
 
@@ -73,13 +73,13 @@ Each machine has one current process incarnation. A restart replaces only that m
 
 Commands wait in the home's durable mailbox until their destination fetches them. A prompt stays pending and its conversation stays busy until the native agent accepts it. Mailbox placement alone does not establish delivery. The executor journals a command before it runs it. A duplicate returns its saved result instead of another execution. Journal tombstones prevent repetition after a home database restore. Commands for one conversation retain their order. Different conversations can progress independently.
 
-When a backend's initialization times out on the Mac, the executor keeps the waiting prompt in order and makes a bounded attempt to start a fresh child. It first proves the failed child has stopped. If startup still fails, or cleanup is uncertain, it reports the failure instead of risking a second child. It never retries a prompt that may have reached an agent.
+When a backend's initialization times out on a machine, the executor keeps the waiting prompt in order and makes a bounded attempt to start a fresh child. It first proves the failed child has stopped. If startup still fails, or cleanup is uncertain, it reports the failure instead of risking a second child. It never retries a prompt that may have reached an agent.
 
 The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts.
 
 During a home update trial, the home defers new result receipts. Extra machines retain output until the healthy home or restored previous home accepts it. A rollback never removes an accepted result from that boundary.
 
-Agent text deltas, tool progress, finished messages, and lifecycle events enter the same ordered outbox before delivery. The home presents text deltas and progress as transient updates, while completed messages and lifecycle events form the historical record. The Mac retries transient failures within a finite delivery window. At expiry, it retains the failed content and shows the failure in its local status and log. A lost reply leaves the result uncertain, even when the Mac stops its attempt. Later items can proceed, and conversations share delivery capacity fairly. Native command failures also reach the conversation core directly, so artifact delays cannot leave a failed turn active. A native refusal to steer into an absent turn does not end the turn at once, because the agent's real ending can still be on its way through the outbox. The home waits 60 seconds. If no ending arrives, it ends the turn as completed and keeps the turn's late closing events.
+Agent text deltas, tool progress, finished messages, and lifecycle events enter the same ordered outbox before delivery. The home presents text deltas and progress as transient updates, while completed messages and lifecycle events form the historical record. The machine retries transient failures within a finite delivery window. At expiry, it retains the failed content and shows the failure in its local status and log. A lost reply leaves the result uncertain, even when the machine stops its attempt. Later items can proceed, and conversations share delivery capacity fairly. Native command failures also reach the conversation core directly, so artifact delays cannot leave a failed turn active. A native refusal to steer into an absent turn does not end the turn at once, because the agent's real ending can still be on its way through the outbox. The home waits 60 seconds. If no ending arrives, it ends the turn as completed and keeps the turn's late closing events.
 
 Ticket files travel apart from items. An item never carries a file and never waits for one, so a message that links a new file can arrive a few seconds before the file does. After each item and at each start, the executor compares the Ticket's `artifacts/` folder with the versions the home confirmed. It sends each new or changed file once and removes each file the folder no longer has. A failed file retries without delay to any item or to the other files. The home accepts a file only for a Ticket or a Manager that runs on the sending machine, checks its bytes on a separate thread, and then puts it in the Ticket's served folder. A matching digest does not grant another machine access.
 
@@ -131,7 +131,7 @@ The owner can move the server to another attached machine: Settings → Machines
  answers with the new address only        machine code changes to its local link
 ```
 
-The old server leads the run and keeps it in `move-attempt.json`, outside the database. It gets the sealed server package for the new machine's system at its own revision: first from its package cache in `server-move/packages/`, otherwise from the release. A move starts only when no update runs, and no update starts during a move. The pause reuses the update barrier and ends within five minutes, the time that machine code holds agent commands and output.
+The old server leads the run and keeps it in `move-attempt.json`, outside the database. It gets the sealed server package for the new machine's system at its own revision: first from its package cache in `server-move/packages/`, otherwise from the release. A move starts only when no update runs, and no update starts during a move. The pause uses the same write gate as an update and ends within five minutes, the time that machine code holds agent commands and output.
 
 The new server starts held: it answers its health check, the server link and the local executor link, and does no other work. It switches only after four checks pass: every file matches the list, the database is whole at the same schema revision, the server is healthy at the revision, and the machine code on that machine got and answered a test job over the new server's local link. The old server then checks that the address answers for the same server, writes its point of no return, and lets the new server take the next move number and the Home mark. Until that point, any failure removes the new copy and lifts the pause, and a restart of the old server ends the run the same way. After it, a restart of either server finishes the switch.
 
@@ -156,7 +156,7 @@ The home and executor use protocol 27. The home also accepts the protocol one ve
 
 The stall checker watches outstanding waits. Each machine's presence clock controls waits that depend on that machine. A sleeping machine does not accrue another machine's awake time. Home-only waits use elapsed home time. The separate watchdog can alarm when the server's own checker stops.
 
-Presence cannot distinguish a sleeping machine from a stuck process that sends no leases. Long model silence can resemble a stalled turn. Home restarts can lose some accumulated presence time. Physical sleep, power loss, permissions, and native process cleanup need checks on the actual Mac.
+Presence cannot distinguish a sleeping machine from a stuck process that sends no leases. Long model silence can resemble a stalled turn. Home restarts can lose some accumulated presence time. Physical sleep, power loss, permissions, and native process cleanup need checks on the actual machine.
 
 ## Cost and storage
 
@@ -169,14 +169,14 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 ## Code
 
 - `server/executor/`: shared protocol, registry, transport, journals, mailboxes, files, and replay.
-- `server/executor/mac/`: the TypeScript Mac executor and its packaging.
+- `server/executor/machine/`: the TypeScript executor for every machine kind, and its packaging. Installed machines start from `server/executor/mac/entrypoint.ts`, so that one file keeps its old path.
 - `server/machines/`: destinations and credentials.
 - `server/server_link/`: server identity, address checks, and the machine’s durable move floor.
-- `server/server_move/`: the move run on both servers. `server/executor/mac/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
+- `server/server_move/`: the move run on both servers. `server/executor/machine/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
 - `server/conversation/start_admission/`: automatic-start capacity and pacing.
 - `server/conversation/deploy_interruptions/`: retained adoption and interrupted-turn recovery.
 - `server/stalls/`: wait checks and watchdog.
 - `server/environments/linux_executor/`: Linux executor archive, installation, systemd user service, and private enrollment entry.
-- `server/environments/updates/mac/`: shared destination-specific executor offers and archive cache.
+- `server/environments/updates/machine/`: shared destination-specific executor offers and archive cache.
 
 _Last verified: 2026-11-24._

@@ -1,7 +1,6 @@
 /** Linux evidence proves a readable owner, not authorship or hidden socket holders. */
-import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { readFile, readdir, readlink, realpath, stat, opendir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import * as config from './config.ts';
@@ -241,48 +240,4 @@ export class LinuxProcessInspector {
       );
     }
   }
-}
-
-function git(args: string[], deadline: number): Promise<{ success: boolean; stdout: string }> {
-  return new Promise((fulfill, reject) => {
-    new ChildProcesses().execFile(
-      'git',
-      args,
-      { timeout: Math.max(1, Math.ceil(deadline - performance.now())), encoding: 'utf8' },
-      (error, stdout) => {
-        if (error && (error.killed || typeof error.code !== 'number')) {
-          reject(error);
-          return;
-        }
-        fulfill({ success: error === null, stdout: stdout.toString() });
-      },
-    );
-  });
-}
-
-/** Require the reserved registered worktree, with no symlink component or bare repo. */
-export async function validate_worktree(
-  project_folder: string,
-  ticket_id: string,
-): Promise<string> {
-  const deadline = inspectionDeadline();
-  const folder = resolve(project_folder);
-  const candidate = join(folder, 'worktrees', `${ticket_id}-preview`);
-  try {
-    if ((await realpath(folder)) !== folder || (await realpath(candidate)) !== candidate) {
-      throw new PreviewError('Preview worktree path must not contain symlink components.');
-    }
-    const root = await git(['-C', candidate, 'rev-parse', '--show-toplevel'], deadline);
-    if (!root.success || resolve(root.stdout.trim()) !== candidate) {
-      throw new PreviewError('The reserved path must be a Git worktree root.');
-    }
-    const listed = await git(['-C', candidate, 'worktree', 'list', '--porcelain'], deadline);
-    if (!listed.success || !listed.stdout.includes(`worktree ${candidate}\n`)) {
-      throw new PreviewError('The reserved directory is not a registered Git worktree.');
-    }
-  } catch (error) {
-    if (error instanceof PreviewError) throw error;
-    throw new PreviewError('Cannot validate the Ticket preview Git worktree.');
-  }
-  return candidate;
 }

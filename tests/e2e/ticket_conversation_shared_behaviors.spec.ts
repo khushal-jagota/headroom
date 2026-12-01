@@ -190,11 +190,15 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
       const pending = transcript.locator('[data-conversation-outgoing]').filter({ hasText: words });
       await expect(pending).toBeVisible();
       await expect(queue).toHaveCount(0);
-      await expect(field).toHaveValue('');
+      // Until the send answers, the box holds the words greyed and takes no keys.
+      await expect(field).toHaveValue(words);
+      await expect(field).toBeDisabled();
       await captureSuccess(page, `ticket-${mode === 'queue' ? 'idle-send' : mode}.png`);
     } finally {
       release.resolve();
     }
+    await expect(field).toHaveValue('');
+    await expect(field).toBeEnabled();
     const answered = await response;
     const messageId = answered.request().postDataJSON().sender_message_id;
     expect(await answered.json()).toMatchObject({ conversation_id: conversationId, fate: 'accepted', message_id: messageId });
@@ -211,10 +215,11 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   }), { times: 1 });
   await field.fill(failed);
   await send.click();
-  const failure = transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed });
-  await expect(failure.locator('[data-conversation-status-next]')).toHaveText('Not delivered. The agent did not receive it.');
-  await expect(failure.getByRole('button', { name: 'Try Again' })).toBeVisible();
-  await expect(failure.getByRole('button', { name: 'Edit' })).toBeVisible();
+  // A refused send gives its words back to the box, with the reason under it.
+  await expect(field).toHaveValue(failed);
+  await expect(field).toBeEnabled();
+  await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The agent did not receive it.');
+  await expect(transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed })).toHaveCount(0);
   await captureSuccess(page, 'ticket-failed-send.png');
 });
 
@@ -367,4 +372,39 @@ test('test_web_link_in_agent_message_opens_in_a_new_tab_and_panels_keeps_its_pla
   await outside.waitForLoadState();
   expect(outside.url()).toBe('https://outside.example.org/copy');
   expect(page.url()).toBe(panelsUrl);
+});
+
+// One owner for a sent message: a Queue send behind a running turn is saved in the tab and
+// held by the server. A reload brings both copies back, and the ledger draws it once, in the
+// tray. When the agent takes it, it leaves the tray and its row draws it once in the thread.
+// Only a real browser with a live server crosses the tab store, the server queue and the row.
+test('test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_thread', async ({ signalServer, newContext }) => {
+  const server = signalServer;
+  const conversationId = 'e2e-ticket-queued-reload';
+  const ticketId = await createTicketConversation(server, { conversationId, title: 'Queue across a reload' });
+  const path = `/api/conversation/conversations/${conversationId}`;
+  await expect.poll(async () => (await getJson(server, path)).is_running, { timeout: WAIT_MS }).toBe(true);
+  const context = await newContext();
+  const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
+  const words = 'When this turn ends, write the release note.';
+  await page.locator('[data-conversation-input]').fill(words);
+  await page.locator('[data-conversation-send-mode-trigger]').click();
+  await page.locator('[data-conversation-send-mode-choice="queue"]').click();
+  await page.locator('[data-conversation-send]').click();
+  const tray = page.locator('[data-conversation-held-stack] [data-conversation-held-row]').filter({ hasText: words });
+  const thread = page.locator('[data-conversation-content]').getByText(words);
+  await expect(tray).toHaveCount(1, { timeout: WAIT_MS });
+  await expect.poll(async () => (await getJson(server, path)).held_prompts.length, { timeout: WAIT_MS }).toBe(1);
+
+  await page.reload();
+  await page.locator('[data-conversation-expand], [data-conversation-state="opened"]').first().waitFor({ timeout: WAIT_MS });
+  if (await page.locator('[data-conversation-state="opened"]').count() === 0) await openConversationLayer(page);
+  await expect(tray).toHaveCount(1, { timeout: WAIT_MS });
+  await expect(thread).toHaveCount(0);
+  await captureSuccess(page, 'ticket-queued-after-reload.png');
+
+  await post(server, `/api/test/signals/${conversationId}/finish`);
+  await expect(tray).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(thread).toHaveCount(1, { timeout: WAIT_MS });
+  await captureSuccess(page, 'ticket-queued-delivered-once.png');
 });

@@ -125,7 +125,6 @@ export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
-  state.last_touched_monotonic = host.monotonic_now();
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
@@ -145,7 +144,6 @@ export async function discard_held_prompt(
   identity: string,
   withdrawn_for_edit = false,
 ): Promise<boolean> {
-  state.last_touched_monotonic = host.monotonic_now();
   return state.lock.run(async () => {
     const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
     if (index < 0 || state.held_prompts[index].delivery_uncertain) return false;
@@ -260,7 +258,6 @@ async function kill_owned(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
-  state.last_touched_monotonic = host.monotonic_now();
   if (await kill_initial_delivery(host, state, () => discard_all(host, state))) {
     return;
   }
@@ -591,11 +588,7 @@ export async function steer(
       else queued = host.hold_prompt(state, message);
     } else if (message.content.some((piece) => !(piece instanceof MessageText)))
       queued = host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.attachment });
-    else if (
-      message.model_change !== null ||
-      message.reasoning_effort_change !== null ||
-      message.reasoning_effort_is_set
-    )
+    else if (message.selection_change !== null)
       queued = host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.run_change });
     else if (
       state.child_is_quarantined ||
@@ -716,11 +709,7 @@ export async function promote_held_prompt(
       }
       reservation.mode = PromptDeliveryMode.send_now;
     } else {
-      if (
-        message.model_change !== null ||
-        message.reasoning_effort_change !== null ||
-        message.reasoning_effort_is_set
-      )
+      if (message.selection_change !== null)
         return new PromptDeliveryQueued({ queue_position: index + 1 });
       begin_held(state, message);
       held_before = state.held_prompts.slice(0, index).map((held) => held.held_prompt_id);
@@ -845,9 +834,7 @@ export async function await_late_steer(
       held_prompt_id: '',
       content: payload.content,
       sender_label: payload.sender_label,
-      model_change: null,
-      reasoning_effort_change: null,
-      reasoning_effort_is_set: false,
+      selection_change: null,
       sender_message_id: payload.sender_message_id,
       sent_at_unix_milliseconds: payload.sent_at_unix_milliseconds,
       snapshot_sent_at_unix_milliseconds: 0,

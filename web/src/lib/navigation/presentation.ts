@@ -1,3 +1,5 @@
+import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
+import { EXTERNAL_LOCALE } from "../ticketMachines";
 import type { TicketValue, WorkerSetup, TicketRecord, GoalRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
@@ -19,19 +21,20 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with its Worker setup beside them. */
-function ticketSignal(knowledge: ConversationKnowledge | undefined, workerSetup: WorkerSetup | null): Partial<ConversationSignal> {
-  return workerSetup === null ? signal(knowledge) : {...signal(knowledge),setting_up:true};
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
+  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
 }
-/** Same existing agent-state precedence; unknown runtime never becomes an idle fact.
- *  A live turn outranks Worker setup, and setup outranks every resting state. */
-function agentState(status: string | null, stage: string | null, knowledge: ConversationKnowledge | undefined, workerSetup: WorkerSetup | null): AgentState | null {
-  const working=value(knowledge?.working), failed=value(knowledge?.last_turn_failed);
-  if (working === true) return 'working';
-  if (workerSetup !== null) return 'setting_up';
-  if (status === 'errored') return 'errored';
-  if (failed === true && stage !== 'done') return 'errored';
-  return working === false && (failed === false || stage === 'done') ? 'idle' : null;
+/** A Manager's state, from its conversation's activity as the server decides it. Unknown
+ *  runtime never becomes an idle fact. */
+function conversationAgentState(knowledge: ConversationKnowledge | undefined): AgentState | null {
+  const activity=knowledge?.activity;
+  return activity && activity.state !== 'unknown' ? supervisor_agent_state(activity.value) : null;
+}
+/** What the server decided about a Ticket, copied as sent. Every Ticket the view sends carries it. */
+function decided(row: object): TicketPresentation {
+  const value=row as TicketPresentation;
+  return {group:value.group,awaiting_approval:value.awaiting_approval,awaiting_agent_approval:value.awaiting_agent_approval,assigned:value.assigned,agent_state:value.agent_state};
 }
 
 /** One coherent source view, including the canonical bounded preview strings. */
@@ -56,8 +59,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     if(record.kind==='ticket') {
       const row=record.value;
       if('worker_step_claim_out' in row && row.worker_step_claim_out) exactOutClaimCount+=1;
-      if(!('integrity_error' in row) && !row.is_backlogged && row.ticket_status==='awaiting_approval' && row.ceiling_holder.kind==='owner' && row.ceiling_holder.id==='owner'
-        && row.gating_field!==null && row.proposal_field!==null && row.proposal_created_at!==null) {
+      if(!('integrity_error' in row) && decided(row).awaiting_approval && row.gating_field!==null && row.proposal_field!==null && row.proposal_created_at!==null) {
         const proposal:import('../types').NavigationReviewProposalItem={review_item_type:'proposal',ticket_id:record.id,field:row.gating_field,
           title:row.title,waiting_since:row.proposal_created_at,proposal_field:row.proposal_field,proposal_revision:row.proposal_revision};
         reviewTickets.set(record.id,{review_item_type:'ticket',ticket_id:record.id,title:row.title,waiting_since:proposal.waiting_since,proposal,messages:[],ask:null});
@@ -82,25 +84,21 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     if('integrity_error' in row) {
       const parent=row.manager_kind==='chief' ? null : row.manager_id;
-      return [{id:record.id,machine_id:row.machine_id,locale:row.locale === 'macos' ? 'macos' as const : 'vps' as const,created_at:row.created_at,terminal:false,title:row.title,stage:row.stage,worker_type:row.worker_type,
+      return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : 'vps' as const,created_at:row.created_at,terminal:false,title:row.title,stage:row.stage,worker_type:row.worker_type,
         ticket_status:'errored',is_backlogged:row.is_backlogged,blocked:false,integrity_error:row.integrity_error,
         activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:signal(knowledge),
         awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-        awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:'errored',
-        gating_field:null,recap:row.recap,recap_preview:row.recap_preview,
+        ...decided(row),gating_field:null,recap:row.recap,recap_preview:row.recap_preview,
         manager:parent===null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
         manager_id:parent,manager_title:parent===null ? null : managersById.get(parent)?.title ?? null}];
     }
-    const owner=row.ceiling_holder.kind==='owner' && row.ceiling_holder.id==='owner';
-    const parked=row.ticket_status==='awaiting_approval';
     const parent=row.manager_kind==='chief' ? null : row.manager_id;
     const workerSetup=row.worker_setup ?? null;
-    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === "macos" ? "macos" as const : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
+    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
-      activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,workerSetup),worker_setup:workerSetup,
+      activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-      awaiting_approval:parked && owner,awaiting_agent_approval:parked && !owner,assigned:row.stage_ownership==='user',
-      agent_state:agentState(row.ticket_status,row.stage,knowledge,workerSetup),
+      ...decided(row),
       gating_field:row.gating_field,recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,
       manager:parent === null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
       manager_id:parent,manager_title:parent === null ? null : managersById.get(parent)?.title ?? null}];
@@ -129,14 +127,14 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
       recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-      awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:agentState(null,null,knowledge,null)};
+      awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:conversationAgentState(knowledge)};
   });
   const settledManagers:WorkspaceSettledManager[]=[...rawSettledManagersById.values()].map(record=>{
     const row=record.value;
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,...row,conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-      awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:agentState(null,null,knowledge,null)};
+      awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:conversationAgentState(knowledge)};
   });
   const chief=chiefRecord?.kind==='chief' ? {
     label:chiefRecord.value.label,conversation_id:chiefRecord.value.conversation_id,
@@ -344,7 +342,7 @@ export function createNavigationPresentationCache() {
 }
 
 // Held section metadata reuses the same per-fact presentation rules.
-export { agentState as navigationAgentState, value as navigationKnownBoolean };
+export { value as navigationKnownBoolean };
 
 /** Membership comes from the server window, not dependency rows resident for another surface. */
 export function navigationWindow(view:NavigationPresentation|null|undefined,section:ViewWindow['request']['section'],owner:ViewWindow['request']['owner']=null,childFilter:ViewWindow['request']['child_filter']='all',group:ViewWindow['request']['group']='all'):ViewWindow|undefined {

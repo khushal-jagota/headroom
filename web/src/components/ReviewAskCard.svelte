@@ -20,12 +20,13 @@
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
-  import ComposerField from "./conversation/ComposerField.svelte";
+  import DraftComposer from "./conversation/DraftComposer.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
   import { queries } from "../lib/queryCatalogue";
+  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { reviewAskHref } from "../lib/review/asks";
   import {
@@ -83,6 +84,9 @@
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === "chief" && !embedded }));
   const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
   let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : recapBody.body ?? item.recap);
+  // The card arrives once its question has loaded, so it does not grow after it is shown.
+  holdDeckWhile(() => !loaded && !error);
+  holdDeckWhile(() => embedded ? false : item.owner_kind === "chief" ? chief.isPending : Boolean(item.recap_reference) && recapBody.body === undefined && recapBody.error === null);
 
   let permission = $derived(view?.pending_permission_ask ?? null);
   let userInput = $derived(view?.pending_user_input ?? null);
@@ -225,7 +229,7 @@
                 {@const attachmentDraft = attachmentDrafts[question.question_id]}
                 {#if attachmentDraft}
                 <div class="ask-own-words">
-                  <ComposerField
+                  <DraftComposer
                     draftKey={`answer:${conversationId}:${draftRequestId}:${question.question_id}`}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
                     bind:uploads={attachmentDraft.uploads}

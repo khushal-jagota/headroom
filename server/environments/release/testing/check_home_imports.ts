@@ -10,6 +10,11 @@ export async function check_home_imports(root: string): Promise<void> {
   for (const file of [...NODE_RUNTIME_FILES, ...SHARED_RUNTIME_FILES]) {
     if (!(await stat(resolve(root, file))).isFile()) throw new Error('Missing home file: ' + file);
   }
+  await home_executable_imports(root);
+}
+
+/** Every file the home entrypoints reach through relative executable imports, relative to root. */
+export async function home_executable_imports(root: string): Promise<Set<string>> {
   const files = new Set([
     'server/main.ts',
     'server/cli/main.ts',
@@ -31,6 +36,7 @@ export async function check_home_imports(root: string): Promise<void> {
         files.add(target);
     }
   }
+  return files;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

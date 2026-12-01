@@ -236,8 +236,7 @@ export async function drive_driver(options: {
             sender_label: 'Owner',
             sender_content: content,
             mode: step.mode ?? PromptDeliveryMode.queue,
-            model_change: null,
-            reasoning_effort_change: null,
+            selection_change: null,
           });
           accepted_turns.push(turn);
         } catch (error) {

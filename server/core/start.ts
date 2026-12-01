@@ -1,7 +1,7 @@
 import { clear_abandoned_executor_uploads } from '../executor/upload_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { AreaLoopOptions } from '../areas.ts';
-import type { VpsExecutorRegistry } from '../executor/registry.ts';
+import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
 import type { Clock } from './clock.ts';
 import type { Config } from './config.ts';
@@ -39,7 +39,7 @@ export type {
 } from '../lifecycle/contracts.ts';
 import { assert_test_database_path } from './test_paths.ts';
 import { ServerServices } from './server_services.ts';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 
 export interface ExecutorCompositionContext {
   readonly database: Database;
@@ -61,8 +61,8 @@ export interface ConversationCompositionContext extends Omit<
   revoke_signal(): void;
   one_shot_children: OwnedOneShotChildren;
   child_processes: OwnedChildProcesses;
-  executor?: VpsExecutorRegistry | null;
-  update_barrier?: UpdateBarrier;
+  executor?: HomeExecutorRegistry | null;
+  write_admission: WriteAdmission;
 }
 export interface TestCompositionContext extends ConversationCompositionContext {
   /** Existing original stop only. Test close hooks must never create another budget. */
@@ -75,7 +75,7 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
-  createExecutor?: (context: ExecutorCompositionContext) => VpsExecutorRegistry | null;
+  createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   /** Off until Unit 21 explicitly composes the production lifecycle. */
@@ -210,7 +210,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.video.value?.seal();
       });
       stages.own('preview producer admission', () => areas.sealPreviews());
-      stages.own('workspace admission', () => services.core.value?.workspace_admission.seal());
+      stages.own('write admission', () => services.write_admission.stop());
       stages.own('one-shot admission', () => one_shot_children.seal());
       stages.own('HTTP listener', () => {
         services.app.value?.server.close(() => {});

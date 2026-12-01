@@ -4,8 +4,7 @@ import net from 'node:net';
 import { Duplex, PassThrough } from 'node:stream';
 import { realpath } from 'node:fs/promises';
 import { Deferred } from '../core/deferred.ts';
-import type { MacHttpClient } from '../executor/mac/transport/http.ts';
-import type { MacRunningChild } from '../executor/mac/runner/contracts.ts';
+import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import type { ProcessIdentity, ProcessInspector } from './contracts.ts';
 import type { PreviewRelay } from './relay.ts';
 import { MachinePreviews } from './machine.ts';
@@ -15,7 +14,6 @@ interface Entry {
   ended: boolean;
   generation: string;
   worktree: string;
-  child: MacRunningChild;
   process: ProcessIdentity;
   relay: PreviewRelay;
 }
@@ -28,7 +26,7 @@ interface Access {
 
 test('a browser close during admission retires only its connection and permits the next connection', async () => {
   const began = performance.now();
-  const owner = new MachinePreviews({} as MacHttpClient);
+  const owner = new MachinePreviews({} as MachineHttpClient, process.cwd());
   const access = owner as unknown as Access;
   const worktree = await realpath(process.cwd());
   const close_preview = vi.fn();
@@ -37,7 +35,6 @@ test('a browser close during admission retires only its connection and permits t
     ended: false,
     generation: 'generation',
     worktree,
-    child: { owner: { kind: 'ticket', id: 'ticket' } } as MacRunningChild,
     process: { boot_id: 'boot', pid: 1, start_ticks: 1, listener_inode: 1, port: 1234, worktree },
     relay: { close: close_preview } as unknown as PreviewRelay,
   };

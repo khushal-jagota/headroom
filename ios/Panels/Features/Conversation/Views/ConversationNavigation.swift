@@ -269,7 +269,7 @@ private struct ConversationSurface: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             header
-            if isPage, model.machineLocale == "macos" {
+            if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
@@ -302,14 +302,15 @@ private struct ConversationSurface: View {
             Button(action: open) {
                 HStack(spacing: 8) {
                     let known = model.status?.authority == "current" && model.error == nil && !TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
-                    let working = model.status?.turnRunning == true || model.status?.backgroundTasks?.isEmpty == false
+                    let activity = model.status?.activity
                     let latest = model.latestMessage
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
-                            if known && working { RingSpinner(size: .compact) }
+                            if known && activity?.holdsWork == true { RingSpinner(size: .compact) }
                             else { Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6).opacity(model.hasUnread ? 1 : 0) }
                             if !known { Text("Current activity is unknown") }
-                            else if working { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if activity == .working || activity == .background { ConversationElapsedLabel(prefix: "Working for", startedAt: model.status?.rest.latestTurn?.startedAtUnixMilliseconds) }
+                            else if let activity, activity.holdsWork { Text(activity.busyWords) }
                             else { Text("Idle") }
                         }
                         if !model.compactPreview.isEmpty, model.compactPreview != "Conversation" {
@@ -386,7 +387,7 @@ private struct ConversationSurface: View {
 }
 
 struct ConversationThread: View {
-    @State private var refusedNote: (note: String, retryID: String?)?
+    @State private var refusedNote: (note: String, retryID: String?, failedID: String?, editableID: String?)?
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     var readOnly = false
@@ -411,8 +412,8 @@ struct ConversationThread: View {
         return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
     /// The server refused this message. Like Messages: a red mark that offers Try Again.
-    private func refusedMark(note: String, retryID: String?) -> some View {
-        Button { refusedNote = (note, retryID) } label: {
+    private func refusedMark(note: String, retryID: String?, failedID: String?, editableID: String?) -> some View {
+        Button { refusedNote = (note, retryID, failedID, editableID) } label: {
             Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
                 .frame(minWidth: 44, minHeight: 44)
         }
@@ -439,8 +440,9 @@ struct ConversationThread: View {
                     ForEach(model.rows) { row in
                         HStack {
                             if row.own { Spacer(minLength: 28) }
-                            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID) }
-                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, answerNote: note(row), readOnly: readOnly)
+                            if row.own, let note = row.note { refusedMark(note: note, retryID: readOnly ? nil : row.retryID, failedID: readOnly ? nil : row.failedID,
+                                editableID: readOnly ? nil : row.editableID) }
+                            ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown, activity: model.status?.activity, answerNote: note(row), readOnly: readOnly)
                                 .layoutPriority(1)
                             if !row.own { Spacer(minLength: 0) }
                         }
@@ -456,7 +458,7 @@ struct ConversationThread: View {
                             .font(ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                             .padding(.bottom, 20).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if model.status?.hasBackgroundTaskAfterTheTurn == true {
+                    if model.status?.activity == .background {
                         ForEach(model.status?.backgroundTasks ?? [], id: \.taskId) { task in
                             HStack(spacing: 8) {
                                 if !activityUnknown { RingSpinner(size: .compact) }
@@ -476,6 +478,14 @@ struct ConversationThread: View {
                 if let id = refusedNote?.retryID {
                     Button("Try Again") { Task { await model.retry(id, to: owner, using: store.client) } }
                         .accessibilityIdentifier("conversation.retry")
+                }
+                if let id = refusedNote?.editableID {
+                    Button("Edit") { model.editFailed(id) }
+                        .accessibilityIdentifier("conversation.edit-failed")
+                }
+                if let id = refusedNote?.failedID {
+                    Button("Remove", role: .destructive) { model.removeFailed(id) }
+                        .accessibilityIdentifier("conversation.remove-failed")
                 }
                 Button("Cancel", role: .cancel) { refusedNote = nil }
             }

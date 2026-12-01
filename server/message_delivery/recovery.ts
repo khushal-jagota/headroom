@@ -117,7 +117,9 @@ async function queue_refused_steer(
 async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryRow): Promise<void> {
   if (host.shutting_down) return;
   const database = host.options.store.start_admission_database;
-  const message = decode_recipient_message(row.payload);
+  const message = database.read((sql) =>
+    decode_recipient_message(sql, row.conversation_id, row.payload),
+  );
   const previous = host.options.store.sender_message_outcome(
     row.conversation_id,
     message.sender_message_id!,
@@ -270,7 +272,9 @@ export async function refuse_lifecycle_held_delivery(
     ),
   );
   if (!row) return;
-  const message = decode_recipient_message(row.payload);
+  const message = host.options.store.start_admission_database.read((sql) =>
+    decode_recipient_message(sql, row.conversation_id, row.payload),
+  );
   const refusal = refused_row(
     message,
     message.requested_mode ?? 'queue',
@@ -373,13 +377,14 @@ export async function reconcile_recipient_native_result(
 ): Promise<void> {
   if (host.shutting_down) return;
   const messages = host.options.store.start_admission_database.read((sql) =>
-    sql.all<{ payload: string }>(
-      'SELECT r.payload FROM recipient_deliveries r JOIN recipient_delivery_commands c ON c.submission_id=r.submission_id AND c.attempt_id=r.attempt_id WHERE c.command_id=?',
-      [command.command_id],
-    ),
+    sql
+      .all<{ payload: string; conversation_id: string }>(
+        'SELECT r.payload,r.conversation_id FROM recipient_deliveries r JOIN recipient_delivery_commands c ON c.submission_id=r.submission_id AND c.attempt_id=r.attempt_id WHERE c.command_id=?',
+        [command.command_id],
+      )
+      .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
   );
-  for (const row of messages) {
-    const message = decode_recipient_message(row.payload);
+  for (const message of messages) {
     const state = host.conversation_state(command.child.conversation_id);
     if (
       state &&

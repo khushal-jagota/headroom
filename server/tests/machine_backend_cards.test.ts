@@ -1,6 +1,6 @@
 import type { Database } from '../core/database/contracts.ts';
 import { seed_machine_lease } from '../machines/testing/lease.ts';
-import { MacPresenceService } from '../executor/vps_presence.ts';
+import { MachinePresenceService } from '../executor/home_presence.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
@@ -17,8 +17,12 @@ import {
   backend_resource_key,
 } from '../conversation/snapshot/resource_versions.ts';
 import { createRoutes as createResourceRoutes } from '../resource_versions/routes.ts';
-import { VpsCatalogRelay } from '../executor/catalog_relay.ts';
-import { BackendStateStore, save_machine_model_list } from '../conversation/backend_state.ts';
+import { CARD_REREAD_AFTER_MS, HomeCatalogRelay } from '../executor/catalog_relay.ts';
+import {
+  BackendStateStore,
+  keep_backend_card_failure,
+  save_machine_model_list,
+} from '../conversation/backend_state.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
@@ -28,7 +32,7 @@ import { run_backend_request } from '../executor/backend_controls.ts';
 import { decode_machine_usage } from '../conversation/backend_usage/machine.ts';
 import type { BackendUsageAdapter } from '../conversation/backend_usage/contracts.ts';
 import { usage_window } from '../conversation/backend_usage/logic/windows.ts';
-import { VpsBackendControlRelay } from '../executor/backend_control_relay.ts';
+import { HomeBackendControlRelay } from '../executor/backend_control_relay.ts';
 import { Deferred } from '../core/deferred.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { AntigravityUsageAdapter } from '../drivers/antigravity/runtime/allowance_usage.ts';
@@ -286,7 +290,7 @@ test('relay stop retains a committed control until its mailbox withdrawal settle
     await withdrawal.promise;
     return true;
   });
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request() {
         entered.resolve();
@@ -326,7 +330,7 @@ test('browser return addresses cross a one-time owner channel and never enter th
   let command: Record<string, unknown> | undefined;
   const waiting = new Deferred<void>();
   const release = new Deferred<void>();
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
         command = { ...request };
@@ -358,7 +362,7 @@ test('browser return addresses cross a one-time owner channel and never enter th
   await waiting.promise;
   expect(JSON.stringify(command)).not.toContain('one-time-secret');
   const secret_id = command!.secret_id as string;
-  const other = new VpsBackendControlRelay(
+  const other = new HomeBackendControlRelay(
     { put_backend_request: vi.fn(), wait_result: vi.fn(), withdraw_waiting: vi.fn() },
     { is_present: () => true, supports_backend_controls: () => true },
   );
@@ -373,7 +377,7 @@ test('browser return addresses cross a one-time owner channel and never enter th
 // An adjacent older executor accepts the lease but cannot decode the new mailbox payload.
 test('a machine without control support receives no backend command', async () => {
   const put_backend_request = vi.fn();
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     { put_backend_request, wait_result: vi.fn(), withdraw_waiting: vi.fn() },
     { is_present: () => true, supports_backend_controls: () => false },
   );
@@ -387,7 +391,7 @@ test('a machine without control support receives no backend command', async () =
 // A machine reply must not turn a failed action into an HTTP success or an invalid status.
 test('backend relay admits only the statuses its provider control protocol defines', async () => {
   let status = 200;
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request() {
         return {
@@ -462,17 +466,17 @@ test('provider update crosses the backend relay and executes in the machine acco
   const peer_at_version = (protocol_version: number) => {
     database.write((tx) =>
       tx.run(
-        "UPDATE mac_executor_presence SET identity_json=json_set(identity_json,'$.protocol_version',?),lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.identity.protocol_version',?) WHERE machine_id=?",
+        "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.protocol_version',?),lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.identity.protocol_version',?) WHERE machine_id=?",
         [protocol_version, protocol_version, HOME_MACHINE_ID],
       ),
     );
-    return new MacPresenceService(database, {} as never, {
+    return new MachinePresenceService(database, {} as never, {
       machine_id: HOME_MACHINE_ID,
       changes: new ChangeSignal(),
     });
   };
   let peer = peer_at_version(26);
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
         admitted = decode_value(request, 'BackendRequest');
@@ -530,12 +534,14 @@ test('provider update crosses the backend relay and executes in the machine acco
   expect(withdraw).toHaveBeenCalledWith('update', 'delivery_withdrawn');
 });
 
-// The old retained path silently started a background model command. A route-only fake
-// catalog cannot detect that, so this proves the real relay with the existing SQL fixture.
-test('warm catalog reads admit no command while explicit refresh does', async () => {
+// A route-only fake catalog cannot see the relay's commands, so this drives the real relay with
+// the existing SQL fixture. It turns around the two stale-card reproductions: a plain read of an
+// old card never asked the machine, and a failed forced read answered the old card as fresh.
+test('a fresh card admits no command, an old card is read again, and a failed read is marked', async () => {
   const database = fixture();
   const put = vi.fn(async () => ({ command_id: 'catalog' }) as never);
-  const relay = new VpsCatalogRelay(
+  let answer: unknown = { model_list: snapshot };
+  const relay = new HomeCatalogRelay(
     database,
     { owns_conversation: () => false },
     {
@@ -545,17 +551,45 @@ test('warm catalog reads admit no command while explicit refresh does', async ()
     },
     {
       put_model_list_request: put,
-      wait_result: async () => ({ model_list: snapshot }) as never,
+      wait_result: async () => answer as never,
       withdraw_waiting: vi.fn(),
     },
   );
+  const card = () => new BackendStateStore(database).read_card(key, HOME_MACHINE_ID);
   expect(await relay.snapshot(key)).toMatchObject(snapshot);
   expect(put).toHaveBeenCalledOnce();
   put.mockClear();
   expect(await relay.snapshot(key)).toMatchObject(snapshot);
   expect(put).not.toHaveBeenCalled();
-  expect(await relay.snapshot(key, { refresh: true })).toMatchObject(snapshot);
-  expect(put).toHaveBeenCalledOnce();
+
+  // The machine signed in to another account outside Panels, after the card was read.
+  const old = new Date(Date.now() - CARD_REREAD_AFTER_MS - 1000);
+  database.write((tx) =>
+    tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
+      old.toISOString(),
+      key,
+    ]),
+  );
+  const moved = { ...snapshot, identity: { ...snapshot.identity!, account_label: 'new@x' } };
+  answer = { model_list: moved };
+  expect((await relay.snapshot(key)).identity?.account_label).toBe('Machine account');
+  expect(put).toHaveBeenCalledExactlyOnceWith({ backend_key: key, refresh: false });
+  await vi.waitFor(() => expect(relay.retained(key)?.identity?.account_label).toBe('new@x'));
+  const read_at = card().read_at!;
+  expect(read_at.getTime()).toBeGreaterThan(old.getTime());
+
+  // A forced read that times out keeps the card, marked, with its read time unchanged.
+  answer = null;
+  const kept = await relay.snapshot(key, { refresh: true });
+  expect(kept.identity?.account_label).toBe('new@x');
+  expect(card()).toEqual({
+    read_at,
+    refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
+  });
+  // The next answer clears the mark.
+  answer = { model_list: moved };
+  await relay.snapshot(key, { refresh: true });
+  expect(card().refresh_failure).toBeNull();
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });
 
@@ -576,7 +610,7 @@ test('capability facts distinguish missing and false and reject stale machine re
   expect(state.capabilities_current(HOME_MACHINE_ID, key, provider)).toBe(false);
   expect(state.keep_machine_capabilities(HOME_MACHINE_ID, key, value, provider)).toBe(true);
   database.write((tx) =>
-    tx.run('UPDATE mac_executor_presence SET continuous_since_ms=123 WHERE machine_id=?', [
+    tx.run('UPDATE machine_presence SET continuous_since_ms=123 WHERE machine_id=?', [
       HOME_MACHINE_ID,
     ]),
   );
@@ -796,9 +830,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         ['seven_day', '7 days', 79, '2026-11-28T15:00:00Z'],
         ['seven_day_fable', '7 days · Fable', 23, '2026-11-28T15:00:00Z'],
       ]);
-      // Without a machine, Limits reads every machine's observation with the account the
-      // refreshed card named, so the browser can merge one account signed in on several
-      // machines. A later card for another account must not relabel that observation.
+      // Without a machine, Limits reads every machine's observation with the account its card
+      // names now. A later card for another account marks the figures as the previous account's.
       database.write((tx) =>
         save_machine_model_list(tx, machine_id, {
           ...cards.get(claude_key)!,
@@ -813,10 +846,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           reading.machine_id,
           reading.backend_key,
           reading.account_label,
+          reading.previous_account_label,
         ]),
       ).toEqual([
-        [machine_id, 'claude', 'Machine account'],
-        [machine_id, 'antigravity', 'Machine account'],
+        [machine_id, 'claude', 'other@example.com', 'Machine account'],
+        [machine_id, 'antigravity', 'Machine account', null],
       ]);
       expect(every.readings[0].machine_name).toEqual(expect.any(String));
       // The failed codex refresh is served beside the readings, with its time.
@@ -855,6 +889,30 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         ['Gemini', ['gemini-4-neon']],
         ['Gemini 4 Argon', ['gemini-4-argon']],
       ]);
+      // A refresh whose card read failed reads new figures for an account it cannot name. The
+      // card's account stays current and marked as failed; it is never stamped on the figures.
+      database.write((tx) =>
+        keep_backend_card_failure(
+          tx,
+          machine_id,
+          claude_key,
+          'The machine did not answer in time.',
+        ),
+      );
+      await app.inject({
+        method: 'POST',
+        url: `/api/conversation/backends/refresh?machine_id=${machine_id}`,
+      });
+      const after_failure = (
+        await app.inject({ method: 'GET', url: '/api/conversation/usage/limits' })
+      ).json().readings[0];
+      expect(after_failure).toMatchObject({
+        backend_key: 'claude',
+        account_label: 'other@example.com',
+        previous_account_label: null,
+        card_read_at: expect.any(String),
+        card_refresh_failure: { reason: 'The machine did not answer in time.' },
+      });
     } finally {
       await app.close();
     }
@@ -871,11 +929,11 @@ test('a joined machine answers its recorded usage summary through the backend re
   const advertise = (recorded_usage: boolean) => {
     database.write((tx) =>
       tx.run(
-        "UPDATE mac_executor_presence SET lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.recorded_usage',json(?)) WHERE machine_id=?",
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.backend_controls',json('true'),'$.recorded_usage',json(?)) WHERE machine_id=?",
         [String(recorded_usage), ORIGINAL_MAC_MACHINE_ID],
       ),
     );
-    return new MacPresenceService(database, {} as never, {
+    return new MachinePresenceService(database, {} as never, {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       changes: new ChangeSignal(),
     });
@@ -905,7 +963,7 @@ test('a joined machine answers its recorded usage summary through the backend re
   const machine_scan = vi.fn(async () => summary('mac-1') as never);
   let admitted: BackendRequest | undefined;
   let wait_seconds: number | null | undefined;
-  const relay = new VpsBackendControlRelay(
+  const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
         admitted = decode_value(request, 'BackendRequest');

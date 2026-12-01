@@ -25,19 +25,25 @@ import {
   LOST_BACKGROUND_TASK_SENDER_LABEL,
 } from './configuration.ts';
 
+/** The saved record's rule, asked again for one conversation once its lock is held. */
 function automatic_compaction_is_due(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): boolean {
-  const activity_at = state.record.latest_agent_activity_at;
-  if (activity_at === null || state.child_is_quarantined) return false;
-  const age = Math.floor(host.unix_time_now()) - activity_at;
   return (
-    age >= AUTOMATIC_COMPACTION_AFTER_SECONDS &&
-    age < AUTOMATIC_COMPACTION_BEFORE_SECONDS &&
-    state.record.latest_agent_activity_sequence >
-      state.record.automatic_compaction_attempted_through_sequence
+    !state.child_is_quarantined &&
+    due_for_automatic_compaction(host, state.record.conversation_id).length > 0
   );
+}
+function due_for_automatic_compaction(
+  host: SqliteProcessConversationSystem,
+  conversation_id?: string,
+): readonly string[] {
+  return host.options.store.conversations_due_for_automatic_compaction({
+    due_at_or_before: Math.floor(host.unix_time_now()) - AUTOMATIC_COMPACTION_AFTER_SECONDS,
+    activity_after: Math.floor(host.unix_time_now()) - AUTOMATIC_COMPACTION_BEFORE_SECONDS,
+    conversation_id,
+  });
 }
 
 async function deliver_automatic_compaction(
@@ -50,9 +56,7 @@ async function deliver_automatic_compaction(
     system_generated: true,
     snapshot_sent_at_unix_milliseconds: 0,
     queue_reason: PromptQueueReason.requested,
-    model_change: null,
-    reasoning_effort_change: null,
-    reasoning_effort_is_set: false,
+    selection_change: null,
     sender_message_id: null,
     sent_at_unix_milliseconds: null,
     sender: null,
@@ -91,61 +95,56 @@ async function deliver_automatic_compaction(
 }
 
 export async function sweep_idle_children(host: SqliteProcessConversationSystem): Promise<void> {
-  await host.workspace_admission.operation(
-    async (admitted) => {
-      if (!admitted || host.shutting_down) return;
-      const due = host.options.store.conversations_due_for_automatic_compaction({
-        due_at_or_before: Math.floor(host.unix_time_now()) - AUTOMATIC_COMPACTION_AFTER_SECONDS,
-        activity_after: Math.floor(host.unix_time_now()) - AUTOMATIC_COMPACTION_BEFORE_SECONDS,
-      });
-      for (const conversation_id of due) {
-        const state = host.conversation_state(conversation_id);
-        if (state === null || state.lock.locked) continue;
-        const reservation = await state.lock.run(async () => {
-          if (
-            state.phase === 'idle' &&
-            state.child !== null &&
-            state.held_prompts.length === 0 &&
-            automatic_compaction_is_due(host, state)
-          ) {
-            return await host.reserve_turn(state, true);
-          }
-          return null;
-        });
-        if (reservation !== null) {
-          void own_settlement(state, deliver_automatic_compaction(host, state, reservation)).catch(
-            (error: unknown) => console.error('the idle conversation compaction failed', error),
-          );
+  await host.write_admission.lease('send', async (admitted) => {
+    if (!admitted || host.shutting_down) return;
+    const due = due_for_automatic_compaction(host);
+    for (const conversation_id of due) {
+      const state = host.conversation_state(conversation_id);
+      if (state === null || state.lock.locked) continue;
+      const reservation = await state.lock.run(async () => {
+        if (
+          state.phase === 'idle' &&
+          state.child !== null &&
+          state.held_prompts.length === 0 &&
+          automatic_compaction_is_due(host, state)
+        ) {
+          return await host.reserve_turn(state, true);
         }
+        return null;
+      });
+      if (reservation !== null) {
+        void own_settlement(state, deliver_automatic_compaction(host, state, reservation)).catch(
+          (error: unknown) => console.error('the idle conversation compaction failed', error),
+        );
       }
-      const with_background_tasks =
-        host.options.store.conversation_ids_with_live_background_tasks();
-      const recovered: ConversationState[] = [];
-      for (const state of host.conversations.values()) {
-        if (state.child === null || state.lock.locked) continue;
-        await state.lock.run(async () => {
-          const child = state.child;
-          if (child === null || state.phase !== 'idle') return;
-          const was_quarantined = state.child_is_quarantined;
-          if (!was_quarantined) {
-            if (with_background_tasks.has(state.record.conversation_id)) return;
-            const idle_for = host.monotonic_now() - state.last_touched_monotonic;
-            if (
-              idle_for <
-              (host.options.idle_child_stop_after_seconds ?? IDLE_CHILD_STOP_AFTER_SECONDS)
-            )
-              return;
-          }
-          if (!(await host.discard_child(state, child))) return;
-          if (was_quarantined && state.held_prompts.length > 0) recovered.push(state);
-        });
-      }
-      for (const state of recovered) {
-        await host.drain_held_prompts(state);
-      }
-    },
-    { starts: true },
-  );
+    }
+    const with_background_tasks = host.options.store.conversation_ids_with_live_background_tasks();
+    const recovered: ConversationState[] = [];
+    for (const state of host.conversations.values()) {
+      if (state.child === null || state.lock.locked) continue;
+      await state.lock.run(async () => {
+        const child = state.child;
+        if (child === null || state.phase !== 'idle') return;
+        const was_quarantined = state.child_is_quarantined;
+        if (!was_quarantined) {
+          if (with_background_tasks.has(state.record.conversation_id)) return;
+          // The saved record's last agent activity is the one idle clock.
+          const activity_at = state.record.latest_agent_activity_at;
+          const idle_for =
+            activity_at === null ? Infinity : Math.floor(host.unix_time_now()) - activity_at;
+          if (
+            idle_for < (host.options.idle_child_stop_after_seconds ?? IDLE_CHILD_STOP_AFTER_SECONDS)
+          )
+            return;
+        }
+        if (!(await host.discard_child(state, child))) return;
+        if (was_quarantined && state.held_prompts.length > 0) recovered.push(state);
+      });
+    }
+    for (const state of recovered) {
+      await host.drain_held_prompts(state);
+    }
+  });
 }
 
 /** Own only the timer. The core owns settlement cancellation and shutdown ordering. */

@@ -14,7 +14,7 @@ import { text_message_content } from '../conversation/message_content.ts';
 import type { ReadSql, SqlParameters, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { InboxStore } from '../executor/data/inbox.ts';
-import { FileStaging } from '../executor/vps_files.ts';
+import { FileStaging } from '../executor/home_files.ts';
 import { as_object } from '../executor/protocol.ts';
 import type { WireValue } from '../executor/contracts.ts';
 
@@ -208,7 +208,7 @@ test('executor receipts announce committed shared effects, not receipt-only acce
     connection_generation: 0,
   };
   database.write((tx) =>
-    tx.run('INSERT INTO mac_executor_presence(machine_id,executor_incarnation) VALUES (?,?)', [
+    tx.run('INSERT INTO machine_presence(machine_id,executor_incarnation) VALUES (?,?)', [
       ORIGINAL_MAC_MACHINE_ID,
       identity.executor_incarnation,
     ]),
@@ -287,7 +287,7 @@ test('executor receipts announce committed shared effects, not receipt-only acce
   expect(
     database.read((sql) =>
       sql.get<{ disposition: string }>(
-        'SELECT disposition FROM mac_inbox_positions WHERE sender_id=? AND conversation_id=?',
+        'SELECT disposition FROM machine_inbox_positions WHERE sender_id=? AND conversation_id=?',
         ['sender', id],
       ),
     )?.disposition,
@@ -341,7 +341,7 @@ test('executor receipts announce committed shared effects, not receipt-only acce
   expect(
     database.read((sql) =>
       sql.get<{ sequence: number; disposition: string }>(
-        'SELECT sequence,disposition FROM mac_inbox_positions WHERE sender_id=? AND conversation_id=?',
+        'SELECT sequence,disposition FROM machine_inbox_positions WHERE sender_id=? AND conversation_id=?',
         ['sender', id],
       ),
     ),

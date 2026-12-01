@@ -17,9 +17,7 @@ import type { Database } from '../core/database/contracts.ts';
 import { createDatabase, onlineBackup } from '../core/database/index.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { open_executor_link } from '../core/http/executor_link.ts';
-import { WorkspaceAdmission } from '../conversation/workspace_admission.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
-import { UpdateBarrier } from '../environments/update_barrier.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 import { sha256_file } from '../environments/server_state/checksums.ts';
 import { seed_machine_lease } from '../machines/testing/lease.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
@@ -57,7 +55,7 @@ async function server_folder() {
     const grant = register_machine(tx, 'Target', 'linux');
     seed_machine_lease(tx, grant.machine_id);
     tx.run(
-      "UPDATE mac_executor_presence SET identity_json=json_set(identity_json,'$.application_revision',?) WHERE machine_id=?",
+      "UPDATE machine_presence SET identity_json=json_set(identity_json,'$.application_revision',?) WHERE machine_id=?",
       [revision, grant.machine_id],
     );
     return grant;
@@ -71,12 +69,7 @@ async function server_folder() {
     mkdirSync(dirname(join(root, path!)), { recursive: true });
     writeFileSync(join(root, path!), text!);
   }
-  const admission = new WorkspaceAdmission();
-  const conversation = {
-    workspace_admission: admission,
-    reopen_after_update: () => admission.reopen(),
-  } as unknown as ConversationSystem;
-  const barrier = new UpdateBarrier(join(root, 'update-barrier.json'));
+  const admission = new WriteAdmission(join(root, 'update-barrier.json'));
   return {
     root,
     database_path,
@@ -85,8 +78,6 @@ async function server_folder() {
     target,
     config,
     admission,
-    conversation,
-    barrier,
   };
 }
 type Folder = Awaited<ReturnType<typeof server_folder>>;
@@ -123,9 +114,8 @@ function coordinator(
     revision,
     trusted_ingress: null,
     canonical_origin: 'https://old.example',
-    update_barrier: folder.barrier,
+    write_admission: folder.admission,
     update_running: () => false,
-    conversation: () => folder.conversation,
     packages,
     probe: async (origin, path) =>
       path !== SERVER_MOVE_HELD_IDENTITY_PATH
@@ -178,8 +168,7 @@ test('the pause holds the server and lists the database copy; the commit and the
   // A write after the copy is not in the list: the copy holds the record as it was paused.
   const files = await move.pause(folder.target.machine_id, view.move_id);
   expect(await move.pause(folder.target.machine_id, view.move_id)).toBe(files);
-  expect(folder.barrier.frozen && folder.barrier.move_hold === view.move_id).toBe(true);
-  expect(folder.admission.closed).toBe(true);
+  expect(folder.admission.sealed && folder.admission.reason === 'move').toBe(true);
   expect(move.holds_work()).toBe(true);
   expect(move.update_refusal()).toMatch(/server move is running/);
   expect(files.complete).toBe(true);
@@ -201,9 +190,7 @@ test('the pause holds the server and lists the database copy; the commit and the
     phase: 'failed',
     failure: expect.stringMatching(/does not reach the held new server/),
   });
-  expect(
-    folder.barrier.frozen || folder.barrier.move_hold !== null || folder.admission.closed,
-  ).toBe(false);
+  expect(!folder.admission.writes_admitted).toBe(false);
   expect(existsSync(dirname(database_file.path))).toBe(false);
 
   // A second run commits, and the switch notice makes the record the address responder.
@@ -238,7 +225,7 @@ test('the pause holds the server and lists the database copy; the commit and the
     server_url: 'https://new.example',
   });
   expect(move.view()?.phase).toBe('moved');
-  expect(folder.barrier.frozen && move.holds_work()).toBe(true);
+  expect(folder.admission.writes_closed && move.holds_work()).toBe(true);
   await move.stop();
 });
 
@@ -254,15 +241,18 @@ test('a restart fails a paused run and lifts nothing; a committing run stays hel
   await first.pause(folder.target.machine_id, view.move_id);
   await first.stop();
 
-  const restarted_barrier = new UpdateBarrier(join(folder.root, 'update-barrier.json'));
+  const restarted_admission = new WriteAdmission(join(folder.root, 'update-barrier.json'));
   expect(startup_move_hold(folder.root)).toBeNull();
-  const after_pause = coordinator({ ...folder, barrier: restarted_barrier }, async () => answer);
+  const after_pause = coordinator(
+    { ...folder, admission: restarted_admission },
+    async () => answer,
+  );
   after_pause.recover();
   expect(after_pause.view()).toMatchObject({
     phase: 'failed',
     failure: expect.stringMatching(/restarted/),
   });
-  expect(after_pause.holds_work() || restarted_barrier.frozen).toBe(false);
+  expect(after_pause.holds_work() || restarted_admission.writes_closed).toBe(false);
 
   const second = after_pause.start(folder.target.machine_id, {
     server_url: 'https://new.example',
@@ -274,20 +264,19 @@ test('a restart fails a paused run and lifts nothing; a committing run stays hel
   await after_pause.stop();
 
   // What server_services.setup() does with the startup hold, then the move's recovery.
-  const held_barrier = new UpdateBarrier(join(folder.root, 'update-barrier.json'));
-  held_barrier.move_hold = startup_move_hold(folder.root);
-  held_barrier.close();
+  const held_admission = new WriteAdmission(join(folder.root, 'update-barrier.json'));
+  held_admission.close('move', 'sealed', startup_move_hold(folder.root)!);
   answer = {
     ...folder.location,
     server_url: 'https://new.example',
     move_number: folder.location.move_number + 1,
   };
-  const committing = coordinator({ ...folder, barrier: held_barrier }, async () => answer);
+  const committing = coordinator({ ...folder, admission: held_admission }, async () => answer);
   committing.recover();
   expect(committing.view()?.phase).toBe('committing');
   await until(() => committing.view()?.phase === 'moved');
   expect(folder.database.read(read_server_location)?.state).toBe('moved');
-  expect(held_barrier.frozen).toBe(true);
+  expect(held_admission.writes_closed).toBe(true);
   await committing.stop();
 });
 
@@ -337,17 +326,14 @@ test('a held server answers only its target on the local link, and its commit ta
     move_number: folder.location.move_number,
   };
   writeFileSync(join(folder.root, SERVER_MOVE_HELD_FILE), JSON.stringify(marker));
-  folder.barrier.move_hold = startup_move_hold(folder.root);
-  folder.barrier.close();
-  folder.admission.claim(() => {}, { idle: () => true, require_idle: false });
+  folder.admission.close('move', 'sealed', startup_move_hold(folder.root)!);
   const held = new HeldServerMove({
     database: folder.database,
     data_directory: folder.root,
-    update_barrier: folder.barrier,
-    conversation: () => folder.conversation,
+    write_admission: folder.admission,
   });
   held.recover();
-  expect(folder.barrier.frozen).toBe(true);
+  expect(folder.admission.writes_closed).toBe(true);
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) reply.code(error.statusCode).send({ detail: error.detail });
@@ -402,9 +388,7 @@ test('a held server answers only its target on the local link, and its commit ta
       folder.database.read((sql) => sql.all('SELECT machine_id FROM machines WHERE is_home=1')),
     ).toEqual([{ machine_id: folder.target.machine_id }]);
     expect(existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(false);
-    expect(
-      folder.barrier.frozen || folder.barrier.move_hold !== null || folder.admission.closed,
-    ).toBe(false);
+    expect(!folder.admission.writes_admitted).toBe(false);
     expect((await local_request(socket_path, port, probe, folder.target)).status).toBe(404);
   } finally {
     link?.close();
@@ -413,14 +397,14 @@ test('a held server answers only its target on the local link, and its commit ta
 
   // A commit that stopped before it removed its marker finishes at the next start.
   writeFileSync(join(folder.root, SERVER_MOVE_HELD_FILE), JSON.stringify(marker));
-  const barrier = new UpdateBarrier(join(folder.root, 'update-barrier.json'));
-  barrier.move_hold = startup_move_hold(folder.root);
-  barrier.close();
+  const admission = new WriteAdmission(join(folder.root, 'update-barrier.json'));
+  admission.close('move', 'sealed', startup_move_hold(folder.root)!);
   new HeldServerMove({
     database: folder.database,
     data_directory: folder.root,
-    update_barrier: barrier,
-    conversation: () => folder.conversation,
+    write_admission: admission,
   }).recover();
-  expect(barrier.frozen || existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(false);
+  expect(admission.writes_closed || existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(
+    false,
+  );
 });

@@ -29,7 +29,6 @@ export interface PreviewRecord {
 }
 export interface TicketEligibility {
   ticket_id: string;
-  project_folder: string | null;
   terminal: boolean;
   machine_id: string;
 }

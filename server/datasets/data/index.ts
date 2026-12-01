@@ -74,6 +74,7 @@ export function create_dataset(sql: TransactionSql, body: CreateDatasetBody, now
   const value: Dataset = {
     id: newId('dataset'),
     ...body,
+    reports_every: body.reports_every ?? 'day',
     definition_revision: 1,
     created_at: now,
     updated_at: now,
@@ -83,14 +84,15 @@ export function create_dataset(sql: TransactionSql, body: CreateDatasetBody, now
   if (source.scope.project_id !== value.project_id)
     throw new PlannerError('validation', 'dataset and source Projects differ');
   sql.run(
-    `INSERT INTO datasets(id,project_id,source_id,name,timezone,dimensions,fields,
-    definition_revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO datasets(id,project_id,source_id,name,timezone,reports_every,dimensions,fields,
+    definition_revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
     [
       value.id,
       value.project_id,
       value.source_id,
       value.name,
       value.timezone,
+      value.reports_every,
       stringify_python_json(value.dimensions, { ensure_ascii: true }),
       stringify_python_json(value.fields, { ensure_ascii: true }),
       1,
@@ -122,11 +124,12 @@ export function update_dataset(
   };
   validate_definition(edited);
   sql.run(
-    `UPDATE datasets SET name=?,timezone=?,dimensions=?,fields=?,definition_revision=?,
+    `UPDATE datasets SET name=?,timezone=?,reports_every=?,dimensions=?,fields=?,definition_revision=?,
     updated_at=? WHERE id=?`,
     [
       edited.name,
       edited.timezone,
+      edited.reports_every,
       stringify_python_json(edited.dimensions, { ensure_ascii: true }),
       stringify_python_json(edited.fields, { ensure_ascii: true }),
       edited.definition_revision,

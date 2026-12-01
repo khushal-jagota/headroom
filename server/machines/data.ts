@@ -1,7 +1,7 @@
 /** Machine identity changes never move a Ticket or change executor authority. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID, legacy_machine_id } from '../execution_identity.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { TicketLocale } from '../tickets/contracts.ts';
 import { MACHINE_ICONS, MACHINE_COLORS, type Machine } from './contracts.ts';
 
@@ -22,16 +22,19 @@ export function list_machines(sql: ReadSql): Machine[] {
     .map(({ machine_id }) => read_machine(sql, machine_id));
 }
 
+/** The stored locale is derived from the machine. Installed iPhone builds still read it. */
+export function ticket_locale(machine_id: string): TicketLocale {
+  return machine_id === HOME_MACHINE_ID ? 'vps' : 'external';
+}
+
+/** Where a new Ticket runs: the named machine, or the home. */
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
-  locale: TicketLocale | null,
 ): { machine_id: string; locale: TicketLocale } {
-  const selected = machine_id ?? legacy_machine_id(locale ?? 'vps');
+  const selected = machine_id ?? HOME_MACHINE_ID;
   read_machine(sql, selected);
-  if (locale !== null && selected !== legacy_machine_id(locale))
-    throw new PlannerError('validation', 'machine_id and locale name different destinations');
-  return { machine_id: selected, locale: selected === HOME_MACHINE_ID ? 'vps' : 'macos' };
+  return { machine_id: selected, locale: ticket_locale(selected) };
 }
 
 export function edit_machine(

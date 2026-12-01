@@ -3,7 +3,8 @@ import { unlink, open, lstat, readdir, rmdir, readFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
-import { OWNERSHIP_FILE, WORKTREE_DIRECTORY } from '../contracts.ts';
+import { OWNERSHIP_FILE } from '../contracts.ts';
+import { WORKTREE_DIRECTORY, ticket_worktree } from '../../files/logic/ticket_folder.ts';
 import type {
   WorkspaceMarker,
   WorkspaceOptions,
@@ -35,7 +36,7 @@ export async function recorded_checkout_problem(
       marker.worktree === undefined
     )
       return null;
-    const checkout = join(root, WORKTREE_DIRECTORY),
+    const checkout = ticket_worktree(root),
       metadata = await entry_stat(join(checkout, '.git'));
     if ((await entry_stat(checkout))?.isSymbolicLink() || !metadata || metadata.isSymbolicLink())
       return 'recorded Git checkout or its metadata is missing or invalid';
@@ -221,10 +222,7 @@ async function workspace_safety_problem(
       const refs = ['HEAD'];
       const marker_root = basename(root) === WORKTREE_DIRECTORY ? dirname(root) : root;
       const marker_path = join(marker_root, OWNERSHIP_FILE);
-      if (
-        checkout === join(marker_root, WORKTREE_DIRECTORY) &&
-        (await entry_stat(marker_path))?.isFile()
-      ) {
+      if (checkout === ticket_worktree(marker_root) && (await entry_stat(marker_path))?.isFile()) {
         const marker = await json<WorkspaceMarker>(marker_path);
         if (marker.branch) refs.push(`refs/heads/${marker.branch}`);
       }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { MessageExits } from '../../../lib/conversation/messageExits';
-  import { reconcileDisplaySlots, isMessageRow, type MessageDisplaySlot } from '../../../lib/conversation/displaySlots';
-  import type { OutgoingMessage } from '../../../lib/conversation/outgoing';
+  import { reconcileDisplaySlots, isMessageRow, viewSlotItem, type MessageDisplaySlot } from '../../../lib/conversation/displaySlots';
+  import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
   import ProjectedMessage from './ProjectedMessage.svelte';
   import { transcriptHistoryEdges, rowForBody } from '../../../lib/conversation/view/presentation';
   import { summarizeToolRun } from '../../../lib/conversation/toolCallPresentation';
@@ -15,15 +15,15 @@
   import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
+  import { askWaitingFor } from '../../../lib/conversation/dockPresentation';
   import ProjectedRow from './ProjectedRow.svelte';
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import { TURN_STOPPED_STATUS, ASK_CARD_CONTEXT, askShownByItsCard, backgroundTasksAfterTheTurn, backgroundWorkSentence, type AskCardReading } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
-    destinationName, reader, models, ownSenderLabel, outgoingMessages = [], acknowledgedMessageIds = new Set<string>(), withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
-      outgoingMessages?: readonly OutgoingMessage[];
-      acknowledgedMessageIds?: ReadonlySet<string>;
+    destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+      outgoingMessages?: readonly SentMessage[];
       withdrawnDisplayIds?: ReadonlySet<string>;
       onStopDrawingMessage?: (id:string)=>Promise<void>|void;
       onSendAgain?: (id:string)=>Promise<void>|void;
@@ -87,7 +87,7 @@
   const displaySlots = $derived.by(() => {
     exitRevision;
     if (ledgerConversation !== reader.id) { ledger = []; previousDisplay = []; ledgerConversation = reader.id; }
-    const next = reconcileDisplaySlots(ledger, items, outgoingMessages, acknowledgedMessageIds, withdrawnDisplayIds, reader.coverage);
+    const next = reconcileDisplaySlots(ledger, items, viewSlotItem, outgoingMessages, withdrawnDisplayIds, reader.coverage);
     // A confirmed queue destination transfers the display slot immediately. It is
     // not a dismissal, so retaining a fading transcript copy would draw it twice.
     const previous = previousDisplay.filter(slot => !withdrawnDisplayIds.has(slot.key));
@@ -268,7 +268,7 @@
       {#if item.kind==='turn'}
         <div use:demand={item}>
           {#if headDrawn(item)}
-          <TurnAnchor {activityUncertain} {destinationName} settled={item.settled} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={item.duration_seconds} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
+          <TurnAnchor {activityUncertain} activity={reader.status?.activity ?? null} waitingFor={askWaitingFor(reader.status)} {destinationName} settled={item.settled} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={item.duration_seconds} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}

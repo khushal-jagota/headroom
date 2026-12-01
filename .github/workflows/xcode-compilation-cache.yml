@@ -3,8 +3,8 @@ on:
   pull_request:
     branches: [feature/typescript-backend, staging]
     paths:
-      - server/executor/mac/runner/xcode_cache.ts
-      - server/executor/mac/runner/localization.ts
+      - server/executor/machine/runner/xcode_cache.ts
+      - server/executor/machine/runner/localization.ts
       - scripts/xcode-cache-probe/**
       - .github/workflows/xcode-compilation-cache.yml
   workflow_dispatch:

@@ -16,7 +16,7 @@ import {
   open_relative,
   readlink_relative,
   symlink_relative,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import { read_owned_home_file } from './identity.ts';
 import { resolved_path } from '../../paths.ts';
 import { assert_release_execution } from '../../release/process.ts';

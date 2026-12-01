@@ -3,7 +3,7 @@ import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { fixture, fixture_path } from '../../tests/ticket_fixture.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import { PublicationGroup } from './publication.ts';
 import { directory_descriptor, verified_version } from '../files.ts';
 import type { WireValue } from '../contracts.ts';
@@ -78,7 +78,7 @@ test('holds retain overwritten inodes through a later conflict and both director
     expect(await readFile(second_source, 'utf8')).toBe('changed source');
     expect(await readFile(second_target, 'utf8')).toBe('old');
     expect(flushes).toBe(2);
-    expect(database.read((sql) => sql.all('SELECT * FROM mac_inbox_positions'))).toEqual([]);
+    expect(database.read((sql) => sql.all('SELECT * FROM machine_inbox_positions'))).toEqual([]);
   } finally {
     await target_parent.close();
     await source_parent.close();

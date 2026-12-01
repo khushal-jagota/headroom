@@ -1,7 +1,8 @@
 <script lang="ts">
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import MacStatus from "../components/machines/MacStatus.svelte";
+  import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
+  import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineActivityMark from "../components/machines/MachineActivityMark.svelte";
   import WorkMoveDialog from "../components/machines/WorkMoveDialog.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
@@ -86,7 +87,7 @@
   $effect(()=>{if(currentMasthead) heldMasthead=currentMasthead;});
   let masthead=$derived(heldMasthead ? {...heldMasthead,
     conversation_signal:navigationConversationSignal(currentView,heldMasthead.conversation_id)} : undefined);
-  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === "macos"}));
+  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === EXTERNAL_LOCALE}));
   const ticket = createQuery(() => queries.workspaceTicket(stableId));
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
@@ -334,7 +335,7 @@
 >
   {#if brokenTicket}
     <div class="ticket-page" data-broken-ticket>
-      <main class="ticket-doc">
+      <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
           <p class="worker-eyebrow">Broken Ticket</p>
           <h1 class="ticket-title">{brokenTicket.title}</h1>
@@ -354,7 +355,7 @@
       {@const detail = healthyTicket}
       <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
-      <main class="ticket-doc">
+      <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, then its own facts.
                Under the title there is only the recap. -->
@@ -385,7 +386,7 @@
                 placeholder="Untitled"
                 onSave={(raw) => patch({ title: raw })}
               /></h1>
-              <span class="ticket-title-mark"><MachineActivityMark machineId={masthead.machine_id} working={false} agentHold={detail} locale={masthead.locale} signal={masthead.conversation_signal} conversationId={masthead.conversation_id} completed={detail.stage === "done" || detail.stage === "cancelled"} /></span>
+              <span class="ticket-title-mark"><MachineActivityMark machineId={masthead.machine_id} working={false} agentHold={sectionFacts} locale={masthead.locale} signal={masthead.conversation_signal} conversationId={masthead.conversation_id} completed={detail.stage === "done" || detail.stage === "cancelled"} /></span>
             </div>
             <RecapSlot>
             {#snippet children()}
@@ -410,7 +411,7 @@
             <!-- What became of an ask for a recap reads under the recap, as staging. -->
             {#if recapNote}<p class="ticket-recap-note" role="status" data-request-recap-note>{recapNote}</p>{/if}
           </div>
-          {#if masthead.locale === "macos"}<MacStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{ticket_status: detail.ticket_status, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if detail.blocker_summary?.blocked_by.length}
             <div class="ticket-blockers" data-blocker-summary>
               <span class="ticket-blocker-heading">Blocked by</span>
@@ -474,7 +475,7 @@
                           ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
                     </div>
                   {/if}
-                  {#if sectionFacts?.assigned}
+                  {#if section?.record.value.stage_ownership === "user"}
                     <TicketStageSection name={currentField} value={detail.field_values[currentField] ?? ""} lifecycle={lc}
                       stageState={ticketSectionFieldState(section,currentView,currentField)} ticketStage={detail.stage}
                       variant="review" editableCurrentValue={true}
@@ -541,7 +542,7 @@
         <div class="conversation-column">
           <LiveConversation machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
-            waitingOnPage={selectedPastConversationId === null && pageProposal && section?.detail.ceiling_holder.kind === "owner" ? "approval" : null}
+            waitingOnPage={selectedPastConversationId === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
             conversationId={shownConversationId}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}

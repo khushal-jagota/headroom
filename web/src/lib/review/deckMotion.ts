@@ -171,6 +171,8 @@ export class Deck {
   /** How the artifact layer leaves: it drops, or it goes left like a card. */
   layerExit: "drop" | "left" = "drop";
 
+  #holds = 0;
+  #waiting: Array<() => void> = [];
   #view: string | null = null;
   #leaving: { node: HTMLElement; stood: Stood } | null = null;
 
@@ -183,6 +185,32 @@ export class Deck {
     this.#view = view;
     this.hadPrevious = previous !== null;
     this.#leaving = previous !== null && itemNode ? { node: itemNode, stood: standing(itemNode) } : null;
+  }
+
+  /** A card that is still loading what it will show takes a hold. The item that arrives waits
+   *  until every hold is released, so it is first seen at the size it keeps. */
+  hold(): () => void {
+    let released = false;
+    this.#holds += 1;
+    return () => {
+      if (released) return;
+      released = true;
+      this.#holds -= 1;
+      if (this.#holds > 0) return;
+      const waiting = this.#waiting;
+      this.#waiting = [];
+      for (const arrive of waiting) arrive();
+    };
+  }
+
+  get holding(): boolean {
+    return this.#holds > 0;
+  }
+
+  /** Run `arrive` once no card holds the deck. */
+  whenReady(arrive: () => void): void {
+    if (this.#holds === 0) arrive();
+    else this.#waiting.push(arrive);
   }
 
   /** Where the leaving item stood before the page changed. */
@@ -207,17 +235,41 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   };
 }
 
-/** The next item arrives from the right while the last one is still leaving. */
+/** The next item arrives from the right while the last one is still leaving.
+ *
+ *  If a card inside it is still loading, the item is laid out but not shown until the cards
+ *  are ready. It then arrives at the size it keeps, instead of growing as its content comes. */
 export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (!deck.hadPrevious) return { duration: 0 };
   const tokens = readDeckTokens(node);
-  if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
-  return {
-    delay: ARRIVAL_DELAY_MS,
-    duration: tokens.enter,
-    easing: tokens.enterEase,
-    css: (t, u) => `opacity:${t};transform:translateX(${tokens.distance * u}px)`
-  };
+  const reduced = reducedMotion();
+  if (!deck.holding) {
+    if (reduced) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
+    return {
+      delay: ARRIVAL_DELAY_MS,
+      duration: tokens.enter,
+      easing: tokens.enterEase,
+      css: (t, u) => `opacity:${t};transform:translateX(${tokens.distance * u}px)`
+    };
+  }
+  node.style.visibility = "hidden";
+  const waitedFrom = performance.now();
+  deck.whenReady(() => {
+    if (!node.isConnected || node.hasAttribute(LEAVING)) return;
+    node.style.visibility = "";
+    const steps = Array.from({ length: 13 }, (_, step) => {
+      const eased = tokens.enterEase(step / 12);
+      return reduced
+        ? { opacity: eased }
+        : { opacity: eased, transform: `translateX(${tokens.distance * (1 - eased)}px)` };
+    });
+    node.animate(steps, {
+      duration: reduced ? tokens.fade : tokens.enter,
+      delay: reduced ? 0 : Math.max(0, ARRIVAL_DELAY_MS - (performance.now() - waitedFrom)),
+      fill: "backwards"
+    });
+  });
+  return { duration: 0 };
 }
 
 /** One part of a mixed Ticket leaves left and the rest of the card closes the gap.

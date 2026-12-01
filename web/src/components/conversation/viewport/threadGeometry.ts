@@ -32,11 +32,15 @@ export type ThreadGeometry = {
   newestLineIsBelowTheView(cachedNewestLineBottomPixels: number): boolean;
   newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean;
   newestLineScrollTop(cachedNewestLineBottomPixels: number): number;
+  /** The last element that takes up room: where the newest line ends. */
+  newestLine(): Element | null;
   sentMessage(messageId: string): Element | null;
   /** Where the thread must be for this element to sit at the top, clear of the fade. */
   elementAtTheTopScrollTop(element: Element): number;
   answerRoomMessage(): Element | null;
   answerRoomPixels(message: Element): number;
+  /** The first row drawn after this message: the answer's words, a tool call, an ask, a turn's end. */
+  rowAfter(message: Element): Element | null;
   baseHeight(): number;
   gap(): number;
   sentMessageScrollTop(message: Element): number;
@@ -170,6 +174,10 @@ export function threadGeometry(
     newestLineIsFarBelow,
     newestLineScrollTop,
 
+    newestLine(): Element | null {
+      return contentElements().at(-1) ?? null;
+    },
+
     sentMessage(messageId: string): Element | null {
       const drawn = Array.from(
         thread.querySelectorAll<HTMLElement>("[data-conversation-outgoing]")
@@ -202,6 +210,11 @@ export function threadGeometry(
         )
       );
       return space > 0 ? space + gap : 0;
+    },
+
+    rowAfter(message: Element): Element | null {
+      return [...thread.querySelectorAll('[data-conversation-row]')]
+        .find((row) => !message.contains(row) && (message.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ?? null;
     },
 
     elementAtTheTopScrollTop,

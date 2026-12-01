@@ -182,6 +182,8 @@ test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_a
   await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
   await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: 2_000 });
   await expect(card).toContainText("Can't reach Panels");
+  // The card is the one signal: the navigation line does not report the same drop.
+  await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
   // The page opens a new socket on its own, and the card goes.
   await expect(card).not.toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);

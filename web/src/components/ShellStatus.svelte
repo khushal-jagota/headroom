@@ -1,15 +1,14 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
-  import { connectionStatus } from "../lib/changeStream";
+  import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
   import type { NavigationHealth } from "../lib/navigation/owner";
-  import type { ConnectionStatus } from "../lib/changeStream";
   import { releaseState, requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import type { UpdateStatus } from "../lib/updates/contracts";
-  import { updateCard, updateOfferWarnings, cardMachines, type UpdateCardState } from "../lib/updates/logic/presentation";
+  import { updateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
   import MachineRows from "../lib/updates/MachineRows.svelte";
   import { performUpdateAction, type UpdateActionRequest } from "../lib/updates/api";
   import { RAIL_MOTION } from "../lib/workspaceRailMotion";
@@ -35,17 +34,13 @@
     checking = true;
     reachFailed = false;
     try {
-      const response = await fetch("/api/meta", { signal: AbortSignal.timeout(5_000) });
-      if (get(connectionStatus) !== "connected" && !response.ok) {
+      if (!await probeServer() && get(connectionStatus) !== "connected") {
         reachFailed = true;
         return;
       }
       retryChangeStream();
       void refreshScreen();
       reachDialog?.close();
-    } catch {
-      reachFailed = get(connectionStatus) !== "connected";
-      if (!reachFailed) reachDialog?.close();
     } finally { checking = false; }
   }
 
@@ -57,9 +52,9 @@
   // screen, the line says so. A navigation warning, when there is one, says more.
   const SAVED_SESSION = { state: "saved_session" } as const;
   type ShownHealth = NavigationHealth | typeof SAVED_SESSION;
-  // An update restarts Panels, which drops navigation for a moment. That is part of the
-  // one "Updating…" wait, not a second thing to report.
-  const shownHealth = $derived<ShownHealth>((presentation === "updating" || desktop && (presentation === "unreachable" || presentation === "offline")) ? null
+  // One signal at a time. While the card says Panels cannot be reached, or that it is
+  // updating, the line under it says nothing more: a lost connection is the card's to report.
+  const shownHealth = $derived<ShownHealth>(presentation === "updating" || presentation === "unreachable" || presentation === "offline" ? null
     : navigationHealth ?? (showsSavedSession ? SAVED_SESSION : null));
   const statusKey = $derived(presentation ?? (shownHealth ? "navigation" : null));
   let displayedWord = $state<UpdateCardState | "navigation" | null>(null);
@@ -68,7 +63,7 @@
   let textOut = $state(false);
   // The card follows the displayed word, so its text changes with the crossfade.
   const resolvedCard = $derived(displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
-  const card = $derived($releaseState.updateAvailable && connectionState === "connected" && resolvedCard && presentation !== "updating"
+  const card = $derived($releaseState.pageBehindServer && connectionState === "connected" && resolvedCard && presentation !== "updating"
     ? { ...resolvedCard, action: { label: "Refresh", does: "refresh" as const } } : resolvedCard);
   function activate(): void {
     if (!card?.action) return;
@@ -239,8 +234,9 @@
             {/if}
           </span>
           {#if status && presentation !== "unreachable" && presentation !== "offline"}
-            {#each updateOfferWarnings(status, presentation) as warning (warning)}<span class="status-detail">{warning}</span>{/each}
-            <MachineRows machines={cardMachines(status, presentation ?? undefined)} retry={connectionState === "connected" && !$releaseState.updateAvailable ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
+            {#if status.card?.impact}<span class="status-detail" data-update-impact>{status.card.impact.sentence}{#if status.card.impact.agents.length}: {status.card.impact.agents.join(", ")}{/if}</span>{/if}
+            {#each status.card?.warnings ?? [] as warning (warning)}<span class="status-detail">{warning}</span>{/each}
+            <MachineRows machines={status.card?.machines ?? []} retry={connectionState === "connected" && !$releaseState.pageBehindServer ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
             {#if actionError}<span role="alert">{actionError}</span>{/if}
           {/if}
           {#if card.track}<span class="status-track" aria-hidden="true"><i></i></span>{/if}

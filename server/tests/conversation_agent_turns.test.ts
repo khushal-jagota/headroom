@@ -172,10 +172,10 @@ test('a native start receipt installs its turn and a repeated receipt cannot all
 
 // Prior coverage keeps only prompt-issued run tokens. Reuse the existing record host and real native inbox.
 test('an accepted native agent turn survives startup reconciliation with its receipt', async () => {
-  const { MacInbox } = await import('../executor/vps_inbox.ts');
+  const { MachineInbox } = await import('../executor/home_inbox.ts');
   const { InboxStore } = await import('../executor/data/inbox.ts');
   const { ExecutorStore } = await import('../executor/data/runs.ts');
-  const { FileStaging } = await import('../executor/vps_files.ts');
+  const { FileStaging } = await import('../executor/home_files.ts');
   const { buildClock } = await import('../core/clock.ts');
   const { loadConfig } = await import('../core/config.ts');
   const { OWNER } = await import('../core/contracts.ts');
@@ -193,7 +193,7 @@ test('an accepted native agent turn survives startup reconciliation with its rec
   };
   const reference = { executor_incarnation: 'native', child_id: 'child', conversation_id: 'core' };
   const store = new ExecutorStore(f.database);
-  const inbox = new MacInbox(
+  const inbox = new MachineInbox(
     new InboxStore(f.database, new FileStaging(f.database_path)),
     buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
     { authority: () => OWNER, validate_stop() {}, async accept_stop_receipt() {} },
@@ -213,7 +213,7 @@ test('an accepted native agent turn survives startup reconciliation with its rec
         'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
         [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
       );
-      tx.run('INSERT INTO mac_executor_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      tx.run('INSERT INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
         ORIGINAL_MAC_MACHINE_ID,
         identity.executor_incarnation,
       ]);

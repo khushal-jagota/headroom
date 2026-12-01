@@ -13,14 +13,14 @@ import {
   FileCleanupError,
   verified_version,
 } from '../files.ts';
-import { same_version } from '../mac/file_metadata.ts';
+import { same_version } from '../machine/file_metadata.ts';
 import { MAX_FILES_PER_PUBLICATION_TRANSACTION } from '../configuration.ts';
 import { as_object, decode_json, decode_value, ExecutorValidationError } from '../protocol.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
-} from '../vps_presence_store.ts';
+} from '../home_presence_store.ts';
 import { open_child_assignment, current_agent_owner } from './child_custody.ts';
 import {
   read_agent_message,
@@ -228,7 +228,7 @@ export class InboxStore {
     options: { dispatching?: boolean } = {},
   ): void {
     tx.run(
-      'INSERT INTO mac_inbox_positions(sender_id,conversation_id,sequence,submission_id,disposition,result_json,machine_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(sender_id,conversation_id) DO UPDATE SET sequence=excluded.sequence,submission_id=excluded.submission_id,disposition=excluded.disposition,result_json=excluded.result_json',
+      'INSERT INTO machine_inbox_positions(sender_id,conversation_id,sequence,submission_id,disposition,result_json,machine_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(sender_id,conversation_id) DO UPDATE SET sequence=excluded.sequence,submission_id=excluded.submission_id,disposition=excluded.disposition,result_json=excluded.result_json',
       [
         envelope.sender_id,
         envelope.conversation_id,
@@ -261,7 +261,7 @@ export class InboxStore {
       return replay_agent_message(sql, envelope, this.machine_id, source)!.receipt;
     }
     const previous = sql.get<InboxPosition>(
-      'SELECT CAST(sequence AS TEXT) AS sequence,result_json,machine_id,disposition FROM mac_inbox_positions WHERE sender_id=? AND conversation_id=?',
+      'SELECT CAST(sequence AS TEXT) AS sequence,result_json,machine_id,disposition FROM machine_inbox_positions WHERE sender_id=? AND conversation_id=?',
       [envelope.sender_id, envelope.conversation_id],
     );
     if (previous && previous.machine_id !== this.machine_id)

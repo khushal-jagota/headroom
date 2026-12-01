@@ -404,9 +404,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const preflight_url = `/conversation/owner-sends/${preflight_id}?owner_kind=manager&owner_id=${manager.id}`;
     const preflight = await call('POST', manager_owner.base + '/send', preflight_body);
     expect(preflight.status).toBe(400);
-    expect(JSON.stringify(preflight.body)).toContain(
-      'an existing Manager conversation cannot change backend',
-    );
+    expect(JSON.stringify(preflight.body)).toContain('a conversation keeps its backend');
     expect((await call('POST', manager_owner.base + '/reset')).status).toBe(200);
     const failed = await call('GET', preflight_url);
     expect(failed.body.outcome).toEqual({
@@ -415,7 +413,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       outcome: 'refused',
       // The stored outcome names the cause, not a backend write.
       refusal_reason: 'refused_before_acceptance',
-      reason: 'an existing Manager conversation cannot change backend',
+      reason: 'a conversation keeps its backend; start a new conversation to use another one',
     });
     expect(await call('POST', manager_owner.base + '/send', preflight_body)).toEqual({
       status: 200,
@@ -423,7 +421,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: null,
         fate: 'refused',
         refusal_reason: 'refused_before_acceptance',
-        reason: 'an existing Manager conversation cannot change backend',
+        reason: 'a conversation keeps its backend; start a new conversation to use another one',
       },
     });
     expect(manager_owner.link()).toBeNull();

@@ -13,7 +13,7 @@ export function sourceTestArea(context: OwnedAreaContext): Area {
     clock: context.clock,
     participants: build_participants(context, runtime),
     assert_database_owned: context.assert_database_owned,
-    workspace_admission: context.conversationSystem?.workspace_admission,
+    write_admission: context.conversationSystem?.write_admission,
   });
   return {
     prefix: '',

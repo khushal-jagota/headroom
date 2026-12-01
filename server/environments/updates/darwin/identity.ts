@@ -8,7 +8,7 @@ import {
   close_native_descriptor,
   open_directory_descriptor,
   open_relative,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import type { DarwinHomeIdentity } from './contracts.ts';
 
 function home_node(root: string, path: string): string {

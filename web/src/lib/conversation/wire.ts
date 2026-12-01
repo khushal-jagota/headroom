@@ -1,6 +1,7 @@
 import { clientFetch } from "../clientIdentity";
 import type { BackendScopeRequest } from "./modelResolutionWire";
 import type { ProviderOptionDescriptor } from "../usage/contracts/model";
+import type { BackendCardRefreshFailure } from "./backendCardLine";
 export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from "./modelResolutionWire";
 
 import { mutationHeaders } from "../releaseMonitor";
@@ -472,6 +473,10 @@ export type BackendSnapshot = {
   cached_usage: BackendCachedUsage | null;
   update_advisory: BackendUpdateAdvisory | null;
   diagnoses: string[];
+  /** When the machine last answered for this card. Null: not since Panels kept the time. */
+  read_at?: string | null;
+  /** The last read since then that the machine did not answer. The card is older. */
+  refresh_failure?: BackendCardRefreshFailure | null;
   /** Panels can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
   /** This backend reports allowance usage. The server always sends it. */
@@ -546,9 +551,10 @@ export type SendPromptBody = {
 export type OwnerSendBody = {
   owner_read_through_sequence?: number;
   conversation_id: string | null;
+  /** The owner's pick: backend_key, model and reasoning_effort come together or not at all.
+   *  A null effort is the model's default. With none, nothing changes. */
   backend_key?: string;
   model?: string;
-  /** Omitted preserves effort; null explicitly requests provider default. */
   reasoning_effort?: string | null;
   /** Ticket model intent only; omitted preserves historical classification. */
   content: SentMessagePiece[];
@@ -949,7 +955,8 @@ export function setBackendModelEnabled(
 export type ConversationTailHandlers = {
   onCommittedEvent: (event: ConversationEvent) => void;
   onLiveFrame: (frame: ConversationLiveFrame) => void;
-  onTrouble: () => void;
+  /** The tail ended. `dropped` is true when the socket went, which the connection card reports. */
+  onTrouble: (dropped: boolean) => void;
 };
 
 /** Open the live tail from a position and return the way to close it.
@@ -972,10 +979,10 @@ export function openConversationTail(
         if (event === COMMITTED_EVENT_STREAM_NAME) handlers.onCommittedEvent(data as ConversationEvent);
         else if (event === LIVE_FRAME_STREAM_NAME) handlers.onLiveFrame(data as ConversationLiveFrame);
       },
-      lost: () => {
+      lost: (loss) => {
         if (closed) return;
         closed = true;
-        handlers.onTrouble();
+        handlers.onTrouble(loss === "dropped");
       }
     }
   );

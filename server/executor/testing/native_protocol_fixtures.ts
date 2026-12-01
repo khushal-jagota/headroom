@@ -158,7 +158,7 @@ export function native_wire_fixtures(): WireTypes {
     idle_children_stopped: false,
   };
   const refusal: WireTypes['ExecutorRefusal'] = {
-    reason: 'Mac needs update',
+    reason: 'needs an update',
     peer_identity: null,
     server_identity: identity,
     refused_at_ms: 100,
@@ -198,6 +198,8 @@ export function native_wire_fixtures(): WireTypes {
     WorkMoveSourceRequest: { owner_kind: 'ticket', owner_id: 't_01234567' },
     WorkMoveProof: { published_branch: 'ticket/work', published_revision: 'a'.repeat(40) },
     WorkMoveSourceResult: { proof: null, error: 'Unpushed work' },
+    PreviewRequest: { ticket_id: 't_01234567', generation: 'a'.repeat(32), port: 5173 },
+    PreviewResult: { error: null },
     BackendRequest: { backend_key: 'codex', operation: 'capabilities' },
     ServerLocation: {
       server_id: 'test-server',

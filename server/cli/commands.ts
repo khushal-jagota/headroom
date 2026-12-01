@@ -664,7 +664,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('page', 'Read and edit the page documents of Managers and the Chief.', 'data');
+  group('page', 'Read, edit, and preview the pages of Managers, the Chief, and goals.', 'data');
   command('page edit', 'Replace a Manager or Chief page from a JSON object {page}.', [
     option('manager_id', '--manager <MANAGER_ID>', text, {
       description: "Edit this Manager's own page document.",
@@ -676,6 +676,26 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_input(),
     json_output(),
   ]);
+  command(
+    'page preview',
+    'Render a Manager, Chief or goal page as the owner sees it, as desktop and phone PNGs.',
+    [
+      option('manager_id', '--manager <MANAGER_ID>', text, {
+        description: "Render this Manager's page.",
+      }),
+      option('chief', '--chief', boolean, {
+        default: false,
+        description: 'Render the Chief page.',
+      }),
+      option('goal_id', '--goal <GOAL_ID>', text, {
+        description: "Render this goal's page.",
+      }),
+      option('out', '--out <DIR>', text, {
+        description: 'Save the images in this folder. Default: TMPDIR.',
+      }),
+      json_output(),
+    ],
+  );
   command('page schema', 'Show the page edit envelope, document schema, and examples.', [
     json_output(),
   ]);
@@ -690,16 +710,30 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('preview', "Publish your Ticket's application preview.", 'worker');
-  command('preview prepare', 'Reserve a preview prefix before starting your application.', [
+  // Only the Chief publishes previews. The parser refuses Workers and Managers.
+  group('preview', "Publish a Ticket's running application as a preview link.", 'supervisor');
+  const preview_ticket = () =>
+    option('ticket_id', '--ticket <TICKET_ID>', text, {
+      required: true,
+      description: 'The Ticket whose application this is.',
+    });
+  command('preview prepare', "Reserve a preview base path on the Ticket's machine.", [
+    preview_ticket(),
     json_output(),
   ]);
-  command('preview register', 'Check a loopback listener and return its preview link.', [
+  command('preview register', "Check the Ticket's loopback listener and return its link.", [
+    preview_ticket(),
     option('port', '--port <INTEGER>', integer(1024, 65535), { required: true }),
     json_output(),
   ]);
-  command('preview show', 'Show the current preview and its link.', [json_output()]);
-  command('preview stop', 'End the preview and close its open requests.', [json_output()]);
+  command('preview show', "Show the Ticket's current preview and its link.", [
+    preview_ticket(),
+    json_output(),
+  ]);
+  command('preview stop', "End the Ticket's preview and close its open requests.", [
+    preview_ticket(),
+    json_output(),
+  ]);
 
   group('project', 'List, read, create, and change projects.', 'data');
   command('project create', 'Create one project.', [
@@ -874,9 +908,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_input(),
     option('machine_id', '--machine-id <MACHINE_ID>', text, {
       description: 'Destination from panels machine list. Default: the home.',
-    }),
-    option('locale', '--locale <CHOICE>', choice(['vps', 'macos']), {
-      description: 'Legacy name for the original home or the Mac.',
     }),
     json_output(),
   ]);

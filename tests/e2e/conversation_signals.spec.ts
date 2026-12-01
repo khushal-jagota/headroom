@@ -404,11 +404,15 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The agent is busy. A review reply steers into its running turn, so no queue holds it.
   await expect(card.locator('[data-review-outgoing]')).toHaveCount(0);
-  await expect(card.locator('[data-review-reply]')).toHaveValue('');
+  // The accepted reply finishes the card: it leaves with its box, and no draft holds it.
+  await expect(card.locator('[data-review-reply]')).toHaveCount(0);
   expect(snapshot.held_prompts).toEqual([]);
   await captureSuccess(page, 'review-reply-steered.png');
   await post(server, `/api/test/signals/${conversation}/finish`);
-  // The card can now advance to the newer message, which the original receipt did not read.
+  // The reply finished the card. The newer message, which the original receipt did not read, waits
+  // as new work: the final page counts it and does not move, and Review new opens it.
+  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await page.locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
@@ -468,6 +472,9 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(reads).toEqual([{ through_sequence: displayedBound }]);
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
+  // The message that arrived after the read boundary waits as new work in the same way.
+  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await page.locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText(
@@ -490,4 +497,68 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await expect(pane).toHaveAttribute('data-conversation-id', conversation);
   await expect(pane).toHaveAttribute('data-conversation-read-only', 'true');
   await expect(pane).toHaveAttribute('data-conversation-state', 'opened');
+});
+
+// Before one activity value, a running turn with an open ask read "Working for X" in the dock
+// line, "Waiting for you" in the rail hover and "Needs your approval" in the pane state. The
+// server now decides it once. Vitest proves each reader's words; only a connected host proves
+// that the published value reaches the dock line, the hover and the Ticket row together.
+test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async ({
+  signalServer,
+  newContext,
+}) => {
+  const server = signalServer;
+  const evidence = join(dirname(server.dbPath), 'evidence');
+  mkdirSync(evidence, { recursive: true });
+  const project = await api.post(server, '/api/projects', { name: 'Activity proof' });
+  const ticket = await api.post(server, '/api/tickets', {
+    title: 'Ask while working',
+    worker_type: 'coding',
+    brief: 'Agreed brief.',
+    project_id: project.id,
+    manager: { kind: 'chief', id: 'chief' },
+  });
+  await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, {
+    next_ceiling: 'needs_what_changes',
+    next_holder: { kind: 'owner', id: 'owner' },
+  });
+  await post(server, '/api/test/signals/activity-ask/start');
+  await bindConversation(server, 'ticket', String(ticket.id), 'activity-ask');
+  await post(server, '/api/test/signals/activity-ask/backend-news', {
+    events: [
+      {
+        kind: 'permission_asked',
+        ask_id: 'ask-activity',
+        title: 'Run the migration?',
+        detail: 'npm run migrate',
+        options: [
+          { option_id: 'once', label: 'Allow once', option_kind: 'allow_once' },
+          { option_id: 'deny', label: 'Deny', option_kind: 'reject_once' },
+        ],
+      },
+    ],
+  });
+  await expect
+    .poll(async () => await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`), {
+      timeout: WAIT_MS,
+    })
+    .toMatchObject({ conversation_activity: 'waiting_for_you', group: 'awaiting_answer' });
+  const context = await newContext();
+  const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
+  await expect(worker).toBeVisible({ timeout: WAIT_MS });
+  await worker.hover();
+  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"] [data-preview-activity]')).toHaveText(
+    'Needs your approval',
+    { timeout: WAIT_MS },
+  );
+  await worker.click();
+  const pane = page.locator('.board-workspace-right');
+  await page.mouse.move(1400, 350);
+  const line = pane.locator('[data-conversation-rest-line]');
+  if (await line.isVisible()) await expect(line).toHaveText('Needs your approval', { timeout: WAIT_MS });
+  await expect(pane.getByText(/^Working for /)).toHaveCount(0);
+  await captureSuccess(page, join(evidence, 'activity-waiting.png'));
+  await post(server, '/api/test/signals/activity-ask/finish');
 });

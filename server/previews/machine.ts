@@ -1,15 +1,15 @@
-/** Native preview custody belongs to the machine that runs the Ticket. */
+/** Native preview custody belongs to the machine that runs the Ticket. The Chief names the
+ * Ticket; the home reserves the address and asks this machine to register a port for it. */
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
+import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { ticket_folder, ticket_worktree } from '../files/logic/ticket_folder.ts';
 import net from 'node:net';
 import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
-import type { MacHttpClient } from '../executor/mac/transport/http.ts';
-import type { MacRunningChild } from '../executor/mac/runner/contracts.ts';
-import { child_ticket_id } from '../executor/mac/runner/logic/child_owner.ts';
-import type { JsonObject } from '../executor/wire.generated.ts';
+import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
+import type { PreviewRequest, PreviewResult } from '../executor/wire.generated.ts';
 import { PreviewError, type ProcessIdentity } from './contracts.ts';
 import { process_inspector } from './platform.ts';
 import { PreviewRelay } from './relay.ts';
@@ -20,7 +20,6 @@ interface Prepared {
   ended: boolean;
   generation: string;
   worktree: string;
-  child: MacRunningChild;
   relay?: PreviewRelay;
   process?: ProcessIdentity;
 }
@@ -32,9 +31,11 @@ export class MachinePreviews {
   private timer: ReturnType<typeof setInterval>;
   private closed = false;
   private closing: Promise<void> | undefined;
-  readonly client: MacHttpClient;
-  constructor(client: MacHttpClient) {
+  readonly client: MachineHttpClient;
+  readonly ticket_folders: string;
+  constructor(client: MachineHttpClient, ticket_folders: string) {
     this.client = client;
+    this.ticket_folders = ticket_folders;
     let checking = false;
     this.timer = setInterval(() => {
       if (checking || this.closed) return;
@@ -63,70 +64,46 @@ export class MachinePreviews {
     );
     return task;
   }
-  command(child: MacRunningChild, payload: JsonObject): Promise<JsonObject> {
-    return this.own(this.dispatch(child, payload));
-  }
-  private async dispatch(child: MacRunningChild, payload: JsonObject): Promise<JsonObject> {
-    if (this.closed) throw new PreviewError('Previews are stopped.', 503);
-    const ticket_id = child_ticket_id(child.owner);
-    if (ticket_id === null) throw new PreviewError('Only a Ticket Worker shows previews.', 403);
-    const operation = payload.operation;
-    if (!['prepare', 'register', 'show', 'stop'].includes(operation as string))
-      throw new PreviewError('Unknown preview operation.');
-    if (operation !== 'register') {
-      const result = await this.client.preview({
-        operation,
-        child: child.reference as unknown as JsonObject,
-      });
-      if (this.closed) throw new PreviewError('Previews are stopped.', 503);
-      if (operation === 'prepare') {
-        const worktree = await realpath(
-          child.workspace
-            ? join(child.localized_start.workspace_folder, 'worktree')
-            : child.localized_start.workspace_folder,
-        );
-        const previous = this.prepared.get(ticket_id);
-        if (previous) this.end(previous);
-        if (typeof result.generation !== 'string') throw new Error('Invalid preview preparation');
-        this.prepared.set(ticket_id, {
-          ticket_id,
-          ended: false,
-          generation: result.generation,
-          worktree,
-          child,
-        });
-        return { ...result, worktree };
-      }
-      if (operation === 'stop') {
-        const entry = this.prepared.get(ticket_id);
-        if (entry) this.end(entry);
-      }
-      const local = this.prepared.get(ticket_id);
-      return local ? { ...result, worktree: local.worktree } : result;
+  /** Answer the home's request. A refusal is the answer, not a machine failure. */
+  async register(request: PreviewRequest): Promise<PreviewResult> {
+    try {
+      await this.own(this.open(request));
+      return { error: null };
+    } catch (error) {
+      if (error instanceof ServerLifecycleError) throw error;
+      return { error: error instanceof Error ? error.message : String(error) };
     }
-    const entry = this.prepared.get(ticket_id);
-    if (!entry || entry.ended || entry.child !== child || entry.relay)
-      throw new PreviewError('Prepare a new preview address before registration.');
-    const port = payload.port;
-    if (typeof port !== 'number' || !Number.isInteger(port))
-      throw new PreviewError('Preview port is invalid.');
+  }
+  private async open(request: PreviewRequest): Promise<void> {
+    if (this.closed) throw new PreviewError('Previews are stopped.', 503);
+    const { ticket_id, generation, port } = request;
+    if (!/^t_[0-9a-z]+$/.test(ticket_id)) throw new PreviewError('The Ticket ID is invalid.');
     require_port(port, RESERVED_PANELS_PORT);
-    entry.process = await this.inspector.discover(port, entry.worktree);
-    await this.check(entry);
-    const socket = await this.client.preview_channel(entry.generation, port);
+    let worktree: string;
+    try {
+      worktree = await realpath(ticket_worktree(ticket_folder(this.ticket_folders, ticket_id)));
+    } catch (cause) {
+      throw new PreviewError('This machine has no worktree for the Ticket.', 409, { cause });
+    }
+    const previous = this.prepared.get(ticket_id);
+    if (previous) this.end(previous);
+    const entry: Prepared = { ticket_id, ended: false, generation, worktree };
+    this.prepared.set(ticket_id, entry);
+    let socket: Awaited<ReturnType<MachineHttpClient['preview_channel']>>;
+    try {
+      entry.process = await this.inspector.discover(port, worktree);
+      await this.check(entry);
+      socket = await this.client.preview_channel(generation, port);
+    } catch (error) {
+      if (this.prepared.get(ticket_id) === entry) this.prepared.delete(ticket_id);
+      throw error;
+    }
     if (this.closed || this.prepared.get(ticket_id) !== entry) {
       socket.terminate();
-      throw new Error('Preview preparation ended');
+      throw new PreviewError('The preview registration was replaced.');
     }
     entry.relay = new PreviewRelay(socket, (stream) => this.own(this.connect(entry, stream)));
     socket.once('close', () => this.end(entry));
-    return {
-      ...(await this.client.preview({
-        operation: 'show',
-        child: child.reference as unknown as JsonObject,
-      })),
-      worktree: entry.worktree,
-    };
   }
   private async check(entry: Prepared): Promise<void> {
     if (

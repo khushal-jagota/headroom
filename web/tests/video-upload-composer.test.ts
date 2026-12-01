@@ -1,9 +1,11 @@
-import { mintOutgoingMessage, reserveOutgoingMessageImages, resetOutgoingImageReservationsForTest } from "../src/lib/conversation/outgoing";
 import { describe, expect, it, vi } from "vitest";
 import { beginComposerSend, restoreRefusedComposerSend, type ComposerDraft } from "../src/components/conversation/composer/draftTransaction";
-import { LocalComposerSends, resumeLocalSendsAfterUpdate, releaseRemovedLocalSends, pendingSendContent, recallLocalSends, rememberLocalSends, type PendingComposerSend } from "../src/lib/conversation/videoUploads/localSends";
 import { AttachmentTransfers, VideoTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/videoUploads/uploads";
 import type { PendingVideo, UploadDestination, VideoUploadAdapter, VideoUploadStatus } from "../src/lib/conversation/videoUploads/contracts";
+import { SentMessageLedger, BYTE_LIMIT_NOTES, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
+import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
+import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import type { OwnerSendBody } from "../src/lib/conversation/wire";
 
 const destination: UploadDestination = {kind: "ticket", id: "t_video", expected_conversation_id: null};
 // A real File: a video gets a local address for its first frame, which needs a Blob.
@@ -13,11 +15,15 @@ function video(): PendingVideo {
 }
 function draft(attachment?: PendingVideo, text = "captured words"): ComposerDraft {
   return {text, pendingImages: [], pendingFiles: [], pendingVideos: attachment ? [attachment] : [],
-    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], pickedModel: "first-model", pickedReasoningEffort: "high", compositionRevision: 3};
+    attachmentOrder: attachment ? [{kind: "video", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
 }
-function entry(attachment?: PendingVideo, messageId = "first"): PendingComposerSend {
-  return {context: {messageId, expectedConversationId: null, destination: {...destination}}, mode: "queue", phase: "waiting",
-    attempt: beginComposerSend(draft(attachment), {model: "first-model", reasoningEffort: "high"})};
+/** A composer send waiting in the ledger, as the conversation makes it. */
+function entry(attachment?: PendingVideo, messageId = "first", sentAt = 1): SentMessage {
+  const attempt = beginComposerSend(draft(attachment), {backendKey: "codex", model: "first-model", reasoningEffort: "high"});
+  return {messageId, restored: false, conversationId: null, content: attempt.content.filter(piece => piece.piece === "text"),
+    senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: sentAt, composerAttempt: attempt,
+    ...(attachment ? {uploads: [attachment]} : {}), fate: {kind: "waiting"},
+    request: {conversation_id: null, sender_label: "owner", mode: "queue", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt}};
 }
 function status(upload_id = "upload-1"): VideoUploadStatus {
   return {upload_id, destination, filename: file.name, byte_count: file.size, received_bytes: file.size,
@@ -25,129 +31,175 @@ function status(upload_id = "upload-1"): VideoUploadStatus {
 }
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void;
   const promise = new Promise<T>((yes, no) => {resolve = yes; reject = no;}); return {promise, resolve, reject}; }
+function tabStorage(): Map<string, string> {
+  const store = new Map<string, string>();
+  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key),
+    get length() {return store.size;}, key: (index: number) => [...store.keys()][index] ?? null}});
+  resetSentMessageBytesForTest();
+  return store;
+}
+/** A ledger whose sends are recorded and accepted. */
+function ledgerSending(key: string, answer: (body: OwnerSendBody) => Promise<unknown> = async () => ({fate: "accepted", conversation_id: "c"})) {
+  const ledger = new SentMessageLedger(key, null);
+  const sent: OwnerSendBody[] = [];
+  ledger.useTransport(async body => { sent.push(body); return await answer(body) as never; });
+  return {ledger, sent, ids: () => sent.map(body => body.sender_message_id)};
+}
 
-// These protect a new browser-only boundary: a locally requested send has not yet reached
-// the server. Existing outgoing tests begin after dispatch and cannot prove this intent.
+// These protect a browser-only boundary: a send the person asked for has not reached the
+// server yet. The ledger holds it in order until its files are ready.
 describe("video attachment send intent", () => {
   it("captures content/options once, preserves order, and dispatches only requested messages after validation", async () => {
-    const attachment = video(); const sent: string[] = [];
-    const queue = new LocalComposerSends(async (pending, content) => {
-      sent.push(pending.context.messageId);
-      expect(pending.attempt.carriedRunValues.model).toBe("first-model");
-      expect(content[0]).toEqual({piece: "text", text: "captured words"}); return true;
-    }, () => undefined);
-    const first = entry(attachment); const second = entry(undefined, "second");
-    queue.enqueue(first); queue.enqueue(second);
-    expect(sent).toEqual([]);
+    tabStorage();
+    const attachment = video();
+    const {ledger, sent, ids} = ledgerSending("order");
+    const first = entry(attachment); const second = entry(undefined, "second", 2);
+    await ledger.add(first); await ledger.add(second);
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
-    await queue.pump(); expect(sent).toEqual([]);
+    await ledger.pump(); expect(ids()).toEqual([]);
     // Later edits are another draft and cannot change the queued snapshot.
-    const laterDraft = {...draft(), text: "later words", pickedModel: "another-model"};
-    expect(laterDraft.text).not.toBe(first.attempt.draftBeforeSend.text);
+    const laterDraft = {...draft(), text: "later words", runSelection: {backendKey: "codex", model: "another-model", reasoningEffort: null}};
+    expect(laterDraft.text).not.toBe(first.composerAttempt!.draftBeforeSend.text);
     attachment.phase = "ready";
-    expect(pendingSendContent(first).at(-1)).toEqual({piece: "attachment_upload", upload_id: "ready-token"});
-    await queue.pump(); expect(sent).toEqual(["first", "second"]); expect(queue.entries).toEqual([]);
+    await ledger.pump();
+    expect(ids()).toEqual(["first", "second"]);
+    expect(sent[0]?.content).toEqual([{piece: "text", text: "captured words"}, {piece: "attachment_upload", upload_id: "ready-token"}]);
+    expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]);
   });
 
-  it("upload completion before Send never submits; failed upload retries the whole file and resumes explicit Send", async () => {
+  it("upload completion before Send never submits; after Send the ledger tries a dropped upload again by itself", async () => {
+    tabStorage();
     const transfer = deferred<VideoUploadStatus>();
-    let attempts = 0; let changed = 0; const dispatch = vi.fn(async () => true);
-    const queue = new LocalComposerSends(dispatch, () => undefined);
+    let attempts = 0;
     const adapter: VideoUploadAdapter = {
       reserve: vi.fn(async () => status(`upload-${++attempts}`)),
       transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return status("upload-2");}),
       status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
     };
-    const uploads = new VideoTransfers(adapter, () => {changed++; void queue.pump();});
+    const ledger = new SentMessageLedger("retry", null, adapter);
+    const sent: string[] = [];
+    ledger.useTransport(async body => { sent.push(body.sender_message_id!); return {fate: "accepted", conversation_id: "c"} as never; });
+    const uploads = new VideoTransfers(adapter, () => ledger.touch());
     const attachment = uploads.create(file, 1, destination);
     const firstUpload = uploads.start(attachment);
     await Promise.resolve(); expect(attachment.phase).toBe("validating");
     transfer.reject(new Error("connection failed")); await firstUpload;
-    expect(attachment.phase).toBe("failed"); expect(dispatch).not.toHaveBeenCalled();
-    // Retrying a draft still has no send intent.
-    await uploads.start(attachment); expect(attachment.phase).toBe("ready");
-    expect(dispatch).not.toHaveBeenCalled();
-    attachment.phase = "failed"; attachment.file = file;
-    queue.enqueue(entry(attachment)); await uploads.start(attachment); await queue.pump();
-    expect(adapter.transfer).toHaveBeenCalledTimes(3);
-    expect(adapter.cancel).toHaveBeenCalledWith("upload-1");
-    expect(dispatch).toHaveBeenCalledOnce(); expect(changed).toBeGreaterThan(0);
+    // A draft's failed file has no send intent.
+    expect(attachment.phase).toBe("failed"); expect(sent).toEqual([]);
+    vi.useFakeTimers();
+    try {
+      await ledger.add(entry(attachment));
+      expect(ledger.find("first")?.fate.kind).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(UPLOAD_RETRY_WAITS_MILLISECONDS[0]);
+      await vi.waitFor(() => expect(sent).toEqual(["first"]));
+      // The whole file went again under a new reservation, and the dropped one was let go.
+      expect(adapter.transfer).toHaveBeenCalledTimes(2);
+      expect(adapter.cancel).toHaveBeenCalledWith("upload-1");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a page that closes stops its draft's transfer, not a sent message's", async () => {
+    tabStorage();
+    const sentFile = deferred<VideoUploadStatus>();
+    const signals = new Map<string, AbortSignal>();
+    const adapter: VideoUploadAdapter = {
+      reserve: vi.fn(async (_destination, selected) => status(selected.name)),
+      transfer: vi.fn(async (id, _file, signal) => { signals.set(id, signal); return id === "sent.mp4" ? sentFile.promise : new Promise<never>(() => undefined); }),
+      status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
+    };
+    const {ledger, ids} = ledgerSending("handover");
+    const page = new AttachmentTransfers(adapter, () => undefined);
+    const sentAttachment = page.create(new File(["sent"], "sent.mp4", {type: "video/mp4"}), 1, destination);
+    const draftAttachment = page.create(new File(["draft"], "draft.mp4", {type: "video/mp4"}), 2, destination);
+    void page.start(sentAttachment); void page.start(draftAttachment);
+    await vi.waitFor(() => expect(signals.size).toBe(2));
+    await ledger.add(entry(sentAttachment));
+    page.dispose();
+    expect(signals.get("draft.mp4")?.aborted).toBe(true);
+    expect(signals.get("sent.mp4")?.aborted).toBe(false);
+    sentFile.resolve(status("sent.mp4"));
+    await vi.waitFor(() => expect(ids()).toEqual(["first"]));
   });
 
   it("cancel removes the requested send and cannot overwrite a newer draft", async () => {
+    tabStorage();
     const attachment = video(); const pending = entry(attachment);
-    const dispatch = vi.fn(async () => true);
-    const queue = new LocalComposerSends(dispatch, () => undefined);
-    queue.enqueue(pending);
-    pending.phase = "interrupted";
-    const newer = {...pending.attempt.draftAfterSend, text: "new words", compositionRevision: 4};
-    const result = restoreRefusedComposerSend(newer, pending.attempt, 1, 1, 0);
+    const {ledger, ids} = ledgerSending("cancel");
+    await ledger.add({...pending, fate: {kind: "waiting", paused: "Kept"}});
+    const attempt = pending.composerAttempt!;
+    const newer = {...attempt.draftAfterSend, text: "new words", compositionRevision: 4};
+    const result = restoreRefusedComposerSend(newer, attempt, 1, 1, 0);
     expect(result.restored).toBe(false); expect(result.draft.text).toBe("new words");
-    queue.remove(pending.context.messageId);
+    await ledger.apply({kind: "remove", messageId: pending.messageId});
     attachment.uploadId = "ready-token"; attachment.phase = "ready";
-    await queue.pump(); expect(dispatch).not.toHaveBeenCalled();
-    const restoration = restoreRefusedComposerSend(pending.attempt.draftAfterSend, pending.attempt, 1, 1, 0);
+    await ledger.pump(); expect(ids()).toEqual([]);
+    const restoration = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 1, 1, 0);
     expect(restoration.restored).toBe(true); expect(restoration.draft.text).toBe("captured words");
     expect(restoration.draft.pendingVideos?.[0]?.uploadId).toBe("ready-token");
   });
 
-  it("an interrupted earlier message blocks later sends until explicitly removed", async () => {
-    const dispatch = vi.fn(async (_entry: PendingComposerSend, _content: unknown) => true);
-    const queue = new LocalComposerSends(dispatch, () => undefined);
-    const earlier = entry(video()); earlier.phase = "interrupted";
-    queue.enqueue(earlier); queue.enqueue(entry(undefined, "later"));
-    await queue.pump(); expect(dispatch).not.toHaveBeenCalled();
-    queue.remove("first"); await Promise.resolve();
-    expect(dispatch).toHaveBeenCalledOnce();
-    expect(dispatch.mock.calls[0]?.[0].context.messageId).toBe("later");
+  it("a message that waits for the person steps aside, so later sends go", async () => {
+    tabStorage();
+    const {ledger, ids} = ledgerSending("blocked");
+    await ledger.add({...entry(video()), fate: {kind: "waiting", paused: "Kept"}});
+    await ledger.add(entry(undefined, "later", 2));
+    await vi.waitFor(() => expect(ids()).toEqual(["later"]));
+    expect(ledger.find("first")?.fate).toEqual({kind: "waiting", paused: "Kept"});
   });
 
-  it("an ambiguous dispatch failure retains its original identity and requires reconciliation", async () => {
-    const dispatch = vi.fn(async () => {throw new Error("connection lost");});
-    const queue = new LocalComposerSends(dispatch, () => undefined);
-    const earlier = entry(undefined); queue.enqueue(earlier); await Promise.resolve();
-    expect(earlier.phase).toBe("failed"); expect(earlier.needsReconciliation).toBe(true);
-    queue.enqueue(entry(undefined, "later")); await queue.pump();
-    expect(dispatch).toHaveBeenCalledOnce(); expect(queue.entries[0]?.context.messageId).toBe("first");
+  it("an ambiguous dispatch failure retains its original identity and holds the line until it is known", async () => {
+    tabStorage();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    try {
+      // A ledger with an owner can ask home, so the send with no answer holds the line until then.
+      const ledger = new SentMessageLedger("ambiguous", {kind: "chief", id: "chief"});
+      const sent: string[] = [];
+      ledger.useTransport(async body => { sent.push(body.sender_message_id!); if (body.sender_message_id === "first") throw new Error("connection lost"); return {fate: "accepted", conversation_id: "c"} as never; });
+      await ledger.add(entry(undefined));
+      await vi.waitFor(() => expect(ledger.find("first")?.fate.kind).toBe("no_answer"));
+      await ledger.add(entry(undefined, "later", 2));
+      await new Promise(done => setTimeout(done, 50));
+      expect(sent).toEqual(["first"]);
+      // Home says it holds the first one: the line moves on.
+      await ledger.apply({kind: "owner_send", messageId: "first", outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
+      await vi.waitFor(() => expect(sent).toEqual(["first", "later"]));
+      // A ledger with no owner cannot ask, so such a send never holds its line.
+      const {ledger: ownerless, ids} = ledgerSending("ownerless", async body => { if (body.sender_message_id === "first") throw new Error("connection lost"); return {fate: "accepted", conversation_id: "c"}; });
+      await ownerless.add(entry(undefined));
+      await vi.waitFor(() => expect(ownerless.find("first")?.fate.kind).toBe("no_answer"));
+      await ownerless.add(entry(undefined, "later", 2));
+      await vi.waitFor(() => expect(ids()).toEqual(["first", "later"]));
+    } finally { vi.unstubAllGlobals(); }
   });
 
-  it("receipt reconciliation releases the removed local image reservation", () => {
-    const store = new Map<string, string>();
-    vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key),
-      get length() {return store.size;}, key: (index: number) => [...store.keys()][index] ?? null}});
-    resetOutgoingImageReservationsForTest();
-    const message = mintOutgoingMessage({content: [{piece: "image", media_type: "image/png", data: "A".repeat(4 * 1024 * 1024)}], senderLabel: "owner", mode: "queue"});
-    const local = entry(); local.context.messageId = message.messageId;
-    expect(reserveOutgoingMessageImages(message)).toBe(true);
-    const next = {...message, messageId: "next-message"};
-    expect(reserveOutgoingMessageImages(next)).toBe(false);
-    rememberLocalSends("owner", [local]);
-    // Same transition used after a persisted receipt settles a restored dispatch.
-    rememberLocalSends("owner", []); releaseRemovedLocalSends([local], []);
-    expect(reserveOutgoingMessageImages(next)).toBe(true);
-    resetOutgoingImageReservationsForTest();
+  it("a removed message releases its image reservation", async () => {
+    tabStorage();
+    const ledger = new SentMessageLedger("bytes", null);
+    const image = (messageId: string): SentMessage => ({...entry(undefined, messageId),
+      content: [{piece: "image", media_type: "image/png", data: "A".repeat(4 * 1024 * 1024)}], fate: {kind: "waiting", paused: "Kept"}});
+    expect(await ledger.add(image("big"))).toBeNull();
+    expect(await ledger.add(image("next"))).toBe(BYTE_LIMIT_NOTES.images);
+    await ledger.apply({kind: "remove", messageId: "big"});
+    expect(await ledger.add(image("next"))).toBeNull();
   });
 
-  it("reload retains its transcript time, text, and ready metadata without submitting the message", async () => {
-    const store = new Map<string, string>();
-    vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key)}});
+  it("reload retains its transcript time, text, and ready metadata, and the message goes on by itself", async () => {
+    const store = tabStorage();
     const attachment = video(); attachment.phase = "ready"; attachment.uploadId = "saved-token";
-    rememberLocalSends("owner", [{...entry(attachment), sentAtUnixMilliseconds: 1772000000000}]);
+    await saveSentMessages("owner", [entry(attachment, "first", 1772000000000)]);
     expect([...store.values()].join("")).not.toContain("privateBytes");
     expect([...store.values()].join("")).not.toContain("never persist these");
-    const recalled = recallLocalSends("owner");
-    expect(recalled[0]?.sentAtUnixMilliseconds).toBe(1772000000000);
-    expect(recalled[0]?.attempt.draftBeforeSend.text).toBe("captured words");
-    expect(recalled[0]?.attempt.draftBeforeSend.pendingVideos?.[0]?.uploadId).toBe("saved-token");
-    expect(recalled[0]?.phase).toBe("interrupted");
-    const dispatch = vi.fn(async () => true);
-    const queue = new LocalComposerSends(dispatch, () => undefined); queue.entries = recalled;
-    await queue.pump(); expect(dispatch).not.toHaveBeenCalled();
+    const [recalled] = await recallSentMessages("owner");
+    expect(recalled?.sentAtUnixMilliseconds).toBe(1772000000000);
+    expect(recalled?.composerAttempt?.draftBeforeSend.text).toBe("captured words");
+    expect(recalled?.composerAttempt?.draftBeforeSend.pendingVideos?.[0]?.uploadId).toBe("saved-token");
+    expect(recalled?.fate).toEqual({kind: "waiting"});
+    const {ledger, ids} = ledgerSending("owner");
+    await ledger.load();
+    await vi.waitFor(() => expect(ids()).toEqual(["first"]));
   });
 });
-
 // Generic tokens must survive the same ready-reference reload boundary as video did.
 it("accepts arbitrary and empty files under one cap, and restores ready refs without file bytes", async () => {
   const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), cancel: vi.fn() }, () => {});
@@ -277,69 +329,41 @@ it("restores File bytes after screen replacement and resumes only proven refused
   owner.dispose();
 });
 
-// Existing reload coverage deliberately interrupts sends. An update checkpoint must resume
-// only never-dispatched intent, and upload refusal proof must not bless an uncertain file.
-it("resumes update-checkpointed unsent messages in FIFO after proven upload recovery", async () => {
-  const store = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key)}});
-  const safe = entry(video(), "safe");
-  const later = entry(undefined, "later");
-  const uncertain = entry({...video(), id: 2}, "uncertain");
-  const dispatching = {...entry(undefined, "already-dispatched"), phase: "dispatching" as const};
-  const failed = {...entry(undefined, "failed"), phase: "failed" as const};
-  const old = new LocalComposerSends(async () => true, () => rememberLocalSends("update", old.entries));
-  old.entries = [safe, later, uncertain, dispatching, failed];
-  old.prepareUpdateHandoff();
-  expect(safe.resumeAfterUpdate).toBe(true);
-  expect(dispatching.resumeAfterUpdate).toBeUndefined();
-  expect(failed.resumeAfterUpdate).toBeUndefined();
-  old.cancelUpdateHandoff();
-  expect(safe.resumeAfterUpdate).toBeUndefined();
-  old.prepareUpdateHandoff();
-  old.dispose();
-  const recalled = recallLocalSends("update");
-  resumeLocalSendsAfterUpdate(recalled, upload => upload.id === 1);
-  expect(recalled.map(item => item.phase)).toEqual(["waiting", "waiting", "interrupted", "dispatching", "interrupted"]);
-  const attachment = recalled[0]!.attempt.draftBeforeSend.pendingVideos![0]!;
-  attachment.uploadId = "ready-token";
-  attachment.phase = "ready";
-  const dispatched: string[] = [];
-  const queue = new LocalComposerSends(async item => { dispatched.push(item.context.messageId); return true; }, () => {});
-  queue.entries = recalled;
-  await queue.pump();
-  expect(dispatched).toEqual(["safe", "later"]);
-  expect(queue.entries[0]?.context.messageId).toBe("uncertain");
-  expect(safe.resumeAfterUpdate).toBe(true);
-  expect(recalled[0]?.resumeAfterUpdate).toBeUndefined();
-  queue.dispose();
+// A reload stops every transfer. A sent file whose bytes this tab kept starts again from them;
+// one whose bytes are gone steps out of the line, and the messages behind it go.
+it("starts a sent file again after a reload from its kept bytes, and lets a message whose bytes are gone step out", async () => {
+  tabStorage();
+  const adapter: VideoUploadAdapter = {
+    reserve: vi.fn(async () => status("after-reload")), transfer: vi.fn(async () => status("after-reload")),
+    status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
+  };
+  const ledger = new SentMessageLedger("reloaded", null, adapter);
+  const sent: OwnerSendBody[] = [];
+  ledger.useTransport(async body => { sent.push(body); return {fate: "accepted", conversation_id: "c"} as never; });
+  const kept = {...video(), phase: "interrupted" as const, uploadId: "before-reload"};
+  const gone = {...video(), id: 2, phase: "interrupted" as const, file: undefined};
+  await ledger.apply({kind: "recalled", messages: [
+    {...entry(kept, "kept", 1), restored: true}, {...entry(gone, "gone", 2), restored: true}, {...entry(undefined, "later", 3), restored: true}]});
+  await vi.waitFor(() => expect(sent.map(body => body.sender_message_id)).toEqual(["kept", "later"]));
+  expect(sent[0]?.content).toContainEqual({piece: "attachment_upload", upload_id: "after-reload"});
+  expect(adapter.cancel).toHaveBeenCalledWith("before-reload");
+  expect(ledger.find("gone")?.fate).toMatchObject({kind: "refused", local: true, reason: expect.stringContaining("attach it again")});
 });
 
-// A journal replay can reach the server after the composer's first receipt read.
-it("clears only a restored dispatch after its late replay receipt and advances later unsent intent", async () => {
-  const store = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key)}});
-  const earlier = {...entry(undefined, "restored"), phase: "dispatching" as const};
-  const later = {...entry(undefined, "later"), resumeAfterUpdate: true};
-  rememberLocalSends("late-receipt", [earlier, later]);
-  const recalled = recallLocalSends("late-receipt");
-  const dispatch = vi.fn(async (_entry: PendingComposerSend) => true);
-  let queue!: LocalComposerSends;
-  queue = new LocalComposerSends(dispatch, () => { resumeLocalSendsAfterUpdate(queue.entries); void queue.pump(); });
-  queue.entries = recalled;
-  const receipt = vi.fn(async () => false);
-  await queue.reconcileRestored(receipt);
-  recalled[0]!.phase = "interrupted";
-  recalled[0]!.needsReconciliation = false;
-  resumeLocalSendsAfterUpdate(recalled);
-  await queue.pump();
-  expect(dispatch).not.toHaveBeenCalled();
-  receipt.mockResolvedValue(true);
-  await queue.reconcileRestored(receipt);
-  await queue.pump();
-  expect(dispatch).toHaveBeenCalledOnce();
-  expect(dispatch.mock.calls[0]?.[0].context.messageId).toBe("later");
-  expect(queue.entries).toEqual([]);
-  queue.dispose();
+// A send in flight when the page went away is asked about, never failed blindly. It holds the
+// line until home answers for it: here, or not at all, and then the next message goes.
+it("holds the line behind a restored send until home answers for it, then advances later unsent intent", async () => {
+  tabStorage();
+  await saveSentMessages("late-receipt", [{...entry(undefined, "arrived", 1), fate: {kind: "sending"}},
+    {...entry(undefined, "lost", 2), fate: {kind: "sending"}}, entry(undefined, "later", 3)]);
+  const {ledger, ids} = ledgerSending("late-receipt");
+  await ledger.load(); await ledger.pump();
+  expect(ids()).toEqual([]);
+  await ledger.apply({kind: "owner_send", messageId: "arrived", outcome: {message_id: "arrived", conversation_id: "c", outcome: "delivered", refusal_reason: null, reason: null}});
+  await ledger.pump();
+  expect(ids()).toEqual([]);
+  // Home has no record of the other: it never arrived, steps out with its own actions, and the line goes on.
+  await ledger.apply({kind: "owner_send", messageId: "lost", outcome: null});
+  await vi.waitFor(() => expect(ids()).toEqual(["later"]));
+  expect(ledger.find("lost")?.fate).toEqual({kind: "no_answer", neverArrived: true});
 });

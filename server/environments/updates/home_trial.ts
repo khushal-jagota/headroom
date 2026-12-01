@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { UpdateBarrier } from '../update_barrier.ts';
+import type { WriteAdmission } from '../write_admission.ts';
 import { attempt_path, missing } from './attempts.ts';
 
 /** A trial only observes fresh leases on the enrolled machine's local socket.
@@ -11,20 +11,20 @@ export class HomeUpdateTrial {
   private replied_to: string | null = null;
 
   readonly attempt_id: string;
-  private readonly barrier: UpdateBarrier;
+  private readonly admission: WriteAdmission;
 
-  constructor(attempt_id: string, barrier: UpdateBarrier) {
+  constructor(attempt_id: string, admission: WriteAdmission) {
     this.attempt_id = attempt_id;
-    this.barrier = barrier;
+    this.admission = admission;
   }
 
   get active(): boolean {
-    return this.barrier.frozen && this.barrier.generation === 0;
+    return this.admission.writes_closed && this.admission.generation === 0;
   }
 
   observed(incarnation: string): void {
     if (this.active && this.replied_to === incarnation)
-      this.barrier.prepared_home_attempt = this.attempt_id;
+      this.admission.prepared_home_attempt = this.attempt_id;
   }
 
   replied(incarnation: string): void {
@@ -32,20 +32,20 @@ export class HomeUpdateTrial {
   }
 
   get prepared_attempt_id(): string | null {
-    return this.active && this.barrier.prepared_home_attempt === this.attempt_id
+    return this.active && this.admission.prepared_home_attempt === this.attempt_id
       ? this.attempt_id
       : null;
   }
 }
 
 export function read_home_trial(
-  barrier: UpdateBarrier | undefined,
+  admission: WriteAdmission | undefined,
   revision: string | null,
 ): HomeUpdateTrial | null {
-  if (!barrier?.frozen || !revision) return null;
+  if (!admission?.writes_closed || !revision || admission.path === null) return null;
   try {
-    const attempt = JSON.parse(readFileSync(attempt_path(dirname(barrier.path)), 'utf8'));
-    const owner = readFileSync(barrier.path, 'utf8').trim();
+    const attempt = JSON.parse(readFileSync(attempt_path(dirname(admission.path)), 'utf8'));
+    const owner = readFileSync(admission.path, 'utf8').trim();
     if (
       attempt.state === 'installing' &&
       (attempt.to_sha === revision ||
@@ -53,7 +53,7 @@ export function read_home_trial(
       owner &&
       attempt.attempt_id === owner
     )
-      return new HomeUpdateTrial(owner, barrier);
+      return new HomeUpdateTrial(owner, admission);
     return null;
   } catch (error) {
     if (missing(error)) return null;

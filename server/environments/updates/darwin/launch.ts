@@ -10,7 +10,7 @@ import {
   mkdir_relative,
   open_directory_descriptor,
   open_relative,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import { selected_release } from '../installer/selection.ts';
 import { installer_attempt_id } from '../installer/configuration.ts';
 import type { ReleaseExecution } from '../../release/contracts.ts';

@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { untrack, tick, onDestroy } from "svelte";
+  import { onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
-  import { railPreview } from "../lib/workspaceRailInteraction";
   import { managerPageGroups } from "../lib/managerPage";
-  import { managerGroupDefaultOpen } from "../lib/managerChildren";
+  import { workspaceGroupLabel } from "../lib/workspaceRail";
   import { WORK_ITEM_TICKET_GROUPS, workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import type { ManagerPrincipal, ManagerChildFilter } from "../lib/types";
@@ -15,8 +14,7 @@
   import { viewWindow } from "../lib/navigation/views/owner";
   import { navigationWindow } from "../lib/navigation/presentation";
   import ResourceState from "./ResourceState.svelte";
-  import WorkerRow from "./WorkerRow.svelte";
-  import MachineIdentity from "./machines/MachineIdentity.svelte";
+  import TicketGroups from "./TicketGroups.svelte";
 
   let { principal, publication, filter, onHover, onLeave }: {
     principal: ManagerPrincipal;
@@ -25,8 +23,6 @@
     onHover?: (element: HTMLElement, ticketId: string, immediate?: boolean) => void;
     onLeave: () => void;
   } = $props();
-  let groupOpen = $state<Record<string, boolean>>({});
-  let root = $state<HTMLElement | null>(null);
   const navigation = navigationApplication();
   let effective = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | undefined>(undefined);
   $effect(() => { const view = navigation?.selectors.effective; if (view) effective = view; });
@@ -35,7 +31,7 @@
   let scopedWindow=$derived(navigationWindow(shared,'children',scopeOwner,filter));
   let scopedGroups=$derived(principal.kind!=='chief' && filter==='active');
   let groupPages=$state<Record<string,{anchor:string|null;direction:'before'|'after'}>>({});
-  const activeDefinitions=WORK_ITEM_TICKET_GROUPS.filter(group=>group.key!=='awaiting_reply');
+  const activeDefinitions=WORK_ITEM_TICKET_GROUPS;
   const windowRows=(window:ViewWindow)=>window.members.flatMap(key=>{const row=shared?.ticketsById.get(key.id);return row?[row]:[];});
   // A count arrives before its rows: a group asks for rows only once it knows it has some.
   // An open group with a count and no rows yet is unanswered.
@@ -46,12 +42,24 @@
     return [{...definition,count:window.total,window,tickets:windowRows(window)}];
   }));
   let rows = $derived(scopedGroups?ordinaryGroups.flatMap(group=>group.tickets):scopedWindow ? windowRows(scopedWindow) : []);
-  let groups = $derived(scopedGroups?ordinaryGroups:filter === "active" ? managerPageGroups<WorkItemTicketFacts>(rows).map(group=>({...group,count:group.tickets.length,window:undefined})) : []);
+  let classified = $derived(scopedGroups?ordinaryGroups:filter === "active" ? managerPageGroups<WorkItemTicketFacts>(rows).map(group=>({...group,count:group.tickets.length,window:undefined as ViewWindow|undefined})) : []);
+  // The sidebar's groups, named as the sidebar names them. TicketGroups applies Focus.
+  let groups = $derived(classified.map(group=>({...group,label:workspaceGroupLabel(group.key,group.label),cards:group.tickets})));
+  const ticketHref=(ticket:WorkItemTicketFacts)=>workspaceAddress(principal.kind === "manager"
+    ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
+  const rowHover=(target:HTMLElement,ticket:WorkItemTicketFacts,immediate?:boolean)=>onHover?.(target,ticket.id,immediate);
+  // Each Manager group pages its own window as the reader scrolls (the Chief pages with buttons).
+  const groupPaging=(group:{key:string})=>({window:groups.find(item=>item.key===group.key)?.window,activate:()=>navigation?.owner.prioritizeWindow(groups.find(item=>item.key===group.key)?.window?.request),
+    selector:'[data-ticket-id]',key:(node:HTMLElement)=>node.dataset.ticketId ?? '',move:(next:string,nextDirection:'before'|'after')=>{groupPages[group.key]={anchor:next,direction:nextDirection};}});
+  const pageGroup=(node:HTMLElement,group:{key:string})=>{
+    const handle=navigationScrollWindow(node,groupPaging(group));
+    return {update:(next:{key:string})=>handle.update?.(groupPaging(next)),destroy:()=>handle.destroy?.()};
+  };
   let sectionOpen = $state(false);
   // The section first draws when its own windows have all answered. It never draws from
   // rows that another surface happened to load.
   let settled = $derived(scopedWindow!==undefined && (scopedGroups
-    ? groupWindows.every(({definition,window})=>window!==undefined && answered(window,groupOpen[definition.key]??managerGroupDefaultOpen(definition.key)))
+    ? groupWindows.every(({window})=>window!==undefined && answered(window,true))
     : answered(scopedWindow,filter==='active' || sectionOpen)));
   // Grouped sections hold that first draw. Other sections ask for every row up front,
   // so they wait for their window whenever the reader opens them.
@@ -66,64 +74,26 @@
     const windows=[viewWindow('children',scopeOwner,{child_filter:filter,limit:grouped?0:filter==='active'||sectionOpen?(principal.kind==='chief'?30:60):0,anchor,direction})];
     if(grouped)for(const definition of activeDefinitions){
       const known=navigationWindow(shared,'children',scopeOwner,'active',definition.key);
-      windows.push(viewWindow('children',scopeOwner,{child_filter:'active',group:definition.key,limit:(groupOpen[definition.key]??managerGroupDefaultOpen(definition.key))&&known?.total?60:0,...groupPages[definition.key]}));
+      windows.push(viewWindow('children',scopeOwner,{child_filter:'active',group:definition.key,limit:known?.total?60:0,...groupPages[definition.key]}));
     }
     navigation?.owner.setDemand(demand,{windows});
   });
   onDestroy(()=>navigation?.owner.setDemand(demand,undefined));
-  let observedGroups = $derived(filter === "active" ? groups : [{key:filter === "backlogged" ? "backlog" : "done",tickets:rows}]);
-  let observedOpen = $derived(filter === "active" ? groupOpen : {[filter === "backlogged" ? "backlog" : "done"]:sectionOpen});
 
   let count = $derived(scopedWindow?.total);
   let placeholderHeight = $derived(count === undefined ? undefined : `${Math.min(count, principal.kind === 'chief' ? 30 : 60) * 28 + 2}px`);
   let label = $derived(filter === "backlogged" ? "Backlogged" : "Done");
-  $effect.pre(() => {
-    groups;
-    // Native toggle events are queued. Capture the DOM before a refresh removes a group.
-    untrack(() => {
-      for (const group of root?.querySelectorAll<HTMLDetailsElement>("details[data-workspace-group]") ?? []) {
-        const key = group.dataset.workspaceGroup;
-        if (key) groupOpen[key] = group.open;
-      }
-    });
-  });
 
 </script>
 
-<div bind:this={root} data-worker-section={filter} data-empty={filter !== "active" && count === 0 ? "true" : undefined} use:navigationScrollWindow={{window:principal.kind==='chief'||scopedGroups||(filter!=='active'&&!sectionOpen)?undefined:scopedWindow,activate:()=>navigation?.owner.prioritizeWindow(scopedWindow?.request),selector:'[data-worker-ticket-id]',key:node=>node.dataset.workerTicketId ?? '',move:(next,nextDirection)=>{anchor=next;direction=nextDirection;}}}>
-  {#snippet ticketRows(items: readonly WorkItemTicketFacts[], groupKey: string | null = null)}
-    <div class="manager-workspace-status-body">
-      {#each items as ticket (ticket.id)}
-        <div use:railPreview={onHover ? {show:(element, immediate) => onHover?.(element, ticket.id, immediate), leave:onLeave} : null}>
-          <WorkerRow agentHold={ticket} approval={groupKey === "awaiting_approval" ? "owner" : groupKey === "status_awaiting_approval" ? "agent" : null} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id}
-            quiet={ticket.stage === "done"}
-            href={workspaceAddress(principal.kind === "manager"
-              ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id })}
-            data-worker-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true} >
-            {#snippet titleMark()}<MachineIdentity locale={ticket.locale} machineId={ticket.machine_id} />{/snippet}
-          </WorkerRow>
-        </div>
-      {/each}
-    </div>
-  {/snippet}
+<div data-worker-section={filter} data-empty={filter !== "active" && count === 0 ? "true" : undefined} use:navigationScrollWindow={{window:principal.kind==='chief'||scopedGroups||(filter!=='active'&&!sectionOpen)?undefined:scopedWindow,activate:()=>navigation?.owner.prioritizeWindow(scopedWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:(next,nextDirection)=>{anchor=next;direction=nextDirection;}}}>
   {#snippet contents()}
     <div class:known-child-count={filter !== 'active' && count !== undefined} style:--child-placeholder-height={placeholderHeight}>
     <ResourceState shape="rows" loading={!ready} hasData={ready} loadingText={`Loading ${filter === "active" ? "Workers" : label}…`}>
       {#if filter === "active"}
-        {#each groups as group (group.key)}
-          <div use:navigationScrollWindow={{window:(groupOpen[group.key]??managerGroupDefaultOpen(group.key))?group.window:undefined,activate:()=>navigation?.owner.prioritizeWindow(group.window?.request),selector:'[data-worker-ticket-id]',key:node=>node.dataset.workerTicketId ?? '',move:(next,nextDirection)=>{groupPages[group.key]={anchor:next,direction:nextDirection};}}}>
-          <Disclosure variant="manager-group" class="manager-workspace-status" data-workspace-group={group.key}
-            defaultOpen={groupOpen[group.key] ?? managerGroupDefaultOpen(group.key)} onReaderToggle={(open) => groupOpen[group.key] = open} chevron="none">
-            {#snippet summary()}
-              <span class="manager-workspace-status-label">{group.label}</span>
-              <span class="manager-workspace-count" data-group-count>{group.count}</span>
-            {/snippet}
-            {#if groupOpen[group.key] ?? managerGroupDefaultOpen(group.key)}{@render ticketRows(group.tickets, group.key)}{/if}
-          </Disclosure>
-          </div>
-        {/each}
+        <TicketGroups id={`page:${principal.kind}:${principal.id}`} {groups} href={ticketHref} onWorkerHover={rowHover} {onLeave} groupAction={scopedGroups ? pageGroup : undefined} />
       {:else}
-        {@render ticketRows([...rows].sort(workItemTicketOrder))}
+        <TicketGroups id={`page:${principal.kind}:${principal.id}`} heading={false} groups={[{key:filter === "backlogged" ? "backlog" : "done",label,cards:[...rows].sort(workItemTicketOrder)}]} href={ticketHref} onWorkerHover={rowHover} {onLeave} />
       {/if}
       {#if (scopedGroups?count:rows.length) === 0}<div class="manager-workspace-empty">No {filter === "active" ? "active Workers" : label === "Done" ? "completed Workers" : "backlogged Workers"}</div>{/if}
       {#if scopedWindow && principal.kind==='chief'}

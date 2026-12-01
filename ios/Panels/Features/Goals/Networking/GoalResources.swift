@@ -18,8 +18,9 @@ enum GoalResources {
         .init(key: holder.pagePath, versioned: holder.kind == .chief, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     }
     /// One part of a holder page's charts read: part 0 is what the page shows when it
-    /// opens, in Month. Later parts are the other ranges and tabs (server/goals/views.ts).
+    /// opens, each chart in Month or its smallest unit. Later parts are the other ranges and
+    /// tabs (server/goals/views.ts). An empty `chart_ranges` asks for each chart's own choices.
     static func holderReadings(_ holder: GoalHolder, part: Int) -> ResourceRegistration<GoalReadings> {
-        .init(key: holder.pagePath + "/readings?part=\(part)", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, nextRefreshAt: { $0.nextRefreshAt })
+        .init(key: holder.pagePath + "/readings?part=\(part)&chart_ranges=%7B%7D", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, nextRefreshAt: { $0.nextRefreshAt })
     }
 }

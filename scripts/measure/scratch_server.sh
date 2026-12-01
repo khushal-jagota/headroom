@@ -27,7 +27,7 @@ start)
   HOME="$R/home" TMPDIR="$R/tmp" CODEX_HOME="$R/home/.codex" CLAUDE_CONFIG_DIR="$R/home/.claude" GEMINI_HOME="$R/home/.gemini" \
   PLAN_CONFIG_PATH="$R/config.yaml" PLAN_DB_PATH="$R/data/planner.db" PLAN_PORT="$PORT" \
   PLAN_DISPATCH_ENABLED=false PLAN_NOTIFICATIONS_ENABLED=false \
-  PLAN_LOGS_DIR="$R/data/logs" PLAN_BACKUP_DIR="$R/data/backups" PLAN_TICKET_FILES_DIR="$R/data/files" \
+  PLAN_LOGS_DIR="$R/data/logs" PLAN_BACKUP_DIR="$R/data/backups" \
   PLAN_DISPATCHER_LOCK_PATH="$R/data/dispatcher.lock" \
   PLAN_SERVER_CONTROL_SOCKET="$R/s/c.sock" PLAN_SERVER_LIFECYCLE_LEASE_PATH="$R/s/lease.lock" \
   PLAN_WORKSPACE_ROOT="$R/workspace" PLAN_TICKET_SCRATCH_ROOT="$R/scratch" PLAN_TICKET_SCRATCH_DATABASE="$R/data/planner.db" \

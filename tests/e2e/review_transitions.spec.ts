@@ -134,6 +134,61 @@ for (const delay of [0, 400]) {
   });
 }
 
+for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phone', width: 390, height: 844 }]) {
+  test(`test_review_next_card_arrives_at_its_final_size_on_${size.name}`, async ({ signalServer, newContext }) => {
+    // Layout and a slow network are both needed: the next card loads its messages after it is
+    // drawn, and a card that is shown before they arrive grows or moves while it arrives.
+    test.setTimeout(120_000);
+    const server = signalServer;
+    await waitingMessages(server, 2);
+    const context = await newContext();
+    await context.route(/\/api\/conversation\//, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await route.continue();
+    });
+    const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    page.setDefaultTimeout(WAIT_MS);
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.waitForTimeout(800);
+    await page.evaluate(() => {
+      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
+      w.__arrive = [];
+      w.__stop = false;
+      const tick = () => {
+        const node = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
+        if (node) {
+          const style = getComputedStyle(node);
+          const box = node.getBoundingClientRect();
+          w.__arrive.push({
+            shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
+            height: box.height,
+            top: box.top,
+            bar: node.querySelector('[data-review-top-decisions]')?.getBoundingClientRect().top ?? null,
+          });
+        }
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.locator(`${FRONT} button`, { hasText: /^Skip$/ }).first().click();
+    await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
+    await page.waitForTimeout(900);
+    const frames = await page.evaluate(() => {
+      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
+      w.__stop = true;
+      return w.__arrive;
+    });
+    const settled = frames.at(-1)!;
+    const seen = frames.filter((frame) => frame.shown);
+    expect(seen.length, 'the card is shown over several frames').toBeGreaterThan(5);
+    for (const frame of seen) {
+      expect(frame.height, 'the card is shown only at the height it keeps').toBeCloseTo(settled.height, 0);
+      expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
+      expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
+    }
+  });
+}
+
 test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load', async ({ signalServer, newContext }) => {
   // The pending state must not hide a real failure: with every queue read refused, the page tells the truth.
   const server = signalServer;

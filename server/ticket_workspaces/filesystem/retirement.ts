@@ -10,7 +10,8 @@ import {
   snapshot_ticket_scratch,
   prune_ticket_scratch,
 } from '../../conversation/worker_scratch.ts';
-import { OWNERSHIP_FILE, RETENTION_SECONDS, WORKTREE_DIRECTORY } from '../contracts.ts';
+import { OWNERSHIP_FILE, RETENTION_SECONDS } from '../contracts.ts';
+import { retired_ticket_folders, ticket_worktree } from '../../files/logic/ticket_folder.ts';
 import type {
   CleanupResult,
   RetirementOptions,
@@ -61,11 +62,11 @@ export function detach_workspace(path: string, target: string, checkout_only: bo
     renameSync(path, target);
     return;
   }
-  renameSync(join(path, WORKTREE_DIRECTORY), join(target, WORKTREE_DIRECTORY));
+  renameSync(ticket_worktree(path), ticket_worktree(target));
   try {
     clear_checkout(path);
   } catch (error) {
-    renameSync(join(target, WORKTREE_DIRECTORY), join(path, WORKTREE_DIRECTORY));
+    renameSync(ticket_worktree(target), ticket_worktree(path));
     throw error;
   }
 }
@@ -73,7 +74,7 @@ async function discard_preparation(target: string, checkout_only: boolean): Prom
   if (
     checkout_only &&
     (await entry_stat(target))?.isDirectory() &&
-    !(await entry_stat(join(target, WORKTREE_DIRECTORY)))
+    !(await entry_stat(ticket_worktree(target)))
   ) {
     await unlink(join(target, OWNERSHIP_FILE)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
@@ -101,10 +102,7 @@ export async function prepare_workspace_retirement(
     actual = read_workspace_identity(path);
   if (actual.machine_id !== identity.machine_id || actual.workspace_id !== identity.workspace_id)
     return { reason: 'physical workspace identity changed' };
-  const retired = admit(
-    options.retired_root ?? join(dirname(dirname(path)), '.ticket-retired'),
-    options,
-  );
+  const retired = admit(options.retired_root ?? retired_ticket_folders(dirname(path)), options);
   if ((await entry_stat(retired))?.isSymbolicLink())
     return { reason: 'retirement directory is a symlink' };
   await mkdir(retired, { recursive: true });
@@ -157,7 +155,7 @@ async function remove_retired(path: string, options: WorkspaceOptions): Promise<
   if (
     record.checkout_only &&
     (await entry_stat(record.source))?.isDirectory() &&
-    !(await entry_stat(join(record.source, WORKTREE_DIRECTORY)))
+    !(await entry_stat(ticket_worktree(record.source)))
   ) {
     try {
       const identity = read_workspace_identity(record.source);
@@ -303,7 +301,7 @@ async function cleanup_pass(
       else if (state.deleted)
         reason = await reason_to_keep(path, states, active, options, 'discard');
       else {
-        const checkout = join(path, WORKTREE_DIRECTORY);
+        const checkout = ticket_worktree(path);
         const checkout_only = now < state.ended_at + RETENTION_SECONDS;
         reason = await recorded_checkout_problem(path, options);
         if (!reason && checkout_only && !(await entry_stat(join(checkout, '.git'))))
@@ -342,7 +340,7 @@ async function cleanup_pass(
     },
   );
   if (options.apply === false) return result;
-  const retried = await retry_retired_workspaces(join(dirname(tickets_root), '.ticket-retired'), {
+  const retried = await retry_retired_workspaces(retired_ticket_folders(tickets_root), {
     ...options,
     authorize_retirement: options.retirement_is_committed ?? options.authorize_retirement,
   });
@@ -366,7 +364,7 @@ async function cleanup_pass(
         : await retire_workspace(path, state, {
             ...options,
             identity,
-            retired_root: join(dirname(tickets_root), '.ticket-retired'),
+            retired_root: retired_ticket_folders(tickets_root),
             checkout_only,
           });
       if ('reason' in target) {
@@ -375,7 +373,7 @@ async function cleanup_pass(
       }
       const reason = await remove_retired(target.path, options);
       if (reason) result.skipped.push({ path: target.path, reason });
-      else result.removed.push(checkout_only ? join(path, WORKTREE_DIRECTORY) : path);
+      else result.removed.push(checkout_only ? ticket_worktree(path) : path);
     } catch (error) {
       result.skipped.push({ path, reason: `cleanup failed: ${String(error)}` });
     }

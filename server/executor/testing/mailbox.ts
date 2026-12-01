@@ -3,17 +3,17 @@ import { createInterface } from 'node:readline';
 import { getEventListeners } from 'node:events';
 import type { Database, SqlValue, ReadSql } from '../../core/database/contracts.ts';
 import { createDatabase, createReadAccess } from '../../core/database/index.ts';
-import { SqliteCommandMailbox } from '../vps_mailbox.ts';
+import { SqliteCommandMailbox } from '../home_mailbox.ts';
 import { encode_value, encode_bounded } from '../protocol.ts';
 import { is_shutdown_business_cancellation } from '../../conversation/shutdown.ts';
 import type { StallSource } from '../../stalls/contracts.ts';
 import * as data from '../data/mailbox.ts';
 import type { WireTypes } from '../wire.generated.ts';
-import { MacPresenceService, no_update_check } from '../vps_presence.ts';
+import { MachinePresenceService, no_update_check } from '../home_presence.ts';
 import { ChangeSignal } from '../../core/changes/index.ts';
 import { UpdateConflict } from '../../environments/updates/attempts.ts';
 import { ExecutorValidationError, decode_value } from '../protocol.ts';
-import { read_presence, accept_lease_in_transaction } from '../vps_presence_store.ts';
+import { read_presence, accept_lease_in_transaction } from '../home_presence_store.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
@@ -75,7 +75,7 @@ let race_statements: Statement[] | undefined,
   race_applied = false,
   race_check = false,
   unrelated_invalidated = false;
-let presence: MacPresenceService | undefined,
+let presence: MachinePresenceService | undefined,
   presence_mode = '';
 let callback_release: (() => void) | undefined;
 let callback_gate: Promise<void> | undefined;
@@ -302,7 +302,7 @@ function callback_error(): void {
   if (kind === 'sqlite') database.read((sql) => sql.get('SELECT * FROM missing_fixture_table'));
 }
 function presence_owner(): void {
-  presence = new MacPresenceService(facade, mailbox, {
+  presence = new MachinePresenceService(facade, mailbox, {
     changes,
     machine_id,
     application_revision: 'fixture',
@@ -573,7 +573,7 @@ async function execute(action: Action): Promise<unknown> {
     case 'presence_cold': {
       const private_db = createDatabase(action.path);
       let touched = 0;
-      const cold = new MacPresenceService(
+      const cold = new MachinePresenceService(
         {
           read(work) {
             touched++;

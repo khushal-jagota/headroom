@@ -128,3 +128,19 @@ test('root help is the role card for an agent and the full tree without one', ()
     expect(operator).toContain(`  ${group}`);
   expect(operator).not.toContain('  api');
 });
+
+// Risk: the preview refusal keys on where an agent runs. Every agent runs under machine code,
+// the home's included, so that refused home Tickets as "running on the Mac". It keys on the role.
+test('preview commands refuse Workers and Managers on any machine, and only them', () => {
+  const machine = { PLAN_EXECUTOR_ROOT: '/machine/data' };
+  for (const actor of ['worker', 'manager'])
+    expect(failure(['preview', 'prepare'], { ...machine, PLAN_ACTOR: actor }).stderr).toBe(
+      'error: Workers and Managers do not publish previews. Send the port to the Chief to publish it.\n',
+    );
+  expect(
+    parse(['preview', 'show', '--ticket', 't_1'], create_commands, {
+      ...machine,
+      PLAN_ACTOR: 'chief',
+    }).command.path,
+  ).toEqual(['preview', 'show']);
+});

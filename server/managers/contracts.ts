@@ -1,13 +1,10 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
+import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import type { PageDocument as WirePageDocument } from '../../web/src/lib/goals/contracts.ts';
 export type ManagerPageDocument = NumericJSON<WirePageDocument>;
 /** Route-required Manager contracts. Manager CRUD remains with the Manager area. */
-export interface ManagerLaunchConfiguration {
-  employee_backend: BackendInstanceId;
-  employee_launch_model: string;
-  employee_launch_reasoning_effort: string | null;
-}
+export type ManagerLaunchConfiguration = LaunchConfiguration<BackendInstanceId>;
 export interface Manager {
   id: string;
   title: string;

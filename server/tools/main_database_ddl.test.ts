@@ -24,7 +24,7 @@ const DDL_EXCEPTIONS: readonly { readonly path: string; readonly reason: string 
     path: 'server/environments/vps_metrics/',
     reason: 'The VPS metrics file, a separate database.',
   },
-  { path: 'server/executor/mac/storage/', reason: "The Mac executor's own separate database." },
+  { path: 'server/executor/machine/storage/', reason: "The Mac executor's own separate database." },
   {
     path: 'server/environments/release/admission_probe.ts',
     reason: 'The admission probe, an in-memory database proving SQLite loads.',

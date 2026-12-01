@@ -1,4 +1,5 @@
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
+import type { ConversationActivity } from './activity.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
 /** The Python conversation boundary, with caller-owned conversation identities. */
 import { homedir } from 'node:os';
@@ -11,7 +12,8 @@ import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { DriverRegistry } from '../drivers/core/registry.ts';
 import type { MessageContent } from './message_content.ts';
-import type { WorkspaceAdmission } from './workspace_admission.ts';
+import type { SelectionChange } from './logic/run_choice.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 export const ConversationAccess = { full: 'full' } as const;
 export type ConversationAccess = (typeof ConversationAccess)[keyof typeof ConversationAccess];
 export const ComposerCatalogEntryKind = {
@@ -320,9 +322,8 @@ export interface SendOptions {
   sender_label: string;
   owner_read_through_sequence?: number | null;
   mode?: PromptDeliveryMode;
-  model_change?: string | null;
-  reasoning_effort_change?: string | null;
-  reasoning_effort_is_set?: boolean;
+  /** The whole model and effort the message asks for, or null to keep what runs. */
+  selection_change?: SelectionChange | null;
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
   /** A resend of a refused (or unconfirmed) message names that row's sequence; the
@@ -356,18 +357,12 @@ export interface ConversationSystem {
   readonly retire_local_workspace?: import('../ticket_workspaces/contracts.ts').WorkspaceRetirementOperation;
   readonly start_admission?: AutomaticStartAdmission;
   automatic_start_request?(identity: string, conversation_id: string): Promise<StartRequest>;
-  readonly workspace_admission: WorkspaceAdmission;
+  readonly write_admission: WriteAdmission;
   /** Accepted sends that still depend on this process for delivery. */
   has_pending_update_sends(): boolean;
   workspace_activity(): 'idle' | 'busy' | 'unknown';
   /** Work that an owner update interrupts. Information only. */
   update_interrupted_work(machine_ids?: readonly string[]): readonly string[];
-  /** A trial app starts with admission closed. This opens it when the installer ends. */
-  reopen_after_update(): void;
-  run_with_workspace_admission(
-    operation: () => void,
-    options: { require_idle: boolean },
-  ): Promise<boolean>;
   start_conversation(request: ConversationStartRequest): Promise<void>;
   send(
     conversation_id: string,
@@ -412,6 +407,7 @@ export interface ConversationSignal {
   message_for_owner: boolean;
 }
 export interface ConversationAttention {
+  readonly activity: ConversationActivity;
   readonly signal: ConversationSignal;
   readonly awaiting_answer: boolean;
   readonly last_turn_failed: boolean;
@@ -500,6 +496,7 @@ export interface SignalDurableFacts {
   readonly message_for_owner: boolean;
   readonly last_turn_failed: boolean;
   readonly has_live_background_task: boolean;
+  readonly turn_starting: boolean;
 }
 export interface SignalAvailability {
   readonly generation: number;

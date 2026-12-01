@@ -1,4 +1,5 @@
 // Maintained by hand. It mirrors server/conversation/views/contracts.ts.
+import type { ConversationActivity } from "../../../../../server/conversation/activity.ts";
 export const VIEW_PROTOCOL_VERSION = 1;
 export const VIEW_PROJECTION_VERSION = 6;
 
@@ -412,6 +413,8 @@ export interface ConversationViewStatus {
   waiting_messages_revision: number;
   rest: ViewRestFacts;
   authority: "current" | "unknown";
+  /** What the agent is doing now: the one answer every surface draws. Null without authority. */
+  activity: ConversationActivity | null;
   turn_key: string | null;
   turn_running: boolean | null;
   stopped_without_ending: boolean;

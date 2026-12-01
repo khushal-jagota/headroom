@@ -3,21 +3,14 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 import ComposerWithQueryClient from "./fixtures/ComposerWithQueryClient.svelte";
-import type { HeldPromptRow } from "../src/lib/conversation/heldPrompts";
 
-const base = { draftKey: "conversation-composer", onSend: async () => true };
+const base = { draftKey: "conversation-composer", onSend: async () => "accepted" as const };
 const ask = {
   askId: "a-1", title: "Upload build 41", detail: "xcrun altool --upload-app", options: [
     { option_id: "allow", label: "Allow once", option_kind: "allow_once" as const },
     { option_id: "deny", label: "Deny", option_kind: "reject_once" as const }]
 };
 
-function held(key: string, text: string): HeldPromptRow {
-  return {
-    key, heldPromptId: `hp-${key}`, senderMessageId: null, content: [{ piece: "text", text }],
-    senderLabel: "owner", sentAtUnixMilliseconds: 1, state: "held", queueReason: null
-  };
-}
 
 describe("the composer's controls row", () => {
   it("is one line at rest, with add, the model, voice and send in that one row", () => {
@@ -39,7 +32,7 @@ describe("the composer's controls row", () => {
     expect(body).toMatch(/data-conversation-stop[^>]*aria-label="Stop turn"|aria-label="Stop turn"[^>]*data-conversation-stop/);
     expect(body).not.toContain("data-conversation-send=");
     expect(body).toMatch(/class="chat-box[^"]*is-compact/);
-    expect(body).toContain('data-conversation-box-shape="line"');
+    expect(body).toContain('data-composer-shape="line"');
   });
 
   it("makes the round Stop its last control while a turn works with nothing waiting on the person", () => {
@@ -106,7 +99,7 @@ describe("a permission ask in the composer's place", () => {
 describe("queued messages and the composer", () => {
   it("never draws the queue over the composer", () => {
     const { body } = render(ComposerWithQueryClient, {
-      props: { ...base, running: true, supportsSteer: true, heldPromptRows: [held("a", "After that, log each 429")] }
+      props: { ...base, running: true, supportsSteer: true }
     });
     expect(body).not.toContain("data-conversation-held-stack");
   });
@@ -114,8 +107,8 @@ describe("queued messages and the composer", () => {
 
 describe("a send from the dock that was not delivered", () => {
   it("says why under the box as one system line with the failure dot, the words kept above it", () => {
-    const { body } = render(ComposerWithQueryClient, { props: { ...base, undeliveredReason: "The Mac is offline" } });
-    expect(body).toMatch(/data-conversation-system-mark="failure"[\s\S]*Not delivered\. The Mac is offline\./);
+    const { body } = render(ComposerWithQueryClient, { props: { ...base, undeliveredReason: "The machine is offline" } });
+    expect(body).toMatch(/data-conversation-system-mark="failure"[\s\S]*Not delivered\. The machine is offline\./);
     expect(body).toContain("data-conversation-undelivered-note");
   });
 });

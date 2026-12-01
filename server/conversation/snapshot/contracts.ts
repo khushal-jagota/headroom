@@ -49,6 +49,11 @@ export interface BackendSnapshot {
   readonly diagnoses: readonly string[];
   readonly models_complete: boolean;
 }
+/** When a card's machine last answered, and the last read that failed since then. */
+export interface BackendCardRead {
+  readonly read_at: Date | null;
+  readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
+}
 export interface BackendUpdateResult {
   readonly outcome: 'succeeded' | 'unchanged' | 'failed';
   readonly detail: string;

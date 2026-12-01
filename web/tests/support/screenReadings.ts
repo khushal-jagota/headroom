@@ -1,166 +1,93 @@
-import type { ConversationSignal } from "../../src/lib/conversationSignal";
 // One Ticket, read by every screen that says whose it is and whether a worker has it.
 //
-// Each helper returns the words or the mark a reader actually sees, so a test here
-// fails when a screen changes what it says — not when a function is renamed.
-import {
-  buildLifecycle,
-  fieldStageVisualStateFor,
-  gatingFieldFor,
-  type WorkerTypeManifest
-} from "../../src/lib/lifecycle";
-import {
-  WORK_ITEM_TICKET_GROUPS,
-  workItemTicketGroupKey
-} from "../../src/lib/workItemPresentation";
-import type { AgentState, BoardCard, Principal, TicketDetail } from "../../src/lib/types";
+// The server decides once (`decide_ticket_presentation`, the real rule). Each helper returns the words
+// or the mark a reader actually sees from that one decision, so a test here fails when a screen
+// stops showing what the server decided — not when a function is renamed.
+import { decide_ticket_presentation } from "../../../server/tickets/logic/status_presentation";
+import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts } from "../../src/lib/workItemPresentation";
+import { workspaceAttentionGroups } from "../../src/lib/workspaceRail";
+import { ticketSection, ticketSectionFieldState } from "../../src/lib/ticketSection";
+import type { WorkflowManifest } from "../../src/lib/lifecycle";
+import type { EffectiveNavigationView } from "../../src/lib/navigation/knowledge";
+import type { TicketDetail } from "../../src/lib/types";
 import type { FieldStageVisualState } from "../../src/lib/ui";
-import { workspaceGroups } from "../../src/lib/workspaceRail";
 
+/** The server's inputs: the Ticket's stored facts and its conversation's facts. */
 export type TicketFacts = {
-  conversation_signal?: ConversationSignal;
   stage: string;
   ticket_status: string;
-  is_backlogged?: boolean;
-  gating_field: string;
-  awaiting_reply: boolean;
+  stage_ownership: "worker" | "user";
+  ceiling_holder: { kind: string; id: string };
+  is_backlogged: boolean;
+  blocked: boolean;
+  working: boolean;
+  last_turn_failed: boolean;
   awaiting_answer: boolean;
-  awaiting_approval: boolean;
-  awaiting_agent_approval: boolean;
-  assigned: boolean;
-  agent_state: AgentState;
-  is_done: boolean;
 };
 
 export function ticketFacts(overrides: Partial<TicketFacts> = {}): TicketFacts {
   return {
     stage: "needs_brief",
     ticket_status: "empty",
-    gating_field: "brief",
-    awaiting_reply: false,
+    stage_ownership: "worker",
+    ceiling_holder: { kind: "owner", id: "owner" },
+    is_backlogged: false,
+    blocked: false,
+    working: false,
+    last_turn_failed: false,
     awaiting_answer: false,
-    awaiting_approval: false,
-    awaiting_agent_approval: false,
-    assigned: false,
-    agent_state: "idle",
-    is_done: false,
     ...overrides
   };
 }
 
-// A Worker type whose Brief belongs to the worker, which is how thirteen of the
-// fourteen shipped types declare it.
-const MANIFEST: WorkerTypeManifest = {
+// A Worker type whose Brief belongs to the worker, which is how most shipped types declare it.
+const MANIFEST: WorkflowManifest = {
   worker_type: "coding",
   label: "Coding",
   stages: [
-    {
-      id: "needs_brief",
-      label: "Brief",
-      gating_field: "brief",
-      is_terminal: false,
-      ownership_mode: "worker"
-    },
-    {
-      id: "needs_plan",
-      label: "Plan",
-      gating_field: "plan",
-      is_terminal: false,
-      ownership_mode: "worker"
-    },
+    { id: "needs_brief", label: "Brief", gating_field: "brief", is_terminal: false, ownership_mode: "worker" },
+    { id: "needs_plan", label: "Plan", gating_field: "plan", is_terminal: false, ownership_mode: "worker" },
     { id: "done", label: "Done", gating_field: null, is_terminal: true, ownership_mode: null }
   ],
   advance: { needs_brief: "needs_plan", needs_plan: "done" },
-  fields: [
-    { id: "brief", label: "Brief" },
-    { id: "plan", label: "Plan" }
-  ],
+  fields: [{ id: "brief", label: "Brief" }, { id: "plan", label: "Plan" }],
   ceiling_range: ["needs_brief", "needs_plan"],
   default_ceiling: "needs_brief",
-  worker_profile_id: "panels-worker-coding",
-  default_backend: "claude",
-  default_model: null,
-  default_reasoning_effort: null
+  worker_profile_id: "panels-worker-coding"
 };
 
-const OWNER: Principal = { kind: "owner", id: "owner" };
-
-function boardCard(facts: TicketFacts): BoardCard {
-  return {
-    id: "t_reading",
-    title: "One Ticket",
-    recap: "",
-    recap_preview: "",
-    deadline: null,
-    project_id: null,
-    project: null,
-    group_project_id: null,
-    group_project: null,
-    activity_at: 1,
-    has_pending_proposal: facts.ticket_status === "awaiting_approval",
-    ticket_status: facts.ticket_status,
-    is_backlogged: facts.is_backlogged,
-    worker_type: "coding",
-    employee_backend: "claude",
-    stage: facts.stage,
-    stage_label: "Brief",
-    gating_field: facts.gating_field,
-    gating_field_label: "Brief",
-    is_done: facts.is_done,
-    blocked: facts.ticket_status === "blocked",
-    conversation_id: "c_reading",
-    manager_id: null,
-    manager_title: null,
-    awaiting_reply: facts.awaiting_reply,
-    awaiting_answer: facts.awaiting_answer,
-    awaiting_approval: facts.awaiting_approval,
-    awaiting_agent_approval: facts.awaiting_agent_approval,
-    assigned: facts.assigned,
-    agent_state: facts.agent_state
-  };
+function decided(facts: TicketFacts) {
+  const stage = MANIFEST.stages.find((entry) => entry.id === facts.stage)!;
+  return decide_ticket_presentation(
+    { ...facts, gating_field: stage.gating_field, terminal: stage.is_terminal },
+    { signal: { working: facts.working, message_for_owner: false }, awaiting_answer: facts.awaiting_answer, last_turn_failed: facts.last_turn_failed }
+  );
 }
 
-function ticketDetail(facts: TicketFacts): TicketDetail {
-  return {
-    id: "t_reading",
-    title: "One Ticket",
-    worker_type: "coding",
-    employee_backend: "claude",
-    employee_launch_model: null,
-    employee_launch_reasoning_effort: null,
-    employee_configuration_editable: true,
-    stage: facts.stage,
-    ceiling: "needs_plan",
-    ceiling_holder: OWNER,
-    manager_title: null,
-    ticket_status: facts.ticket_status,
-    conversation_id: "c_reading",
-    conversation_history: [],
-    field_values: {},
-    pending_proposal: null,
-    awaiting_reply: facts.awaiting_reply,
-    awaiting_answer: facts.awaiting_answer,
-    awaiting_approval: facts.awaiting_approval,
-    awaiting_agent_approval: facts.awaiting_agent_approval,
-    assigned: facts.assigned,
-    agent_state: facts.agent_state
-  };
+function row(facts: TicketFacts): WorkItemTicketFacts {
+  return { id: "t_reading", title: "One Ticket", stage: facts.stage, ticket_status: facts.ticket_status,
+    awaiting_reply: false, awaiting_answer: facts.awaiting_answer, ...decided(facts) };
 }
 
-/** The heading the Ticket sits under on the Workspace rail. */
+/** The heading the Ticket sits under in the sidebar. */
 export function workspaceHeading(facts: TicketFacts): string {
-  return workspaceGroups([boardCard(facts)])[0].label;
+  return workspaceAttentionGroups([row(facts)])[0].label;
 }
 
 /** The heading the Ticket sits under on the Manager page. */
 export function managerHeading(facts: TicketFacts): string {
-  const key = workItemTicketGroupKey({ id: "", title: "", ...facts });
-  return WORK_ITEM_TICKET_GROUPS.find((group) => group.key === key)?.label ?? key;
+  const { group } = decided(facts);
+  return WORK_ITEM_TICKET_GROUPS.find((definition) => definition.key === group)?.label ?? group;
 }
 
 /** The mark on the Ticket's own page, against the field its Stage is gated on. */
 export function ticketPageMark(facts: TicketFacts): FieldStageVisualState {
-  const lifecycle = buildLifecycle(MANIFEST);
-  const field = gatingFieldFor(lifecycle, facts.stage) ?? facts.gating_field;
-  return fieldStageVisualStateFor(lifecycle, ticketDetail(facts), field);
+  const detail = { id: "t_reading", title: "One Ticket", worker_type: "coding", stage: facts.stage, ceiling: "needs_plan",
+    ceiling_holder: facts.ceiling_holder, ticket_status: facts.ticket_status, is_backlogged: facts.is_backlogged,
+    blocked: facts.blocked, conversation_id: null, pending_proposal: null } as unknown as TicketDetail;
+  const section = ticketSection(detail, MANIFEST)!;
+  const view = { publication: { records: [{ kind: "ticket", id: "t_reading", value: decided(facts) }] },
+    conversations: new Map() } as unknown as EffectiveNavigationView;
+  const field = MANIFEST.stages.find((entry) => entry.id === facts.stage)?.gating_field ?? "brief";
+  return ticketSectionFieldState(section, view, field);
 }

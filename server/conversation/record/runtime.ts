@@ -3,7 +3,7 @@ import { recover_owner_sends } from './owner_send_receipts.ts';
 import { dirname, join } from 'node:path';
 import type { Database } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';
-import { SSE_HEARTBEAT_MS } from '../../core/config.ts';
+import { LIVE_HEARTBEAT_MS } from '../../live_updates/contracts.ts';
 import { ConversationLiveTail } from '../live_tail.ts';
 import { createConversationViewRoutes } from '../views/routes.ts';
 import type { ConversationViewRuntime } from '../views/routes.ts';
@@ -64,7 +64,7 @@ export function createConversationRuntime() {
         store,
         prioritize_view: (id) => rebuilder.prioritize(id),
         live_tail,
-        sse_heartbeat_ms: SSE_HEARTBEAT_MS,
+        sse_heartbeat_ms: LIVE_HEARTBEAT_MS,
         async runtime_facts(conversation_id) {
           // Stored requests never recreate process-local callbacks after a restart.
           const retained = database.read((sql) => retained_run_is_unresolved(sql, conversation_id));
@@ -75,13 +75,13 @@ export function createConversationRuntime() {
     prepare_active_views(): Promise<void> {
       return rebuilder.prepare_active(getRuntime().database);
     },
-    start_rebuild(admission?: { readonly closed: boolean }): void {
+    start_rebuild(admission?: { readonly sealed: boolean }): void {
       if (sealed) throw new Error('Conversation record runtime is shut down');
       if (replay_started) throw new Error('Conversation record replay already started');
       const current = getRuntime();
       current.live_tail.views.cleanup_stale_epochs();
       replay_started = true;
-      rebuilder.start(current.database, () => admission?.closed ?? false);
+      rebuilder.start(current.database, () => admission?.sealed ?? false);
     },
     bind_runtime_facts(facts: ConversationViewRuntime['runtime_facts']): void {
       getRuntime().runtime_facts = facts;
