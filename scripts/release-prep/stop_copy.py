@@ -1,8 +1,10 @@
 """Stop the rehearsal home by its recorded launcher PID only (never a pattern), and report
 whether one SIGTERM stopped every rehearsal process and closed the port.
-Usage: python3 -I stop_copy.py REHEARSAL_ROOT PORT OUT_JSON"""
+Usage: python3 -I stop_copy.py REHEARSAL_ROOT PORT OUT_JSON [UNIT]
+With UNIT, count only processes in that unit's cgroup, so an installer that runs the copy's Node is not counted."""
 import json, os, signal, socket, sys, time
 root, port, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+unit = sys.argv[4] if len(sys.argv) > 4 else None
 assert port != 8767
 pid = int(open(os.path.join(root, "launcher.pid")).read())
 
@@ -17,6 +19,12 @@ def rehearsal_processes():
             cmd = open(f"/proc/{p}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace")
         except OSError:
             continue
+        if unit is not None:
+            try:
+                if f"/{unit}" not in open(f"/proc/{p}/cgroup").read():
+                    continue
+            except OSError:
+                continue
         if exe.startswith(root + "/"):
             found.append({"pid": int(p), "cmd": cmd[:200]})
     return found
