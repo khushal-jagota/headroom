@@ -103,7 +103,9 @@ describe("the update card resolver", () => {
   });
 
   it("keeps a lost connection inside the update until the deadline, then says Panels is unreachable", () => {
-    const updating = at("updating", { deadline_at: new Date(5000).toISOString() });
+    // The page's last read before the stop is usually from preparing. The press set this deadline.
+    const updating = at("updating", { attempt: { ...attempt, state: "preparing", completed_at: null },
+      deadline_at: new Date(5000).toISOString() });
     const lost = { ...base, connection: "unreachable" as const };
     expect(updatePresentation({ ...lost, status: updating, now: 4999 })).toEqual({ state: "updating", dimmed: true });
     expect(updatePresentation({ ...lost, status: updating, now: 5000 })).toEqual({ state: "unreachable", dimmed: true });
