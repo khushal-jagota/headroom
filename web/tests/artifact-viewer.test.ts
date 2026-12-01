@@ -52,11 +52,12 @@ describe("a press on a link inside the artifact", () => {
     expect(frameLinkAction(link("slack://channel?id=1"), plain, web, false)).toBeNull();
   });
 
-  it("leaves downloads, other buttons, scripts and Panels screens alone", () => {
+  it("leaves downloads, other buttons, and scripts alone", () => {
     expect(frameLinkAction(link("https://github.com/a.zip", "", true), plain, web, false)).toBeNull();
     expect(frameLinkAction(link("https://github.com/a"), { button: 1 }, web, false)).toBeNull();
     expect(frameLinkAction(link("javascript:void(0)"), plain, app, true)).toBeNull();
-    expect(frameLinkAction(link("https://panels.test/#/workspace", "_top"), plain, web, false)).toBeNull();
+    expect(frameLinkAction(link("https://panels.test/not-found", "_top"), plain, web, false)).toBe("inside");
+    expect(frameLinkAction(link("https://panels.test/#/workspace", "_parent"), plain, web, false)).toBe("inside");
   });
 });
 

@@ -269,7 +269,7 @@
       </div>
       <div class="file-preview-document-body">
         <SkeletonRegion shape="document" loading={text === null} loadingText="Loading preview...">
-          {#if text !== null}<MarkdownBlock text={text} depth={expansion.nextDepth} visited={expansion.nextVisited} />{/if}
+          {#if text !== null}<MarkdownBlock baseHref={resolved.href} text={text} depth={expansion.nextDepth} visited={expansion.nextVisited} />{/if}
         </SkeletonRegion>
       </div>
     </article>

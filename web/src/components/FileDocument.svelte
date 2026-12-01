@@ -88,7 +88,7 @@
   {/if}
   {#if markdownSource !== null}
     <article class="file-preview-markdown-document" data-file-preview-markdown>
-      <MarkdownBlock text={markdownSource} depth={1} visited={markdownVisited} />
+      <MarkdownBlock baseHref={resolved.href} text={markdownSource} depth={1} visited={markdownVisited} />
     </article>
   {/if}
   </SkeletonRegion>
