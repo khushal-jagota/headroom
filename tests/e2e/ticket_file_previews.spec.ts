@@ -261,7 +261,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     'utf8',
   );
   const retainedDocument = readFileSync(documentPath, 'utf8');
-  await settleWhatChanges(server, ticketId, `[HTML](/files/tickets/${ticketId}/previews/index.html)`);
+  await settleWhatChanges(server, ticketId, `Editable text. [Outside **page**](https://example.org/editable-link)\n\n[HTML](/files/tickets/${ticketId}/previews/index.html)`);
   const ticketSelector = `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`;
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/${ticketId}`, ticketSelector);
@@ -313,6 +313,25 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   for (const retiredText of ['Steer the work', 'Everything', 'Newsreader'])
     await expect(page.getByText(retiredText, { exact: true })).toHaveCount(0);
   await openTicketField(page, 'what_changes');
+  // Reuse this host to prove native contenteditable clicks, which a DOM mock cannot.
+  const editor = page.locator('[data-field="what_changes"] [data-markdown-inline-edit]');
+  const outsideUrl = 'https://example.org/editable-link';
+  await context.route(outsideUrl, route => route.fulfill({ contentType: 'text/html', body: '<h1>Outside page</h1>' }));
+  const [outsidePage] = await Promise.all([
+    context.waitForEvent('page'),
+    editor.locator('a strong').click(),
+  ]);
+  await expect(outsidePage).toHaveURL(outsideUrl);
+  expect(await outsidePage.evaluate(() => window.opener)).toBeNull();
+  await outsidePage.close();
+  // Plain text still takes a caret, and a no-change edit leaves both links intact.
+  await editor.locator('p').first().click({ position: { x: 3, y: 8 } });
+  expect(await editor.evaluate(node => node.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
+  await editor.press('End');
+  await page.keyboard.type(' Cursor proof.');
+  await expect(editor).toContainText('Cursor proof.');
+  await editor.press('Escape');
+  await expect(editor).not.toContainText('Cursor proof.');
   await page.evaluate(() => {
     (window as unknown as TestWindow).__artifactInPlaceMarker = 'kept';
   });
@@ -390,9 +409,13 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await frame.getByRole('link', { name: 'Outside directory' }).click({ timeout: WAIT_MS });
   await frame.getByRole('heading', { name: 'HTML File' }).waitFor({ timeout: WAIT_MS });
 
-  writeFileSync(join(root, 'page.html'), '<h1>Refreshed page</h1>', 'utf8');
+  // The frame moved away from the opened artifact, so Back is live. Refresh reloads the
+  // artifact that was opened, with its new content, not the page the frame moved to.
+  await expect(artifact.locator('[data-ticket-artifact-back]')).toBeEnabled({ timeout: WAIT_MS });
+  writeFileSync(documentPath, retainedDocument.replace('Initial artifact', 'Refreshed artifact'), 'utf8');
   await artifact.locator('[data-ticket-artifact-refresh]').click({ timeout: WAIT_MS });
-  await frame.getByRole('heading', { name: 'Refreshed page' }).waitFor({ timeout: WAIT_MS });
+  await frame.getByRole('heading', { name: 'Refreshed artifact' }).waitFor({ timeout: WAIT_MS });
+  await expect(artifact.locator('[data-ticket-artifact-back]')).toBeDisabled({ timeout: WAIT_MS });
   expect(await page.evaluate(() => (window as unknown as TestWindow).__artifactInPlaceMarker)).toBe('kept');
   expect(await page.locator(ticketSelector).count()).toBe(1);
   expect(await artifact.isVisible()).toBe(true);
@@ -621,4 +644,48 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   const after = await api.get(server, `/api/tickets?id=${ticketId}&detail=full`);
   expect(after.stage).toBe('needs_implementation');
   expect(after.pending_proposal).toBeNull();
+});
+
+test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', async ({ railServer: server, newContext }) => {
+  // Only a browser plus the file server proves delegated clicks, frame _top containment,
+  // refusal of private bytes, and Back across the two histories. Reuse the rail host.
+  const started = performance.now();
+  const ticket = await api.post(server, '/api/tickets', {
+    title: 'Relative artifact links', worker_type: 'coding', brief: 'Browser proof.',
+    manager: { kind: 'chief', id: 'chief' },
+  });
+  const root = ticketFilesDir(server, ticket.id);
+  mkdirSync(join(root, 'artifacts'), { recursive: true });
+  mkdirSync(join(root, 'worktree'), { recursive: true });
+  writeFileSync(join(root, 'worktree', 'secret.md'), 'Private bytes');
+  writeFileSync(join(root, 'artifacts', 'source.md'),
+    '# Source\n\n[Sibling](sibling.md)\n\n[JSON](receipt.json)\n\n[Missing](missing.md)\n\n[Private](../worktree/secret.md)\n\n[Refused](..%252fsecret.md)\n\n[HTML](page.html)');
+  writeFileSync(join(root, 'artifacts', 'sibling.md'), '# Sibling evidence');
+  writeFileSync(join(root, 'artifacts', 'receipt.json'), '{}');
+  writeFileSync(join(root, 'artifacts', 'page.html'), '<base target="_top"><h1>HTML source</h1><a href="missing.html">Missing HTML</a>');
+  const context = await newContext();
+  const page = await openPage(context, server,
+    `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
+  const location = page.url();
+  const viewer = page.locator('[data-ticket-artifact]');
+  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
+    await viewer.getByRole('link', { name: label, exact: true }).click();
+    await expect(viewer).toContainText(text);
+    expect(page.url()).toBe(location);
+    await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(viewer.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
+  }
+  await viewer.getByRole('link', { name: 'Refused', exact: true }).click();
+  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  expect(page.url()).toBe(location);
+  await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+  await viewer.getByRole('link', { name: 'HTML', exact: true }).click();
+  await page.frameLocator('[data-file-preview-html]').getByRole('link', { name: 'Missing HTML' }).click();
+  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  expect(page.url()).toBe(location);
+  await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.frameLocator('[data-file-preview-html]').getByRole('heading', { name: 'HTML source' })).toBeVisible();
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(viewer).toHaveCount(0);
+  console.log(`RELATIVE_ARTIFACT_LINKS seconds=${((performance.now() - started) / 1000).toFixed(3)}`);
 });
