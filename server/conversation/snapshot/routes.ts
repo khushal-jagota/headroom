@@ -379,10 +379,15 @@ export function createBackendRoutes(
               backend_key,
               signal_of(request),
             );
+            // A card this refresh could not read names the old account, not the figures' one.
+            const card_failed =
+              runtime.backend_state?.read_card(backend_key, machine_id).refresh_failure != null;
             runtime.backend_state?.keep_usage_result(
               result,
               machine_id,
-              usage_account(snapshots, backend_key),
+              card_failed
+                ? { account_label: null, account_detail: null }
+                : usage_account(snapshots, backend_key),
             );
             return { backend_key, outcome: result.outcome, detail: result.detail };
           }),

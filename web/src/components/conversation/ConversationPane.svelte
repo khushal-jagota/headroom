@@ -14,26 +14,25 @@
   import ConversationRestBar from "./ConversationRestBar.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
-  import { belongsInHeldQueue, heldQueuePosition, transcriptOutgoing, TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/transcriptOutgoing";
-  import type { PendingComposerSend } from "../../lib/conversation/videoUploads/localSends";
+  import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
+  import { belongsInQueueTray, queuePosition, type SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
-  import { askShape, type RunValues } from "../../lib/conversation/composer";
+  import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
+  import { askShape, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
-  import type { OutgoingMessage } from "../../lib/conversation/outgoing";
-  import type { HeldPromptRow } from "../../lib/conversation/heldPrompts";
   import {
     conversationThreadItemsForLens,
     keyTogglesConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
-  import { conversationState as readConversationState, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
+  import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
   import type { ConversationJump } from "./viewport/viewportConfiguration";
   import { elapsedTurnTime } from "../../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../../lib/conversation/transcript";
   import { fittedTitle } from "../../lib/conversation/titleFit";
   import { lastTurnFailedFrom } from "../../lib/conversation/whatHappened";
   import type { TranscriptRow } from "../../lib/conversation/transcript";
-  import { hasBackgroundTaskAfterTheTurn } from "../../lib/conversation/transcript";
   import type {
     ComposerCatalogEntry,
     BackendModel,
@@ -69,7 +68,7 @@
     userInputAvailable = true,
     activityUncertain = false,
     destinationName,
-    current = { model: null, reasoningEffort: null },
+    current = { backendKey: null, model: null, reasoningEffort: null },
     readError = null,
     onRetryModelChoices,
     onPreviewRunSelection,
@@ -80,7 +79,7 @@
     composerCatalog = [],
     startsOnModel = null,
     startsOnReasoningEffort = null,
-    heldPromptRows = [],
+    sentMessages = null,
     supportsSteer = false,
     fateNote = null,
     errorNote = null,
@@ -101,12 +100,10 @@
     waitingOnPage = null,
     emptyState,
     reader = null,
-    acknowledgedMessageIds = new Set<string>(),
     viewAnchor = $bindable(null),
     transcriptVisible = true,
     draftKey,
     uploadDestination = null,
-    reconcileLocalSend,
     transcriptLoading = false,
     onSend,
     onStop,
@@ -122,12 +119,10 @@
     /** Which conversation is on the screen. A message's files are fetched under it, so a
      *  piece can only ever reach a file kept for the conversation it belongs to. */
     reader?: ConversationViewReader | null;
-    acknowledgedMessageIds?: ReadonlySet<string>;
     viewAnchor?: ViewReaderAnchor | null;
     transcriptVisible?: boolean;
     draftKey: string;
     uploadDestination?: UploadDestination | null;
-    reconcileLocalSend?: (messageId: string) => Promise<boolean>;
     transcriptLoading?: boolean;
     conversationId: string;
     /** Who this conversation is with, in the page's own words ("Vylo pricing and launch",
@@ -147,7 +142,7 @@
     /** Rows this lens draws. The complete rows still own turn structure. */
     visibleRows?: readonly TranscriptRow[] | null;
     /** Messages this browser has sent that the record does not have yet, oldest first. */
-    outgoingMessages?: readonly OutgoingMessage[];
+    outgoingMessages?: readonly SentMessage[];
     withdrawnDisplayIds?: ReadonlySet<string>;
     running?: boolean;
     ask?: {
@@ -169,7 +164,7 @@
     current?: RunValues;
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
-    onPreviewRunSelection?: (selection: import("../../lib/conversation/runControls/contracts").ComposerRunSelection, backend?: ConversationBackendKey) => void;
+    onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
     /** Every backend this machine reported. The composer's rail chooses from them while
      *  there is no conversation to be fixed to one. */
@@ -183,7 +178,8 @@
      *  there is none. Its owner resolved them; nothing here reads them. */
     startsOnModel?: string | null;
     startsOnReasoningEffort?: string | null;
-    heldPromptRows?: readonly HeldPromptRow[];
+    /** The destination's sent-message ledger, for the composer's own sends. */
+    sentMessages?: SentMessageLedger | null;
     supportsSteer?: boolean;
     fateNote?: string | null;
     errorNote?: string | null;
@@ -220,9 +216,9 @@
     onSend: (
       content: SentMessagePiece[],
       mode: PromptDeliveryMode,
-      picked: RunValues,
+      runSelection: RunSelection | null,
       context?: ComposerSendContext
-    ) => Promise<boolean>;
+    ) => Promise<ConversationSendOutcome>;
     onStop?: () => void;
     onAnswer?: (optionId: string) => void;
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
@@ -264,9 +260,9 @@
   let menuButton = $state<HTMLButtonElement | null>(null);
 
 
-  // Work the agent started that outlived its turn counts as working, as the sidebar does.
-  // Stop and the composer still follow the turn alone.
-  let backgroundWorking = $derived(!activityUncertain && hasBackgroundTaskAfterTheTurn(reader?.status));
+  // What the agent is doing, as the server says it. Before the live status arrives, the
+  // conversation's record says only whether a turn runs. Stop and the composer follow the turn.
+  let activity = $derived(reader?.status ? reader.status.activity : running ? "working" as const : "idle" as const);
   // The dock has an activity header. Full conversation has the turn head.
   let rowsForLens = $derived(visibleRows ?? rows);
 
@@ -279,7 +275,6 @@
   let headTitle = $derived(paneTitleFor(title, roleLabel));
     /** v5: the header carries the title alone, in every state. The composer's placeholder
    *  ("Message <role>") already names who does the work. */
-  let headSettingUp = $derived(!running && !backgroundWorking && workerSetup !== null);
   const headElapsed = elapsedTurnTime(() => running && !activityUncertain ? turnStartedAt : null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
@@ -297,12 +292,10 @@
     return {
       readOnly,
       activityUncertain,
-      waitingForYou: ask !== null || userInput !== null || waitingOnPage !== null,
-      waitingFor: ask !== null ? "approval" as const : userInput !== null ? "answer" as const : waitingOnPage,
-      running,
-      backgroundWorking,
-      // The dock's words: "Setting up", with no step and no clock.
-      settingUp: headSettingUp ? "Setting up" : null,
+      activity,
+      waitingFor: askWaitingFor(reader?.status),
+      waitingOnPage,
+      workerSetup: workerSetup !== null,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
       failure: headFailure,
       interrupted: headInterrupted
@@ -310,10 +303,9 @@
   }
   // Said once: the top bar carries only the states the thread has no place for.
   let headStatus = $derived(paneHeadStatus(stateFacts()));
-  /** The dock's line: setting up, working, idle or machine offline. */
+  /** The dock's line: setting up, working, waiting on the person, idle or machine offline. */
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
-    askWaiting: ask !== null || userInput !== null,
     offline: activityUncertain,
     turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds)
   }));
@@ -332,26 +324,23 @@
   /** v11 (4): Edit on a queued message: it leaves the queue, and its words come back to the
    *  composer (after anything already written there). */
   let composerHandle = $state<ReturnType<typeof ConversationComposer> | null>(null);
-  let pendingSends = $state.raw<readonly PendingComposerSend[]>([]);
-  const outgoing = $derived(transcriptOutgoing(
-    outgoingMessages, readOnly ? [] : pendingSends, readOnly ? [] : heldPromptRows,
-    ownSenderLabel ?? "owner", acknowledgedMessageIds
-  ));
-  const transcriptMessages = $derived(outgoing.filter(message => !belongsInHeldQueue(message)));
-  const queuedMessages = $derived(outgoing.filter(message =>
-    belongsInHeldQueue(message) && !acknowledgedMessageIds.has(message.messageId)).sort((left, right) =>
-    heldQueuePosition(left) - heldQueuePosition(right)));
+  const outgoing = $derived([...outgoingMessages].sort((left, right) => left.sentAtUnixMilliseconds - right.sentAtUnixMilliseconds));
+  const transcriptMessages = $derived(outgoing.filter(message => !belongsInQueueTray(message)));
+  const queuedMessages = $derived(outgoing.filter(belongsInQueueTray).sort((left, right) => queuePosition(left) - queuePosition(right)));
   const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
-  const transcriptHidden = $derived(!hasNewOutgoing && (!placementReady || reader !== null && ['loading', 'placing', 'error'].includes(reader.entryPhase)));
+  /** Whether the conversation is known to hold anything before the new sends. */
+  const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
+  const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
   const sendActions: TranscriptSendActions = {
     running: () => running,
     canSteer: () => supportsSteer && ask === null && userInput === null,
-    discard: row => row.heldPromptId ? onDiscardHeldPrompt?.(row.heldPromptId) : undefined,
-    promote: (row, mode) => row.heldPromptId ? onPromoteHeldPrompt?.(row.heldPromptId, mode) : undefined,
-    editHeld: (row, words) => row.heldPromptId ? editHeldPrompt(row.heldPromptId, words) : undefined,
+    discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
+    promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),
+    editHeld: (heldPromptId, words) => editHeldPrompt(heldPromptId, words),
     canEditHeld: () => !readOnly && !!onDiscardHeldPrompt,
     editUpload: id => composerHandle?.editPendingSend(id),
-    retryUpload: id => composerHandle?.retryPendingSend(id)
+    retryUpload: id => composerHandle?.retryPendingSend(id),
+    removeUpload: id => sentMessages?.discard(id)
   };
   setContext<TranscriptSendActions>(TRANSCRIPT_SEND_ACTIONS, sendActions);
 
@@ -383,7 +372,6 @@
     ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
       ? reader.status.rest.latest_owner_message_preview : null
     : latestUnreadReply(rows, ownerReadThroughSequence)));
-  let activityKnown = $derived(!activityUncertain && (reader ? typeof reader.status?.turn_running === "boolean" : true));
 
   function closeMenu(): void {
     menuOpen = false;
@@ -677,7 +665,6 @@
     {ownerReadThroughSequence}
     bind:viewAnchor
     {reader}
-    {acknowledgedMessageIds}
     onStopDrawingMessage={onStopDrawingHeldPrompt}
     onSendAgain={onSendHeldPromptAgain}
     {conversationId}
@@ -731,7 +718,6 @@
       bind:this={composerHandle}
       {draftKey}
       {uploadDestination}
-      {reconcileLocalSend}
       conversationId={conversationExists ? conversationId : null}
       {backendKey}
       {conversationExists}
@@ -752,7 +738,7 @@
       {composerCatalog}
       {startsOnModel}
       {startsOnReasoningEffort}
-      {heldPromptRows}
+      {sentMessages}
       {supportsSteer}
       {fateNote}
       errorNote={composerErrorNote}
@@ -763,7 +749,6 @@
       {showRunPicker}
       {queue}
       {onSend}
-      onPendingSends={entries => { pendingSends = entries; }}
       onMessageComposed={() => { if (conversationState === "rest") conversationState = "opened"; }}
       {onStop}
       {onAnswer}

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { workItemTicketGroupKey } from "../src/lib/workItemPresentation";
 import { buildWorkspaceRail } from "../src/lib/workspaceRail";
 import type { BoardManager } from "../src/lib/types";
 import type { WorkAttention } from "../src/lib/types";
@@ -10,20 +9,14 @@ const quiet: WorkAttention = {
 };
 
 describe("conversation dots across Worker references", () => {
-  it.each([
-    [{ awaiting_approval: true, awaiting_answer: true, awaiting_reply: true, agent_state: "errored" }, "awaiting_approval"],
-    [{ awaiting_answer: true, awaiting_reply: true, assigned: true }, "awaiting_answer"],
-    [{ assigned: true, awaiting_reply: true }, "assigned"],
-    [{ awaiting_reply: true }, "awaiting_reply"],
-    [{ agent_state: "errored" }, "errored"],
-    [{}, "agent"]
-  ] as const)("classifies literal work facts without inventing a conversation signal: %j", (facts, expected) => {
+  it("places a literal Worker by its group without inventing a conversation signal", () => {
     const ticket = {
-      ...quiet, ...facts, id: "literal-worker", title: "Literal Worker",
+      ...quiet, id: "literal-worker", title: "Literal Worker", group: "agent" as const,
       stage: "needs_implementation", ticket_status: "agent_owned", conversation_id: null
     };
-    expect(workItemTicketGroupKey(ticket)).toBe(expected);
-    expect(buildWorkspaceRail([], [{ id: "item", title: "Item", tickets: [ticket], ...quiet } as BoardManager]).items[0].groups[0].cards[0].conversation_signal).toBeUndefined();
+    const card = buildWorkspaceRail([], [{ id: "item", title: "Item", tickets: [ticket], ...quiet } as BoardManager]).items[0].groups[0];
+    expect(card.key).toBe("agent");
+    expect(card.cards[0].conversation_signal).toBeUndefined();
   });
 
   it("keeps the manager canonical signal separate from children and legacy attention", () => {

@@ -8,10 +8,6 @@ import type { ExecutorIdentity as WireIdentity } from './executor/wire.generated
 export const HOME_MACHINE_ID = '75a49e78-97de-4e28-8dc5-79646761c46f';
 export const ORIGINAL_MAC_MACHINE_ID = 'ee17b608-a449-4966-a808-a791ba7df1c7';
 
-export function legacy_machine_id(locale: string): string {
-  return locale === 'macos' ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID;
-}
-
 export interface ExecutorIdentity {
   supports_work_moves?: boolean;
   protocol_version: number;
@@ -27,8 +23,9 @@ export class ProtocolRefused extends ExecutorValidationError {
     this.name = 'ProtocolRefused';
   }
 }
-export const MAC_NEEDS_UPDATE = 'Mac needs update';
-export const MAC_VERSION_INCOMPATIBLE = 'Mac version is incompatible';
+/** A refusal reason completes a sentence that starts with the machine's name. */
+export const NEEDS_UPDATE = 'needs an update';
+export const VERSION_INCOMPATIBLE = 'has an incompatible version';
 function is_integer(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value);
 }
@@ -43,8 +40,8 @@ export function refusal_reason_for_versions(
   spool_format_version: number,
 ): string {
   return protocol_version < PROTOCOL_VERSION || spool_format_version < SPOOL_FORMAT_VERSION
-    ? MAC_NEEDS_UPDATE
-    : MAC_VERSION_INCOMPATIBLE;
+    ? NEEDS_UPDATE
+    : VERSION_INCOMPATIBLE;
 }
 export function valid_uuid(text: string): boolean {
   let hex = text.replaceAll('urn:', '').replaceAll('uuid:', '');

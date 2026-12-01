@@ -65,34 +65,58 @@ export class RemotePreviews {
     entry.relay = undefined;
     relay?.close();
   }
-  command(ticket_id: string, machine: PreviewMachine, operation: unknown): object {
+  private latest(ticket_id: string): Entry | undefined {
+    return [...this.entries.values()].reverse().find((e) => e.record.ticket_id === ticket_id);
+  }
+  /** Reserve a fresh generation on the Ticket's machine. It replaces the Ticket's previous one. */
+  prepare(ticket_id: string, machine: PreviewMachine): object {
     this.eligible(ticket_id, machine);
-    if (!['prepare', 'show', 'stop'].includes(operation as string))
-      throw new PreviewError('Unknown preview operation.');
-    const previous = [...this.entries.values()]
-      .reverse()
-      .find((e) => e.record.ticket_id === ticket_id);
-    if (operation === 'prepare') {
-      if (previous) this.end(previous, 'Replaced by a new preparation.');
-      const record: PreviewRecord = {
-        ticket_id,
-        generation: randomBytes(16).toString('hex'),
-        public_origin: this.origin,
-        server_epoch: this.epoch,
-        created_at: Math.floor(Date.now() / 1000),
-        state: 'prepared',
-        ended_reason: null,
-        worktree: '',
-        process: null,
-        machine_id: machine.machine_id,
-      };
-      this.entries.set(record.generation, { record, machine });
-      return this.result(record);
+    const previous = this.latest(ticket_id);
+    if (previous) this.end(previous, 'Replaced by a new preparation.');
+    const record: PreviewRecord = {
+      ticket_id,
+      generation: randomBytes(16).toString('hex'),
+      public_origin: this.origin,
+      server_epoch: this.epoch,
+      created_at: Math.floor(Date.now() / 1000),
+      state: 'prepared',
+      ended_reason: null,
+      worktree: '',
+      process: null,
+      machine_id: machine.machine_id,
+    };
+    this.entries.set(record.generation, { record, machine });
+    return this.result(record);
+  }
+  /** The Ticket's latest generation, or null. A registration request names this one. */
+  prepared(ticket_id: string): PreviewRecord {
+    const entry = this.latest(ticket_id);
+    if (!entry || entry.record.state !== 'prepared')
+      throw new PreviewError('Prepare a new preview address before registration.');
+    return entry.record;
+  }
+  show(ticket_id: string): object {
+    const entry = this.latest(ticket_id);
+    if (!entry) return { preview: null };
+    if (entry.record.state === 'active') {
+      try {
+        this.check(ticket_id, entry.record.generation);
+      } catch {
+        // check() ended it and recorded why.
+      }
     }
-    if (!previous) return { preview: null };
-    if (operation === 'stop') this.end(previous, 'The preview was stopped.');
-    else if (previous.record.state === 'active') this.check(ticket_id, previous.record.generation);
-    return this.result(previous.record);
+    return this.result(entry.record);
+  }
+  /** End one generation if it is still current, leaving any newer one alone. */
+  withdraw(generation: string, reason: string): void {
+    const entry = this.entries.get(generation);
+    if (entry) this.end(entry, reason);
+  }
+  stop(ticket_id: string): PreviewRecord | null {
+    const entry = this.latest(ticket_id);
+    if (!entry) return null;
+    this.end(entry, 'The preview was stopped.');
+    return entry.record;
   }
   result(record: PreviewRecord): object {
     const { worktree: _worktree, process: _process, target_port: _port, ...public_record } = record;

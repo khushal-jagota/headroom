@@ -6,13 +6,13 @@ import { loadConfig } from '../../core/config.ts';
 import { executor_link_socket_path, open_executor_link } from '../../core/http/executor_link.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../../execution_configuration.ts';
 import { write_credential } from '../../executor/credential_file.ts';
-import { MacHttpClient } from '../../executor/mac/transport/http.ts';
+import { MachineHttpClient } from '../../executor/machine/transport/http.ts';
 import {
   issue_home_machine_credential,
   register_machine,
 } from '../../machines/executor_credentials.ts';
 import { fixture, fixture_path } from '../../tests/ticket_fixture.ts';
-import { UpdateBarrier } from '../update_barrier.ts';
+import { WriteAdmission } from '../write_admission.ts';
 import { attempt_path } from './attempts.ts';
 
 it.each(['upgrade', 'rollback'])(
@@ -44,7 +44,7 @@ it.each(['upgrade', 'rollback'])(
         PLAN_TEST_MODE: '1',
         PLAN_APP_SHA: running,
       }),
-      { database, updateBarrier: new UpdateBarrier(barrier) },
+      { database, writeAdmission: new WriteAdmission(barrier) },
     );
     await app.ready();
     const socket = executor_link_socket_path(path);
@@ -56,9 +56,9 @@ it.each(['upgrade', 'rollback'])(
       executor_incarnation: '11111111-1111-4111-8111-111111111111',
       connection_generation: 0,
     };
-    const client = new MacHttpClient(socket, grant.machine_id, identity);
+    const client = new MachineHttpClient(socket, grant.machine_id, identity);
     const otherGrant = database.write((tx) => register_machine(tx, 'Extra machine', 'linux'));
-    const otherClient = new MacHttpClient(socket, otherGrant.machine_id, identity);
+    const otherClient = new MachineHttpClient(socket, otherGrant.machine_id, identity);
     const lease = {
       identity,
       process_id: 1,

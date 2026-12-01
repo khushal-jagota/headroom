@@ -1,4 +1,4 @@
-import { MAC_STATIC_FILES } from '../../executor/mac/packaging/configuration.ts';
+import { MAC_STATIC_FILES } from '../../executor/machine/packaging/configuration.ts';
 import { NODE_RUNTIME_FILES, SHARED_RUNTIME_FILES } from './configuration.ts';
 
 export const MAC_HOME_MINIMUM_OS = '15.0';

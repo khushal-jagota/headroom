@@ -28,7 +28,6 @@ let replacing = false;
 export function isUpdateScreenReplacement(): boolean { return replacing; }
 export function cancelUpdateScreenReplacement(): void {
   replacing = false;
-  void import('../conversation/videoUploads/localSends').then(module => module.cancelLocalSendsUpdateHandoff());
 }
 function sessionId(): string {
   if (session) return session;
@@ -173,7 +172,7 @@ export function startUpdateHandoff(): () => void {
   };
   const save = (event: Event): void => {
     const element = event.target;
-    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-field], [data-credential-request], .private-input')) return;
+    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], .private-input')) return;
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
@@ -193,8 +192,6 @@ export async function prepareUpdateScreenReplacement(): Promise<void> {
   replacing = true;
   noteUpdateRefusal('screens_outdated');
   try {
-    const { prepareLocalSendsUpdateHandoff } = await import('../conversation/videoUploads/localSends');
-    prepareLocalSendsUpdateHandoff();
     capture?.();
     const { prepareAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();

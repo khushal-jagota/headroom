@@ -67,7 +67,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div bind:this={paneRoot} use:conversationDock use:dismissOutsideConversation class={`manager-page ${className}`} {...attributes} onclick={artifact.claimPress}>
   <div class="manager-reading">
-    <main class="manager-doc">
+    <main class="manager-doc" data-page-scroll>
       <div class="manager-column">{@render children()}</div>
     </main>
     {#if artifact.shown}

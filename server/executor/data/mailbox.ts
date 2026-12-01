@@ -48,7 +48,7 @@ import {
   current_incarnation,
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
-} from '../vps_presence_store.ts';
+} from '../home_presence_store.ts';
 import {
   open_child_assignment,
   prepare_command_in_transaction,
@@ -225,7 +225,7 @@ export function insert_child_command(
     if (bound !== undefined) turn_number = counter(bound.turn_number);
     else {
       const retained = tx.get<{ turn_number: string }>(
-        'SELECT CAST(turn_number AS TEXT) AS turn_number FROM mac_runs ' +
+        'SELECT CAST(turn_number AS TEXT) AS turn_number FROM machine_runs ' +
           'WHERE conversation_id=? AND executor_incarnation=? AND child_id=?',
         parameters,
       );
@@ -254,7 +254,8 @@ export function insert_model_list_request(
   machine_id = ORIGINAL_MAC_MACHINE_ID,
 ): WireValue<'MailboxCommand'> {
   const incarnation = current_incarnation(tx, machine_id);
-  if (incarnation === null) throw new ExecutorValidationError('no Mac executor process is known');
+  if (incarnation === null)
+    throw new ExecutorValidationError('no machine executor process is known');
   return insert(
     tx,
     {
@@ -285,6 +286,28 @@ export function insert_backend_request(
       child_command: null,
       model_list_request: null,
       backend_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
+export function insert_preview_request(
+  tx: TransactionSql,
+  request: WireValue<'PreviewRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      preview_request: request,
     },
     incarnation,
     machine_id,
@@ -693,7 +716,7 @@ export function read_fetch_rows(
   require_current_incarnation_in_transaction(sql, incarnation, machine_id);
   const presence =
     sql.get<FetchPresence>(
-      'SELECT executor_incarnation,last_lease_at_ms,identity_json,refusal_json FROM mac_executor_presence WHERE machine_id=?',
+      'SELECT executor_incarnation,last_lease_at_ms,identity_json,refusal_json FROM machine_presence WHERE machine_id=?',
       [machine_id],
     ) ?? null;
   const replaced =
@@ -976,6 +999,14 @@ function result_refusal(
   if (row.executor_incarnation !== incarnation) return 'command_of_another_executor_process';
   if (row.state === 'withdrawn' || row.state === 'expired') return `command_${row.state}`;
   const child = row.command.child_command;
+  if (row.command.preview_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null
+      ? 'malformed_result'
+      : null;
+  if (value.preview_result != null) return 'malformed_result';
   // An executor that could not read its model list answers with an empty result.
   if (row.command.work_move_request != null)
     return value.child_outcome != null || value.model_list != null || value.backend_result != null
@@ -1165,8 +1196,8 @@ export function prompts_written_again(
     turn_number: string;
     command_json: string;
   }>(
-    'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,c.command_json FROM mac_runs AS r ' +
-      'JOIN mac_executor_presence AS p ON p.machine_id=? AND p.executor_incarnation=r.executor_incarnation ' +
+    'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,c.command_json FROM machine_runs AS r ' +
+      'JOIN machine_presence AS p ON p.machine_id=? AND p.executor_incarnation=r.executor_incarnation ' +
       "JOIN executor_commands AS c ON c.conversation_id=r.conversation_id AND c.turn_number=r.turn_number AND c.operation='write_prompt' " +
       "AND c.child_id<>r.child_id AND c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')=? WHERE r.machine_id=? AND r.stop_state='open'",
     [machine_id, 'executor_process_replaced', machine_id],
@@ -1275,16 +1306,16 @@ export function tracked_waits(
   )) {
     if (row.state === 'waiting')
       waits.push({
-        kind: 'mac_command_unfetched',
+        kind: 'machine_command_unfetched',
         wait_key: row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
-        detail: `The Mac has not fetched a ${row.operation} command`,
+        detail: `The machine has not fetched a ${row.operation} command`,
         started_at_ms: row.created_at_ms,
       });
     if (row.operation === 'stop')
       waits.push({
-        kind: 'mac_stop_unproven',
+        kind: 'machine_stop_unproven',
         wait_key: row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
@@ -1293,13 +1324,13 @@ export function tracked_waits(
       });
   }
   for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms FROM executor_commands AS c JOIN mac_runs AS r ON r.conversation_id=c.conversation_id ' +
-      'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN mac_executor_presence AS p ON p.machine_id=? ' +
+    'SELECT c.command_id,c.conversation_id,c.created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+      'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
       "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping'",
     [machine_id, machine_id],
   ))
     waits.push({
-      kind: 'mac_stop_unproven',
+      kind: 'machine_stop_unproven',
       wait_key: row.command_id,
       conversation_id: row.conversation_id,
       machine_id: null,

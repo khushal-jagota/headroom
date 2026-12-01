@@ -7,7 +7,7 @@ import { advance, create, fixture, fixture_path } from '../tests/ticket_fixture.
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { OWNER, CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
-import type { VpsExecutorRegistry } from '../executor/registry.ts';
+import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { routes } from './routes.ts';
 import { authenticate_executor } from './executor_credentials.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -39,7 +39,7 @@ test('join command refuses invalid admission before issuance and registers after
     ).toBe('darwin');
   });
   // This route awaits admission but does not consume the executor it returns.
-  app.decorate('executor_registry', { ensure } as unknown as VpsExecutorRegistry);
+  app.decorate('executor_registry', { ensure } as unknown as HomeExecutorRegistry);
   await app.register(routes, {
     database,
     config,
@@ -103,7 +103,7 @@ test('the home identity gets a credential that the server accepts, and a new one
     else reply.send(error);
   });
   const ensure = vi.fn(async () => {});
-  app.decorate('executor_registry', { ensure } as unknown as VpsExecutorRegistry);
+  app.decorate('executor_registry', { ensure } as unknown as HomeExecutorRegistry);
   await app.register(routes, {
     database,
     config,

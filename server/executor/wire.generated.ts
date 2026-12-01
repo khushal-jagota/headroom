@@ -186,6 +186,7 @@ export type CommandResult = {
   child_outcome?: CommandOutcome | null;
   command_id: string;
   model_list?: JsonObject | null;
+  preview_result?: PreviewResult | null;
   work_move_result?: WorkMoveSourceResult | null;
 };
 export type ComposerCatalogEntry = {
@@ -305,6 +306,7 @@ export type LeaseRequest = {
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
+  ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;
   working_turns: WorkingTurn[];
@@ -382,6 +384,7 @@ export type MailboxCommand = {
   command_sequence: number;
   created_at_vps_ms: number;
   model_list_request?: ModelListRequest | null;
+  preview_request?: PreviewRequest | null;
   work_move_request?: WorkMoveSourceRequest | null;
 };
 export type MailboxPollReply = { commands: MailboxCommand[] };
@@ -407,6 +410,8 @@ export type PlanEntry = { status: PlanEntryStatus; text: string };
 export type PlanEntryStatus = 'pending' | 'in_progress' | 'completed';
 export type PlanUpdated = { entries: PlanEntry[] };
 export type PresenceClass = 'present' | 'asleep' | 'not_heard_from' | 'never' | 'refused';
+export type PreviewRequest = { generation: string; port: number; ticket_id: string };
+export type PreviewResult = { error: string | null };
 export type PromptDeliveryMode = 'queue' | 'send_now' | 'steer';
 export type QueuedEnvelope = {
   conversation_id: string;
@@ -677,5 +682,7 @@ export interface WireTypes {
   WorkMoveSourceRequest: WorkMoveSourceRequest;
   WorkMoveProof: WorkMoveProof;
   WorkMoveSourceResult: WorkMoveSourceResult;
+  PreviewRequest: PreviewRequest;
+  PreviewResult: PreviewResult;
 }
 export type WireRootName = keyof WireTypes;

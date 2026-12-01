@@ -24,7 +24,7 @@ struct TicketView: View {
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
     private var presentation: TicketPresentation? {
         guard let detail, let manifest else { return nil }
-        return TicketPresentation(ticket: detail, manifest: manifest)
+        return TicketPresentation(ticket: detail, manifest: manifest, live: store.presentation?.ticketsById[detail.id])
     }
 
     var body: some View {
@@ -126,7 +126,7 @@ struct TicketView: View {
                 }
             }
             if detail.isBacklogged {
-                Text("Backlogged. Automatic work is paused.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("Backlogged.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             }
         }
     }

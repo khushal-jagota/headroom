@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ownerRoot } from './managed_files.ts';
 import { foldDirectory } from './logic/listing.ts';
 import { symlink } from './logic/paths.ts';
-export const ARTIFACTS_DIRECTORY = 'artifacts';
+import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
 export async function list_files(
   db: string,
   manager: string,

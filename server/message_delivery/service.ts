@@ -15,11 +15,13 @@ import { PromptDeliveryQueued, PromptDeliveryStarted } from '../conversation/con
 import { text_message_content } from '../conversation/message_content.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import {
-  NO_CONVERSATION_START_OVERRIDES,
-  overrides_for_existing_conversation,
-} from '../runtime/logic/conversation_start_resolution.ts';
-import type { ConversationStartOverrides } from '../runtime/logic/conversation_start_resolution.ts';
-import { read_ticket } from '../tickets/data/index.ts';
+  names_a_choice,
+  whole_pick,
+  type NamedChoice,
+  type RunChoice,
+} from '../conversation/logic/run_choice.ts';
+import { read_next_run_choice } from '../conversation/record/data/run_choice.ts';
+import { read_ticket, ticket_run_choice } from '../tickets/data/index.ts';
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
@@ -69,7 +71,8 @@ export function sender_conversation_link_key(database: Database, sender: Princip
 export interface SendMessageOptions {
   conversation_id?: string | null;
   created_conversation_id?: string | null;
-  runs_under?: ConversationStartOverrides;
+  /** What the owner picked, as the body named it. It is made whole against what runs now. */
+  named_choice?: NamedChoice;
   owner_read_through_sequence?: number | null;
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
@@ -126,7 +129,17 @@ async function send_message_owned(
       ? sender_label(ctx)
       : database.read((sql) => sender_label(ctx, sql));
   const content = typeof message === 'string' ? text_message_content(message) : message;
-  const runs_under = options.runs_under ?? NO_CONVERSATION_START_OVERRIDES;
+  const named = options.named_choice ?? {};
+  /** The one edge where a named choice becomes whole: against the target conversation, if any. */
+  const pick_against = (target: string | null, saved: () => RunChoice): RunChoice | null =>
+    names_a_choice(named)
+      ? whole_pick(
+          named,
+          (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
+            saved(),
+          { backend_fixed: target !== null },
+        )
+      : null;
   const sender = system_message ? null : caller;
   const admission = options.admission ?? null;
   if (recipient.kind === 'owner') {
@@ -163,7 +176,6 @@ async function send_message_owned(
       .run(record);
   }
   const metadata = {
-    runs_under,
     sender_label: label,
     mode,
     owner_read_through_sequence: options.owner_read_through_sequence ?? null,
@@ -181,6 +193,10 @@ async function send_message_owned(
         .conversation_link_lock(`ticket:${recipient.id}`)
         .run(async () => {
           const ticket = database.read((sql) => read_ticket(sql, recipient.id));
+          const target =
+            options.conversation_id != null && caller.kind === 'owner'
+              ? options.conversation_id
+              : ticket.conversation_id;
           if (admission !== null) {
             const prior = await admission.preflight(
               database.read((sql) => read_ticket(sql, recipient.id).conversation_id),
@@ -194,10 +210,8 @@ async function send_message_owned(
             content,
             {
               ...metadata,
-              conversation_id:
-                options.conversation_id != null && caller.kind === 'owner'
-                  ? options.conversation_id
-                  : ticket.conversation_id,
+              pick: pick_against(target, () => ticket_run_choice(ticket)),
+              conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),
               now: clock.nowUnix(),
@@ -219,12 +233,13 @@ async function send_message_owned(
             options.conversation_id != null && caller.kind === 'owner'
               ? options.conversation_id
               : current;
-          const choice =
-            target === null ? runs_under : overrides_for_existing_conversation(runs_under);
+          const pick = pick_against(target, () =>
+            database.read(conversation_start.chief_run_choice),
+          );
           const values =
-            target !== null && choice.model == null
+            target !== null && pick === null
               ? null
-              : conversation_start.agent_resolve(database, choice);
+              : conversation_start.agent_resolve(database, pick);
           return conversation_start.send_to_agent_conversation(
             conversations,
             database,
@@ -233,6 +248,7 @@ async function send_message_owned(
             values,
             {
               ...metadata,
+              pick,
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),
@@ -257,14 +273,9 @@ async function send_message_owned(
               options.conversation_id != null && caller.kind === 'owner'
                 ? options.conversation_id
                 : current;
-            const choice =
-              target === null ? runs_under : overrides_for_existing_conversation(runs_under);
-            const resolved = conversation_start.manager_resolve(database, item, choice);
-            const explicit_choice =
-              choice.backend_key != null ||
-              choice.model != null ||
-              choice.reasoning_effort != null ||
-              Boolean(choice.reasoning_effort_is_set);
+            const pick = pick_against(target, () => conversation_start.manager_run_choice(item));
+            const resolved = conversation_start.manager_resolve(database, item, pick);
+            const explicit_choice = pick !== null;
             const configuration = {
               employee_backend: resolved.backend_key,
               employee_launch_model: resolved.model,
@@ -280,6 +291,7 @@ async function send_message_owned(
               resolved,
               {
                 ...metadata,
+                pick,
                 conversation_id: target,
                 created_conversation_id:
                   options.created_conversation_id ?? conversation_start.new_conversation_id(),

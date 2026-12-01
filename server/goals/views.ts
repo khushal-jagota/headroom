@@ -1,6 +1,7 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_dataset } from '../datasets/data/index.ts';
+import type { DatasetReportsEvery } from '../datasets/contracts.ts';
 import { read_values } from '../measures/actions.ts';
 import {
   earliest_retained_date,
@@ -37,9 +38,15 @@ export { calendar_now } from './calendar.ts';
 import {
   category_projections,
   category_read_ranges,
-  type ChartRange,
   type ChartSelection,
 } from './category_reads.ts';
+import {
+  CHART_PERIODS,
+  DAY_RANGES,
+  opening_range,
+  range_choices,
+  type ChartRangeId,
+} from './logic/categories.ts';
 import { effective_completion, goal_completed } from './logic/completion.ts';
 import { charts, dataset_ids, expectation_measure_ids, measure_ids } from './logic/documents.ts';
 import { goal_outcome, outcome_summary } from './logic/outcomes.ts';
@@ -298,7 +305,7 @@ export function document_readings_json(
   } = {},
 ): Record<string, unknown> {
   now = with_calendar_iso(now, options.calendar_iso);
-  const part = options.part && part_selection(subject.page, options.part),
+  const part = options.part && part_selection(subject.page, options.part, range_choices_of(sql)),
     shown = part ? shown_subject(subject, part.show) : subject;
   const first = options.first_date ?? null,
     last = options.last_date ?? null,
@@ -401,6 +408,17 @@ export function document_readings_json(
       : {}),
   };
 }
+/** The ranges each chart offers. A chart of a weekly dataset has no Daily. */
+function range_choices_of(sql: ReadSql): (chart: ChartBlock) => readonly ChartRangeId[] {
+  const reports = new Map<string, DatasetReportsEvery>();
+  return (chart) => {
+    const binding = chart.binding;
+    if (binding?.kind !== 'dataset') return range_choices(chart);
+    if (!reports.has(binding.dataset_id))
+      reports.set(binding.dataset_id, read_dataset(sql, binding.dataset_id).reports_every);
+    return range_choices(chart, reports.get(binding.dataset_id));
+  };
+}
 /** The subject with only the charts of one part. Other blocks are not read. */
 function shown_subject(subject: ReadingSubject, show: ChartSelection): ReadingSubject {
   return {
@@ -427,40 +445,66 @@ function hoist_dataset_results(
   }
   return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, result]) => result);
 }
-const RANGES: readonly ChartRange[] = ['week', 'month', 'all'];
+const CHART_RANGES: readonly ChartRangeId[] = [...DAY_RANGES, ...CHART_PERIODS];
 /**
  * One part of a page's charts read. Part 0 is what the page shows when it opens: the
  * charts outside tabs and in each first tab, each in its chosen range. Part 1 is the
  * other ranges of those charts. Each later part is one other tab, in every range.
- * `ranges` holds the ranges a viewer chose. A chart not named there opens on Month.
+ *
+ * A current client names its choices with `chart_ranges`, and each chart offers its own
+ * range choices: Daily, Weekly and Monthly on a date axis. A chart not named opens on
+ * Month or on its smallest unit. Older iPhone builds name theirs with `ranges`, or with
+ * nothing, and read Week, Month and All time, where a chart not named opens on Month.
  */
 export interface PagePart {
   part: number;
   ranges: Readonly<Record<string, string>>;
+  /** True when the client reads each chart's own range choices. */
+  range_choices: boolean;
 }
-export function page_part_query(
-  part: string | undefined,
-  ranges: string | undefined,
-): PagePart | undefined {
-  if (part === undefined) {
-    if (ranges !== undefined) throw invalid('ranges needs part');
-    return undefined;
-  }
-  if (!/^(0|[1-9][0-9]{0,3})$/.test(part)) throw invalid('part must be a whole number');
-  let chosen: unknown = {};
+function chosen_map(
+  text: string,
+  allowed: readonly string[],
+  name: string,
+): Record<string, string> {
+  let chosen: unknown = null;
   try {
-    if (ranges !== undefined) chosen = JSON.parse(ranges);
+    chosen = JSON.parse(text);
   } catch {
-    throw invalid('ranges must be a JSON object of chart ids to ranges');
+    /* Refused below. */
   }
   if (
     typeof chosen !== 'object' ||
     chosen === null ||
     Array.isArray(chosen) ||
-    Object.values(chosen).some((range) => !RANGES.includes(range as ChartRange))
+    Object.values(chosen).some((range) => !allowed.includes(range as ChartRangeId))
   )
-    throw invalid('ranges must be a JSON object of chart ids to ranges');
-  return { part: Number(part), ranges: chosen as Record<string, string> };
+    throw invalid(`${name} must be a JSON object of chart ids to ranges`);
+  return chosen as Record<string, string>;
+}
+export function page_part_query(
+  part: string | undefined,
+  ranges: string | undefined,
+  chart_ranges?: string,
+): PagePart | undefined {
+  if (part === undefined) {
+    if (ranges !== undefined || chart_ranges !== undefined) throw invalid('ranges needs part');
+    return undefined;
+  }
+  if (!/^(0|[1-9][0-9]{0,3})$/.test(part)) throw invalid('part must be a whole number');
+  if (ranges !== undefined && chart_ranges !== undefined)
+    throw invalid('name ranges or chart_ranges, not both');
+  return chart_ranges !== undefined
+    ? {
+        part: Number(part),
+        ranges: chosen_map(chart_ranges, CHART_RANGES, 'chart_ranges'),
+        range_choices: true,
+      }
+    : {
+        part: Number(part),
+        ranges: ranges === undefined ? {} : chosen_map(ranges, DAY_RANGES, 'ranges'),
+        range_choices: false,
+      };
 }
 /** The charts of each tab group: group 0 shows on open, each later group is one tab. */
 function chart_groups(page: ReadingSubject['page']): ChartBlock[][] {
@@ -482,18 +526,25 @@ function chart_groups(page: ReadingSubject['page']): ChartBlock[][] {
 }
 export function part_selection(
   page: ReadingSubject['page'],
-  { part, ranges }: PagePart,
+  { part, ranges, range_choices: own_choices }: PagePart,
+  choices_of: (chart: ChartBlock) => readonly ChartRangeId[] = (chart) => range_choices(chart),
 ): { show: ChartSelection; parts: number } {
   const groups = chart_groups(page),
-    show = new Map<string, ReadonlySet<ChartRange>>();
-  const chosen = (chart: ChartBlock): ChartRange =>
-    (Object.hasOwn(ranges, chart.id) ? ranges[chart.id] : 'month') as ChartRange;
+    show = new Map<string, ReadonlySet<ChartRangeId>>();
+  const choices = (chart: ChartBlock): readonly ChartRangeId[] =>
+    own_choices ? choices_of(chart) : DAY_RANGES;
+  const chosen = (chart: ChartBlock): ChartRangeId => {
+    const named = Object.hasOwn(ranges, chart.id) ? (ranges[chart.id] as ChartRangeId) : undefined;
+    return named !== undefined && choices(chart).includes(named)
+      ? named
+      : opening_range(choices(chart));
+  };
   if (part === 0) for (const chart of groups[0]!) show.set(chart.id, new Set([chosen(chart)]));
   else if (part === 1) {
     // Only a bound chart has ranges on the server. Others came whole in part 0.
     for (const chart of groups[0]!)
       if (chart.binding)
-        show.set(chart.id, new Set(RANGES.filter((range) => range !== chosen(chart))));
-  } else for (const chart of groups[part - 1] ?? []) show.set(chart.id, new Set(RANGES));
+        show.set(chart.id, new Set(choices(chart).filter((range) => range !== chosen(chart))));
+  } else for (const chart of groups[part - 1] ?? []) show.set(chart.id, new Set(choices(chart)));
   return { show, parts: groups.length + 1 };
 }

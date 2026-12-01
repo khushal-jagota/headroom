@@ -180,9 +180,6 @@ export function write_create_ticket(
     blocked_by_ticket_ids = body_str_list(raw, 'blocked_by_ticket_ids'),
     stated_ceiling = body_opt_str(raw, 'ceiling');
   const workflow = 'workflow' in raw ? custom_workflow_from_dict(raw.workflow) : undefined;
-  const locale = 'locale' in raw ? raw.locale : undefined;
-  if (locale !== undefined && locale !== 'vps' && locale !== 'macos')
-    throw new PlannerError('validation', 'locale must be vps or macos', { locale: String(locale) });
   const employee_backend =
       'employee_backend' in raw ? body_str(raw, 'employee_backend') : undefined,
     employee_launch_model =
@@ -206,12 +203,10 @@ export function write_create_ticket(
     manager_kind: manager.kind,
     worker_type,
     workflow,
-    locale,
     machine_id: 'machine_id' in raw ? body_str(raw, 'machine_id') : undefined,
     employee_backend,
     employee_launch_model,
     employee_launch_reasoning_effort,
-    reasoning_effort_is_set: 'employee_launch_reasoning_effort' in raw,
     blocked_by_ticket_ids,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),
@@ -504,19 +499,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return { matches, filters, not_shown };
     });
     if ('rows' in read) {
-      await add_work_attention(services.database, services.conversationSystem, read.rows);
+      await add_work_attention(services.database, read.rows);
       return read.body;
     }
     // A live need reads its conversation, so need filtering and ordering precede the page.
     await add_work_attention(
       services.database,
-      services.conversationSystem,
       read.matches.filter((match) => match.row.needs === undefined).map((match) => match.row),
     );
     const result = page_ticket_summaries(read.matches, read.filters.needs, page);
     await add_work_attention(
       services.database,
-      services.conversationSystem,
       result.tickets.filter((row) => !('conversation_signal' in row)),
     );
     return {
@@ -538,7 +531,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       }
       return ticket_detail(sql, t.id, services.clock.nowUnix());
     });
-    await add_work_attention(services.database, services.conversationSystem, [body]);
+    await add_work_attention(services.database, [body]);
     return body;
   });
   app.patch<{ Params: { ticket_id: string } }>('/tickets/:ticket_id', async (request, reply) => {

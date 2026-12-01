@@ -8,12 +8,10 @@ import type {
   ManagerWorkspaceTicket
 } from "../src/lib/types";
 import {
-  workItemTicketGroupKey,
-  workItemTicketGroups,
+  workItemWorkGroups,
   type WorkItemTicketFacts
 } from "../src/lib/workItemPresentation";
 import { buildWorkspaceRail } from "../src/lib/workspaceRail";
-import { workspaceHeading, managerHeading, ticketFacts } from "./support/screenReadings";
 
 function ticket(
   id: string,
@@ -27,6 +25,7 @@ function ticket(
     activity_at: 1,
     is_backlogged: false,
     ticket_status: "empty",
+    group: "empty",
     has_pending_proposal: false,
     gating_field: "implementation",
     blocked: false,
@@ -101,132 +100,19 @@ function boardItem(rows: ManagerWorkspaceTicket[]): BoardManager {
     ...quiet };
 }
 
+// The server decides each Ticket's group (server/navigation/views/logic.test.ts holds its table).
+// Screens place rows by the group they carry, in one shared order.
 describe("the shared Item and Ticket presentation", () => {
-  it.each([
-    [{ awaiting_approval: true }, "awaiting_approval"],
-    [{ awaiting_answer: true }, "awaiting_answer"],
-    [{ assigned: true }, "assigned"],
-    [{ awaiting_reply: true }, "awaiting_reply"],
-    [{ agent_state: "errored" }, "errored"],
-    [{ ticket_status: "agent_owned" }, "agent"],
-    [{ gating_field: "consequences" }, "empty"],
-    [{ awaiting_agent_approval: true }, "status_awaiting_approval"],
-    [{ ticket_status: "empty" }, "empty"],
-    [{ ticket_status: "blocked" }, "blocked"],
-    [{ stage: "done" }, "done"]
-  ] as const)("classifies %o as %s", (values, expected) => {
-    expect(workItemTicketGroupKey(ticket("state", values))).toBe(expected);
-  });
-
-  it.each([
-    [{ awaiting_approval: true, has_pending_proposal: true }, "awaiting_approval"],
-    [{ awaiting_agent_approval: true, has_pending_proposal: true }, "status_awaiting_approval"],
-    [{ awaiting_answer: true }, "awaiting_answer"], [{ assigned: true }, "assigned"], [{ awaiting_reply: true }, "awaiting_reply"],
-    [{ agent_state: "errored" }, "errored"], [{ agent_state: "working" }, "agent"],
-    [{ gating_field: "consequences" }, "empty"], [{ ticket_status: "blocked" }, "blocked"],
-    [{ stage: "done" }, "done"]
-  ] as const)("gives supplied backlogged work one group while preserving %o", (facts, resumedGroup) => {
-    const row = ticket("backlogged", { ...facts, is_backlogged: true });
-    const original = { ...row };
-    const groups = workItemTicketGroups([row]);
-    expect(groups.map((group) => group.key)).toEqual(["backlog"]);
-    expect(groups[0].tickets).toEqual([original]);
-    expect(groups[0].tickets[0]).toBe(row);
-    expect(groups[0].quiet).toBe(false);
-    expect(workItemTicketGroups([row])[0].label).toBe("Backlog");
-    expect(workItemTicketGroupKey({ ...row, is_backlogged: false })).toBe(resumedGroup);
-  });
-
-  it("forwards explicit backlog through each shared screen adapter", () => {
-    const facts = ticketFacts({ is_backlogged: true, awaiting_approval: true });
-    expect(workspaceHeading(facts)).toBe("Backlog");
-    expect(managerHeading(facts)).toBe("Backlog");
-    const { is_backlogged: _, ...legacy } = ticket("legacy", { awaiting_approval: true });
-    expect(workItemTicketGroupKey(legacy)).toBe("awaiting_approval");
-  });
-
-
-  it("uses projected completion and failure facts in the Item and rail", () => {
-    const completed = ticket("completed-history", { stage: "done", agent_state: "idle" });
-    const unfinished = ticket("unfinished-failure", { agent_state: "errored" });
-    const rows = [completed, unfinished];
-    const groups = workItemTicketGroups(rows);
-    expect(groups.map((group) => [group.label, group.tickets.map((row) => row.id)]))
-      .toEqual([["Errored", [unfinished.id]], ["Done", [completed.id]]]);
-    expect(workItemTicketGroups(rows.map((row) => boardCard(row)))
-      .map((group) => [group.label, group.tickets.map((row) => row.id)]))
-      .toEqual([["Errored", [unfinished.id]], ["Done", [completed.id]]]);
-    const rail = buildWorkspaceRail([], [boardItem(rows)]);
-    expect(rail.items[0].groups.map((group) => [group.label, group.cards.map((row) => row.id)]))
-      .toEqual([["Errored", [unfinished.id]]]);
-
-    expect(conversationSignalReading(completed)).not.toContain("data-conversation-signal");
-  });
-
-  it.each([
-    [{ awaiting_approval: true }, "awaiting_approval"],
-    [{ awaiting_answer: true }, "awaiting_answer"],
-    [{ assigned: true }, "assigned"],
-    [{ awaiting_reply: true }, "awaiting_reply"]
-  ] as const)("keeps %o above completed history and explicit failure", (values, group) => {
-    for (const agent_state of ["idle", "errored"] as const) {
-      const row = ticket("completed-attention", { stage: "done", agent_state, ...values });
-      expect(workItemTicketGroupKey(row)).toBe(group);
-      expect(conversationSignalReading(row)).not.toContain("data-conversation-signal");
-    }
-  });
-
-  it("preserves live completed activity and explicit completed errors", () => {
-    const live = ticket("completed-live", { stage: "done", agent_state: "working" });
-    const failed = ticket("completed-claim", {
-      stage: "done", ticket_status: "errored", agent_state: "errored"
-    });
-    expect(workItemTicketGroupKey(live)).toBe("agent");
-    expect(conversationSignalReading(live)).not.toContain("data-conversation-signal");
-    expect(workItemTicketGroupKey(failed)).toBe("errored");
-  });
-
-  it("uses the approved group order for overlaps", () => {
-    const rows = [
-      ticket("done", { stage: "done" }), ticket("blocked", { ticket_status: "blocked" }),
-      ticket("empty"), ticket("agent-review", { awaiting_agent_approval: true }),
-      ticket("closeout", { gating_field: "consequences" }), ticket("working", { agent_state: "working" }),
-      ticket("deferred", { is_backlogged: true }), ticket("failed", { agent_state: "errored" }),
-      ticket("reply", { awaiting_reply: true }), ticket("assigned", { assigned: true }),
-      ticket("answer", { awaiting_answer: true }), ticket("approval", { awaiting_approval: true })
-    ];
-    expect(workItemTicketGroups(rows).map(group => [group.key, group.tickets.map(row => row.id)])).toEqual([
-      ["awaiting_approval", ["approval"]], ["awaiting_answer", ["answer"]], ["assigned", ["assigned"]],
-      ["awaiting_reply", ["reply"]], ["errored", ["failed"]], ["backlog", ["deferred"]],
-      ["agent", ["working"]],
-      ["status_awaiting_approval", ["agent-review"]], ["empty", ["closeout", "empty"]],
-      ["blocked", ["blocked"]], ["done", ["done"]]
-    ]);
-    expect(
-      workItemTicketGroupKey(
-        ticket("overlap", {
-          stage: "done",
-          awaiting_answer: true,
-          awaiting_reply: true,
-          agent_state: "errored"
-        })
-      )
-    ).toBe("awaiting_answer");
-    expect(
-      workItemTicketGroupKey(ticket("broken-approval", {
-        awaiting_approval: true,
-        agent_state: "errored"
-      }))
-    ).toBe("awaiting_approval");
-  });
-
-  it("keeps ownership independent from canonical conversation marks", () => {
-    const assignedAndWorking = ticket("assigned-working", {
-      assigned: true,
-      agent_state: "working"
-    });
-    expect(workItemTicketGroupKey(assignedAndWorking)).toBe("assigned");
-    expect(conversationSignalReading(assignedAndWorking)).not.toContain("data-conversation-signal");
+  it("places each row in the group the server sent, in the shared order", () => {
+    const keys = ["done", "blocked", "empty", "status_awaiting_approval", "agent", "backlog", "errored",
+      "assigned", "awaiting_answer", "awaiting_approval"] as const;
+    const rows = keys.map((group) => ticket(group, { group }));
+    const original = rows.map((row) => ({ ...row }));
+    expect(workItemWorkGroups(rows).map((group) => [group.key, group.tickets.map((row) => row.id)])).toEqual(
+      [...keys].reverse().map((key) => [key, [key]]));
+    expect(rows).toEqual(original);
+    expect(workItemWorkGroups(rows).filter((group) => group.quiet).map((group) => group.key))
+      .toEqual(["status_awaiting_approval", "empty", "blocked", "done"]);
   });
 
   it("preserves canonical simultaneous work and message facts alongside attention", () => {
@@ -254,12 +140,12 @@ describe("the shared Item and Ticket presentation", () => {
 
   it("returns identical groups, counts, marks, and activity order for both payload shapes", () => {
     const rows = [
-      ticket("older", { assigned: true, agent_state: "working", activity_at: 10 }),
-      ticket("newer", { assigned: true, agent_state: "working", activity_at: 20 }),
-      ticket("reply", { awaiting_reply: true, activity_at: 30 })
+      ticket("older", { group: "assigned", assigned: true, agent_state: "working", activity_at: 10 }),
+      ticket("newer", { group: "assigned", assigned: true, agent_state: "working", activity_at: 20 }),
+      ticket("reply", { group: "agent", awaiting_reply: true, activity_at: 30 })
     ];
-    const fromWorkspace = workItemTicketGroups(rows);
-    const fromBoard = workItemTicketGroups(rows.map((row) => boardCard(row)));
+    const fromWorkspace = workItemWorkGroups(rows);
+    const fromBoard = workItemWorkGroups(rows.map((row) => boardCard(row)));
     const reading = (groups: readonly {
       key: string;
       label: string;
@@ -273,29 +159,25 @@ describe("the shared Item and Ticket presentation", () => {
     expect(reading(fromWorkspace)).toEqual(reading(fromBoard));
     expect(fromWorkspace.find((group) => group.key === "assigned")?.tickets.map((row) => row.id))
       .toEqual(["newer", "older"]);
-    expect(fromWorkspace.map((group) => group.label)).toEqual([
-      "Yours",
-      "Messages"
-    ]);
+    expect(fromWorkspace.map((group) => group.label)).toEqual(["Yours", "Agent owned"]);
   });
 
   it("uses complete board Item tickets even when Today has a different classification", () => {
-    const today = ticket("same", { assigned: true, activity_at: 1 });
-    const full = ticket("same", { awaiting_approval: true, activity_at: 2 });
-    const offDay = ticket("off-day", { awaiting_approval: true });
+    const today = ticket("same", { group: "assigned", assigned: true, activity_at: 1 });
+    const full = ticket("same", { group: "awaiting_approval", awaiting_approval: true, activity_at: 2 });
+    const offDay = ticket("off-day", { group: "awaiting_approval", awaiting_approval: true });
     const summary = boardItem([full, offDay]);
     const rail = buildWorkspaceRail([boardCard(today)], [summary]);
     expect(rail.items[0].conversationSignal).toBeUndefined();
     expect(rail.items[0].groups[0].key).toBe("awaiting_approval");
     expect(rail.items[0].groups[0].cards.map((row) => row.id)).toEqual(["same", "off-day"]);
-    expect(rail.groups[0].key).toBe("assigned");
     expect(buildWorkspaceRail([], []).items).toEqual([]);
   });
 
   it("keeps board membership and age, ID order with complete children", () => {
     const summaries = [
       { ...boardItem([]), id: "si_newer", created_at: 2 },
-      { ...boardItem([ticket("done", { stage: "done" }), ticket("off-day", { assigned: true })]), id: "si_mirror", created_at: 1 },
+      { ...boardItem([ticket("done", { stage: "done", group: "done" }), ticket("off-day", { group: "assigned", assigned: true })]), id: "si_mirror", created_at: 1 },
       { ...boardItem([]), id: "si_oldest", created_at: 0 },
       { ...boardItem([]), id: "si_after", created_at: 1 }
     ];

@@ -7,6 +7,8 @@
  * the message is a matter of what the live card holds, and the stale count and the double
  * drawing are a matter of the real queue count, layout and animation timing, so only a real
  * browser on a real server can show them. The test reads the page on every frame.
+ * A key pressed straight after the send used to make a new draft that held the card in place
+ * until it was deleted. The box now holds the sent words, greyed and closed, until the send answers.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,7 +25,7 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false): Promise<void> {
+async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false): Promise<string> {
   const project = await api.post(server, '/api/projects', { name: 'Reply proof' });
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Reply proof ticket', worker_type: 'coding', brief: 'Agreed brief.',
@@ -36,12 +38,13 @@ async function ticketMessage(server: ServerHandle, finishTurn = true, artifact =
   if (finishTurn) await post(server, '/api/test/signals/reply-proof/finish');
   await bindConversation(server, 'ticket', String(ticket.id), 'reply-proof');
   if (artifact) {
-    const folder = join(server.environment.PLAN_TICKET_FILES_DIR, 'tickets', String(ticket.id), 'artifacts');
+    const folder = join(server.root, 'files', 'tickets', String(ticket.id), 'artifacts');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'reply.md'), '# Reply artifact');
   }
   const message = artifact ? `Read [the artifact](/files/tickets/${ticket.id}/artifacts/reply.md).` : 'Which database should the migration use?';
   await connectedMessage(server, 'reply-proof', ticketPrincipal(String(ticket.id)), message);
+  return String(ticket.id);
 }
 
 /** Every frame, from the page's start: what the card and the page after it hold. */
@@ -72,9 +75,12 @@ test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', asyn
   const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
-  await page.locator('[data-review-send]').click();
-  // The words leave the box at once, and the send button works while the answer is slow.
-  await expect(page.locator('[data-review-reply]')).toHaveValue('');
+  // Enter sends with the cursor still in the box, and a key follows at once, as by accident.
+  // The words stay greyed in a box that cannot take the key, so no new draft holds the card.
+  await page.locator('[data-review-reply]').press('Enter');
+  await page.keyboard.type('x');
+  await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
+  await expect(page.locator('[data-review-reply]')).toBeDisabled();
   await expect(page.locator('[data-review-send]')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
   // The send answers at acceptance. The card leaves only once the conversation recorded the reply.
@@ -139,9 +145,11 @@ test('test_review_reply_that_queues_behind_a_busy_agent_shows_its_tick_before_th
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  const seen = await page.evaluate(() => (window as unknown as { __tick: { ticked: number; gone: number } }).__tick);
+  // The final screen arrives while the card is still sliding out, so wait for the card to be gone.
+  const tick = () => page.evaluate(() => (window as unknown as { __tick: { ticked: number; gone: number } }).__tick);
+  await expect.poll(async () => (await tick()).gone, { message: 'the card left' }).toBeGreaterThan(0);
+  const seen = await tick();
   expect(seen.ticked, 'the tick showed on the card').toBeGreaterThan(0);
-  expect(seen.gone, 'the card left').toBeGreaterThan(0);
   expect(seen.gone - seen.ticked, 'the tick stayed on the card before it left').toBeGreaterThanOrEqual(500);
   // The reply is still held: the turn has not ended, and the card left anyway.
   const events: { kind: string }[] = (await api.get(server, '/api/conversation/conversations/reply-proof/events')).events;
@@ -192,7 +200,7 @@ test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sen
   page.setDefaultTimeout(WAIT_MS);
   const chief = page.locator('[data-review-chief-composer]');
   const input = chief.locator('[data-review-reply]');
-  const height = async () => (await chief.locator('.composer-field').boundingBox())!.height;
+  const height = async () => (await chief.locator('.chat-box').boundingBox())!.height;
   const oneLine = await height();
   const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of a long message to the Chief.`).join('\n');
   const evidence = process.env.PANELS_SHRINK_CAPTURE_DIR;
@@ -245,4 +253,41 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
   }
+});
+
+// Only the owner's action moves Review. A reply used to bring its card back over the end screen when
+// the agent wrote again while the reply was on its way: a late read cleared the end screen. The race is
+// between the send, the agent's next message and the queue refresh, so only a real browser on a real
+// server orders them. The test reads the front of the deck on every frame.
+test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply', async ({ signalServer, newContext }) => {
+  const server = signalServer;
+  const ticket = await ticketMessage(server, false);
+  const context = await newContext();
+  await context.addInitScript(() => {
+    const shows: string[] = [];
+    (window as unknown as { __shows: string[] }).__shows = shows;
+    const frame = () => {
+      const front = document.querySelector('[data-screen="review"] [data-deck-item]:not([data-deck-leaving])');
+      const now = !front ? 'nothing' : front.querySelector('[data-review-final-status]') ? 'end' : 'card';
+      if (shows.at(-1) !== now) shows.push(now);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await context.route(/\/conversation\/send$/, async (route) => {
+    await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
+    await route.continue();
+  });
+  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  await page.locator('[data-review-reply]').fill('Go ahead.');
+  await page.locator('[data-review-send]').click();
+  // The newer message waits as new work: the end screen counts it and stays.
+  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await page.waitForTimeout(1500);
+  const shows = await page.evaluate(() => (window as unknown as { __shows: string[] }).__shows);
+  expect(shows.slice(shows.indexOf('end')), 'nothing moved Review off the end screen').toEqual(['end']);
+  // The newer message is not lost: Review new opens it.
+  await page.locator('[data-review-return="new"]').click();
+  await expect(page.locator('[data-review-card]').first()).toContainText('While you typed: one more thing?');
 });

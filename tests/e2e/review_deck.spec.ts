@@ -268,7 +268,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   });
   const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const folder = join(railServer.environment.PLAN_TICKET_FILES_DIR, 'tickets', ticket, 'artifacts');
+  const folder = join(railServer.root, 'files', 'tickets', ticket, 'artifacts');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'proof.md'), '# Paste proof');
   await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
@@ -276,7 +276,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await openPage(context, railServer, '#/review', '[data-review-ticket-card]');
     await page.locator('a[href*="proof.md"]').first().click();
-    const input = page.locator('[data-artifact-bar] textarea');
+    const input = page.locator('[data-artifact-bar] [data-review-revision-input]');
     await input.waitFor();
     await page.waitForTimeout(500);
     await input.click();

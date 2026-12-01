@@ -54,6 +54,7 @@ export const HOME_WEB_SOURCE_FILES = [
   'web/src/lib/conversation/view/contracts.ts',
   'web/src/lib/conversation/attachmentPolicy.ts',
   'web/src/lib/conversation/toolRunKind.ts',
+  'web/src/lib/navigation/views/rescopeFrame.ts',
 ] as const;
 export const SHARED_RUNTIME_FILES = [
   ...HOME_WEB_SOURCE_FILES,

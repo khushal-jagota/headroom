@@ -79,7 +79,7 @@ jobs:
             npm_config_cache="$executor_root/cache/npm" PIP_CONFIG_FILE=/dev/null \
             PLAN_CONFIG_PATH="$executor_root/config.yaml" PLAN_DB_PATH="$executor_root/data/planner.sqlite" PLAN_DATA_DIR="$executor_root/data" PLAN_APP_ROOT="$executor_root/app" \
             PLAN_LOGS_DIR="$executor_root/logs" PLAN_BACKUP_DIR="$executor_root/backups" PLAN_WORKSPACE_ROOT="$executor_root/workspace" \
-            PLAN_TICKET_FILES_DIR="$executor_root/files" PLAN_TICKET_SCRATCH_ROOT="$executor_root/scratch" PLAN_TICKET_SCRATCH_DATABASE="$executor_root/data/planner.sqlite" \
+            PLAN_TICKET_SCRATCH_ROOT="$executor_root/scratch" PLAN_TICKET_SCRATCH_DATABASE="$executor_root/data/planner.sqlite" \
             PLAN_CREDENTIAL_KEY_PATH="$executor_root/data/key" PLAN_DISPATCHER_LOCK_PATH="$executor_root/run/dispatcher.lock" \
             PLAN_SERVER_CONTROL_SOCKET="$executor_root/run/control.sock" PLAN_SERVER_LIFECYCLE_LEASE_PATH="$executor_root/run/lifecycle.lock" \
             PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_PORT=0 PLAN_TEST_MODE=1 PLAN_DISPATCH_ENABLED=false \
@@ -171,7 +171,7 @@ jobs:
             PLAN_LOGS_DIR="$native_root/logs" PLAN_BACKUP_DIR="$native_root/backups" \
             PLAN_DATA_DIR="$native_root/data" PLAN_WORKSPACE_ROOT="$native_root/workspace" \
             PLAN_APP_ROOT="$native_root/app" PLAN_CREDENTIAL_KEY_PATH="$native_root/data/key" \
-            PLAN_KEY_PATH="$native_root/data/key" PLAN_TICKET_FILES_DIR="$native_root/files" \
+            PLAN_KEY_PATH="$native_root/data/key" \
             PLAN_TICKET_SCRATCH_ROOT="$native_root/tickets" \
             PLAN_TICKET_SCRATCH_DATABASE="$native_root/data/planner.db" \
             PLAN_DISPATCHER_LOCK_PATH="$native_tmp/dispatcher.lock" \

@@ -1,12 +1,13 @@
 /** Destination writes preserve the canonical work record and its review gates. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { read_ticket, release_worker_step_claim } from '../tickets/data/index.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { apply_worker_step_event } from '../tickets/data/worker_step.ts';
 import { capture_ticket_attention } from '../notifications/attention.ts';
 import { read_manager } from '../managers/data.ts';
 import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { ticket_locale } from '../machines/data.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
@@ -92,19 +93,19 @@ export function write_work_destination(
       'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,updated_at=? WHERE id=?',
       [
         machine_id,
-        machine_id === HOME_MACHINE_ID ? 'vps' : 'macos',
+        ticket_locale(machine_id),
         published.published_branch,
         published.published_revision,
         now,
         owner.id,
       ],
     );
-    if (ticket.worker_step_claim === 'out')
-      release_worker_step_claim(tx, owner.id, {
-        expected_claim: 'out',
-        expected_claim_revision: ticket.worker_step_claim_revision,
-        now,
-      });
+    apply_worker_step_event(
+      tx,
+      owner.id,
+      { kind: 'released_for_move', claim_revision: ticket.worker_step_claim_revision },
+      now,
+    );
     capture_ticket_attention(tx, owner.id, now);
   } else {
     tx.run(

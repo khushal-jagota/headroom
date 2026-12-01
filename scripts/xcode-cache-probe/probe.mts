@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { prepare_xcode_compilation_cache } from "../../server/executor/mac/runner/xcode_cache.ts";
+import { prepare_xcode_compilation_cache } from "../../server/executor/machine/runner/xcode_cache.ts";
 import { write_project } from "./project.mts";
 import { cache_diagnostics } from "./cache_diagnostics.mts";
 

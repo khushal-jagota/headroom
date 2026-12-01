@@ -12,7 +12,7 @@ import type {
 import {
   darwin_marked_worker_processes,
   darwin_signal_marked_worker_process,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import type { MarkedWorkerProcessKernel } from './contracts.ts';
 import {
   WORKER_SWEEP_LIMIT_NOTICE,

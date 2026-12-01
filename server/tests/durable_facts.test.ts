@@ -36,6 +36,7 @@ test('named durable facts match the complete read and omit other conversations',
     message_for_owner,
     last_turn_failed,
     has_live_background_task: task,
+    turn_starting: false,
   });
   expect(named).toEqual([
     { conversation_id: 'acknowledged', durable: facts(false, false, false) },

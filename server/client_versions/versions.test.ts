@@ -10,12 +10,15 @@ import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { registerCoreRoutes } from '../core/routes.ts';
-import { CLIENT_COMPATIBILITY, supported_machine_versions } from './policy.ts';
+import {
+  CLIENT_COMPATIBILITY,
+  client_supported_now,
+  supported_machine_versions,
+} from './policy.ts';
 import { parse_client_identity } from './identity.ts';
 import { client_version_meta } from './meta.ts';
 import { list_client_versions } from './data.ts';
-import { UpdateBarrier } from '../environments/update_barrier.ts';
-import { WorkspaceAdmission } from '../conversation/workspace_admission.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 
 // Distinct risk: a native forward without Origin bypasses compatibility, or a rejected
 // declaration disappears from diagnostics. Reuse Fastify inject and the schema seed.
@@ -30,9 +33,8 @@ test('declared versions gate incompatible reads and writes and accepted device v
     PLAN_APP_SHA: 'a'.repeat(40),
   });
   const clock = buildClock(config);
-  const barrier = new UpdateBarrier(join(root, 'barrier'));
-  const admission = new WorkspaceAdmission();
-  installMiddleware(app, config, admission, undefined, barrier, { database, clock });
+  const admission = new WriteAdmission(join(root, 'barrier'));
+  installMiddleware(app, config, admission, undefined, { database, clock });
   await registerCoreRoutes(app, config, clock, root, database);
   let writes = 0;
   app.post('/api/write', async () => {
@@ -45,19 +47,15 @@ test('declared versions gate incompatible reads and writes and accepted device v
     // Cross the real boundary: admission closes after the handler accepts the send.
     if (close_during_content) {
       await Promise.resolve();
-      admission.close_starts();
+      admission.close('update', 'sends_closed');
     }
     const retained_context = AsyncLocalStorage.snapshot();
-    escaped_start = () =>
-      retained_context(() => admission.operation((admitted) => admitted, { starts: true }));
-    return admission.operation(
-      (admitted) => {
-        if (!admitted) throw admission.refusal();
-        writes++;
-        return { ok: true };
-      },
-      { starts: true },
-    );
+    escaped_start = () => retained_context(() => admission.lease('send', (admitted) => admitted));
+    return admission.lease('send', (admitted) => {
+      if (!admitted) throw admission.refusal();
+      writes++;
+      return { ok: true };
+    });
   });
   app.get('/api/ticket-status', async () => ({ ticket_status: 'agent_owned' }));
   const identity = {
@@ -192,33 +190,33 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(old_page.json().error.code).toBe('screens_outdated');
     // Only explicit pre-admission refusals permit the client to retain and retry a write.
     const before_refusals = writes;
-    admission.close_starts();
+    admission.close('update', 'sends_closed');
     const draining = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
     expect(draining.statusCode).toBe(503);
     expect(draining.headers['x-panels-write-admitted']).toBe('false');
     expect(draining.json().error.code).toBe('update_in_progress');
     expect(writes).toBe(before_refusals);
-    admission.reopen();
+    admission.reopen('update');
     close_during_content = true;
     const accepted = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
     expect(accepted.statusCode).toBe(200);
     expect(writes).toBe(before_refusals + 1);
     // An inherited async scope must not authorize a start after the handler settles.
     expect(escaped_start!()).toBe(false);
-    admission.reopen();
-    barrier.close();
+    admission.reopen('update');
+    admission.close('update', 'writes_closed');
     const frozen = await app.inject({ method: 'POST', url: '/api/write' });
     expect(frozen.statusCode).toBe(503);
     expect(frozen.headers['x-panels-write-admitted']).toBe('false');
     expect(frozen.json().error.code).toBe('update_in_progress');
-    barrier.reopen();
-    admission.seal();
+    admission.reopen('update');
+    admission.close('move', 'sealed', 'move');
     const sealed = await app.inject({ method: 'POST', url: '/api/write' });
     expect(sealed.statusCode).toBe(503);
     expect(sealed.headers['x-panels-write-admitted']).toBe('false');
     expect(sealed.json().error.code).toBe('update_in_progress');
     expect(writes).toBe(before_refusals + 1);
-    admission.reopen();
+    admission.reopen('move', 'move');
   } finally {
     await app.close();
     database.close();
@@ -267,6 +265,16 @@ test('metadata describes optional installed release facts and the actual compati
     expect(supported_machine_versions(min - 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(max + 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(min, CLIENT_COMPATIBILITY.outbox_format + 1)).toBe(false);
+    // The update offer warns only about a device this release still serves.
+    const minimum_build = CLIENT_COMPATIBILITY.ios.minimum_build;
+    const device = { device_id: 'one', version: '1' };
+    expect(client_supported_now({ ...device, kind: 'ios', build: minimum_build })).toBe(true);
+    expect(client_supported_now({ ...device, kind: 'ios', build: minimum_build - 1 })).toBe(false);
+    expect(client_supported_now({ ...device, kind: 'machine', protocol_version: max })).toBe(true);
+    expect(client_supported_now({ ...device, kind: 'machine', protocol_version: max + 1 })).toBe(
+      false,
+    );
+    expect(client_supported_now({ ...device, kind: 'browser' })).toBe(true);
     expect(() =>
       parse_client_identity([
         JSON.stringify({ kind: 'desktop', device_id: 'one', version: '1', bridge_version: true }),

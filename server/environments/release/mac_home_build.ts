@@ -1,7 +1,7 @@
 /** Compose a complete native home from one exact source export and prepared native inputs. */
 import { chmod, cp, lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { macho_arm64, node_version } from '../../executor/mac/packaging/build.ts';
+import { macho_arm64, node_version } from '../../executor/machine/packaging/build.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import type { AppManifest, ReleaseBuildDependencies, ReleaseExecution } from './contracts.ts';
 import { MAC_HOME } from './contracts.ts';

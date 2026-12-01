@@ -2,7 +2,7 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of, KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { read_presence } from './vps_presence_store.ts';
+import { read_presence } from './home_presence_store.ts';
 
 /** The driver kinds a machine's latest stored lease advertises. None advertised: it runs none. */
 export function machine_driver_kinds(sql: ReadSql, machine_id: string): ReadonlySet<string> {

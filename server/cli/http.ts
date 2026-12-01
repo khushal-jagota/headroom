@@ -468,11 +468,11 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
 }
 export async function executor_request(
   inv: Invocation,
-  operation: 'read' | 'write' | 'retry' | 'preview',
+  operation: 'read' | 'write' | 'retry',
   payload: Record<string, any>,
   request_id?: string,
 ): Promise<any> {
-  const { request } = await import('../executor/mac/ipc_client.ts');
+  const { request } = await import('../executor/machine/ipc_client.ts');
   let response: IpcResponse;
   try {
     response = await request(operation, payload, inv.environment, undefined, request_id);
@@ -490,7 +490,7 @@ async function executor_send(
 ): Promise<any> {
   if (method.toUpperCase() === 'GET')
     return executor_request(inv, 'read', { path, params: options.params ?? {} });
-  const { cli_mutation } = await import('../executor/mac/ipc_client.ts');
+  const { cli_mutation } = await import('../executor/machine/ipc_client.ts');
   // A write carries its query in the path, as the local request would send it.
   const target = new URL(path, 'http://executor');
   add_params(target, options.params);

@@ -13,6 +13,15 @@ export interface MachineUsageLimits extends BackendUsageAccount {
   readonly machine_name: string;
   readonly backend_key: BackendInstanceId;
   readonly limits: ServerProviderUsageLimits;
+  /**
+   * The account the figures were read for, when the card now names another one. The figures
+   * belong to that previous account. Null when they belong to the account above.
+   */
+  readonly previous_account_label: string | null;
+  /** When the machine last answered for the card that names the account. */
+  readonly card_read_at: string | null;
+  /** The last card read since then that the machine did not answer. */
+  readonly card_refresh_failure: { readonly failed_at: string; readonly reason: string } | null;
 }
 export function presentProviderLimits(observation: CachedBackendUsage): ServerProviderUsageLimits {
   const windows = observation.windows.map(

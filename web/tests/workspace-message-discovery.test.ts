@@ -6,7 +6,7 @@ import type { BoardCard, BoardManager, ChiefManagementSettings, ManagerWorkspace
 const quiet = { awaiting_reply:false, awaiting_answer:false, awaiting_approval:false,
   awaiting_agent_approval:false, assigned:false, agent_state:"idle" as const };
 const card = (id:string, values:Partial<BoardCard> = {}): BoardCard & ManagerWorkspaceTicket => ({
-  ...quiet, id, title:id, stage:"needs_implementation", ticket_status:"agent_owned",
+  ...quiet, id, title:id, stage:"needs_implementation", ticket_status:"agent_owned", group:"agent",
   conversation_id:`conversation-${id}`, manager_id:null, manager_title:null,
   ...values
 } as BoardCard & ManagerWorkspaceTicket);
@@ -42,7 +42,6 @@ describe("exact unread conversation discovery", () => {
       card("done", { is_backlogged:true, awaiting_reply:true, stage:"done" }),
       card("unfinished", { is_backlogged:true, awaiting_reply:true, stage:"needs_implementation", ticket_status:"agent_owned" })];
     const parent = item("ordinary", { tickets:rows });
-    expect(buildWorkspaceRail(rows, [parent]).items[0].groups.map((group) => group.key)).toEqual([]);
     expect(workspaceMessageConversations(rows, [parent]).map((row) => row.id))
       .toEqual(["owner", "manager", "done", "unfinished"]);
     expect(workspaceUnreadConversationCount(rows)).toBe(4);
@@ -121,16 +120,12 @@ describe("exact unread conversation discovery", () => {
     expect(workspaceChildMessageConversations(workspaceMessageConversations([], [read]),read)).toEqual([]);
   });
 
-  it("keeps completed unread discovery independent of unfinished sidebar categories", () => {
+  // The server's rail window leaves done Tickets out of the sidebar. Unread discovery still finds them.
+  it("keeps completed unread discovery independent of sidebar membership", () => {
     const activeTickets = [card("active-done",{stage:"done",ticket_status:"empty",awaiting_reply:true,manager:{kind:"manager",id:"active"}}),
       card("active-unfinished",{stage:"needs_implementation",ticket_status:"empty",awaiting_reply:true,manager:{kind:"manager",id:"active"}})];
     const chiefTickets = [card("chief-done",{stage:"done",ticket_status:"empty",awaiting_reply:true,manager:{kind:"chief",id:"chief"}}),
       card("chief-unfinished",{stage:"needs_implementation",ticket_status:"empty",awaiting_reply:true,manager:{kind:"chief",id:"chief"}})];
-    const rail = buildWorkspaceRail([...activeTickets,...chiefTickets],[item("active",{tickets:activeTickets})]);
-    expect(rail.items[0].groups.map((group)=>[group.key,group.cards.map((row)=>row.id)]))
-      .toEqual([["empty",["active-unfinished"]]]);
-    expect(rail.chiefGroups.map((group)=>[group.key,group.cards.map((row)=>row.id)]))
-      .toEqual([["empty",["chief-unfinished"]]]);
     expect(workspaceMessageConversations([...activeTickets,...chiefTickets],[]).map((row)=>row.id))
       .toEqual(["active-done","active-unfinished","chief-done","chief-unfinished"]);
   });

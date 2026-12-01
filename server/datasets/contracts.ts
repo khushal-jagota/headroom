@@ -12,12 +12,15 @@ export type {
   OutputDataset,
 } from '../../web/src/lib/goals/contracts.ts';
 export type DatasetFieldKind = DatasetField['kind'];
+export type DatasetReportsEvery = 'day' | 'week';
 export interface Dataset {
   id: string;
   project_id: string;
   source_id: string;
   name: string;
   timezone: string;
+  /** How often the source reports. A weekly dataset's charts offer no unit below a week. */
+  reports_every: DatasetReportsEvery;
   dimensions: DatasetDimension[];
   fields: DatasetField[];
   definition_revision: number;
@@ -27,9 +30,10 @@ export interface Dataset {
 export type CreateDatasetBody = Pick<
   Dataset,
   'project_id' | 'source_id' | 'name' | 'timezone' | 'dimensions' | 'fields'
->;
+> &
+  Partial<Pick<Dataset, 'reports_every'>>;
 export type UpdateDatasetBody = Partial<
-  Pick<Dataset, 'name' | 'timezone' | 'dimensions' | 'fields'>
+  Pick<Dataset, 'name' | 'timezone' | 'reports_every' | 'dimensions' | 'fields'>
 > & { expected_revision: number };
 export interface CandidateDatasetResult {
   dataset_id: string;

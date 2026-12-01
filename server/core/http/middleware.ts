@@ -1,4 +1,4 @@
-import type { UpdateBarrier } from '../../environments/update_barrier.ts';
+import type { WriteAdmission } from '../../environments/write_admission.ts';
 import { gzipSync, createGzip } from 'node:zlib';
 import { Transform, Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
@@ -22,14 +22,6 @@ import { is_executor_link_connection } from './executor_link.ts';
 import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
-export interface WorkspaceAdmission {
-  readonly starts_closed?: boolean;
-  run_send?<T>(operation: (admitted: boolean) => T): T;
-  operation(): {
-    admitted: boolean;
-    release(): void;
-  };
-}
 const SEND_PATHS = [
   /^\/api\/conversation\/conversations\/[^/]+\/send$/,
   /^\/api\/conversation\/conversations\/[^/]+\/user-input-answers$/,
@@ -83,23 +75,22 @@ export function trusted_ingress_login(
 export function installMiddleware(
   app: FastifyInstance,
   config: Config,
-  workspace?: WorkspaceAdmission,
+  write_admission?: WriteAdmission,
   lifetime?: HttpRequestScope,
-  update_barrier?: UpdateBarrier,
   client_versions?: { database: Database; clock: Clock },
   stream_close_sink?: StreamCloseSink,
 ): void {
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
     if (
-      !workspace?.run_send ||
+      !write_admission ||
       !methods.includes('POST') ||
       !SEND_PATHS.some((pattern) => pattern.test(route.url))
     )
       return;
     const handler = route.handler;
     route.handler = function (request, reply) {
-      return workspace.run_send!((admitted) => {
+      return write_admission.lease('send', (admitted) => {
         if (!admitted) {
           return reply
             .code(503)
@@ -229,25 +220,14 @@ export function installMiddleware(
           return;
         }
         if (
-          (update_barrier?.frozen ||
-            (workspace?.starts_closed && SEND_PATHS.some((pattern) => pattern.test(path)))) &&
+          write_admission &&
           !path.startsWith('/api/updates') &&
           !path.startsWith('/api/executor/')
         ) {
-          reply
-            .code(503)
-            .header('X-Panels-Write-Admitted', 'false')
-            .send({
-              error: {
-                code: 'update_in_progress',
-                message: 'Owner update in progress.',
-                detail: {},
-              },
-            });
-          return;
-        }
-        if (workspace && !path.startsWith('/api/updates') && !path.startsWith('/api/executor/')) {
-          const lease = workspace.operation();
+          // A send needs open sends. Any other write needs open writes.
+          const lease = write_admission.lease(
+            SEND_PATHS.some((pattern) => pattern.test(path)) ? 'send' : 'write',
+          );
           if (!lease.admitted) {
             lease.release();
             reply
@@ -256,7 +236,7 @@ export function installMiddleware(
               .send({
                 error: {
                   code: 'update_in_progress',
-                  message: 'Owner update in progress.',
+                  message: write_admission.refusal().message,
                   detail: {},
                 },
               });

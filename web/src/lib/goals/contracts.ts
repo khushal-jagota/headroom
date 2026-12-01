@@ -1,4 +1,5 @@
 // Maintained by hand. It mirrors server/goals/contracts.ts.
+import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 
 export interface GoalCompletionRule {
   actual: FormulaExpression;
@@ -387,7 +388,7 @@ export interface GoalEditBody {
   expected_revision?: number;
 }
 
-export interface GoalResponse {
+export interface GoalResponse extends LaunchConfiguration {
   holder_kind: "chief" | "manager";
   holder_id: string | null;
   id: string;
@@ -407,9 +408,6 @@ export interface GoalResponse {
   revision: number;
   created_at: number;
   updated_at: number;
-  employee_backend: string;
-  employee_launch_model: string;
-  employee_launch_reasoning_effort: string | null;
   status: "neutral" | "attention" | "bad" | "good";
   status_date: string;
   next_refresh_at: number;
@@ -522,8 +520,12 @@ export interface CategoryPointSummary {
   summary: CategoryChartSummary;
 }
 
+/** Daily, Weekly and Monthly draw one bar per day, week or month. Week, Month and All time
+ * draw one bar per day and remain for older iPhone builds. */
+export type ChartPeriod = "daily" | "weekly" | "monthly";
+
 export interface CategoryChartRange {
-  id: "week" | "month" | "all";
+  id: "week" | "month" | "all" | ChartPeriod;
   label: string;
   first_date: string;
   last_date: string;
@@ -537,6 +539,11 @@ export interface CategoryChartProjection {
   kind: "category";
   today: string;
   timezone: string;
+  /**
+   * The ranges this chart offers, in order. A date axis offers its units (a weekly dataset
+   * has no Daily). A chart without one keeps Week, Month and All time.
+   */
+  range_choices: Array<CategoryChartRange["id"]>;
   ranges: Array<CategoryChartRange>;
   dataset_results: Array<DatasetResult>;
   measure_values: Array<MeasureValue>;

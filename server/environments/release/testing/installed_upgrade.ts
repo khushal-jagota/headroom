@@ -23,8 +23,8 @@ import type { MachineUpdateState } from '../../updates/view_contracts.ts';
 import { smoke_file_turn, verify_smoke_history } from '../../../tools/smoke/steps.ts';
 import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
-import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/mac/configuration.ts';
-import { mac_installation_paths } from '../../../executor/mac/platform.ts';
+import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
+import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 
@@ -508,7 +508,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       if (alreadyQuiet)
         assert.equal(await slot.locator('[data-status-state="machines"]').count(), 0);
       assert.equal(
-        await slot.getByText('This update will interrupt running agents', { exact: true }).count(),
+        await slot.getByText('This update stops your agents', { exact: false }).count(),
         0,
       );
       await rail.locator(selector + '[aria-hidden="true"]').waitFor({ state: 'attached' });

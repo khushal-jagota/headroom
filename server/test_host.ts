@@ -6,7 +6,7 @@ import { managerWakeTestArea } from './manager_wakes/testing.ts';
 import { readinessTestRoutes } from './runtime/testing.ts';
 import type { Area } from './core/authority/register.ts';
 import { startServer } from './core/start.ts';
-import { write_held_ticket_configuration } from './runtime/conversation_start.ts';
+import { remember_ticket_choice } from './runtime/conversation_start.ts';
 import { SqliteProcessConversationSystem } from './conversation/system.ts';
 import { WAITS } from './stalls/registry.ts';
 import { ConversationMessageFiles } from './conversation/record/message_files.ts';
@@ -64,6 +64,7 @@ await startServer({
         const { config, database, record, clock, changes } = context;
         return new SqliteProcessConversationSystem({
           store: record.store,
+          write_admission: context.write_admission,
           execution_refusal: (id) =>
             database.read((sql) =>
               conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
@@ -82,11 +83,10 @@ await startServer({
           emit_change: () => changes.emit(),
           on_held_model_change: ticket_choice_fault.wrap(
             (conversation_id, model, reasoning_effort) =>
-              write_held_ticket_configuration(
+              remember_ticket_choice(
                 database,
                 conversation_id,
-                model,
-                reasoning_effort,
+                { model, reasoning_effort },
                 clock.nowUnix(),
               ),
           ),

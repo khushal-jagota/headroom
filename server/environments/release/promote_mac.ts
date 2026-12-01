@@ -19,12 +19,12 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { create as tar } from 'tar';
 import { exchange_names } from '../../core/locks/flock.ts';
-import { MAC_RUNTIME_ARCHIVE_NAME } from '../../executor/mac/configuration.ts';
-import { MAC_RUNTIME_LAUNCHER_APP } from '../../executor/mac/platform.ts';
+import { MAC_RUNTIME_ARCHIVE_NAME } from '../../executor/machine/configuration.ts';
+import { MAC_RUNTIME_LAUNCHER_APP } from '../../executor/machine/platform.ts';
 import {
   mac_designated_requirement,
   stage_signed_launcher,
-} from '../../executor/mac/runtime/launcher_trial.ts';
+} from '../../executor/machine/runtime/launcher_trial.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { hash_archive, write_hardlinks_as_files } from './archive.ts';
 import { ARCHIVE_GZIP_LEVEL } from './configuration.ts';

@@ -1,5 +1,5 @@
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_stall_presence } from '../executor/vps_presence_store.ts';
+import { read_stall_presence } from '../executor/home_presence_store.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { STALL_CHECK_INTERVAL_SECONDS } from './configuration.ts';
 import { finding_key, TRACKED_WAIT_KINDS } from './contracts.ts';
@@ -69,7 +69,7 @@ export class StallChecker {
     const { records, waits, open_findings, destinations } = this.database.read((sql) => {
       const records = new Map(
         sql
-          .all<{ machine_id: string }>('SELECT machine_id FROM mac_executor_presence')
+          .all<{ machine_id: string }>('SELECT machine_id FROM machine_presence')
           .map((row) => [row.machine_id, read_stall_presence(sql, row.machine_id)]),
       );
       if (!records.has(ORIGINAL_MAC_MACHINE_ID)) records.set(ORIGINAL_MAC_MACHINE_ID, null);

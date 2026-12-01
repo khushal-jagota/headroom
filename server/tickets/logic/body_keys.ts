@@ -5,7 +5,6 @@ export const TICKET_CREATE_KEYS = [
   'employee_backend',
   'employee_launch_model',
   'employee_launch_reasoning_effort',
-  'locale',
   'machine_id',
   'title',
   'brief',

@@ -39,7 +39,7 @@ const read = () => page.evaluate(() => {
   const card = document.querySelector('[data-connection-status]');
   const slot = document.querySelector('[data-shell-status]');
   const main = document.querySelector('main.shell-content');
-  const open = (window.__streams || []).filter((s) => s.source.readyState !== 2).map((s) => s.kind + ' ' + s.path).sort();
+  const open = (window.__streams || []).filter((s) => s.source.readyState < 2).map((s) => s.kind + ' ' + s.path).sort();
   return {
     boot_sha: document.querySelector('meta[name="panels-app-sha"]')?.content ?? null,
     route: location.hash,

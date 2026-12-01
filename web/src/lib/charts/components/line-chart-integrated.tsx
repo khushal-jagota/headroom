@@ -116,6 +116,10 @@ function niceScale(low: number, high: number) {
   return { min: lo, max: hi, ticks: [lo, hi] };
 }
 
+/** The stops each tone gradient holds. The painter runs every frame of a draw-in, and stops that are already there must not be built again. */
+const toned = new WeakMap<Element, string>();
+const tone = (gradient: Element, stops: string) => { if (toned.get(gradient) === stops) return; toned.set(gradient, stops); gradient.innerHTML = stops; };
+
 /** Tracks are mutable animation state read by the painter, never by render. */
 const update = (track: Track, patch: Partial<Track>) => Object.assign(track, patch);
 
@@ -247,7 +251,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
       if (line.datedComparisons) {
         const gradient = figure.current?.querySelector(`[id="${uid}-${line.key}-tone"]`);
         if (gradient) {
-          gradient.innerHTML = live.current.data.map((_, index) => `<stop offset="${live.current.positions[index] * 100}%" stop-color="${datedColor(live.current.positions[index])}"/>`).join('');
+          tone(gradient, live.current.data.map((_, index) => `<stop offset="${live.current.positions[index] * 100}%" stop-color="${datedColor(live.current.positions[index])}"/>`).join(''));
           if (element) element.style.stroke = `url(#${uid}-${line.key}-tone)`;
         }
       } else if (line.compareTo) {
@@ -255,7 +259,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
         const gradient = figure.current?.querySelector(`[id="${uid}-${line.key}-tone"]`);
         if (comparison && gradient) {
           const stops = track.shape.filter(([,v])=>Number.isFinite(v)).map(([x,v])=>{const ref=valueAt(comparison.shape,x);const good=line.higherIsBetter===false?v<=ref:v>=ref;return `<stop offset="${x*100}%" stop-color="${good?line.goodColor??'#7fa564':line.badColor??'#d85d5d'}"/>`}).join('');
-          gradient.innerHTML=stops;
+          tone(gradient, stops);
           if(element)element.style.stroke=`url(#${uid}-${line.key}-tone)`;
         }
       }

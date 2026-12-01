@@ -4,12 +4,13 @@ The owner API separates the server attempt from each machine update. All routes 
 
 An offered release can include `available.compatibility`, with the same shape as `/api/meta` compatibility. These limits belong to the offered release. Older publications omit them, so clients must not substitute the running server's limits for a warning about the offer. The publication receipt writes the limits from the exact published source, beside `parts`.
 
-`client_versions` contains the last retained identity from each device. The card compares those declarations with the offered release's compatibility limits before Update. The ordinary update-status read reconciles new declarations.
+`client_versions` contains the last retained identity from each device that the running release still supports. A device already below the running limits cannot be affected by an update, so the status leaves it out. The card compares those declarations with the offered release's compatibility limits before Update. The ordinary update-status read reconciles new declarations.
 
 `GET /api/updates` retains the server's `state`, `allowed_actions`, `available`, and `attempt`. The installer persists the home outcome. Reading status cannot complete the attempt. A home with no provider or a first check still in flight reports `not_checked`. A failed check reports `check_unavailable`. A fresh machine report is separate evidence of the running machine version. Executor connection details come from `/api/executor/health`.
 
 - `machines` describes each registered executor machine against the current attempt, including failed targets that remain eligible for retry.
 - `available_machines` describes each machine against the pending offer. Its request and attempt IDs are null because the offer has no machine request yet. It is empty without an offer. A new offer does not remove a retry from `machines`.
+- `card` holds the card's words, built from the rest of the status by `logic/card.ts`: `title`, `tone`, `detail`, the allowed `action`, `track`, the agent `impact`, device `warnings`, and the card's `machines`, each with its `label`. While a release is offered, a machine that the last update finished shows the offer instead. Clients draw the card and do not derive their own words.
 - `interruption` describes the pending offer. It contains `stops_agents`, the affected agent names in `agents`, and the affected destinations in `machine_ids`. It is empty without an offer. The server recomputes it from current activity on each read and at the press. The public attempt retains the press result in `attempt.interruption`. It is null for historical attempts without a snapshot. Until the server and home machine run separately, the affected destinations include home work that a server restart stops. A temporarily absent lease does not remove known active work.
 
 Each machine entry contains:

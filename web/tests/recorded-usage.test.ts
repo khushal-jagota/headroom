@@ -19,8 +19,9 @@ import { refreshMachineLimits, type MachineUsageLimits } from "../src/lib/usage/
 import type { Machine } from "../src/lib/machines/contracts";
 
 /** One machine's saved reading for one backend, as the limits read returns it. */
-function reading(backend_key: string, limits: ServerProviderUsageLimits, machine_name = "VPS 1", account_label: string | null = null): MachineUsageLimits {
-  return { machine_id: machine_name, machine_name, backend_key, account_label, account_detail: null, limits };
+function reading(backend_key: string, limits: ServerProviderUsageLimits, machine_name = "VPS 1", account_label: string | null = null, card: Partial<MachineUsageLimits> = {}): MachineUsageLimits {
+  return { machine_id: machine_name, machine_name, backend_key, account_label, account_detail: null,
+    previous_account_label: null, card_read_at: null, card_refresh_failure: null, limits, ...card };
 }
 
 const input: UsageSummaryInput = {
@@ -94,6 +95,20 @@ describe("T3 Svelte presentation", () => {
     ] } }).body;
     expect(distinct.match(/class="segment[ "]/g)).toHaveLength(2);
     for (const text of ["owner@example.com", "other@example.com", "Signed in: VPS 1", "Signed in: Mac 1"]) expect(distinct).toContain(text);
+  });
+  // Distinct risk: Limits named the account saved with old figures and hid a failed card read.
+  // The account now comes from the card, and figures from before a switch keep their own account.
+  it("says each card's account and read time, a failed read, and figures from a previous account", () => {
+    const weekly: ServerProviderUsageLimits = { checkedAt: "2026-11-26T10:00:00Z", windows: [{ id: "seven_day", kind: "weekly", label: "7 days", usedPercent: 50, windowDurationMins: 10080 }] };
+    const body = render(UsageLimits, { props: { providers: ["codex"], drivers: DRIVERS, now: Date.parse("2026-11-26T12:00:00Z"), readings: [
+      reading("codex", weekly, "Mac 1", "new@example.com", { previous_account_label: "old@example.com", card_read_at: "2026-11-26T11:30:00Z",
+        card_refresh_failure: { failed_at: "2026-11-26T11:59:00Z", reason: "The machine did not answer in time." } }),
+    ] } }).body;
+    expect(body).toMatch(/Codex on Mac 1 · new@example.com · Read at [^<]+</);
+    expect(body).toMatch(/Codex on Mac 1 could not be read just now\. Showing the reading from [^<]+\./);
+    expect(body).toContain("Codex on Mac 1 now signs in as new@example.com. These figures are from old@example.com.");
+    // The figures stay under the account they were read for.
+    expect(body).toMatch(/class="account-name[^"]*">old@example.com</);
   });
   it("offers no Config tab, which moved to Settings, and disables the period only on Limits", () => {
     const body = render(UsageHeader, { props: { tab: "limits", href: prefixHref("#/backends"), days: 1,

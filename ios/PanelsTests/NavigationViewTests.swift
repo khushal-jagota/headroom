@@ -83,25 +83,34 @@ final class NavigationViewTests: XCTestCase {
 
     // MARK: Ticket and manager facts (presentation.ts)
 
-    func testTicketFactsMatchDesktopDerivation() throws {
-        let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "user"])
+    /// The server decides each Ticket's group and flags; the phone copies them as sent.
+    func testTicketCarriesTheServersDecision() throws {
+        let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "user",
+                                   "group": "awaiting_approval", "awaiting_approval": true, "awaiting_agent_approval": false, "assigned": true, "agent_state": "working"])
         let records = [source, conversation("conversation"), sourceManager, project("project", "Project"), chiefRecord(nil), sourceAddress]
         let presentation = NavigationPresentation(try snapshot(records).content.records)
         let ticket = try XCTUnwrap(presentation.ticketsById["source-ticket"])
+        XCTAssertEqual(ticket.group, "awaiting_approval")
         XCTAssertTrue(ticket.blocked); XCTAssertTrue(ticket.assigned); XCTAssertTrue(ticket.awaitingApproval); XCTAssertFalse(ticket.awaitingAgentApproval)
         XCTAssertEqual(ticket.agentState, "working")
         XCTAssertEqual(ticket.awaitingReply, true)
         XCTAssertEqual(ticket.signal, NavigationSignal(ConversationKnowledge(try conversationValue("conversation"))))
+        // An older server sends no activity: its working signal reads as working.
+        XCTAssertEqual(ticket.signal.activity, .working)
+        let waiting = try APIClient.decoder().decode(ViewConversationValue.self, from: JSONSerialization.data(
+            withJSONObject: conversation("waiting", activity: "waiting_for_you")["value"]!))
+        XCTAssertEqual(waiting.attention.current?.activity, .waitingForYou)
         XCTAssertEqual(ticket.managerTitle, "Parent")
         XCTAssertEqual(ticket.project, "Project", "A Ticket's Project joins through its parent")
         XCTAssertEqual(presentation.managers.first?.updatedAt, 11)
         XCTAssertTrue(presentation.managers.first?.recap.hasPrefix("Full parent recap.") == true)
 
-        let agentApproval = sourceTicket(["stage": "done", "terminal": true, "ticket_status": "awaiting_approval", "ceiling_holder": ["kind": "owner", "id": "another"]])
+        let agentApproval = sourceTicket(["ticket_status": "awaiting_approval", "ceiling_holder": ["kind": "owner", "id": "another"],
+                                          "group": "status_awaiting_approval", "awaiting_approval": false, "awaiting_agent_approval": true, "assigned": false, "agent_state": "working"])
         let parked = try XCTUnwrap(NavigationPresentation(try snapshot([agentApproval]).content.records).tickets.first)
         XCTAssertFalse(parked.awaitingApproval); XCTAssertTrue(parked.awaitingAgentApproval)
-        XCTAssertNil(parked.agentState, "No conversation record: unknown, never idle")
-        XCTAssertEqual(parked.summary.agentState, "idle")
+        XCTAssertEqual(parked.summary.group, "status_awaiting_approval")
+        XCTAssertEqual(WorkerGroup.classify(parked.summary), .agentApproval)
 
     }
 
@@ -158,7 +167,7 @@ final class NavigationViewTests: XCTestCase {
     // MARK: Review queue (presentation.ts, ReviewRoute.svelte)
 
     func testReviewQueueUsesCanonicalAddressesOldestWaitAndWindowOrder() throws {
-        let pending = ticket(["ticket_status": "awaiting_approval", "recap": "Worker recap", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2])
+        let pending = ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "recap": "Worker recap", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2])
         let historical = conversation("historical", unreadAt: 2, awaiting: false)
         let current = conversation("a-conversation", unreadAt: 1, awaiting: false)
         let addresses = [
@@ -171,7 +180,7 @@ final class NavigationViewTests: XCTestCase {
         let nativeSnapshot = try snapshot(source)
         let nativePart = try XCTUnwrap(NavigationPresentation(nativeSnapshot.content.records).reviewQueue(in: nativeSnapshot).items.first { $0.isProposal })
         XCTAssertEqual(nativePart.proposalRevision, 1)
-        let newerSource = source.map { $0["kind"] as? String == "ticket" ? ticket(["ticket_status": "awaiting_approval", "proposal_field": "plan", "proposal_revision": 2, "proposal_created_at": 2]) : $0 }
+        let newerSource = source.map { $0["kind"] as? String == "ticket" ? ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "proposal_field": "plan", "proposal_revision": 2, "proposal_created_at": 2]) : $0 }
         let newerSnapshot = try snapshot(newerSource)
         let newerPart = try XCTUnwrap(NavigationPresentation(newerSnapshot.content.records).reviewQueue(in: newerSnapshot).items.first { $0.isProposal })
         XCTAssertEqual(newerPart.waitingSince, nativePart.waitingSince)
@@ -196,11 +205,11 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(liveChild.count, 1)
         XCTAssertEqual(liveChild[0].messages.map(\.conversationId), ["a-conversation"])
         func with(_ changes: [String: Any]) throws -> [NavigationReviewEntry] {
-            NavigationPresentation(try snapshot(settled.map { $0["kind"] as? String == "ticket" ? ticket(["ticket_status": "awaiting_approval", "recap": "Worker recap", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2].merging(changes) { $1 }) : $0 }).content.records).review
+            NavigationPresentation(try snapshot(settled.map { $0["kind"] as? String == "ticket" ? ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "recap": "Worker recap", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2].merging(changes) { $1 }) : $0 }).content.records).review
         }
-        XCTAssertEqual(try with(["is_backlogged": true]), [])
-        XCTAssertEqual(try with(["stage": "done", "ticket_status": "empty"]), [])
-        let messageOnly = try with(["ticket_status": "empty", "proposal_field": NSNull(), "proposal_created_at": NSNull()])
+        XCTAssertEqual(try with(["is_backlogged": true, "awaiting_approval": false]), [])
+        XCTAssertEqual(try with(["stage": "done", "ticket_status": "empty", "awaiting_approval": false]), [])
+        let messageOnly = try with(["ticket_status": "empty", "awaiting_approval": false, "proposal_field": NSNull(), "proposal_created_at": NSNull()])
         XCTAssertNil(messageOnly.first?.proposal); XCTAssertEqual(messageOnly.first?.messages.map(\.conversationId), ["a-conversation"])
 
         // Server window order wins, and each entry splits into one card per purpose,
@@ -223,14 +232,15 @@ final class NavigationViewTests: XCTestCase {
 
     func testReviewOrderExcludesBackloggedAndAgentHeldProposals() throws {
         func ask(_ id: String, _ stamp: Int, _ changes: [String: Any] = [:]) -> [String: Any] {
-            sourceTicket(["ticket_status": "awaiting_approval", "proposal_field": "plan", "gating_field": "implementation", "proposal_created_at": stamp, "proposal_revision": 1].merging(changes) { $1 }, id: id)
+            sourceTicket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "proposal_field": "plan", "gating_field": "implementation", "proposal_created_at": stamp, "proposal_revision": 1].merging(changes) { $1 }, id: id)
         }
         var manager = sourceManager
         manager["value"] = (sourceManager["value"] as! [String: Any]).merging(["conversation_id": "manager-current"]) { $1 }
         let records: [[String: Any]] = [
-            ask("b", 2, ["is_backlogged": true, "blocked": true, "terminal": true, "worker_step_claim_out": true]),
-            ask("c", 2), ask("a", 2), ask("earliest", 1), ask("manager", 0, ["ceiling_holder": ["kind": "chief", "id": "chief"]]),
-            ask("claim-only", 0, ["ticket_status": "empty", "worker_step_claim_out": true, "conversation_id": NSNull()]),
+            // The server's flag already leaves out backlogged and agent-held proposals.
+            ask("b", 2, ["is_backlogged": true, "blocked": true, "terminal": true, "worker_step_claim_out": true, "awaiting_approval": false]),
+            ask("c", 2), ask("a", 2), ask("earliest", 1), ask("manager", 0, ["ceiling_holder": ["kind": "chief", "id": "chief"], "awaiting_approval": false, "awaiting_agent_approval": true]),
+            ask("claim-only", 0, ["ticket_status": "empty", "worker_step_claim_out": true, "conversation_id": NSNull(), "awaiting_approval": false]),
             conversation("conversation", awaiting: false), manager, project("project", "Project"), sourceAddress,
             conversation("historical"), conversation("unlinked"), conversation("manager-current"), chiefRecord("conversation"),
             address("history", owner: ("ticket", "a"), conversation: "historical", current: false, parent: ("chief", "chief")),
@@ -249,7 +259,7 @@ final class NavigationViewTests: XCTestCase {
     func testEveryEntrySplitsIntoOneCardPerPurposeIncludingAskOnlyMembers() throws {
         let worker = address("worker", owner: ("ticket", "a"), conversation: "a-conversation", current: true, parent: ("manager", "parent"))
         let chiefAddress = address("chief-address", owner: ("chief", "chief"), conversation: "chief-conversation", current: true, parent: nil)
-        let records = [ticket(["ticket_status": "awaiting_approval", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2]),
+        let records = [ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2]),
                        conversation("a-conversation", unreadAt: 1, askAt: 3), worker, parentManager(), project("p", "Project"),
                        chiefRecord("chief-conversation"), conversation("chief-conversation", message: false, askAt: 4), chiefAddress]
         let window = viewWindow("review", members: [["kind": "ticket", "id": "a"], ["kind": "address", "id": "chief-address"]])
@@ -362,10 +372,12 @@ final class NavigationViewTests: XCTestCase {
     }
     /// fixtures.ts conversation(): working, awaiting an answer, unread and failed by default.
     private func conversation(_ id: String, read: Int = 0, message: Bool = true, failure: Bool = true, unreadAt: Int = 1, awaiting: Bool = true, askAt: Int? = nil,
-                              latestOwnerMessage: Int? = nil, pendingAsk: [String: Any]? = nil) -> [String: Any] {
+                              latestOwnerMessage: Int? = nil, pendingAsk: [String: Any]? = nil, activity: String? = nil) -> [String: Any] {
+        var current: [String: Any] = ["signal": ["working": true, "message_for_owner": message], "awaiting_answer": awaiting, "last_turn_failed": failure]
+        if let activity { current["activity"] = activity }
         var value: [String: Any] = ["first_unread_owner_message_at": message ? unreadAt as Any : NSNull(), "owner_read_through_sequence": read, "error_acknowledged_through_sequence": 0,
             "latest_ask_at": askAt as Any? ?? NSNull(),
-            "attention": ["current": ["signal": ["working": true, "message_for_owner": message], "awaiting_answer": awaiting, "last_turn_failed": failure],
+            "attention": ["current": current,
                           "durable": ["message_for_owner": message, "last_turn_failed": failure]]]
         if let latestOwnerMessage { value["latest_owner_message_sequence"] = latestOwnerMessage }
         if let pendingAsk { value["pending_ask"] = pendingAsk }

@@ -259,7 +259,7 @@ import XCTest
 
         // Stream 1: snapshot 1, then a patch changing A's conversation and B's record, then a gap.
         try await until { store.view?.contentVersion == "2" }
-        XCTAssertEqual(store.presentation?.ticketsById["A"]?.signal.working, true, "The patch applied without a read")
+        XCTAssertEqual(store.presentation?.ticketsById["A"]?.signal.activity, .working, "The patch applied without a read")
         XCTAssertEqual(store.ticketStamp("A"), stamp("A", in: original), "A conversation mark does not reload A's page")
         XCTAssertNotEqual(store.ticketStamp("B"), stamp("B", in: original), "B's own change reloads B's page")
         XCTAssertEqual(store.presentation?.ticketsById["B"]?.title, "B\u{2028}two", "A line separator inside a frame does not split it")
@@ -270,7 +270,7 @@ import XCTest
         let restored = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         XCTAssertEqual(restored.view?.contentVersion, "2")
         XCTAssertEqual(restored.presentation?.ticketsById["B"]?.title, "B\u{2028}two")
-        XCTAssertNil(restored.presentation?.ticketsById["A"]?.signal.working)
+        XCTAssertNil(restored.presentation?.ticketsById["A"]?.signal.activity)
         let savedView = try XCTUnwrap(restored.view)
         XCTAssertEqual(savedView.mode, "saved")
         let checkpoint = ViewCheckpoint(viewId: savedView.viewId, scopeGeneration: savedView.scopeGeneration,
@@ -586,7 +586,8 @@ private struct RefreshFixture {
         switch key {
         case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
         case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName]]]
-        case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []]] as [String: Any]
+        case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
+                                 "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
         case "/api/executor/health": body = ["mode": "remote", "connection_state": "ready"]
         default: throw URLError(.unsupportedURL)
         }

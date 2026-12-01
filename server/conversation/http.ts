@@ -26,7 +26,9 @@ import {
   PromptDeliveryRefused,
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
+  require_conversation_backend_key,
 } from './contracts.ts';
+import type { NamedChoice } from './logic/run_choice.ts';
 export type SentPiece =
   | {
       piece: 'text';
@@ -84,6 +86,17 @@ export interface OwnerSendBody {
    *  this prompt is recorded, that row leaves the view. */
   reconciles_sequence: number | null;
   provided_fields: Set<string>;
+}
+/** What an owner send body named. Only the effort key's presence says whether it was named. */
+export function named_choice(body: OwnerSendBody): NamedChoice {
+  return {
+    backend_key:
+      body.backend_key === null ? null : require_conversation_backend_key(body.backend_key),
+    model: body.model,
+    reasoning_effort: body.provided_fields.has('reasoning_effort')
+      ? body.reasoning_effort
+      : undefined,
+  };
 }
 interface ValidationIssue {
   type: string;

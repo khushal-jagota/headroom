@@ -1,10 +1,10 @@
 /** Final production switches, with one fresh composition closure for EVERY invocation. */
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
-import { VpsExecutorRegistry } from '../executor/registry.ts';
+import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { now_ms } from '../executor/clock.ts';
-import { close_run_and_record_mac_process_interruption } from '../executor/interruption_coordinator.ts';
-import { close_mac_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
+import { close_run_and_record_machine_process_interruption } from '../executor/interruption_coordinator.ts';
+import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { PromptDeliveryMode } from '../conversation/contracts.ts';
@@ -18,7 +18,7 @@ import type {
   ProductionEnvironmentDependencies,
 } from '../environments/production_contracts.ts';
 import { production_notification_delivery, production_stall_checker } from './background.ts';
-import { write_held_ticket_configuration } from '../runtime/conversation_start.ts';
+import { remember_ticket_choice } from '../runtime/conversation_start.ts';
 import { WAITS } from '../stalls/registry.ts';
 import {
   compose_production_backends,
@@ -71,7 +71,7 @@ export async function start_production_server(
       transcript_sources = await driver_transcript_sources(bindings.drivers, process.env);
     },
     createExecutor(context) {
-      return new VpsExecutorRegistry(context.database, context.clock, {
+      return new HomeExecutorRegistry(context.database, context.clock, {
         db_path: context.config.db_path,
         changes: context.changes,
         media_signal: context.media_signal,
@@ -113,6 +113,7 @@ export function create_production_conversation_core(
   let system!: SqliteProcessConversationSystem;
   system = new SqliteProcessConversationSystem({
     wait_registry: WAITS,
+    write_admission: context.write_admission,
     remote_recovery: executor_remote_recovery(context.database, () => system),
     store: context.record.store,
     backend_registry: current.registry,
@@ -130,11 +131,10 @@ export function create_production_conversation_core(
     save_attempt: context.publication.save_attempt,
     on_shutdown: context.revoke_signal,
     on_held_model_change: (conversation_id, model, reasoning_effort) =>
-      write_held_ticket_configuration(
+      remember_ticket_choice(
         context.database,
         conversation_id,
-        model,
-        reasoning_effort,
+        { model, reasoning_effort },
         context.clock.nowUnix(),
       ),
     publish_event: (event) => context.record.live_tail.publish_event(event),
@@ -152,12 +152,18 @@ export function executor_remote_recovery(
 ): NonNullable<ConversationCoreOptions['remote_recovery']> {
   return {
     retire_replaced: (reference, replaced_by, undelivered_message) =>
-      close_run_and_record_mac_process_interruption(database, reference, replaced_by, now_ms(), {
-        undelivered_message,
-      }),
+      close_run_and_record_machine_process_interruption(
+        database,
+        reference,
+        replaced_by,
+        now_ms(),
+        {
+          undelivered_message,
+        },
+      ),
     close_rewritten: (conversation_id, turn_number, note) =>
       database.write((tx) =>
-        close_mac_interruption_of_turn(
+        close_machine_interruption_of_turn(
           tx,
           conversation_id,
           turn_number,

@@ -1,5 +1,5 @@
-/** The offer and the press use current activity without replacing a failed machine target. */
-import { mkdtempSync, rmSync } from 'node:fs';
+/** The offer and the press use current interruption without replacing a failed machine target. */
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -10,9 +10,9 @@ import { FileUpdateAttemptStore } from './attempts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
 import { UpdateService } from './service.ts';
+import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
-import { WorkspaceAdmission } from '../../conversation/workspace_admission.ts';
-import { UpdateBarrier } from '../update_barrier.ts';
+import { WriteAdmission } from '../write_admission.ts';
 
 test('a newer offer retains machine failure and recomputes interruption at the press', async () => {
   const root = mkdtempSync(join(tmpdir(), 'update-impact-'));
@@ -53,10 +53,9 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     .spyOn(provider, 'available')
     .mockRejectedValueOnce(new Error('catalog unavailable'))
     .mockResolvedValue(null);
-  const admission = new WorkspaceAdmission();
-  const barrier = new UpdateBarrier(join(root, 'barrier'));
+  const admission = new WriteAdmission(join(root, 'barrier'));
   const service = new UpdateService({
-    update_barrier: barrier,
+    write_admission: admission,
     provider,
     now: () => now,
     attempts,
@@ -64,7 +63,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       database: {} as Database,
       conversation: () =>
         ({
-          workspace_admission: admission,
+          write_admission: admission,
           workspace_activity: () => 'busy',
           update_interrupted_work: interrupted,
         }) as unknown as ConversationSystem,
@@ -84,7 +83,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       prepare: () => [],
       launch: async () => {},
     },
-    mac: {
+    machine_updates: {
       machine_states: (offer) => [
         {
           ...machine,
@@ -102,20 +101,19 @@ test('a newer offer retains machine failure and recomputes interruption at the p
   try {
     service.start();
     // Distinct gap: terminal attempt state alone does not prove admission reopened.
-    expect(service.status().writes_admitted).toBe(true);
-    admission.close_starts();
-    expect(service.status().writes_admitted).toBe(false);
-    admission.reopen();
-    barrier.close();
-    expect(service.status().writes_admitted).toBe(false);
-    barrier.reopen();
-    admission.seal();
-    expect(service.status().writes_admitted).toBe(false);
-    admission.reopen();
-    expect(service.status().writes_admitted).toBe(true);
+    expect(service.status()).toMatchObject({ writes_admitted: true, write_pause_reason: null });
+    admission.close('update', 'sends_closed');
+    expect(service.status()).toMatchObject({
+      writes_admitted: false,
+      write_pause_reason: 'update',
+    });
+    admission.reopen('update');
+    admission.close('move', 'sealed', 'move');
+    expect(service.status()).toMatchObject({ writes_admitted: false, write_pause_reason: 'move' });
+    admission.reopen('move', 'move');
+    expect(service.status()).toMatchObject({ writes_admitted: true, write_pause_reason: null });
     expect(service.status()).toMatchObject({
       state: 'not_checked',
-      activity: 'busy',
       allowed_actions: [],
     });
     await expect(service.prefetch()).rejects.toThrow('catalog unavailable');
@@ -134,7 +132,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     const offered = service.status();
     expect(offered).toMatchObject({
       state: 'available',
-      activity: 'busy',
       allowed_actions: ['update'],
     });
     expect(offered.machines[0]).toMatchObject({
@@ -147,10 +144,18 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     expect(interrupted).toHaveBeenLastCalledWith([HOME_MACHINE_ID, machine.machine_id]);
     interrupted.mockReturnValue(['Agent that started after the offer']);
     const pressed = service.install(release.manifest.app_sha);
+    // Risk: a page that loses the server while it prepares said "Can't reach Panels".
+    // It shows Updating only while the status carries a deadline, so the press sets one.
+    expect(Date.parse(pressed.deadline_at!)).toBe((now + press_deadline_seconds(0)) * 1000);
     expect(attempt_body(pressed).interruption).toEqual({
       stops_agents: true,
       agents: ['Agent that started after the offer'],
       machine_ids: [HOME_MACHINE_ID, machine.machine_id],
+    });
+    // Risk: a rollback runs an earlier release, whose record reader requires these fields.
+    expect(JSON.parse(readFileSync(join(root, 'attempt.json'), 'utf8'))).toMatchObject({
+      mode: 'now',
+      confirm_activity: true,
     });
   } finally {
     await service.stop({ deadline: performance.now() + 30_000 });

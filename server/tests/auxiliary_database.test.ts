@@ -16,9 +16,9 @@ import {
   registerReadFunction,
   is_sqlite_error,
 } from '../core/database/index.ts';
-import { MacInbox } from '../executor/vps_inbox.ts';
+import { MachineInbox } from '../executor/home_inbox.ts';
 import { InboxStore } from '../executor/data/inbox.ts';
-import { FileStaging } from '../executor/vps_files.ts';
+import { FileStaging } from '../executor/home_files.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import type {
   AuxiliaryDatabase,
@@ -270,7 +270,7 @@ test('a whole-transaction storage failure inside savepoints remains retryable at
   const filename = path(),
     database = open(filename);
   let original: unknown;
-  class FullInbox extends MacInbox {
+  class FullInbox extends MachineInbox {
     override async accept(): Promise<WireValue<'AcceptanceReceipt'>> {
       return database.write((tx) =>
         tx.savepoint((outer) =>

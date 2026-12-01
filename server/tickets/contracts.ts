@@ -1,5 +1,6 @@
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
+import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
@@ -45,7 +46,8 @@ export interface DecisionOperationResponse {
   receipt: NumericJSON<DecisionReceipt> | null;
 }
 export type NextCeiling = string;
-export type TicketLocale = 'vps' | 'macos';
+/** Where a Ticket runs, derived from its `machine_id`: the home, or an external machine. */
+export type TicketLocale = 'vps' | 'external';
 export type WorkerStepClaim = 'none' | 'out' | 'errored';
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */
@@ -80,11 +82,7 @@ export interface PendingTicketProposal {
   proposed_by: string;
   created_at: number;
 }
-export interface EmployeeLaunchConfiguration {
-  employee_backend: string;
-  employee_launch_model: string | null;
-  employee_launch_reasoning_effort: string | null;
-}
+export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
   machine_id: string;
   locale: TicketLocale;

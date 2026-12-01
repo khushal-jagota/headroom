@@ -23,7 +23,7 @@ import {
   rmdir_relative,
   symlink_relative,
   unlink_relative,
-} from '../executor/mac/platform.ts';
+} from '../executor/machine/platform.ts';
 import { resolve_native_skill_path } from './native_publication.ts';
 const cleanup: (() => void)[] = [];
 afterEach(() => {

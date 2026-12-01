@@ -37,7 +37,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   });
   const ticketId = String(ticket.id);
   const artifactHref = `/files/tickets/${ticketId}/evidence.md`;
-  // The server's ticket files folder (PLAN_TICKET_FILES_DIR) is `${root}/files`.
   const artifact = join(server.root, 'files', 'tickets', ticketId, 'evidence.md');
   mkdirSync(dirname(artifact), { recursive: true });
   writeFileSync(artifact, '# Retained evidence\n\nThis file remains available while work is deferred.');
@@ -91,7 +90,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const backlogGroup = children.locator('[data-workspace-group="backlog"]');
   await backlogGroup.locator(':scope > summary').click();
   await expect(backlogGroup).toHaveAttribute('open', '');
-  const deferredRow = children.locator(`[data-worker-ticket-id="${ticketId}"]`);
+  const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);

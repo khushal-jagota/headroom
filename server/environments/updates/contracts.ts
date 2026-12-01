@@ -1,6 +1,6 @@
 /** Persisted and in-process update contracts. */
+import type { WritePauseReason } from '../write_admission.ts';
 import type {
-  UpdateMode,
   UpdateState,
   UpdateAction,
   UpdateAttemptState,
@@ -9,7 +9,6 @@ import type {
   UpdateAttemptView,
 } from './view_contracts.ts';
 export type {
-  UpdateMode,
   UpdateState,
   UpdateAction,
   UpdateAttemptState,
@@ -21,8 +20,6 @@ import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { ExecutorIdentity } from '../../execution_identity.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import type { ClientCompatibility } from '../../client_versions/contracts.ts';
-
-export type UpdateActivity = 'idle' | 'busy' | 'unknown';
 
 export interface RuntimePlatform {
   distribution: string;
@@ -97,8 +94,6 @@ export interface UpdateAttempt {
   attempt_id: string;
   from_sha: string;
   to_sha: string;
-  mode: UpdateMode;
-  confirm_activity: boolean;
   state: UpdateAttemptState;
   created_at: string;
   updated_at: string;
@@ -124,12 +119,13 @@ export interface MachineUpdateMachine {
 export interface UpdateStatus {
   /** Both ordinary writes and new sends are admitted. */
   writes_admitted: boolean;
+  /** What holds writes paused, or null. */
+  write_pause_reason: WritePauseReason | null;
   machines: readonly MachineUpdateState[];
   available_machines: readonly MachineUpdateState[];
   interruption: UpdateInterruption;
   state: UpdateState;
   allowed_actions: readonly UpdateAction[];
-  activity: UpdateActivity;
   available: PublishedUpdate | null;
   attempt: UpdateAttempt | null;
   app_sha: string | null;
@@ -174,7 +170,7 @@ export interface InstallerOperations {
   }): string[];
   launch(attempt_id: string, command: readonly string[]): Promise<void>;
 }
-export interface MacUpdateOperations {
+export interface MachineUpdateOperations {
   machine_states(release?: PublishedUpdate | null): MachineUpdateState[];
   retry_machine(machine_id: string, attempt_id: string): void;
   prepare(release: PublishedUpdate): Promise<void>;

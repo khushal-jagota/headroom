@@ -10,7 +10,7 @@ import {
 } from '../tickets/locale_configuration.ts';
 import { read_machine } from './data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
-import { read_presence } from '../executor/vps_presence_store.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 
 /** A Ticket's conversation follows its Ticket. Any other conversation keeps its recorded machine. */
 export function conversation_machine_id(sql: ReadSql, conversation_id: string): string | null {

@@ -15,8 +15,9 @@ import {
   create_ticket,
   file_current_proposal,
   edit_ticket,
-  mark_ticket_errored,
+  read_ticket,
 } from '../tickets/data/index.ts';
+import { write_claim } from '../tickets/data/worker_step.ts';
 import { TITLE_MAX_CHARS } from '../tickets/contracts.ts';
 import { filesRoot } from '../files/logic/paths.ts';
 import { finalize as artifactLinks } from '../files/catalog/links.ts';
@@ -128,12 +129,12 @@ export function build_fake_environment_database(path: string, now: number): Fake
           }
           return ticket;
         });
-        tickets[2] = database.write((tx) =>
-          mark_ticket_errored(tx, tickets[2].id, {
-            now,
+        tickets[2] = database.write((tx) => {
+          write_claim(tx, tickets[2].id, 'errored', now, {
             error_reason: 'could not start (backend_did_not_start)',
-          }),
-        );
+          });
+          return read_ticket(tx, tickets[2].id);
+        });
         return { projects, managers, tickets };
       }),
     );

@@ -99,7 +99,7 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
     canonical_origin: context.config.trusted_ingress_canonical_origin,
     adapter: new StandardsWebPushAdapter(),
     apns_adapter: context.config.apns ? new TokenAPNsAdapter(context.config.apns) : null,
-    workspace_admission: context.conversationSystem?.workspace_admission,
+    write_admission: context.conversationSystem?.write_admission,
   });
   let unsubscribe: (() => void) | undefined;
   return {

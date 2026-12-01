@@ -60,7 +60,7 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   const picker = surface.locator('input[type=file]');
   await expect(picker).toHaveCount(1);
   expect([null, '']).toContain(await picker.getAttribute('accept'));
-  const control = surface.locator('[data-conversation-add], [data-review-attach]');
+  const control = surface.locator('[data-conversation-add]');
   await expect(control).toHaveCount(1);
   await expect(control).toBeVisible();
   await expect(control).toBeEnabled();

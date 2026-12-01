@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { createDatabase } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { InboxStore, MissingFiles } from '../data/inbox.ts';
-import { FileStaging } from '../vps_files.ts';
+import { FileStaging } from '../home_files.ts';
 import { decode_value, parse_identity, ExecutorValidationError } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
@@ -84,7 +84,7 @@ try {
     }
     for (const item of spec.owner_cases) {
       const owner = new InboxStore(database, new FileStaging(spec.path, item.machine));
-      const before = database.read((sql) => sql.all('SELECT * FROM mac_inbox_positions'));
+      const before = database.read((sql) => sql.all('SELECT * FROM machine_inbox_positions'));
       try {
         results.push(
           owner.accept(
@@ -102,7 +102,7 @@ try {
         results.push(error.toPayload());
       }
       if (!item.write) {
-        const after = database.read((sql) => sql.all('SELECT * FROM mac_inbox_positions'));
+        const after = database.read((sql) => sql.all('SELECT * FROM machine_inbox_positions'));
         if (JSON.stringify(after) !== JSON.stringify(before))
           throw new Error('Refusal changed receipts');
       }
@@ -142,7 +142,7 @@ try {
         database.read((sql) => ({
           results,
           positions: sql.all(
-            'SELECT sender_id,conversation_id,sequence,submission_id,disposition,result_json,machine_id FROM mac_inbox_positions ORDER BY sender_id,conversation_id',
+            'SELECT sender_id,conversation_id,sequence,submission_id,disposition,result_json,machine_id FROM machine_inbox_positions ORDER BY sender_id,conversation_id',
           ),
           assignments: sql.all(
             'SELECT * FROM executor_child_assignments ORDER BY executor_incarnation,child_id',

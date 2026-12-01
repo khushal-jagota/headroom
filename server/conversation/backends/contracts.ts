@@ -37,6 +37,7 @@ import type {
   UserInputQuestion,
 } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
+import type { SelectionChange } from '../logic/run_choice.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import type { TurnToken as WireTurnToken } from '../../executor/wire.generated.ts';
@@ -410,10 +411,9 @@ export interface BackendChild {
       sender_content: MessageContent;
       sender_message_count?: number;
       mode: PromptDeliveryMode;
-      model_change: string | null;
-      reasoning_effort_change: string | null;
+      /** The whole model and effort to run this turn with, or null to keep what runs. */
+      selection_change: SelectionChange | null;
       automatic_compaction?: boolean;
-      reasoning_effort_is_set?: boolean;
     },
   ): Promise<BackendPromptAccepted>;
   steer(

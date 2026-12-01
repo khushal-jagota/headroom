@@ -21,7 +21,7 @@ import { pin_existing } from '../environments/updates/installer/selection.ts';
 import { open_control_server } from '../lifecycle/control.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
-import { MacHttpClient } from '../executor/mac/transport/http.ts';
+import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { issue_home_machine_credential } from '../machines/executor_credentials.ts';
 import { write_credential } from '../executor/credential_file.ts';
 import { InstallationRecord } from '../environments/updates/installer/record.ts';
@@ -30,7 +30,7 @@ import { startServer } from '../core/start.ts';
 import type { TestCompositionContext } from '../core/start.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { createReadAccess } from '../core/database/index.ts';
-import { UpdateBarrier } from '../environments/update_barrier.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
 import { flock } from '../core/locks/flock.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import { BackgroundLoops } from '../core/loops.ts';
@@ -47,11 +47,11 @@ import { createEnvironmentRuntime } from '../environments/runtime.ts';
 import type { ComposedEnvironmentRuntime } from '../environments/runtime.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { UpdateService } from '../environments/updates/service.ts';
-import { create_mac_update_composition } from '../environments/updates/mac/composition.ts';
+import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type {
-  MacUpdateCompositionContext,
-  MacUpdateComposition,
-} from '../environments/updates/mac/contracts.ts';
+  MachineUpdateCompositionContext,
+  MachineUpdateComposition,
+} from '../environments/updates/machine/contracts.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { InstallerOperations, PublishedUpdate } from '../environments/updates/contracts.ts';
 import {
@@ -167,8 +167,8 @@ async function owned_server(
   const registry = new ScriptedBackendRegistry();
   let context!: TestCompositionContext;
   let environment!: ComposedEnvironmentRuntime;
-  const mac_contexts: MacUpdateCompositionContext[] = [];
-  let mac_composition!: MacUpdateComposition;
+  const mac_contexts: MachineUpdateCompositionContext[] = [];
+  let mac_composition!: MachineUpdateComposition;
   let mac_inert = false;
   const source = fixture();
   source.write((tx) => {
@@ -273,10 +273,10 @@ async function owned_server(
             },
             ...installer,
           },
-          create_mac(mac_context) {
+          create_machine(mac_context) {
             mac_contexts.push(mac_context);
             const ready_release = vi.fn(mac_context.ready_release);
-            mac_composition = create_mac_update_composition({ ...mac_context, ready_release });
+            mac_composition = create_machine_update_composition({ ...mac_context, ready_release });
             mac_inert = ready_release.mock.calls.length === 0;
             return mac_composition;
           },
@@ -365,7 +365,13 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     node_schema_steps_pending: () => true,
     // The first press stages its copy. The second meets a failed integrity check.
     stage_snapshot: async (_database, backup_directory) => {
-      if (staged_copies.length) throw new Error('SQLite integrity check failed for the copy');
+      // The copy fails the way the release command reports it: with the child's stack trace.
+      if (staged_copies.length)
+        throw new Error(
+          'release command failed: node/bin/node: node:internal/fs/promises:1192\n' +
+            "Error: EACCES: permission denied, open 'panels.db'\n" +
+            '    at async stage_database_copy (capture.ts:115:21)\nNode.js v22.23.5',
+        );
       const staged = join(backup_directory, '.backup-staged-scripted');
       mkdirSync(staged, { recursive: true });
       staged_copies.push(staged);
@@ -399,7 +405,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       signal: mac_context.signal === owned.context.one_shot_children.signal,
       provider: mac_context.provider === owned.provider,
       inert: owned.mac_inert,
-      route_handle: owned.environment.mac_updates === owned.mac_composition.service,
+      route_handle: owned.environment.machine_updates === owned.mac_composition.service,
       live: mac_context.ready_release() === update_instance.ready_release(),
     }).toEqual({
       calls: 1,
@@ -456,6 +462,8 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     await owned.delivered('native work after failed update');
     await owned.registry.child(resumed_delivery.conversation_id).finish();
     // A staged copy that fails its check refuses the update while the home still serves.
+    // Distinct gap: nothing proved that a release command's output stays out of the card.
+    const logged = vi.spyOn(console, 'error');
     const refused_attempt = attempt().attempt_id;
     expect((await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) })).status).toBe(
       200,
@@ -466,7 +474,12 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
         attempt_id: expect.not.stringMatching(refused_attempt),
       }),
     );
-    expect(attempt().detail).toContain('failed its check before Panels stopped');
+    expect(attempt().detail).toBe(
+      'The database snapshot failed its check before Panels stopped, so nothing changed. The server log has the details.',
+    );
+    expect(logged.mock.calls.flat().map(String).join('\n')).toContain(
+      'at async stage_database_copy',
+    );
     expect(launches).toHaveBeenCalledTimes(1);
     expect(
       (await owned.post('/api/projects', { name: 'after refused snapshot', summary: 'proof' }))
@@ -514,7 +527,7 @@ test('ordinary shutdown retains ownership beyond grace while a provider return i
     );
     await reached(receipt_entered.promise, 'held provider method return');
     expect(owned.context.core!.workspace_activity()).toBe('busy');
-    expect(owned.context.core!.workspace_admission.active).toBe(true);
+    expect(owned.context.core!.write_admission.active).toBe(true);
     // Database capabilities are frozen. Observe the actual store/publication doors
     // without replacing their SQL, settlement, or native cleanup behavior.
     const store = owned.context.record.store;
@@ -651,7 +664,7 @@ test.each(['candidate', 'retained'] as const)(
       () => ({ version: 1, status: 'accepted' }),
       restart,
     );
-    let lock: number | undefined, client: MacHttpClient | undefined;
+    let lock: number | undefined, client: MachineHttpClient | undefined;
     const owned = await owned_server(undefined, {
       before_start(root) {
         vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', socket);
@@ -678,7 +691,7 @@ test.each(['candidate', 'retained'] as const)(
             },
           }),
         );
-        new UpdateBarrier(join(root, 'data/update-barrier.json')).freeze(id);
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze(id);
         lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
         expect(flock(lock, 'try-exclusive')).toBe(0);
       },
@@ -688,7 +701,7 @@ test.each(['candidate', 'retained'] as const)(
       expect(restart).not.toHaveBeenCalled();
       closeSync(lock!);
       lock = undefined;
-      await owned.environment.recover_update_barrier!();
+      await owned.environment.recover_update_pause!();
       expect(existsSync(marker)).toBe(true);
       expect((await owned.post('/api/projects', { name: 'frozen', summary: 'proof' })).status).toBe(
         503,
@@ -708,7 +721,11 @@ test.each(['candidate', 'retained'] as const)(
         executor_incarnation: '11111111-1111-4111-8111-111111111111',
         connection_generation: 0,
       };
-      client = new MacHttpClient(executor_link_socket_path(owned.path), grant.machine_id, identity);
+      client = new MachineHttpClient(
+        executor_link_socket_path(owned.path),
+        grant.machine_id,
+        identity,
+      );
       const secret = join(owned.root, 'credential');
       await write_credential(secret, grant.credential);
       await client.ensure_credential(secret);
@@ -754,13 +771,13 @@ test('a retained installer keeps startup health-only and orphan recovery retries
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const owned = await owned_server(undefined, {
     before_start(root) {
-      new UpdateBarrier(join(root, 'data/update-barrier.json')).freeze('orphan');
+      new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('orphan');
       installer_lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
       expect(flock(installer_lock, 'try-exclusive')).toBe(0);
     },
     configure_environment(environment) {
-      const recover = environment.recover_update_barrier!.bind(environment);
-      environment.recover_update_barrier = () => {
+      const recover = environment.recover_update_pause!.bind(environment);
+      environment.recover_update_pause = () => {
         recover_calls++;
         if (fail_recovery) {
           fail_recovery = false;
@@ -777,22 +794,22 @@ test('a retained installer keeps startup health-only and orphan recovery retries
     ).toBe(200);
     expect(metrics_start).not.toHaveBeenCalled();
     expect(existsSync(join(owned.root, 'workspace/.agents/skills'))).toBe(false);
-    expect(owned.context.core!.workspace_admission.closed).toBe(true);
+    expect(owned.context.write_admission.sealed).toBe(true);
     expect((await owned.post('/api/projects', { name: 'held', summary: 'proof' })).status).toBe(
       503,
     );
-    expect(owned.environment.update_barrier!.frozen).toBe(true);
+    expect(owned.context.write_admission.writes_closed).toBe(true);
     expect(recover_calls).toBeGreaterThan(0);
     // The abandoned installer releases only its kernel lock. Its marker never changes.
     fail_recovery = true;
     closeSync(installer_lock!);
     installer_lock = undefined;
     await vi.waitFor(() => expect(failed_calls).toBe(1), { timeout: 3500 });
-    expect(owned.environment.update_barrier!.frozen).toBe(true);
+    expect(owned.context.write_admission.writes_closed).toBe(true);
     await vi.waitFor(() => expect(metrics_start).toHaveBeenCalledOnce(), { timeout: 3500 });
-    expect(owned.environment.update_barrier!.frozen).toBe(false);
+    expect(owned.context.write_admission.writes_closed).toBe(false);
     expect(existsSync(join(owned.root, 'workspace/.agents/skills'))).toBe(false);
-    expect(owned.context.core!.workspace_admission.closed).toBe(false);
+    expect(owned.context.write_admission.sealed).toBe(false);
     expect(
       errors.mock.calls.some(([message]) =>
         String(message).includes('Normal work could not resume'),
@@ -813,7 +830,7 @@ test('admitted startup notices finish and a stale observer cannot reopen a repla
   const notices = vi
     .spyOn(integrity_notices, 'notify_chief')
     .mockImplementation(async (_db, core) => {
-      core.workspace_admission.close_starts();
+      core.write_admission.close('update', 'sends_closed');
     });
   const lost_work = vi.spyOn(
     SqliteProcessConversationSystem.prototype,
@@ -831,8 +848,6 @@ test('admitted startup notices finish and a stale observer cannot reopen a repla
       attempt_id: 'observed-A',
       from_sha: 'a'.repeat(40),
       to_sha: 'b'.repeat(40),
-      mode: 'idle' as const,
-      confirm_activity: false,
       state: 'done' as const,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -846,25 +861,20 @@ test('admitted startup notices finish and a stale observer cannot reopen a repla
       extra: {},
     };
     attempts.create(record);
-    const barrier = owned.environment.update_barrier!;
-    const original_reopen = owned.environment.reopen_update_work!.bind(owned.environment);
-    const reopens = vi.fn(original_reopen);
-    owned.environment.reopen_update_work = reopens;
+    const admission = owned.context.write_admission;
     let swapped = false;
-    owned.environment.recover_update_barrier = () => {
-      barrier.release();
+    owned.environment.recover_update_pause = () => {
+      admission.remove(admission.reopen('update')!);
       attempts.remove(record.attempt_id, new Set(['done']));
       attempts.create({ ...record, attempt_id: 'replacement-B' });
-      owned.context.core!.workspace_admission.close_starts();
+      admission.close('update', 'sends_closed');
       swapped = true;
     };
-    barrier.freeze(record.attempt_id);
+    admission.freeze(record.attempt_id);
     await vi.waitFor(() => expect(swapped).toBe(true), { timeout: 3500 });
-    expect(reopens).toHaveBeenCalledExactlyOnceWith(record.attempt_id);
-    expect(owned.context.core!.workspace_admission.starts_closed).toBe(true);
+    expect(admission.state).toBe('sends_closed');
     await new Promise((resolve) => setTimeout(resolve, 550));
-    expect(reopens).toHaveBeenCalledOnce();
-    expect(owned.context.core!.workspace_admission.starts_closed).toBe(true);
+    expect(admission.state).toBe('sends_closed');
   } finally {
     await owned.close();
   }
@@ -878,7 +888,7 @@ test('a partial normal startup failure is one-shot while the update observer sta
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const owned = await owned_server(undefined, {
     before_start(root) {
-      new UpdateBarrier(join(root, 'data/update-barrier.json')).freeze('orphan');
+      new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('orphan');
       installer_lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
       expect(flock(installer_lock, 'try-exclusive')).toBe(0);
     },

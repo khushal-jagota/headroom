@@ -1,7 +1,7 @@
 /** Lists that cannot come from a driver still hold every driver. (T3 ManagedPolicy.test.ts pattern) */
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { load_executor_drivers } from '../../executor/mac/adapters.ts';
+import { load_executor_drivers } from '../../executor/machine/adapters.ts';
 import { shipped_worker_types } from '../../worker_types/shipped.ts';
 import { BUILT_IN_DRIVERS } from '../built_in.ts';
 import type { AnyAgentDriver } from '../core/driver.ts';

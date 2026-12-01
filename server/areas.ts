@@ -142,7 +142,7 @@ export function createAreasRuntime(
     commitSteps,
     getRuntime: conversation.getRuntime,
     prepareActiveViews: conversation.prepare_active_views,
-    startRecordReplay(admission?: { readonly closed: boolean }): void {
+    startRecordReplay(admission?: { readonly sealed: boolean }): void {
       conversation.start_rebuild(admission);
     },
     async startNavigationServices(): Promise<void> {
@@ -288,7 +288,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       clock: context.clock,
       participants: source_participants(context, new SourceRuntime()),
       assert_database_owned: context.assert_database_owned,
-      workspace_admission: context.conversationSystem?.workspace_admission,
+      write_admission: context.conversationSystem?.write_admission,
     });
   }
   return {

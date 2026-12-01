@@ -7,8 +7,7 @@ import { closeSync, fsyncSync, openSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
-import type { UpdateBarrier } from '../environments/update_barrier.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import { read_server_location } from '../server_link/data.ts';
 import type {
   ServerMoveCommitReply,
@@ -25,8 +24,7 @@ import { held_commit_state } from './logic/run.ts';
 export interface HeldServerMoveOptions {
   readonly database: Database;
   readonly data_directory: string;
-  readonly update_barrier: UpdateBarrier;
-  readonly conversation: () => ConversationSystem | null;
+  readonly write_admission: WriteAdmission;
 }
 
 function conflict(text: string): PlannerError {
@@ -57,7 +55,7 @@ export class HeldServerMove {
     } catch {
       return;
     }
-    if (state === 'done') this.release(marker, false);
+    if (state === 'done') this.release(marker);
   }
 
   /** `GET /api/server-move/held`: which move holds this server. */
@@ -129,16 +127,16 @@ export class HeldServerMove {
       }
       return read_server_location(tx)!;
     });
-    this.release(marker, true);
+    this.release(marker);
     return { server_id: next.server_id, move_number: next.move_number };
   }
 
   /**
-   * Remove the marker, then reopen the barrier and conversation admission. The normal work
-   * timer of the server services starts normal work once the barrier is open.
+   * Remove the marker, then reopen writes. The normal work timer of the server services starts
+   * normal work once writes are open.
    */
-  private release(marker: ServerMoveHeldMarker, reopen_conversation: boolean): void {
-    const { data_directory, update_barrier } = this.options;
+  private release(marker: ServerMoveHeldMarker): void {
+    const { data_directory, write_admission } = this.options;
     try {
       unlinkSync(join(data_directory, SERVER_MOVE_HELD_FILE));
     } catch (error) {
@@ -152,10 +150,6 @@ export class HeldServerMove {
     }
     this.marker = null;
     this.jobs.clear();
-    if (update_barrier.move_hold === marker.move_id) {
-      update_barrier.move_hold = null;
-      update_barrier.reopen();
-    }
-    if (reopen_conversation) this.options.conversation()?.reopen_after_update();
+    write_admission.reopen('move', marker.move_id);
   }
 }

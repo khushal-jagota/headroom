@@ -84,13 +84,17 @@ Panels clears the folder seven days after the Ticket ends. New activity on an en
 
 Ticket-owned artifacts are durable work products that make the work easier to understand. Use them to show work, explain systems and changes, etc. Create one where an artifact will improve understanding or help a user judge what is going on with less overwhelm. Prefer a self-contained HTML artifact over Markdown when either format can present the work. Use Markdown when the artifact is primarily plain text or HTML would not improve understanding.\
 \
-Use `PLAN_TICKET_FILES_DIR/artifacts` if Panels supplies `PLAN_TICKET_FILES_DIR`. Otherwise use the artifact directory in your Worker prompt. Panels transfers the files to the server. Link artifacts as `/files/tickets/<ticket-id>/artifacts/<relative-path>`. Keep scratch inside the supplied worktree. Do not infer artifact paths from the current directory.
+Use the artifact folder in your Worker prompt. It is on the machine that runs the Ticket, and Panels transfers artifacts to the home. Link them as `/files/tickets/<ticket-id>/artifacts/<relative-path>`. Do not infer artifact paths from the current directory.
 
 ### Preview servers you leave running
 
-A running preview requires a home with trusted Tailscale ingress. Run `panels preview prepare` from the Ticket. Start the app from the returned worktree on loopback at its returned base path. Use `panels preview register --port PORT` to check the listener and get the HTTPS link. Share the returned URL.
+When a Ticket's work is a running app, you cannot publish it yourself. Only the Chief publishes previews. Do these steps:
 
-Run `panels preview stop` when work ends. Stop the app process you started. Use a Ticket artifact when the home has no preview ingress.
+1. Ask the Chief of Staff for a preview of your Ticket. Add one line on what the user will see.
+2. The Chief sends you a base path, for example `/dev/tickets/<ticket-id>/<generation>/`. Start the app from your Ticket worktree. Bind it to `127.0.0.1` on an available port, and serve it under that exact base path.
+3. Send the Chief the port. The Chief returns the link. Record that link as an ordinary Markdown link.
+
+The preview ends when the app stops or when the Ticket is done. If you restart the app, ask the Chief for a new base path. If the app cannot serve under a base path, tell the Chief. Use a Ticket artifact when the home has no preview ingress.
 
 ### The server is not yours
 

@@ -84,7 +84,7 @@ function answers_the_agent_may_not_have(
   }
   return lines.join(' ') || null;
 }
-export function close_run_and_record_mac_process_interruption(
+export function close_run_and_record_machine_process_interruption(
   database: Database,
   reference: ChildReference,
   replaced_by: string,
@@ -102,7 +102,7 @@ export function close_run_and_record_mac_process_interruption(
       let note = answers_the_agent_may_not_have(tx, reference, turn.turn_number);
       if (options.undelivered_message != null)
         note =
-          'The message that opened this turn never reached you: the Mac ' +
+          'The message that opened this turn never reached you: your machine ' +
           `restarted before fetching it. The message was: ${options.undelivered_message}` +
           (note === null ? '' : ' ' + note);
       if (note !== null) notes.set(key, note);
@@ -121,8 +121,8 @@ export function close_run_and_record_mac_process_interruption(
         },
         now,
         {
-          claim_error_reason: 'interrupted by a Mac restart',
-          ended_by: 'A Mac restart',
+          claim_error_reason: 'interrupted by a machine restart',
+          ended_by: 'A machine restart',
           turn_notes: notes,
         },
       );

@@ -23,7 +23,7 @@ export function compareItems(a: ConversationViewItem, b: ConversationViewItem): 
 function itemBytes(item: ConversationViewItem): number { const cached = byteSizes.get(item); if (cached !== undefined)
     return cached; const count = item.kind === 'row' && item.body.kind === 'inline' ? encoder.encode(JSON.stringify(item.body.value)).byteLength : 0; byteSizes.set(item, count); return count; }
 export type { ViewReaderAnchor } from './anchorContracts';
-import { subscribeLive, type LiveRefusal } from '../../liveSocket';
+import { LIVE_FEED_RETRY_MS, subscribeLive, type LiveLoss } from '../../liveSocket';
 import type { ViewReaderAnchor, RestorationOutcome } from './anchorContracts';
 export type HeldPage = {
     scope: ViewHistoryScope;
@@ -465,7 +465,7 @@ export class ConversationViewReader {
             if (result === 'snapshot-ready') canRetryReadySnapshot = false;
         }
     }
-    private openStream(canRetryReadySnapshot: boolean): Promise<'preparing' | 'snapshot-ready' | void> {
+    private openStream(canRetryReadySnapshot: boolean): Promise<'preparing' | 'snapshot-ready' | 'dropped' | void> {
         this.releaseSource();
         this.source = null;
         if (this.retry !== null) {
@@ -479,15 +479,15 @@ export class ConversationViewReader {
             query.after = String(this.coverage);
             query.ranges = JSON.stringify(this.pages.filter(p => p.items.length).map(p => ({ scope: p.scope, first: p.items[0]!.order, last: p.items.at(-1)!.order })));
         }
-        return new Promise<'preparing' | 'snapshot-ready' | void>((resolve, reject) => {
+        return new Promise<'preparing' | 'snapshot-ready' | 'dropped' | void>((resolve, reject) => {
             let settled = false;
             // The live socket delivers parsed frames. A listener is the old stream's event handler.
             const listeners = new Map<string, (data: unknown) => void>();
-            let onLost: (refusal: LiveRefusal) => void = () => { };
+            let onLost: (loss: LiveLoss) => void = () => { };
             const source = {
                 close: subscribeLive({ kind: 'conversation_view', conversationId: this.id, params: { lens: this.lens, ...query } }, {
                     frame: (event, data) => listeners.get(event)?.(data),
-                    lost: refusal => onLost(refusal),
+                    lost: loss => onLost(loss),
                 }),
                 addEventListener: (name: string, listener: (data: unknown) => void) => { listeners.set(name, listener); },
             };
@@ -500,12 +500,12 @@ export class ConversationViewReader {
             const fail = (error: unknown) => { if (!active())
                 return; source.close(); this.source = null; this.preparingHistory = false; this.loading = false; this.tailTrouble = true; this.updateTrouble();
                 if (this.entryPhase === 'loading') this.entryPhase = 'error';
-                if (this.status) this.status = { ...this.status, authority: 'unknown', turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
+                if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                 this.changed();
                 if (!settled) {
                 settled = true;
                 reject(error);
-            } this.retry = setTimeout(() => { this.retry = null; void this.connect().catch(() => undefined); }, 1500); };
+            } this.retry = setTimeout(() => { this.retry = null; void this.connect().catch(() => undefined); }, LIVE_FEED_RETRY_MS); };
             source.addEventListener('snapshot', async (data) => {
                 if (!active())
                     return;
@@ -639,18 +639,30 @@ export class ConversationViewReader {
                 this.rereadHistory(); fail(new Error('Conversation view reset'));
             });
             const probe = new AbortController();
-            onLost = async (refusal) => {
+            onLost = async (loss) => {
                 if (!active() || this.source !== source) return;
                 source.close();
                 this.source = null;
+                // A dropped socket is not this tail's trouble: the connection card reports it.
+                // Subscribe again at once. The subscribe goes out when the next socket is ready.
+                if (loss === 'dropped') {
+                    if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
+                    this.changed();
+                    if (!settled) {
+                        settled = true;
+                        resolve('dropped');
+                    }
+                    else void this.connect().catch(() => undefined);
+                    return;
+                }
                 if (!settled) {
                     // The server refuses a tail while it upgrades a stored view, and says so in the refusal.
-                    if (refusal?.status === 409 && refusal.detail === 'Conversation view is upgrading') {
+                    if (typeof loss === 'object' && loss.status === 409 && loss.detail === 'Conversation view is upgrading') {
                         this.preparingHistory = true;
                         this.tailTrouble = false;
                         this.updateTrouble();
                         this.changed();
-                        this.retry = setTimeout(() => { this.retry = null; settled = true; resolve('preparing'); }, 1500);
+                        this.retry = setTimeout(() => { this.retry = null; settled = true; resolve('preparing'); }, LIVE_FEED_RETRY_MS);
                         return;
                     }
                     try {

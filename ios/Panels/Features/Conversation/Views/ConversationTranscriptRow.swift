@@ -7,6 +7,8 @@ struct ConversationTranscriptRow: View {
     let row: ConversationRow
     @Bindable var model: ConversationModel
     let activityUnknown: Bool
+    /// The conversation's activity, as the server decides it.
+    let activity: ConversationActivity?
     var answerNote: String? = nil
     var readOnly = false
     private var displayedNote: String? { answerNote ?? row.note }
@@ -43,6 +45,7 @@ struct ConversationTranscriptRow: View {
                 if item.settled != true && !activityUnknown { RingSpinner(size: .compact) }
                 if item.settled != true {
                     if activityUnknown { Text("Current activity is unknown") }
+                    else if activity == .waitingForYou { Text(ConversationActivity.waitingForYou.busyWords) }
                     else { ConversationElapsedLabel(prefix: "Working for", startedAt: item.startedAtUnixMilliseconds) }
                 } else if let seconds = item.durationSeconds {
                     Text("Worked for " + ConversationElapsedLabel.duration(max(0, Int(seconds))))

@@ -79,13 +79,17 @@ function resolved_display_name(
 }
 export function snapshot_json(
   snapshot: BackendSnapshot,
-  backend_state: Pick<BackendStateStore, 'read_usage' | 'read_disabled_models'> | null,
+  backend_state: Pick<
+    BackendStateStore,
+    'read_usage' | 'read_disabled_models' | 'read_card'
+  > | null,
   facts: CardFacts,
   machine_id?: string,
 ) {
   const identity = snapshot.identity;
   const advisory = snapshot.update_advisory;
   const cached_usage = backend_state?.read_usage(snapshot.backend_key, machine_id) ?? null;
+  const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
   let default_model_id = snapshot.default_model_id;
   if (
@@ -136,6 +140,15 @@ export function snapshot_json(
             detail: advisory.detail,
           },
     diagnoses: [...snapshot.diagnoses],
+    /** When the machine last answered for this card. Null: never, or before Panels kept it. */
+    read_at: card?.read_at ? datetime_json(card.read_at) : null,
+    /** The last read since then that the machine did not answer. The card above is older. */
+    refresh_failure: card?.refresh_failure
+      ? {
+          failed_at: datetime_json(card.refresh_failure.failed_at),
+          reason: card.refresh_failure.reason,
+        }
+      : null,
     cached_usage:
       cached_usage === null
         ? null

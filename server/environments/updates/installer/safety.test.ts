@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it, vi } from 'vitest';
-import { UpdateBarrier } from '../../update_barrier.ts';
+import { WriteAdmission } from '../../write_admission.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { create_installer_effects } from './commands.ts';
 import { assert_installer_path } from './configuration.ts';
@@ -186,7 +186,7 @@ it('stores the install decision before opening writes', async () => {
           steps: {},
         }),
       );
-      const barrier = new UpdateBarrier(join(data, 'update-barrier.json'));
+      const barrier = new WriteAdmission(join(data, 'update-barrier.json'));
       barrier.freeze('terminal');
       const writes: string[] = [];
       let healthy_recorded = false;
@@ -198,7 +198,7 @@ it('stores the install decision before opening writes', async () => {
       ) {
         if (step === 'healthy' || step === 'rollback_healthy') healthy_recorded = true;
         if (state === 'done' || state === 'failed')
-          assert(existsSync(barrier.path), 'new writes before commit');
+          assert(existsSync(barrier.path!), 'new writes before commit');
         original.call(this, step, state, detail);
         if (state === 'done' || state === 'failed') writes.push(state);
       });
@@ -232,7 +232,7 @@ it('stores the install decision before opening writes', async () => {
             },
             async healthy(sha, trial) {
               assert.equal(trial, 'terminal');
-              assert(existsSync(barrier.path), 'barrier released before health finished');
+              assert(existsSync(barrier.path!), 'barrier released before health finished');
               return !rollback || (sha === from && outcome !== 'rollback_failed');
             },
           },
@@ -242,7 +242,7 @@ it('stores the install decision before opening writes', async () => {
         assert.equal(code, rollback ? 1 : 0);
         assert.deepEqual(writes, [rollback ? 'failed' : 'done']);
         assert.equal(healthy_recorded, outcome !== 'rollback_failed');
-        assert.equal(existsSync(barrier.path), outcome === 'rollback_failed');
+        assert.equal(existsSync(barrier.path!), outcome === 'rollback_failed');
       } finally {
         record.mockRestore();
       }

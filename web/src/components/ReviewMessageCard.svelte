@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
   import ReviewPassButton from "./ReviewPassButton.svelte";
   import WindowPageRow from "./desktopWindow/WindowPageRow.svelte";
@@ -9,6 +10,7 @@
   import { selectedRecap } from '../lib/navigation/views/recap.svelte';
   import { readConversation, readEventsAfter, advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
+  import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
   import { ReviewSendOutcome } from '../lib/review/sendOutcome.svelte';
   import { unreadOwnerMessages, reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
@@ -59,6 +61,7 @@
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
   const recapBody = selectedRecap(() => item.recap_reference, () => true);
   let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
+  holdDeckWhile(() => embedded ? false : item.owner_kind === 'chief' ? chief.isPending : Boolean(item.recap_reference) && recapBody.body === undefined && recapBody.error === null);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -75,6 +78,9 @@
     const timer = setTimeout(() => resolve(settled), CARD_LEAVES_AFTER_TICK_MS);
     return () => clearTimeout(timer);
   });
+
+  // The card arrives once its messages have loaded, so it does not grow after it is shown.
+  holdDeckWhile(() => !loaded && !error && !replyOnly);
 
   async function load(): Promise<void> {
     error = null;
@@ -143,10 +149,11 @@
         {#if !replyOnly}<div class="review-message-run">
           {#each events as event (event.sequence)}<div class="review-message-said" data-review-message-sequence={event.sequence}><MessagePieces content={messageContentOf(event.payload)} {conversationId}/></div>{/each}
         </div>{/if}
+        <ReviewSentLine {composer} />
         <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
-          clipResize={replyOnly} sendDisabled={markingRead || !composer.ready || !through}
+          sendDisabled={markingRead || !composer.ready || !through}
           sending={outcome.sending} result={outcome.result} sendTitle={outcome.note} note={replyOnly ? composer.heldNote : undefined} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
         {#if error || composer.error}<ErrorLine error={error ?? composer.error}/>{/if}

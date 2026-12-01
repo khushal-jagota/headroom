@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 import { createUpdateWritePause, updateRefusal } from "../src/lib/updates/writePause";
+import { updateNeedsPolling } from "../src/lib/updates/logic/presentation";
 import type { UpdateStatus } from "../src/lib/updates/contracts";
 
 vi.mock("../src/lib/updates/handoff", () => ({
@@ -14,32 +15,44 @@ function status(update: Partial<UpdateStatus> = {}): UpdateStatus {
 }
 
 describe("update write admission", () => {
-  it("holds through preparation, a completed trial behind the barrier, and old screens", async () => {
+  it("holds while the server pauses writes, then opens newer screens before it resumes", async () => {
     const pause = createUpdateWritePause();
-    pause.observe(status({ attempt: { state: "preparing" } as UpdateStatus["attempt"] }), "old");
+    expect(pause.observe(status({ writes_admitted: false, write_pause_reason: "move" }), false)).toBeNull();
+    expect(get(pause.state)).toEqual({ blocked: true, reason: "move" });
     const resumed = vi.fn();
     const waiting = pause.wait().then(resumed);
-    pause.observe(status({ writes_admitted: false, attempt: { state: "done" } as UpdateStatus["attempt"] }), "old");
+    expect(pause.observe(status({ app_sha: "new" }), true)).toBe("reload");
+    expect(get(pause.state)).toEqual({ blocked: true, reason: "screens" });
     await Promise.resolve();
     expect(resumed).not.toHaveBeenCalled();
-    pause.observe(status({ app_sha: "new" }), "old");
-    expect(get(pause.state)).toEqual({ blocked: true, openingScreens: true });
-    pause.observe(status({ app_sha: "new" }), "new");
+    expect(pause.observe(status({ app_sha: "new" }), false)).toBe("recover");
     await waiting;
     expect(resumed).toHaveBeenCalledOnce();
   });
 
-  it("retains the pause across a lost status and releases after server rollback", async () => {
+  // Distinct risk: the stuck "Panels is updating" screen. A refusal after a status read that
+  // said "admitted" must make the status poll, and the next admitted read must end the pause.
+  it("polls after a refusal that follows an admitted status, and the next read resumes", () => {
+    const pause = createUpdateWritePause();
+    const admitted = status({ state: "up_to_date", machines: [] } as Partial<UpdateStatus>);
+    pause.observe(admitted, false);
+    expect(updateNeedsPolling(admitted, false, get(pause.state).blocked)).toBe(false);
+    pause.refuse("update_in_progress");
+    expect(updateNeedsPolling(admitted, false, get(pause.state).blocked)).toBe(true);
+    pause.observe(undefined, false);
+    expect(get(pause.state).blocked).toBe(true);
+    expect(pause.observe(admitted, false)).toBe("recover");
+    expect(get(pause.state)).toEqual({ blocked: false, reason: null });
+  });
+
+  it("cancels a waiting write without ending the pause", async () => {
     const pause = createUpdateWritePause();
     pause.refuse("update_in_progress");
-    pause.observe(undefined, "old");
-    expect(get(pause.state).blocked).toBe(true);
     const controller = new AbortController();
     const waiting = pause.wait(controller.signal);
     controller.abort(new Error("cancelled"));
     await expect(waiting).rejects.toThrow("cancelled");
-    pause.observe(status({ attempt: { state: "failed" } as UpdateStatus["attempt"] }), "old");
-    expect(get(pause.state).blocked).toBe(false);
+    expect(get(pause.state).blocked).toBe(true);
   });
 
   it("requires explicit middleware proof rather than replaying domain or unrelated refusals", async () => {
@@ -57,7 +70,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   const { clientFetch } = await import("../src/lib/clientIdentity");
   const { observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
   const { retainRefusedWrite, settleRefusedWrite } = await import("../src/lib/updates/handoff");
-  observeUpdateAdmission(status(), "old");
+  observeUpdateAdmission(status(), false);
   vi.stubGlobal("document", { querySelector: () => ({ content: "old" }) });
   const body = new Blob(["file data"]);
   const request = vi.fn<typeof fetch>()
@@ -68,7 +81,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   expect(request).toHaveBeenCalledTimes(1);
   expect(retainRefusedWrite).toHaveBeenCalledWith("/api/uploads", expect.objectContaining({ body }));
-  observeUpdateAdmission(status(), "old");
+  observeUpdateAdmission(status(), false);
   await expect(pending).rejects.toThrow("connection lost");
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1][1]?.body).toBe(body);
@@ -81,7 +94,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("keeps the progress-upload transport behind the same admission and explicit-refusal boundary", async () => {
   const { videoUploadAdapter } = await import("../src/lib/conversation/videoUploads/adapter");
   const { observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
-  observeUpdateAdmission(status(), "old");
+  observeUpdateAdmission(status(), false);
   vi.stubGlobal("document", { querySelector: () => ({ content: "old" }) });
   const sent: Blob[] = [];
   class UploadRequest {
@@ -107,7 +120,7 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
   const pending = videoUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   expect(sent).toEqual([file]);
-  observeUpdateAdmission(status(), "old");
+  observeUpdateAdmission(status(), false);
   await expect(pending).resolves.toMatchObject({ upload_id: "upload" });
   expect(sent).toEqual([file, file]);
 });
@@ -128,5 +141,5 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   expect(request).not.toHaveBeenCalled();
   expect(settleRefusedWrite).not.toHaveBeenCalled();
   vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
-  observeUpdateAdmission(status(), "old");
+  observeUpdateAdmission(status(), false);
 });

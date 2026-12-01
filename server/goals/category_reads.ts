@@ -1,7 +1,6 @@
 /** Compose complete retained inputs inside the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import * as datasets from '../datasets/data/index.ts';
-import type { Dataset } from '../datasets/contracts.ts';
 import type {
   CategoryChartProjection,
   SourceHealthSummary,
@@ -18,10 +17,14 @@ import { calendar_date, date_range, local_date, invalid } from '../measures/logi
 import type { ChartBlock, ReadingSubject } from './contracts.ts';
 import { charts } from './logic/documents.ts';
 import {
+  built_ranges,
   category_bounds,
   dataset_chart_projection,
+  range_choices,
   scalar_inputs_chart_projection,
 } from './logic/categories.ts';
+import type { ChartRangeId } from './logic/categories.ts';
+import type { Dataset, DatasetReportsEvery } from '../datasets/contracts.ts';
 import { check_goal_demand_count, goal_actual_value } from './logic/reading_assembly.ts';
 import { read_goal_evaluation } from './reading_assembly.ts';
 import { MAX_PROJECTED_CHART_DATES, MAX_DEMANDED_MEASURE_DATES } from './configuration.ts';
@@ -31,10 +34,9 @@ export interface ReadOptions {
   /** The ranges to build for each chart that a client asks for. Absent: every range. */
   show?: ChartSelection;
 }
-export type ChartRange = 'week' | 'month' | 'all';
-export type ChartSelection = ReadonlyMap<string, ReadonlySet<ChartRange>>;
+export type ChartSelection = ReadonlyMap<string, ReadonlySet<ChartRangeId>>;
 type Plan = [ChartBlock, string | null, string, string];
-const only = (options: ReadOptions, chart: ChartBlock): ReadonlySet<ChartRange> | undefined =>
+const only = (options: ReadOptions, chart: ChartBlock): ReadonlySet<ChartRangeId> | undefined =>
   options.show?.get(chart.id);
 const length = (first: string, last: string): number =>
   (calendar_date(last).getTime() - calendar_date(first).getTime()) / 86400000 + 1;
@@ -60,10 +62,13 @@ function plans(
   let projected_dates = 0;
   for (const chart of bound) {
     const binding = chart.binding!;
-    let zone: string, earliest: string | null;
+    let zone: string,
+      earliest: string | null,
+      reports_every: DatasetReportsEvery = 'day';
     if (binding.kind === 'dataset') {
       const definition = dataset_definitions.get(binding.dataset_id)!;
       zone = definition.timezone;
+      reports_every = definition.reports_every;
       earliest = datasets.earliest_retained_date(sql, definition.id);
     } else {
       zone = definitions.get(binding.inputs[0]!.measure_id)!.timezone;
@@ -79,7 +84,8 @@ function plans(
         earliest,
         options.first_date ?? null,
         options.last_date ?? null,
-      ).filter(([id]) => range === undefined || range.has(id));
+        reports_every,
+      ).filter(([id]) => (range ?? built_ranges(range_choices(chart, reports_every))).has(id));
     const first = bounds.map((item) => item[1]).sort()[0]!,
       last = bounds
         .map((item) => item[2])

@@ -12,6 +12,7 @@ import {
 import type { BackendUsageRefreshOutcome } from "../conversation/wire";
 import type { BackendUsageRefreshAttempt } from "../conversation/backendRefresh";
 import { formatDuration } from "./usageLimits";
+import { cardFailureSentence, cardLine, type BackendCardRefreshFailure } from "../conversation/backendCardLine";
 import type { Machine } from "../machines/contracts";
 
 /** `GET /api/conversation/usage/limits`: one entry per machine and backend with a saved observation. */
@@ -19,10 +20,16 @@ export interface MachineUsageLimits {
   readonly machine_id: string;
   readonly machine_name: string;
   readonly backend_key: string;
-  /** The account the machine's card named when the observation was read, usually an email. */
+  /** The account the machine's card names now, usually an email. */
   readonly account_label: string | null;
   /** That card's plan line, such as `max plan via claude.ai`, for a confirmed sign-in only. */
   readonly account_detail: string | null;
+  /** The account the figures were read for, when the card now names another. Else null. */
+  readonly previous_account_label: string | null;
+  /** When the machine last answered for the card. */
+  readonly card_read_at: string | null;
+  /** The last card read since then that the machine did not answer. */
+  readonly card_refresh_failure: BackendCardRefreshFailure | null;
   readonly limits: ServerProviderUsageLimits;
 }
 /** The latest refresh of one backend on one machine that did not succeed. */
@@ -67,6 +74,29 @@ export function failureLines(
     };
   });
 }
+/**
+ * Each reading's card, said plainly: "Codex on Mac 1 · new@example.com · Read at 14:02", then a
+ * sentence when the last card read failed, and one when the figures are the previous account's.
+ */
+export function cardLines(
+  readings: readonly MachineUsageLimits[],
+  providerName: (backendKey: string) => string,
+  now?: number,
+): { readonly key: string; readonly backendKey: string; readonly line: string; readonly notices: readonly string[] }[] {
+  return readings.map(reading => {
+    const name = `${providerName(reading.backend_key)} on ${reading.machine_name}`;
+    const notices = [
+      ...(reading.card_refresh_failure ? [cardFailureSentence(providerName(reading.backend_key), reading.machine_name, reading.card_read_at, now)] : []),
+      ...(reading.previous_account_label ? [`${name} now signs in as ${reading.account_label ?? "another account"}. These figures are from ${reading.previous_account_label}.`] : []),
+    ];
+    return {
+      key: `${reading.machine_id}:${reading.backend_key}`,
+      backendKey: reading.backend_key,
+      line: [name, cardLine({ account: reading.account_label, readAt: reading.card_read_at }, now)].filter(Boolean).join(" · "),
+      notices,
+    };
+  });
+}
 /** One backend's refresh outcome on one machine. */
 export type MachineUsageRefreshOutcome = BackendUsageRefreshOutcome & { readonly machine_id: string; readonly machine_name: string };
 
@@ -83,7 +113,9 @@ export function limitPresentations(readings: readonly MachineUsageLimits[]): Lim
       ?? { entry: { target: { label: reading.machine_name } }, serverConfig: { providers: [] } };
     // Only an email names one account wherever it signs in. Another label, such as "Logged in
     // using an API key", would merge different accounts, so that reading stays its machine's own.
-    const email = reading.account_label?.includes("@") ? reading.account_label.trim() : undefined;
+    // Figures read before the machine switched accounts belong to the previous account.
+    const owner = reading.previous_account_label ?? reading.account_label;
+    const email = owner?.includes("@") ? owner.trim() : undefined;
     const provider: ServerProvider = {
       instanceId: ProviderInstanceId.make(reading.backend_key),
       driver: ProviderDriverKind.make(reading.backend_key),

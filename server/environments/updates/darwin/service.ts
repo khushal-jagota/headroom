@@ -6,7 +6,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import {
   darwin_process_bytes,
   darwin_worker_process_snapshot,
-} from '../../../executor/mac/platform.ts';
+} from '../../../executor/machine/platform.ts';
 import { run_release_command, assert_release_execution } from '../../release/process.ts';
 import type { ReleaseExecution } from '../../release/contracts.ts';
 import { read_home_identity } from './identity.ts';

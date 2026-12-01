@@ -5,12 +5,13 @@
  * is not. The dot said the same thing twice: `needs-me` is documented as the ask, and
  * the ask had no way to reach it on its own.
  *
- * These read what a screen says, not how it decides.
+ * These read what a screen says, not how it decides. The server's rule orders an ask after
+ * approval and before assignment (server/navigation/views/logic.test.ts).
  */
 
 import { describe, expect, it } from "vitest";
 
-import { workItemTicketGroups } from "../src/lib/workItemPresentation";
+import { workItemWorkGroups } from "../src/lib/workItemPresentation";
 import { conversationSignalReading } from "./support/conversationSignalReading";
 import type { BoardCard } from "../src/lib/types";
 
@@ -19,6 +20,7 @@ const quiet = {
   title: "A Ticket",
   stage: "needs_implementation",
   ticket_status: "agent_owned",
+  group: "agent",
   awaiting_reply: false,
   awaiting_answer: false,
   awaiting_approval: false,
@@ -51,32 +53,18 @@ function boardCard(values: Partial<BoardCard>): BoardCard {
 }
 
 describe("a worker waiting on an answer", () => {
-  it("appears after approvals and before assignment and unread replies", () => {
-    const groups = workItemTicketGroups([
-      boardCard({ id: "reply", awaiting_reply: true }),
-      boardCard({ id: "assigned", assigned: true, awaiting_reply: true }),
-      boardCard({ id: "answer", awaiting_answer: true, assigned: true, awaiting_reply: true }),
-      boardCard({ id: "approval", awaiting_approval: true, awaiting_answer: true })
-    ]);
-    expect(groups.map(({ label, tickets }) => [label, tickets.map(({ id }) => id)])).toEqual([
-      ["Needs your approval", ["approval"]],
-      ["Needs your answer", ["answer"]],
-      ["Yours", ["assigned"]],
-      ["Messages", ["reply"]]
-    ]);
-  });
-
   it("is not called a message on the Manager page", () => {
-    expect(workItemTicketGroups([{ ...quiet, awaiting_answer: true }])[0].label).toBe("Needs your answer");
+    expect(workItemWorkGroups([{ ...quiet, group: "awaiting_answer", awaiting_answer: true }])[0].label).toBe("Needs your answer");
   });
 
 });
 
 describe("an unread message", () => {
-  it("is still a message on every screen, and keeps its own mark", () => {
+  it("keeps its own mark on every screen", () => {
     const withAMessage = boardCard({ awaiting_reply: true, conversation_signal: {working:false,message_for_owner:true} });
     expect(conversationSignalReading(withAMessage)).toContain('data-conversation-signal="message"');
-    expect(workItemTicketGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Messages");
+    // In a work list a message is a mark on the row, never a group of its own.
+    expect(workItemWorkGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Agent owned");
   });
 
   it("keeps its message dot while the answer owns the group", () => {
@@ -84,9 +72,4 @@ describe("an unread message", () => {
     expect(conversationSignalReading(both)).toContain('data-conversation-signal="message"');
   });
 
-  it("still sits below a proposal the owner holds", () => {
-    expect(
-      workItemTicketGroups([{ ...quiet, awaiting_answer: true, awaiting_approval: true }])[0].label
-    ).toBe("Needs your approval");
-  });
 });

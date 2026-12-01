@@ -3,6 +3,10 @@ import Foundation
 struct TicketPresentation {
     let ticket: TicketDetail
     let manifest: TicketWorkerType
+    /// The live navigation view's Ticket, which carries the server's group. The Ticket read does not.
+    var live: NavigationTicket? = nil
+    private var group: String? { live?.group ?? ticket.group }
+    private var agentState: String? { live?.agentState ?? ticket.agentState }
 
     var currentStage: TicketWorkerType.Stage? { manifest.stages.first { $0.id == ticket.stage } }
     var terminal: Bool { currentStage?.isTerminal == true }
@@ -11,16 +15,20 @@ struct TicketPresentation {
     var heading: String {
         if terminal { return "Done" }
         let label = manifest.fields.first { $0.id == currentField }?.label ?? currentStage?.label ?? ticket.stage
+        // The server's group decides the heading, as on the web Ticket page.
         let prefix: String
-        if ticket.blocked || ticket.ticketStatus == "blocked" { prefix = "Blocked on" }
-        else if ticket.agentState == "errored" { prefix = "Error working on" }
-        else if ticket.assigned == true || currentStage?.ownershipMode == "user" { prefix = "Your step:" }
-        else if ticket.stage == "needs_brief" { prefix = "Waiting for" }
-        else if ticket.agentState == "setting_up" { prefix = "Setting up" }
-        else if ticket.agentState == "working" { prefix = "Currently working on" }
-        else if TicketStatusPresentation.agentOwns(ticket.ticketStatus) { prefix = "At" }
-        else if currentField == "consequences" { prefix = "At" }
-        else { prefix = "Waiting at" }
+        switch group {
+        case "awaiting_approval", "status_awaiting_approval": prefix = "Waiting at"
+        case "blocked": prefix = "Blocked on"
+        case "errored": prefix = "Error working on"
+        case "assigned": prefix = "Your step:"
+        default:
+            if ticket.stage == "needs_brief" { prefix = "Waiting for" }
+            else if agentState == "setting_up" { prefix = "Setting up" }
+            else if agentState == "working" { prefix = "Currently working on" }
+            else if group == "agent" || currentField == "consequences" { prefix = "At" }
+            else { prefix = "Waiting at" }
+        }
         return prefix == "Setting up" ? prefix : "\(prefix) \(label)"
     }
     func isComplete(_ field: String) -> Bool {

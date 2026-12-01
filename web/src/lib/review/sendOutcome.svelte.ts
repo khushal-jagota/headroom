@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import type { ReviewReplyComposer } from './replyComposer.svelte';
+import { replyEndNote, type ReviewReplyComposer } from './replyComposer.svelte';
 
 /** How long the send button shows sent, refused or unsure before it returns to the arrow. */
 const OUTCOME_SHOWN_MS = 2000;
@@ -29,12 +29,12 @@ export class ReviewSendOutcome {
       seen = accepted;
     });
     $effect(() => {
-      const ended = composer.attempts.find(attempt => attempt.status === 'failed' || attempt.status === 'upload-failed'
-        || attempt.status === 'connection-failed' || attempt.status === 'uncertain');
+      const ended = composer.replies.find(reply => reply.fate.kind === 'refused' || reply.fate.kind === 'no_answer'
+        || reply.fate.kind === 'uncertain');
       if (!ended || composer.submitting || composer.intakeBusy) return;
       untrack(async () => {
-        const unsure = ended.status === 'connection-failed' || ended.status === 'uncertain';
-        const reason = ended.note ?? 'The message was not sent.';
+        const unsure = ended.fate.kind !== 'refused';
+        const reason = replyEndNote(ended);
         if (!await composer.edit(ended)) return;
         if (unsure) this.#show('unsure', `May not have arrived: ${reason} Sending it again can deliver it twice.`);
         else this.#show('failed', `Not sent: ${reason}`);
@@ -50,8 +50,7 @@ export class ReviewSendOutcome {
 
   /** A send is going: it is being saved or uploaded, waiting its turn, on its way, or being checked. */
   get sending(): boolean {
-    return this.#composer.attempts.some(attempt => attempt.status === 'preparing' || attempt.status === 'uploading'
-      || attempt.status === 'waiting' || attempt.status === 'sending' || attempt.status === 'checking');
+    return this.#composer.sending;
   }
 
   #show(next: 'sent' | 'failed' | 'unsure', reason?: string): void {

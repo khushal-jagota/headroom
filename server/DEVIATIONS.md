@@ -76,7 +76,7 @@ Timers cannot interrupt a blocked APP loop or synchronous native call. Packaged 
 ## Composed local-only Ticket execution — accepted and temporary
 
 The Manager requires a temporary refusal while the production composition has no executor router.
-A Ticket whose locale differs from the current local execution locale keeps its existing conversation, claims, queue, and recovery state.
+A Ticket whose machine differs from the local machine keeps its existing conversation, claims, queue, and recovery state.
 The composed policy refuses explicit work before effects and skips unavailable background work before claims or wake batches.
 Persisted compatible Mac presence is not authority to launch a VPS-local adapter for a Mac Ticket.
 This policy does not claim that a composed release has an executor ready.
@@ -347,7 +347,7 @@ file contains the same private ownership data as the final marker, so the Ticket
 
 The Manager accepted this rule on November 15, 2026. After a successful native
 Stop and failed durable publication, TypeScript retains the successful Stop and retries
-only publication through `MacRunner.stop_and_publish`. It does not call native Stop again.
+only publication through `MachineRunner.stop_and_publish`. It does not call native Stop again.
 
 ## Native first-home installation
 

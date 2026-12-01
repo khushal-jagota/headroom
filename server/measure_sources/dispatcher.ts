@@ -78,7 +78,7 @@ export class SourceDispatcher {
     const claimed: string[] = [];
     for (const row of rows) {
       if (this.stopped) break;
-      const admission = context.conversationSystem?.workspace_admission?.operation();
+      const admission = context.conversationSystem?.write_admission?.lease('save');
       if (admission && !admission.admitted) {
         admission.release();
         break;

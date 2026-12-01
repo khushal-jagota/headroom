@@ -18,7 +18,7 @@ import type {
   ArchiveUnpackResult,
   MacInspectionFailure,
 } from './contracts.ts';
-import { MAX_MAC_RUNTIME_ARCHIVE_BYTES } from '../updates/mac/configuration.ts';
+import { MAX_MAC_RUNTIME_ARCHIVE_BYTES } from '../updates/machine/configuration.ts';
 import { validate_app_manifest } from './identity.ts';
 import { ArchiveMembers } from './logic/archive_members.ts';
 import {

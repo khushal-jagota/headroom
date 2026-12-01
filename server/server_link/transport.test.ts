@@ -14,8 +14,8 @@ import {
   SERVER_ID_HEADER,
   MOVE_NUMBER_HEADER,
 } from './contracts.ts';
-import { HttpSessions, read_bounded } from '../executor/mac/transport/sessions.ts';
-import { CONNECTORS } from '../executor/mac/transport/http.ts';
+import { HttpSessions, read_bounded } from '../executor/machine/transport/sessions.ts';
+import { CONNECTORS } from '../executor/machine/transport/http.ts';
 
 // One fixture supplies both endpoints. No application/backend host is needed.
 test('TLS link follows a moved pointer, fences uploads, and adopts lease address replies without deadlock', async () => {

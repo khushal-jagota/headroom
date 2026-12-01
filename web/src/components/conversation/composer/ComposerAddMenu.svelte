@@ -7,7 +7,8 @@
     disabled: boolean;
     fileCount: number;
     onFile: () => void;
-    onCommand: () => void;
+    /** Where commands exist (a conversation), the menu offers to write one too. */
+    onCommand?: () => void;
   } = $props();
   let trigger = $state<HTMLButtonElement | null>(null);
 </script>
@@ -20,8 +21,8 @@
     data-conversation-add
     aria-haspopup="menu"
     aria-expanded={open}
-    aria-label="Attach a file or add a command"
-    title="Attach a file or add a command"
+    aria-label={onCommand ? "Attach a file or add a command" : "Attach a file"}
+    title={onCommand ? "Attach a file or add a command" : "Attach a file"}
     disabled={disabled}
     onclick={() => (open = !open)}
   >
@@ -49,6 +50,7 @@
 
       <!-- The cursor stays in the box: everything this does is done to what is
            being written there. -->
+      {#if onCommand}
       <button
         type="button"
         class="chat-add-item"
@@ -61,6 +63,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l-5 15" /></svg>
         <span>Write a command</span>
       </button>
+      {/if}
     </div>
   {/if}
 </div>

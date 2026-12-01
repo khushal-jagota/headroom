@@ -5,8 +5,13 @@ struct GoalPageBlocks: View {
     let blocks: [GoalJSON]
     let session: PageSession
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
-            ForEach(blocks.filter { $0.type != "tickets" }, id: \.id) { block in GoalPageBlock(block: block, session: session) }
+        let shown = blocks.filter { $0.type != "tickets" }
+        // Blocks stand 32 apart. A text block that follows a text block stands 8 below it, so a list reads as a list.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, block in
+                GoalPageBlock(block: block, session: session)
+                    .padding(.top, index == 0 ? 0 : block.type == "text" && shown[index - 1].type == "text" ? 8 : 32)
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

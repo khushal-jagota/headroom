@@ -1,7 +1,33 @@
 import type { ChartBlock, ChartSeries, MeasureValue, GoalResponse, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../goals/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
-export type ChartRangeSelection = 'week' | 'month' | 'all' | string;
+export type ChartRangeSelection = CategoryChartRange['id'] | string;
+
+const DAY_RANGES: CategoryChartRange['id'][] = ['week', 'month', 'all'];
+export const RANGE_LABELS: Record<CategoryChartRange['id'], string> = { week: 'Week', month: 'Month', all: 'All time', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+
+/**
+ * The ranges a chart offers, in order. A bound chart offers the server's choices: Daily,
+ * Weekly and Monthly on a date axis, else Week, Month and All time. An authored chart offers
+ * its own ranges. A chart that follows one measure day by day keeps Week, Month and All time.
+ * Hand-written points with no ranges offer nothing: there is nothing to switch.
+ */
+export function rangeChoices(block: ChartBlock, projection?: ChartProjection): [string, string][] {
+  if (block.binding) return (projection?.kind === 'category' ? projection.range_choices ?? DAY_RANGES : []).map(id => [id, RANGE_LABELS[id]]);
+  if (block.ranges?.length) return block.ranges.map(range => [range.id, range.label]);
+  if ((block.measure_id || block.expectation) && (block.kind === 'line' || block.kind === 'bar')) return DAY_RANGES.map(id => [id, RANGE_LABELS[id]]);
+  return [];
+}
+
+/** A chart opens on Month where it has one, else on its smallest unit. */
+export function openingRange(choices: readonly string[]): string | undefined {
+  return choices.includes('month') ? 'month' : choices[0];
+}
+
+/** The viewer's saved range where the chart still offers it, else the opening range. */
+export function chosenRange(saved: string, choices: readonly string[]): string {
+  return choices.includes(saved) ? saved : openingRange(choices) ?? saved;
+}
 
 /** Explicit suffixes are literal; word units supply their own separator. */
 export function readingSuffix(block: ChartBlock): string {
@@ -26,12 +52,12 @@ export function formatTrimmedReading(block: ChartBlock, value: number): string {
   })}${readingSuffix(block)}`;
 }
 
-/** Axis labels use the approved abbreviated scale; readings retain full precision. */
+/** Axis labels shorten from 1,000 up (600k, 1.5M); readings keep full precision. */
 export function formatAxisTick(block: ChartBlock, value: number): string {
   const prefix = block.format?.prefix ?? '';
   const suffix = readingSuffix(block);
-  if (prefix && Math.abs(value) >= 1000) return `${prefix}${Number((value / 1000).toPrecision(12)).toLocaleString('en-US', { maximumSignificantDigits: 12 })}k${suffix}`;
-  const number = Number(value.toPrecision(12)).toLocaleString('en-US', { maximumSignificantDigits: 12, useGrouping: !!prefix });
+  const [scaled, scale] = Math.abs(value) >= 1e6 ? [value / 1e6, 'M'] : Math.abs(value) >= 1000 ? [value / 1000, 'k'] : [value, ''];
+  const number = Number(scaled.toPrecision(12)).toLocaleString('en-US', { maximumSignificantDigits: 12, useGrouping: !!prefix }) + scale;
   return prefix ? `${prefix}${number}${suffix}` : suffix === '%' ? `${number}%` : number;
 }
 
@@ -44,13 +70,23 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
 }
 
-/** The range a selected charts read builds for a chart. Other choices read as all time. */
-export function shownRange(range: string): 'week' | 'month' | 'all' {
-  return range === 'week' || range === 'month' ? range : 'all';
+/** A saved range a charts read can name. Anything else is no choice. */
+export function shownRange(range: unknown): CategoryChartRange['id'] | undefined {
+  return typeof range === 'string' && Object.hasOwn(RANGE_LABELS, range) ? range as CategoryChartRange['id'] : undefined;
 }
 
 export function categoryRange(projection: ChartProjection | undefined, range = 'all'): CategoryChartRange | undefined {
-  return projection?.kind === 'category' ? projection.ranges.find(item => item.id === range) ?? projection.ranges.find(item => item.id === 'all') : undefined;
+  if (projection?.kind !== 'category') return undefined;
+  const opening = openingRange(projection.range_choices ?? []);
+  return projection.ranges.find(item => item.id === range) ?? projection.ranges.find(item => item.id === opening) ?? projection.ranges.find(item => item.id === 'all') ?? projection.ranges[0];
+}
+
+/** A bar's words: its day, its week or its month. */
+function periodLabels(range: CategoryChartRange['id'], date: string): { label: string; axisLabel: string } {
+  const day = new Date(date + 'T12:00:00Z'), format = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  if (range === 'monthly') return { label: format({ month: 'long', year: 'numeric' }), axisLabel: format({ month: 'short' }) };
+  const short = format({ month: 'short', day: 'numeric' });
+  return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: date, axisLabel: short };
 }
 
 /** True when the x axis holds dates rather than named categories. Hand-written points count as dates only when every key is an ISO date. */
@@ -106,8 +142,8 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const dates = new Map<string, string>();
     for (const series of selected.series) for (const point of series.points) {
       const datum = points.get(point.key) ?? {
-        key: point.key, label: point.label,
-        axisLabel: selected.axis === 'date' && point.date ? new Date(point.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : point.label,
+        key: point.key,
+        ...(selected.axis === 'date' && point.date ? periodLabels(selected.id, point.date) : { label: point.label, axisLabel: point.label }),
         values: { ...empty },
       };
       datum.values[series.key] = categoryNumber(point.actual);
@@ -295,37 +331,6 @@ export function allocationData(data: LineChartDatum[], series: ChartSeries[], se
     series: series.filter(item => members.some(member => member.key === item.key)),
     total: categoryNumber(selected.summary.actual), summary: selected.summary,
   };
-}
-
-export function categoryDetails(summary?: CategoryChartSummary, projection?: ChartProjection, range = 'all'): string[] {
-  if (!summary) return [];
-  const values = [summary.actual, ...(summary.comparison ? [summary.comparison] : [])];
-  const missing = [...new Set(values.flatMap(item => item.missing_dates))];
-  const details = values.flatMap((item, index) => [...item.reasons, ...(item.coverage_status && item.coverage_status !== 'not_applicable' ? [`${index === 0 ? 'Actual' : 'Target'} source coverage: ${item.coverage_status}.`] : [])]);
-  if (missing.length) details.push(`${missing.length} missing ${missing.length === 1 ? 'date' : 'dates'}: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}.`);
-  if (projection?.kind === 'category' && (values.some(item => item.partial) || summary.date !== null)) {
-    const selected = categoryRange(projection, range);
-    const evidence = projection.dataset_results.filter(item => summary.date === null
-      ? selected && item.date >= selected.first_date && item.date <= selected.last_date
-      : item.date === summary.date).at(-1);
-    if (evidence) details.push(`${summary.date === null ? 'Latest retained query' : 'Retained query'} for ${evidence.date} has ${evidence.query_start_at === null ? 'no supplied start restriction' : `a start at ${new Date(evidence.query_start_at * 1000).toISOString()}`} and ends at ${new Date(evidence.query_end_at * 1000).toISOString()}.`);
-  }
-  return [...new Set(details)];
-}
-
-export function observationDetails(headline: ChartHeadline, projection?: ChartProjection, range = 'all'): string[] {
-  const details = [...categoryDetails(headline.categorySummary, projection, range), ...(headline.coverage_reasons ?? [])];
-  const selected = categoryRange(projection, range);
-  const observations = headline.observations ?? (projection?.kind === 'category' ? projection.measure_values.filter(item => headline.categorySummary?.date != null
-    ? item.date === headline.categorySummary.date : !selected || item.date >= selected.first_date && item.date <= selected.last_date) : []);
-  const inputs = [...observations.flatMap(observation => [observation, ...observation.inputs]), ...(headline.point?.expected.inputs ?? [])];
-  for (const input of inputs) {
-    details.push(...(input.coverage_reasons ?? []));
-    if (input.coverage_status && input.coverage_status !== 'not_applicable') details.push(`Source coverage for ${input.date}: ${input.coverage_status}.`);
-    if (input.limitation) details.push(input.limitation);
-    if (input.query_start_at != null || input.query_end_at != null) details.push(`Retained query for ${input.date} starts at ${input.query_start_at == null ? 'an unavailable bound' : new Date(input.query_start_at * 1000).toISOString()} and ends at ${input.query_end_at == null ? 'an unavailable bound' : new Date(input.query_end_at * 1000).toISOString()}.`);
-  }
-  return [...new Set(details)];
 }
 
 export function missingReadingText(data: LineChartDatum[], label?: string): string {

@@ -149,12 +149,28 @@ struct ConversationSignalMark: View {
         Group {
             if signal?.messageForOwner == true {
                 Circle().fill(PanelsTheme.accent).frame(width: 8, height: 8).accessibilityLabel("Unread message")
-            } else if signal?.working == true {
+            } else if let activity = signal?.activity, activity.holdsWork {
                 RingSpinner(size: .compact, color: PanelsTheme.faint)
-                    .accessibilityLabel("Working")
+                    .accessibilityLabel(activity.busyWords)
             }
         }.frame(width: 14, height: 14, alignment: .trailing)
     }
+}
+
+extension ConversationActivity {
+    /// The words for an agent that holds work.
+    var busyWords: String {
+        switch self {
+        case .starting: "Starting"
+        case .waitingForYou: "Waiting for you"
+        default: "Working"
+        }
+    }
+}
+
+extension ConversationSignal {
+    /// A row's mark, said as its state: an unread message first, then held work.
+    var spokenState: String { messageForOwner ? "Unread message" : working ? activity.busyWords : "" }
 }
 
 extension View {
@@ -162,7 +178,7 @@ extension View {
     func conversationAccessibility(label: String, signal: ConversationSignal?) -> some View {
         accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
-            .accessibilityValue(signal?.messageForOwner == true ? "Unread message" : signal?.working == true ? "Working" : "")
+            .accessibilityValue(signal?.spokenState ?? "")
     }
 }
 
@@ -194,7 +210,7 @@ struct TicketMachineLabel: View {
             if selectable {
                 PanelsSelectableText(name, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
             } else { Text(name) }
-        } icon: { Image(systemName: locale == "macos" ? "laptopcomputer" : "server.rack") }
+        } icon: { Image(systemName: TicketMachine.symbol(machineId: machineId, machines: store.machines)) }
             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
             .accessibilityLabel("Runs on \(name)")
     }

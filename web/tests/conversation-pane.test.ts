@@ -4,11 +4,11 @@ import { SvelteSet } from "svelte/reactivity";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 import PaneWithQueryClient from "./fixtures/PaneWithQueryClient.svelte";
-import type { HeldPromptRow } from "../src/lib/conversation/heldPrompts";
+import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { ConversationViewItem, CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 import { ConversationViewReader } from "../src/lib/conversation/view/reader.svelte";
 
-const base = { conversationId: "c-1", draftKey: "conversation-pane", onSend: async () => true };
+const base = { conversationId: "c-1", draftKey: "conversation-pane", onSend: async () => "accepted" as const };
 const ask = { askId: "a-1", title: "Upload build 41", detail: null, options: [{ option_id: "allow", label: "Allow once", option_kind: "allow_once" as const }] };
 const userInput = { requestId: "q-1", questions: [
   { question_id: "a", header: "Style", question: "Which style?", multi_select: false, allow_other: true, options: [{ label: "Soft", description: "" }] }
@@ -19,10 +19,12 @@ const keyRequest: CredentialRequestRowBody = {
   replacement: null, state: "pending", credential: null, delivery: null
 };
 
-function held(key: string, text: string): HeldPromptRow {
+/** A message the server holds for the busy agent, as the ledger hands it to the pane. */
+function held(key: string, text: string): SentMessage {
   return {
-    key, heldPromptId: `hp-${key}`, senderMessageId: null, content: [{ piece: "text", text }],
-    senderLabel: "owner", sentAtUnixMilliseconds: 1, state: "held", queueReason: null
+    messageId: key, restored: true, fromServer: true, conversationId: "c-1", content: [{ piece: "text", text }],
+    senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
+    fate: { kind: "held", heldPromptId: `hp-${key}`, position: 1, count: 1, queueReason: null }
   };
 }
 
@@ -143,7 +145,7 @@ describe("the header", () => {
 describe("queued messages in the pane", () => {
   it("wait in the tray on the composer's top edge, one line each, not in the thread", () => {
     const { body } = render(PaneWithQueryClient, {
-      props: { ...base, conversationState: "opened", running: true, supportsSteer: true, heldPromptRows: [held("a", "After that, log each 429")] }
+      props: { ...base, conversationState: "opened", running: true, supportsSteer: true, outgoingMessages: [held("a", "After that, log each 429")] }
     });
     const content = body.indexOf("data-conversation-content");
     const stack = body.indexOf("data-conversation-held-stack");
@@ -176,7 +178,7 @@ describe("queued messages in the pane", () => {
       id: "c-1", lens: "focus", coverage: 5, entryPhase: "ready",
       pages: [{ conversation_id: "c-1", protocol_version: 1, projection_version: 1, lens: "focus", scope: { kind: "timeline", key: null }, items: [header, turn], older: null, newer: null, body_bytes: 0 }],
       status: {
-        turn_key: "turn:e1", turn_running: true, pending_permission: null, pending_user_input: null, stopped_without_ending: false, background_tasks: [],
+        turn_key: "turn:e1", activity: "working", turn_running: true, pending_permission: null, pending_user_input: null, stopped_without_ending: false, background_tasks: [],
         rest: { latest_happened: null, latest_turn: null, latest_tool: null, permission_title_excerpt: null, latest_owner_message_preview: null, latest_owner_message_sequence: 0, last_boundary_failed: false,
           plan_progress: { total_count: 0, completed_count: 0, current_position: null, current_text_excerpt: null, has_unfinished_entry: false } }
       },
@@ -184,7 +186,7 @@ describe("queued messages in the pane", () => {
       isExpanded: () => false, expand: async () => {}, load: async () => {}, textBodyReady: () => {}, failTextRestoration: () => {}, body: async () => ""
     } as unknown as ConversationViewReader;
     const { body } = render(PaneWithQueryClient, {
-      props: { ...base, conversationState: "opened", running: true, reader, heldPromptRows: [held("a", "After that, log each 429")] }
+      props: { ...base, conversationState: "opened", running: true, reader, outgoingMessages: [held("a", "After that, log each 429")] }
     });
     const working = body.indexOf("data-conversation-alive-word");
     expect(body).toContain("Sub-agent 'Check tests' finished");
@@ -198,7 +200,7 @@ describe("queued messages in the pane", () => {
 
   it("offer no Steer while the turn is blocked on an ask, since nothing is read until it is answered", () => {
     const { body } = render(PaneWithQueryClient, {
-      props: { ...base, conversationState: "opened", running: true, supportsSteer: true, ask, heldPromptRows: [held("a", "Hold the upload")] }
+      props: { ...base, conversationState: "opened", running: true, supportsSteer: true, ask, outgoingMessages: [held("a", "Hold the upload")] }
     });
     expect(body).not.toContain('data-conversation-held-promote="steer"');
     expect(body).toContain('data-conversation-held-promote="send_now"');
