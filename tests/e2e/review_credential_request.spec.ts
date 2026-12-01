@@ -11,6 +11,7 @@ import {
   agentHeaders,
   api,
   bindConversation,
+  captureSuccess,
   connectedMessage,
   expect,
   openPage,
@@ -76,6 +77,7 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(badge).toHaveText('2');
   // The key request waited first, so it is the front card, with the form, and it stays.
   await expect(form).toHaveAttribute('data-credential-state', 'pending');
+  await captureSuccess(page, 'review-key-request-manager-card.png');
 
   // The screen counts both: skipping each ends on two skipped, as the badge says.
   await page.locator(`${FRONT} [data-skip]`).first().click();
@@ -105,6 +107,7 @@ test('test_a_tickets_only_waiting_item_can_be_a_key_request', async ({ signalSer
   await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${id}"] [data-credential-request="${requestId}"]`))
     .toHaveAttribute('data-credential-state', 'pending');
+  await captureSuccess(page, 'review-key-request-ticket-card.png');
   await page.locator(`${FRONT} [data-skip]`).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('1 skipped');
   await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
