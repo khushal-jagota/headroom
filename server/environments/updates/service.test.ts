@@ -10,6 +10,7 @@ import { FileUpdateAttemptStore } from './attempts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
 import { UpdateService } from './service.ts';
+import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
 import { WriteAdmission } from '../write_admission.ts';
 
@@ -143,6 +144,9 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     expect(interrupted).toHaveBeenLastCalledWith([HOME_MACHINE_ID, machine.machine_id]);
     interrupted.mockReturnValue(['Agent that started after the offer']);
     const pressed = service.install(release.manifest.app_sha);
+    // Risk: a page that loses the server while it prepares said "Can't reach Panels".
+    // It shows Updating only while the status carries a deadline, so the press sets one.
+    expect(Date.parse(pressed.deadline_at!)).toBe((now + press_deadline_seconds(0)) * 1000);
     expect(attempt_body(pressed).interruption).toEqual({
       stops_agents: true,
       agents: ['Agent that started after the offer'],

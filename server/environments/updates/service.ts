@@ -37,7 +37,7 @@ import {
   UPDATE_HEALTH_TIMEOUT_SECONDS,
   UPDATE_SEND_DRAIN_SECONDS,
 } from './configuration.ts';
-import { install_deadline_seconds } from './logic/install_deadline.ts';
+import { install_deadline_seconds, press_deadline_seconds } from './logic/install_deadline.ts';
 import type {
   InstallerOperations,
   MachineUpdateState,
@@ -430,7 +430,10 @@ export class UpdateService {
       updated_at: now,
       release,
       detail: null,
-      deadline_at: null,
+      // The move to installing replaces it with the exact install deadline.
+      deadline_at: this.deadline(
+        press_deadline_seconds(database_file_bytes(this.options.database)),
+      ),
       backup: null,
       snapshot_required: false,
       steps: { pressed: now },
