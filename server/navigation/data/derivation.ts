@@ -369,6 +369,13 @@ export function derive(
       dep('navigation_signal_publications', id);
       value.attention = currentAttention(sql, id);
       value.pending_ask = value.attention.current.awaiting_answer ? pendingAsk(sql, id) : null;
+      // A key request waits from when it was made. Review orders its card by that, and a key
+      // request after an ask answered on screen is a new card, not the answered one.
+      if (value.pending_ask?.kind === 'credential_request')
+        value.latest_ask_at = sql.get<{ created_at: number }>(
+          'SELECT created_at FROM credential_requests WHERE request_id=?',
+          [value.pending_ask.request.request_id],
+        )!.created_at;
     }
     records.push(record(kind, id, value));
     const addresses = new Map<string, { key: NavigationKey; value: Row }>();

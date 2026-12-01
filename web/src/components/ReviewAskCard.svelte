@@ -1,10 +1,11 @@
 <script lang="ts">
-  /** A question or permission ask that stops an agent's running turn, answered from Review.
+  /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
    * The ask itself is read from the conversation, as the conversation page reads it, and the
    * answer goes through the same two routes. Nothing here decides what the agent does next: a
    * permission ask answers with one of its own options, and a question with its options or the
-   * owner's own words. Inside a Ticket's card it is one part of that card. For a Manager or the
+   * owner's own words. A key request is named by the conversation's record and outlives its
+   * turn, so it is drawn from the record, with the same form the conversation shows. Inside a Ticket's card it is one part of that card. For a Manager or the
    * Chief it is the whole card, with the same top band as a message.
    */
   import { onMount, untrack, type Snippet } from "svelte";
@@ -21,6 +22,7 @@
   import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import DraftComposer from "./conversation/DraftComposer.svelte";
+  import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
@@ -50,7 +52,7 @@
   let { item, onSkip, onResolved, onBusy, embedded = false, footer }: {
     item: ReviewAskItem;
     onSkip: () => void;
-    /** No ask is waiting in the conversation any more: this one was answered, here or elsewhere. */
+    /** This card answered its ask. An ask answered elsewhere leaves when the queue drops it. */
     onResolved: () => void;
     onBusy?: (busy: boolean, conversationId: string) => void;
     embedded?: boolean;
@@ -90,6 +92,7 @@
 
   let permission = $derived(view?.pending_permission_ask ?? null);
   let userInput = $derived(view?.pending_user_input ?? null);
+  let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
   let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Chief");
   let available = $derived(
     permission
@@ -122,8 +125,6 @@
       view = read;
       error = null;
       loaded = true;
-      // Answered in another place while this card was waiting.
-      if (!read.pending_permission_ask && !read.pending_user_input) onResolved();
     } catch (problem) {
       if (!destroyed) error = problem;
     }
@@ -140,6 +141,11 @@
     noteSaved = fate === "saved";
     return fate === "refused" ? refused : null;
   }
+  /** The answer this card sent closed the ask. Only its own answer says so: a read that finds
+   *  no ask is not one, as a key request or a not yet published ask waits outside the read. */
+  function resolveIfClosed(): void {
+    if (!destroyed && view && !view.pending_permission_ask && !view.pending_user_input) onResolved();
+  }
   async function answerPermission(optionId: string): Promise<void> {
     const ask = permission;
     if (!ask || busy || !available || answered === ask.ask_id) return;
@@ -153,6 +159,7 @@
       // The card leaves when the conversation is read again. Review waits for that only
       // a short, limited time.
       await withinScreenWait(load());
+      if (fate !== "refused") resolveIfClosed();
     } catch (problem) {
       error = problem;
     } finally {
@@ -171,6 +178,7 @@
       note = sentence(fate, "The backend did not take those answers. You can try again.");
       if (fate !== "refused") releaseAttachments();
       await withinScreenWait(load());
+      if (fate !== "refused") resolveIfClosed();
     } catch (problem) {
       error = problem;
     } finally {
@@ -264,9 +272,17 @@
         {#if displayedNote}<p class="ask-note" data-review-ask-note>{displayedNote}</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
       </section>
+    {:else if credentialRequest}
+      <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
+           request, and the card leaves when the queue no longer holds it. -->
+      <div class="ask-credential" data-review-card data-review-ask="credential" class:ask--alone={!embedded}>
+        <ConversationCredentialRequestCard request={credentialRequest} />
+      </div>
     {:else if error}
       <ErrorLine {error} />
       <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
+    {:else}
+      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} waits on you. Open the conversation to see what it asks.</p>
     {/if}
   </SkeletonRegion>
   {#if !embedded}{@render footer?.()}{/if}
@@ -276,7 +292,7 @@
   /* The same card as a proposal: its plane, its line above, its prose, and its action row. */
   .ask { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   .ask--alone { margin-top:var(--space-5); }
-  .ask:not(.ask--alone) { margin-bottom:var(--space-3); }
+  .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   .ask-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
