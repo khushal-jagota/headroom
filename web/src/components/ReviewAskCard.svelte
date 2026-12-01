@@ -5,8 +5,9 @@
    * answer goes through the same two routes. Nothing here decides what the agent does next: a
    * permission ask answers with one of its own options, and a question with its options or the
    * owner's own words. A key request is named by the conversation's record and outlives its
-   * turn, so it is drawn from the record, with the same form the conversation shows. Inside a Ticket's card it is one part of that card. For a Manager or the
-   * Chief it is the whole card, with the same top band as a message.
+   * turn, so it is drawn from the record, with the same form the conversation shows. Inside a
+   * Ticket's card it is one part of that card. For a Manager or the Chief it is the whole card,
+   * with the same top band as a message.
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
