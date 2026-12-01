@@ -90,6 +90,8 @@ The clients use `machine_id`. Legacy `locale` requests remain compatible: `vps` 
 
 ## Where it shows up
 
+Outside web links in editable text open in a new browser tab, or the default browser in the desktop app. Artifact links open in the viewer.
+
 The Ticket page is the inspector: the stage ladder, the current gate with its proposal card, blockers, artifacts, and the conversation beside them. The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
 
 ## Decisions that shape it

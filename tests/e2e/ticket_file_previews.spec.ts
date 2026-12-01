@@ -261,7 +261,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     'utf8',
   );
   const retainedDocument = readFileSync(documentPath, 'utf8');
-  await settleWhatChanges(server, ticketId, `[HTML](/files/tickets/${ticketId}/previews/index.html)`);
+  await settleWhatChanges(server, ticketId, `Editable text. [Outside **page**](https://example.org/editable-link)\n\n[HTML](/files/tickets/${ticketId}/previews/index.html)`);
   const ticketSelector = `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`;
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/${ticketId}`, ticketSelector);
@@ -313,6 +313,25 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   for (const retiredText of ['Steer the work', 'Everything', 'Newsreader'])
     await expect(page.getByText(retiredText, { exact: true })).toHaveCount(0);
   await openTicketField(page, 'what_changes');
+  // Reuse this host to prove native contenteditable clicks, which a DOM mock cannot.
+  const editor = page.locator('[data-field="what_changes"] [data-markdown-inline-edit]');
+  const outsideUrl = 'https://example.org/editable-link';
+  await context.route(outsideUrl, route => route.fulfill({ contentType: 'text/html', body: '<h1>Outside page</h1>' }));
+  const [outsidePage] = await Promise.all([
+    context.waitForEvent('page'),
+    editor.locator('a strong').click(),
+  ]);
+  await expect(outsidePage).toHaveURL(outsideUrl);
+  expect(await outsidePage.evaluate(() => window.opener)).toBeNull();
+  await outsidePage.close();
+  // Plain text still takes a caret, and a no-change edit leaves both links intact.
+  await editor.locator('p').first().click({ position: { x: 3, y: 8 } });
+  expect(await editor.evaluate(node => node.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
+  await editor.press('End');
+  await page.keyboard.type(' Cursor proof.');
+  await expect(editor).toContainText('Cursor proof.');
+  await editor.press('Escape');
+  await expect(editor).not.toContainText('Cursor proof.');
   await page.evaluate(() => {
     (window as unknown as TestWindow).__artifactInPlaceMarker = 'kept';
   });
