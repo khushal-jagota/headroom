@@ -2,6 +2,8 @@
 import { lstat, mkdir, readdir, realpath, statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+/** The backup directory is too small. Its message is a plain sentence for the owner. */
+export class SnapshotSpaceShortage extends Error {}
 export async function require_snapshot_space(
   database: string,
   destination: string,
@@ -37,7 +39,7 @@ export async function require_snapshot_space(
     await add_entry(root);
   }
   if (space.bavail * block < needed)
-    throw new Error(
+    throw new SnapshotSpaceShortage(
       'The required snapshot cannot fit in the backup directory. The home is still running.',
     );
 }

@@ -365,7 +365,13 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     node_schema_steps_pending: () => true,
     // The first press stages its copy. The second meets a failed integrity check.
     stage_snapshot: async (_database, backup_directory) => {
-      if (staged_copies.length) throw new Error('SQLite integrity check failed for the copy');
+      // The copy fails the way the release command reports it: with the child's stack trace.
+      if (staged_copies.length)
+        throw new Error(
+          'release command failed: node/bin/node: node:internal/fs/promises:1192\n' +
+            "Error: EACCES: permission denied, open 'panels.db'\n" +
+            '    at async stage_database_copy (capture.ts:115:21)\nNode.js v22.23.5',
+        );
       const staged = join(backup_directory, '.backup-staged-scripted');
       mkdirSync(staged, { recursive: true });
       staged_copies.push(staged);
@@ -456,6 +462,8 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     await owned.delivered('native work after failed update');
     await owned.registry.child(resumed_delivery.conversation_id).finish();
     // A staged copy that fails its check refuses the update while the home still serves.
+    // Distinct gap: nothing proved that a release command's output stays out of the card.
+    const logged = vi.spyOn(console, 'error');
     const refused_attempt = attempt().attempt_id;
     expect((await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) })).status).toBe(
       200,
@@ -466,7 +474,12 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
         attempt_id: expect.not.stringMatching(refused_attempt),
       }),
     );
-    expect(attempt().detail).toContain('failed its check before Panels stopped');
+    expect(attempt().detail).toBe(
+      'The database snapshot failed its check before Panels stopped, so nothing changed. The server log has the details.',
+    );
+    expect(logged.mock.calls.flat().map(String).join('\n')).toContain(
+      'at async stage_database_copy',
+    );
     expect(launches).toHaveBeenCalledTimes(1);
     expect(
       (await owned.post('/api/projects', { name: 'after refused snapshot', summary: 'proof' }))
