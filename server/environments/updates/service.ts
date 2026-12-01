@@ -1,5 +1,5 @@
 import { has_home_credential } from '../../machines/executor_credentials.ts';
-import { require_snapshot_space } from './installer/snapshot_space.ts';
+import { require_snapshot_space, SnapshotSpaceShortage } from './installer/snapshot_space.ts';
 import { remove_staged_copies } from '../backup/capture.ts';
 /** The server launches the installer at once. The installer owns the stop and the replacement. */
 import { with_installer_lock } from '../write_admission.ts';
@@ -19,7 +19,10 @@ import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { observe_shutdown } from '../../conversation/shutdown.ts';
 import { build_worker_runtime_definitions } from '../../worker_types/configuration.ts';
 import { read_definitions } from '../../worker_types/store.ts';
-import { audit_ticket_registry_integrity } from '../../tickets/data/index.ts';
+import {
+  audit_ticket_registry_integrity,
+  TicketIntegrityAuditFailure,
+} from '../../tickets/data/index.ts';
 import {
   FileUpdateAttemptStore,
   SETTLED_ATTEMPT_STATES,
@@ -563,11 +566,21 @@ export class UpdateService {
           audit_ticket_registry_integrity(tx);
         });
       } catch (error) {
+        const broken =
+          error instanceof TicketIntegrityAuditFailure
+            ? this.options.runtime.database.read((sql) =>
+                sql.get<{ title: string }>('SELECT title FROM tickets WHERE id=?', [
+                  error.ticket_id,
+                ]),
+              )
+            : undefined;
         this.fail(
           attempt_id,
           states('preparing'),
-          'The Ticket integrity check refused the update before Panels stopped. Resolve the saved Ticket or Worker type error, then try again: ' +
-            String(error instanceof Error ? error.message : error),
+          broken
+            ? `The saved record of the Ticket '${broken.title}' is invalid, so Panels refused the update and nothing changed. Repair that Ticket, then try again.`
+            : 'A saved Ticket or Worker type failed its check, so Panels refused the update and nothing changed. The server log names it. Repair it, then try again.',
+          error,
         );
         return;
       }
@@ -606,7 +619,20 @@ export class UpdateService {
           return;
         }
         await remove_staged_copies(this.options.backup_directory);
-        await require_snapshot_space(this.options.database, this.options.backup_directory);
+        try {
+          await require_snapshot_space(this.options.database, this.options.backup_directory);
+        } catch (error) {
+          if (!this.active(incarnation)) return;
+          this.fail(
+            attempt_id,
+            states('preparing'),
+            error instanceof SnapshotSpaceShortage
+              ? 'The backup directory has no room for the database snapshot, so nothing changed. Free some space, then try again.'
+              : 'Panels could not measure the space for the database snapshot, so nothing changed. The server log has the details.',
+            error,
+          );
+          return;
+        }
         if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
         const started = performance.now();
         try {
@@ -619,8 +645,8 @@ export class UpdateService {
           this.fail(
             attempt_id,
             states('preparing'),
-            'The database snapshot failed its check before Panels stopped, so nothing changed: ' +
-              String(error instanceof Error ? error.message : error),
+            'The database snapshot failed its check before Panels stopped, so nothing changed. The server log has the details.',
+            error,
           );
           return;
         }
@@ -686,7 +712,7 @@ export class UpdateService {
         this.fail(
           attempt_id,
           states('preparing', 'installing'),
-          `The update could not start, so nothing changed: ${error instanceof Error ? error.message : String(error)}`,
+          'The update could not start, so nothing changed. The server log has the details.',
         );
         if (writes_closed) this.release_update_pause();
       };
@@ -732,11 +758,14 @@ export class UpdateService {
         console.error('The update failure could not be reported', error);
     }
   }
+  /** The detail is the owner's plain sentence. A raw error goes only to the server log. */
   private fail(
     attempt_id: string,
     expected: ReadonlySet<UpdateAttemptState>,
     detail: string,
+    cause?: unknown,
   ): void {
+    if (cause !== undefined) console.error(detail, cause);
     this.options.runtime.assert_database_owned();
     try {
       this.attempts.change(attempt_id, expected, (current) => ({

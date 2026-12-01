@@ -1291,6 +1291,14 @@ const structural: Record<string, string> = {
     'PlannerError: a Ticket cannot hold its own ceiling (ceiling_holder)',
   'corrupt ticket field state': 'PlannerError: corrupt ticket field state (fields or proposal)',
 };
+/** A saved Ticket that no longer loads. It names the Ticket so a refusal can name it too. */
+export class TicketIntegrityAuditFailure extends Error {
+  readonly ticket_id: string;
+  constructor(ticket_id: string, cause: unknown) {
+    super(`ticket integrity audit failed: id=${ticket_id} reason=${String(cause)}`, { cause });
+    this.ticket_id = ticket_id;
+  }
+}
 export function audit_ticket_registry_integrity(
   tx: TransactionSql,
   o: {
@@ -1316,8 +1324,7 @@ export function audit_ticket_registry_integrity(
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
       load_ticket_for_write(tx, row.id, !!o.startup);
     } catch (error) {
-      if (!o.startup)
-        throw new Error(`ticket integrity audit failed: id=${row.id} reason=${String(error)}`);
+      if (!o.startup) throw new TicketIntegrityAuditFailure(row.id, error);
       reason =
         error instanceof PlannerError
           ? (structural[error.message] ?? 'PlannerError: invalid stored Ticket structure')
