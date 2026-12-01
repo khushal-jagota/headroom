@@ -77,6 +77,8 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(badge).toHaveText('2');
   // The key request waited first, so it is the front card, with the form, and it stays.
   await expect(form).toHaveAttribute('data-credential-state', 'pending');
+  // It says who asked, as the conversation's own form would not need to.
+  await expect(form.locator('[data-credential-requester]')).toHaveText('From Suggestions box');
   await captureSuccess(page, 'review-key-request-manager-card.png');
 
   // The screen counts both: skipping each ends on two skipped, as the badge says.
@@ -99,14 +101,15 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
 test('test_a_tickets_only_waiting_item_can_be_a_key_request', async ({ signalServer, newContext }) => {
   const server = signalServer;
   const project = await api.post(server, '/api/projects', { name: 'Ticket key request' });
-  const id = await ticket(server, String(project.id), 'Needs a key', 'review-key-ticket');
+  const id = await ticket(server, String(project.id), 'Measure weekly sign-ups', 'review-key-ticket');
   const requestId = await keyRequest(server, await agentHeaders(server, 'worker', id, { conversationId: 'review-key-ticket' }), 'review-key-ticket');
 
   const page = await openPage(await newContext(), server, '#/review', '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
-  await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${id}"] [data-credential-request="${requestId}"]`))
-    .toHaveAttribute('data-credential-state', 'pending');
+  const form = page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${id}"] [data-credential-request="${requestId}"]`);
+  await expect(form).toHaveAttribute('data-credential-state', 'pending');
+  await expect(form.locator('[data-credential-requester]')).toHaveText('From Measure weekly sign-ups');
   await captureSuccess(page, 'review-key-request-ticket-card.png');
   await page.locator(`${FRONT} [data-skip]`).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('1 skipped');

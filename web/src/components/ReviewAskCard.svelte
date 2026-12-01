@@ -276,8 +276,8 @@
     {:else if credentialRequest}
       <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
            request, and the card leaves when the queue no longer holds it. -->
-      <div class="ask-credential" data-review-card data-review-ask="credential" class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} />
+      <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
+        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${item.title}`} />
       </div>
     {:else if error}
       <ErrorLine {error} />
