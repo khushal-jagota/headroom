@@ -294,6 +294,8 @@
   .ask { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
+  /* Inside a Ticket's card the key request can follow the title directly. */
+  .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   .ask-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
