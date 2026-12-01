@@ -645,3 +645,47 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   expect(after.stage).toBe('needs_implementation');
   expect(after.pending_proposal).toBeNull();
 });
+
+test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', async ({ railServer: server, newContext }) => {
+  // Only a browser plus the file server proves delegated clicks, frame _top containment,
+  // refusal of private bytes, and Back across the two histories. Reuse the rail host.
+  const started = performance.now();
+  const ticket = await api.post(server, '/api/tickets', {
+    title: 'Relative artifact links', worker_type: 'coding', brief: 'Browser proof.',
+    manager: { kind: 'chief', id: 'chief' },
+  });
+  const root = ticketFilesDir(server, ticket.id);
+  mkdirSync(join(root, 'artifacts'), { recursive: true });
+  mkdirSync(join(root, 'worktree'), { recursive: true });
+  writeFileSync(join(root, 'worktree', 'secret.md'), 'Private bytes');
+  writeFileSync(join(root, 'artifacts', 'source.md'),
+    '# Source\n\n[Sibling](sibling.md)\n\n[JSON](receipt.json)\n\n[Missing](missing.md)\n\n[Private](../worktree/secret.md)\n\n[Refused](..%252fsecret.md)\n\n[HTML](page.html)');
+  writeFileSync(join(root, 'artifacts', 'sibling.md'), '# Sibling evidence');
+  writeFileSync(join(root, 'artifacts', 'receipt.json'), '{}');
+  writeFileSync(join(root, 'artifacts', 'page.html'), '<base target="_top"><h1>HTML source</h1><a href="missing.html">Missing HTML</a>');
+  const context = await newContext();
+  const page = await openPage(context, server,
+    `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
+  const location = page.url();
+  const viewer = page.locator('[data-ticket-artifact]');
+  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
+    await viewer.getByRole('link', { name: label, exact: true }).click();
+    await expect(viewer).toContainText(text);
+    expect(page.url()).toBe(location);
+    await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(viewer.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
+  }
+  await viewer.getByRole('link', { name: 'Refused', exact: true }).click();
+  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  expect(page.url()).toBe(location);
+  await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+  await viewer.getByRole('link', { name: 'HTML', exact: true }).click();
+  await page.frameLocator('[data-file-preview-html]').getByRole('link', { name: 'Missing HTML' }).click();
+  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  expect(page.url()).toBe(location);
+  await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.frameLocator('[data-file-preview-html]').getByRole('heading', { name: 'HTML source' })).toBeVisible();
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(viewer).toHaveCount(0);
+  console.log(`RELATIVE_ARTIFACT_LINKS seconds=${((performance.now() - started) / 1000).toFixed(3)}`);
+});

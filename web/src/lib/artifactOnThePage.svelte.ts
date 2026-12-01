@@ -192,7 +192,10 @@ export function createArtifactOnThePage(host: {
       // A link inside the shown artifact moves the viewer, and Back returns from it.
       const inside = host.shown() !== null && element?.contains(event.target as Node);
       const index = shownPlace();
-      if (inside && index >= 0) moveTo(file, index + 1, [...places.slice(0, index + 1), file]);
+      if (inside) {
+        const previous = index >= 0 ? places.slice(0, index + 1) : [host.shown()!];
+        moveTo(file, previous.length, [...previous, file]);
+      }
       else show(file, artifactOriginOfPress(event));
     },
     /** Escape closes the artifact, unless the conversation is open over it.

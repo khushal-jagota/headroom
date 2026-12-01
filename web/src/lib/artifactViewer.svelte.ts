@@ -57,8 +57,8 @@ export function frameLinkAction(
   const leavesFrame = target === "_top" || target === "_parent";
   const replacesFrame = !modified && (target === "" || target === "_self" || leavesFrame);
   if (link.url.protocol === page.protocol && link.url.host === page.host) {
-    if (!/^\/files\//.test(link.url.pathname)) return null;
     if (leavesFrame && !modified) return "inside";
+    if (!/^\/files\//.test(link.url.pathname)) return null;
     return desktop && (modified || target === "_blank") ? "inside" : null;
   }
   if (link.url.protocol === "javascript:") return null;
@@ -200,7 +200,7 @@ export function watchArtifactFrame(
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
     const action = frameLinkAction(
-      { url, target: anchor.getAttribute("target") ?? "", isDownload: anchor.hasAttribute("download") },
+      { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload: anchor.hasAttribute("download") },
       event,
       window.location,
       handlers.desktop
