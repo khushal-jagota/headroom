@@ -668,7 +668,7 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
     `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
   const location = page.url();
   const viewer = page.locator('[data-ticket-artifact]');
-  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'file fetch failed: 404'], ['Private', 'file fetch failed: 404']]) {
+  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
     await viewer.getByRole('link', { name: label, exact: true }).click();
     await expect(viewer).toContainText(text);
     expect(page.url()).toBe(location);
@@ -676,12 +676,12 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
     await expect(viewer.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
   }
   await viewer.getByRole('link', { name: 'Refused', exact: true }).click();
-  await expect(page.frameLocator('[data-file-preview-html]').locator('body')).toContainText(/not.found/i);
+  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
   await viewer.getByRole('link', { name: 'HTML', exact: true }).click();
   await page.frameLocator('[data-file-preview-html]').getByRole('link', { name: 'Missing HTML' }).click();
-  await expect(page.frameLocator('[data-file-preview-html]').locator('body')).toContainText(/not.found/i);
+  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.frameLocator('[data-file-preview-html]').getByRole('heading', { name: 'HTML source' })).toBeVisible();

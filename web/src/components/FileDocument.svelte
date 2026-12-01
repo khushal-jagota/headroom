@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FileUnavailable from "./FileUnavailable.svelte";
   import { clientFetch } from "../lib/clientIdentity";
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
@@ -84,7 +85,7 @@
 {:else if resolved.kind === "markdown"}
   <SkeletonRegion shape="document" layout="fill" loading={!error && markdownSource === null} loadingText="Loading preview...">
   {#if error}
-    <div class="quiet-line">{error}</div>
+    <FileUnavailable name={resolved.label} />
   {/if}
   {#if markdownSource !== null}
     <article class="file-preview-markdown-document" data-file-preview-markdown>
