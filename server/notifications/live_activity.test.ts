@@ -21,19 +21,19 @@ const running = (last_cards: string[] | null, started_at = 1000): ActivityDevice
 test('a running activity is pushed only when the queue changed, and a new card carries its title', () => {
   const [a, b, c] = [card('a'), card('b'), card('c', 'Third card')];
   expect(plan_live_activity(running(['a', 'b']), [a, b], 2000)).toBeNull();
-  // One card handled while another arrived: the count stays, the alert still fires.
+  // One card handled while another arrived: the count stays, the new card's title shows.
   expect(plan_live_activity(running(['a', 'b']), [b, c], 2000)).toEqual({
     kind: 'update',
     token: 'bb',
     content: { count: 2, arrivedTitle: 'Third card' },
-    alert: true,
   });
-  expect(plan_live_activity(running(['a', 'b']), [a], 2000)).toMatchObject({
+  expect(plan_live_activity(running(['a', 'b']), [a], 2000)).toEqual({
+    kind: 'update',
+    token: 'bb',
     content: { count: 1 },
-    alert: false,
   });
-  // After a new activity reports itself, the first push is whole and quiet.
-  expect(plan_live_activity(running(null), [a], 2000)).toMatchObject({ alert: false });
+  // After a new activity reports itself, the first push is whole and names no arrival.
+  expect(plan_live_activity(running(null), [a], 2000)).toMatchObject({ content: { count: 1 } });
 });
 
 test('an ended or aged activity restarts, once per retry window, and clear stays present', () => {
@@ -68,7 +68,8 @@ test('the pushed content state matches the shared fixture', () => {
   const update = plan_live_activity(running(['a', 'b', 'c']), cards, 2000)!;
   const body = JSON.parse(live_activity_payload(update, 2000).toString());
   expect(body.aps['content-state']).toEqual(shared.update);
-  expect(body.aps).toMatchObject({ event: 'update', alert: { body: shared.update.arrivedTitle } });
+  // Every Live Activity push is silent: an alert would play sound and haptics on the iPhone.
+  expect(body.aps).toEqual({ timestamp: 2000, event: 'update', 'content-state': shared.update });
   const clear = plan_live_activity(running(['a']), [], 2000)!;
   expect(JSON.parse(live_activity_payload(clear, 2000).toString()).aps).toEqual({
     timestamp: 2000,
@@ -78,11 +79,12 @@ test('the pushed content state matches the shared fixture', () => {
   const start = JSON.parse(
     live_activity_payload({ kind: 'start', token: 'aa', content: { count: 3 } }, 2000).toString(),
   );
-  expect(start.aps).toMatchObject({
+  expect(start.aps).toEqual({
+    timestamp: 2000,
     event: 'start',
+    'content-state': { count: 3 },
     'attributes-type': 'ReviewActivityAttributes',
     attributes: {},
-    alert: { body: '3 new.' },
   });
 });
 
