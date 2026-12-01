@@ -942,3 +942,60 @@ test('a message saved by an earlier build reads back with a whole change', async
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
+
+// Risk: a message to the Chief from an unidentified external sender is recorded with a sender
+// the record cannot read back, so a steer locks the Chief conversation. Gap: the message
+// rules prove only that this sender may reach the Chief. Reuses the scripted core.
+test('an external sender reaches a busy and an idle Chief as an ordinary message', async () => {
+  const f = setup();
+  await f.start();
+  configure_conversation_start(f.database, {
+    db_path: f.database_path,
+    workspace_root: f.database_path,
+  });
+  f.database.write((tx) =>
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','core')"),
+  );
+  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const external = {
+    principal: { kind: 'unidentified' as const, id: 'unidentified' },
+    conversationId: null,
+  };
+  const send = (id: string, mode: 'steer' | 'queue') =>
+    send_message(f.core, f.database, clock, external, { kind: 'chief', id: 'chief' }, id, mode, {
+      sender_message_id: id,
+    });
+  try {
+    await f.send('running');
+    const child = await f.child;
+    await send('steered', 'steer');
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    await send('idle', 'queue');
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    // Read back through the record, the stored sender becomes none and its label names it.
+    const prompts = f.store
+      .read_events_after('core', 0)
+      .flatMap((row) =>
+        row.payload.kind === 'prompt'
+          ? [
+              [
+                row.payload.sender_message_id,
+                row.payload.mode,
+                row.payload.sender,
+                row.payload.sender_label,
+              ],
+            ]
+          : [],
+      );
+    expect(prompts).toEqual(
+      expect.arrayContaining([
+        ['steered', 'steer', null, 'External sender'],
+        ['idle', 'queue', null, 'External sender'],
+      ]),
+    );
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
