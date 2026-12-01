@@ -9,24 +9,30 @@ import { ChildProcesses, OneShotChildren } from '../../../lifecycle/owned_proces
 import { monotonic_seconds } from '../../../lifecycle/configuration.ts';
 import { copy_environment } from '../../../core/environment.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
-import { START_SECONDS, STOP_SECONDS } from '../../../worker_supervision/config.ts';
+import { STOP_SECONDS } from '../../../worker_supervision/config.ts';
 import * as records from '../../../worker_supervision/records.ts';
 import { MACHINE_WORKER_APP_ENV } from '../../../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { start_worker_job, usable_worker_launcher } from './launcher.ts';
-import { WORKER_APP_START_SECONDS } from './configuration.ts';
+import { app_launcher_start_budget, type AppLauncherStartBudget } from './configuration.ts';
 import { DarwinWorkerJobs } from './adapter.ts';
 import { channels, type Channel, job_plist, cleanup_transport } from './transport.ts';
+import { add_launch_step, record_launch_step } from './steps.ts';
 
 export async function run_proxy(
   record_path: string,
   command: readonly string[],
   launcher_path = process.env[MACHINE_WORKER_APP_ENV] ??
     mac_installation_paths(userInfo().homedir).app_executable,
+  options: {
+    jobs?: Pick<DarwinWorkerJobs, 'bootstrap' | 'stop'>;
+    budget?: AppLauncherStartBudget;
+  } = {},
 ): Promise<number> {
+  const budget = options.budget ?? app_launcher_start_budget();
   const children = new ChildProcesses();
   const probes = new OneShotChildren(children);
-  const jobs = new DarwinWorkerJobs({ children: probes });
+  const jobs = options.jobs ?? new DarwinWorkerJobs({ children: probes });
   const record = await records.read(record_path);
   const job = record.launchd;
   if (!job || !command.length) throw new Error('Mac Worker proxy requires a job and command');
@@ -48,8 +54,11 @@ export async function run_proxy(
   void interrupted.promise.catch(() => {});
   let admitted = false;
   let removed = false;
+  // The step under way. A failure names it in the record.
+  let step = 'app check';
   try {
-    const deadline = monotonic_seconds() + START_SECONDS;
+    const deadline = monotonic_seconds() + budget.proxy;
+    await record_launch_step(record_path, 'proxy_started');
     const close_transport = async () => {
       for (const socket of sockets) socket.destroy();
       await Promise.all(
@@ -59,8 +68,10 @@ export async function run_proxy(
       );
       if (directory) await cleanup_transport(directory);
     };
+    const app = await usable_worker_launcher(launcher_path);
+    await record_launch_step(record_path, app === null ? 'app_unusable' : 'app_usable');
     const ready = await start_worker_job({
-      app: await usable_worker_launcher(launcher_path),
+      app,
       command: [
         process.execPath,
         fileURLToPath(new URL('./entry.ts', import.meta.url)),
@@ -69,6 +80,8 @@ export async function run_proxy(
       notice: (message) => console.warn(message),
       remove_failed_attempt: async () => {
         if (interruption) throw interruption;
+        step = 'app attempt removal';
+        await record_launch_step(record_path, 'app_failed');
         await records.locked(record_path, deadline, async () => {
           const current = await records.read(record_path);
           if (current.launch_revoked || current.state === 'complete')
@@ -79,6 +92,8 @@ export async function run_proxy(
       },
       attempt: async (argv) => {
         if (interruption) throw interruption;
+        const kind = argv[0] === process.execPath ? 'node' : 'app';
+        step = `${kind} transport setup`;
         directory = await mkdtemp('/tmp/panels-worker-');
         token = randomBytes(32).toString('hex');
         attempt_failure = Promise.withResolvers<never>();
@@ -132,9 +147,8 @@ export async function run_proxy(
           { mode: 0o600, flag: 'wx' },
         );
         const attempt_deadline =
-          argv[0] === process.execPath
-            ? deadline
-            : Math.min(deadline, monotonic_seconds() + WORKER_APP_START_SECONDS);
+          kind === 'node' ? deadline : Math.min(deadline, monotonic_seconds() + budget.app_attempt);
+        step = `${kind} bootstrap`;
         await records.locked(record_path, attempt_deadline, async () => {
           const current = await records.read(record_path);
           if (current.launch_revoked || current.state === 'complete')
@@ -143,7 +157,10 @@ export async function run_proxy(
           await records.write(record_path, current);
           admitted = true;
           await jobs.bootstrap(job, plist, attempt_deadline);
+          add_launch_step(current, `${kind}_bootstrapped`);
+          await records.write(record_path, current);
         });
+        step = `${kind} connection`;
         const connected_sockets = await observe_promise(
           Promise.race([
             Promise.all(channels.map((channel) => connected.get(channel)!)),
@@ -154,6 +171,7 @@ export async function run_proxy(
         );
         if (!connected_sockets.completed)
           throw new Error('Mac Worker transport connection deadline expired');
+        await record_launch_step(record_path, `${kind}_connected`);
         return connected_sockets.value;
       },
     });
@@ -197,6 +215,8 @@ export async function run_proxy(
     // Only this admission permits entry.ts to spawn the provider. No fallback
     // occurs after this point, even if the provider exits before registration.
     if (interruption) throw interruption;
+    step = 'provider start';
+    await record_launch_step(record_path, 'admitted');
     control!.write('start\n');
     const code = await Promise.race([outcome, interrupted.promise, attempt_failure.promise]);
     // A detached marked descendant can retain the provider's stream descriptors.
@@ -214,6 +234,9 @@ export async function run_proxy(
     });
     await Promise.race([outputs, interrupted.promise, attempt_failure.promise]);
     return code;
+  } catch (error) {
+    await record_launch_failure(record_path, step, error);
+    throw error;
   } finally {
     process.off('SIGTERM', stop);
     process.off('SIGINT', stop);
@@ -240,6 +263,32 @@ export async function run_proxy(
       await children.settled();
       if (!admitted || removed) await cleanup_transport(directory);
     }
+  }
+}
+/**
+ * Writes the real reason before the job is removed, so the executor reports it instead of the
+ * placeholder. A launch that already started keeps its own record.
+ */
+async function record_launch_failure(
+  record_path: string,
+  step: string,
+  error: unknown,
+): Promise<void> {
+  try {
+    await records.locked(record_path, monotonic_seconds() + STOP_SECONDS, async () => {
+      const current = await records.read(record_path);
+      if (current.state === 'running' || current.state === 'complete') return;
+      const message = error instanceof Error ? error.message : String(error);
+      Object.assign(current, {
+        state: 'bootstrap_failed',
+        launch_failed_step: step,
+        reason: `App-launcher launch failed during ${step}: ${message}`,
+        launch_revoked: true,
+      });
+      await records.write(record_path, current);
+    });
+  } catch (record_error) {
+    console.error('App-launcher launch failure was not recorded:', record_error);
   }
 }
 async function main(): Promise<void> {
