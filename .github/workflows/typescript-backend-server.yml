@@ -54,6 +54,8 @@ jobs:
       - name: Check types
         run: |
           node server/node_modules/typescript/bin/tsc --noEmit -p server/tsconfig.json
+      - name: Check the machine wire against main
+        run: node server/environments/release/machine_wire_against_main.ts
       - name: Check the generated schema seed
         run: node server/core/database/tools/generate_seed.ts --check
       - name: Check foundation behavior
