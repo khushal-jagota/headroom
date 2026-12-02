@@ -1,5 +1,8 @@
 import { validate_recap } from '../logic/recap.ts';
-import { require_backend_below_limit, require_usable_model } from '../../conversation/backend_state.ts';
+import {
+  require_backend_below_limit,
+  require_usable_model,
+} from '../../conversation/backend_state.ts';
 import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
 import { createHash } from 'node:crypto';

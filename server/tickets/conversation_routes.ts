@@ -1,4 +1,7 @@
-import { require_backend_below_limit, require_usable_model } from '../conversation/backend_state.ts';
+import {
+  require_backend_below_limit,
+  require_usable_model,
+} from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
