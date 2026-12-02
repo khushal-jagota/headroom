@@ -13,7 +13,7 @@ import {
   SEED_STATEMENT_QUERY,
 } from './index.ts';
 import { application_schema_seed } from './admission.ts';
-import { SCHEMA_STEPS } from './schema_steps/contracts.ts';
+import { SCHEMA_STEPS, link_schema_steps } from './schema_steps/contracts.ts';
 import { machine_names_step } from './schema_steps/ts_0025_machine_names.ts';
 import {
   LIVE_NAVIGATION_VIEW_ORDERED_TABLE,
@@ -262,6 +262,48 @@ const release_steps = (path: string) =>
     refuse_pending: false,
     baseline: BASELINE_SEED,
   });
+it('a database at the last numbered step upgrades through a date-named step', () => {
+  // A new step has no number and no written predecessor. A database already at the last
+  // numbered step must find it by the link the chain adds. Real SQLite, the release steps.
+  const numbered = SCHEMA_STEPS.slice(0, FROZEN_STEP_NAMES.length);
+  const last_numbered = numbered.at(-1)!.revision;
+  const path = baseline_database();
+  applySchemaSteps(path, numbered, {
+    head_revision: last_numbered,
+    expected_statements: null,
+    refuse_pending: false,
+    baseline: BASELINE_SEED,
+  });
+  write(path, [
+    "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project', 'Project', 0, 0)",
+  ]);
+  const dated = {
+    revision: 'ts_20261202_probe_column',
+    apply: (tx: { run(sql: string): void }) =>
+      tx.run('ALTER TABLE projects ADD COLUMN probe_note TEXT'),
+  };
+  const chain = link_schema_steps(numbered[0]!, [...numbered.slice(1), dated]);
+  assert.deepEqual(
+    applySchemaSteps(path, chain, {
+      head_revision: dated.revision,
+      expected_statements: null,
+      refuse_pending: false,
+      baseline: null,
+    }),
+    { from_revision: last_numbered, to_revision: dated.revision, applied: [dated.revision] },
+  );
+  const reader = createReadAccess(path);
+  try {
+    assert.deepEqual(
+      reader.read((sql) => sql.all("SELECT id, probe_note FROM projects WHERE id = 'project'")),
+      [{ id: 'project', probe_note: null }],
+    );
+  } finally {
+    reader.close();
+  }
+  assert.deepEqual(state(path).revision, [dated.revision]);
+});
+
 const write = (path: string, statements: readonly string[]) => {
   const database = createDatabase(path);
   try {
