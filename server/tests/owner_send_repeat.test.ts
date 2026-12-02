@@ -1,4 +1,5 @@
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -393,6 +394,23 @@ test('a repeated first message reaches each owner once and the repeat is answere
         ]),
       ),
     ).toEqual({ held: 1 });
+    // A file sent with a plain-HTTP message is kept for the recipient's conversation and named in its prompt.
+    const with_file = await call(
+      'POST',
+      '/messages/send',
+      JSON.stringify({
+        ...named,
+        message: 'see file',
+        message_id: 'file-send',
+        files: [{ file_name: 'notes.txt', data: Buffer.from('hello').toString('base64') }],
+      }),
+    );
+    expect(with_file).toMatchObject({ status: 200, body: { fate: 'accepted' } });
+    // The server keeps the bytes under the recipient's conversation before it delivers.
+    const folder = join(dirname(path), 'files', 'conversations', target);
+    expect(
+      readdirSync(folder).some((name) => readFileSync(join(folder, name), 'utf8') === 'hello'),
+    ).toBe(true);
     // The first request failed before selecting content. A lost response and later
     // reset cannot turn it into a first send with a configuration that now validates.
     const preflight_id = 'refused-before-destination';
