@@ -234,11 +234,8 @@
     if (key === untrack(() => draftKeyOnScreen)) return;
     draftKeyOnScreen = key;
     text = readComposerDraft(key);
-    // A send still on its way, and the mark of one that ended, belong to the conversation
-    // they were written in.
+    // A send still on its way belongs to the conversation it was written in.
     sentText = null;
-    clearTimeout(sendResultTimer);
-    sendResult = undefined;
   });
   $effect(() => { writeComposerDraft(draftKey, text); });
   let deliveryMode = $state<PromptDeliveryMode>("steer");
@@ -258,17 +255,6 @@
    *  answers. A key pressed then can neither change nor hold the send. Null when no send holds the box. */
   let sentText = $state<string | null>(null);
   let sentAttachmentNames = $state<string[]>([]);
-  /** How the last send that held the box ended, on the send round for a moment: a tick when
-   *  home accepted it, a cross when it was refused, a question mark when it may not have
-   *  arrived. It goes after SEND_RESULT_SHOWN_MS, or as soon as the words change. */
-  const SEND_RESULT_SHOWN_MS = 2000;
-  let sendResult = $state<"sent" | "failed" | "unsure">();
-  let sendResultTimer: ReturnType<typeof setTimeout> | undefined;
-  function showSendResult(outcome: ConversationSendOutcome): void {
-    clearTimeout(sendResultTimer);
-    sendResult = outcome === "accepted" ? "sent" : outcome === "refused" ? "failed" : "unsure";
-    sendResultTimer = setTimeout(() => { sendResult = undefined; }, SEND_RESULT_SHOWN_MS);
-  }
   /** Where the cursor is in the box, read back from it after anything that can have moved
    *  it. Which command is being written is a question about where the cursor is, and the
    *  text alone cannot answer it. */
@@ -596,7 +582,6 @@
       return;
     }
     sentText = wordsOnTheWay;
-    sendResult = undefined;
     sentAttachmentNames = attachmentNamesOnTheWay;
     // The field is about to be swapped for the greyed copy, which takes no focus.
     theCursorIsInTheBox = false;
@@ -621,7 +606,6 @@
    *  stored draft of the conversation they were written in, if the box has moved on. */
   async function unlockAfterSend(attempt: ComposerSendAttempt, outcome: ConversationSendOutcome, sentFromKey: string): Promise<void> {
     sentText = null;
-    if (!destroyed && draftKey === sentFromKey) showSendResult(outcome);
     const words = attempt.draftBeforeSend.text;
     if (outcome !== "accepted" && (destroyed || draftKey !== sentFromKey)) {
       const stored = readComposerDraft(sentFromKey);
@@ -854,7 +838,6 @@
 
   function textChanged(): void {
     recordDraftChange();
-    sendResult = undefined;
     readWhereTheCursorIs();
   }
 
@@ -995,7 +978,6 @@
       releasePendingImages(pendingImages);
       voice?.dispose();
       voice = null;
-      clearTimeout(sendResultTimer);
     };
   });
 </script>
@@ -1101,7 +1083,6 @@
             beforeSubmit={microphone}
             asking={panelTakesTheBox}
             askCommitReady={userInput !== null && questionCommitReady && text.trim() === "" && attachments.length === 0}
-            result={sendResult}
           />
         {:else}
           <span class="chat-submit">{@render microphone()}</span>
