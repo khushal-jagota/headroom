@@ -253,6 +253,7 @@ const FROZEN_STEP_NAMES = [
   'ts_0025_machine_names',
   'ts_0026_ticket_saved_choice',
   'ts_0027_dataset_reports_every',
+  'ts_20261202_ticket_starting_branch',
 ];
 
 const release_steps = (path: string) =>
