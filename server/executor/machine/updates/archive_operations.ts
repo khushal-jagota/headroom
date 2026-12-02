@@ -276,17 +276,18 @@ async function inflated(
 function remove_tree(parent: number, leaf: string): void {
   const root = retain(open_relative(parent, leaf, directory_open_flags));
   owned(root, () => {
-    for (const name of read_directory_names(root)) {
-      try {
-        remove_tree(root, name);
-      } catch (error) {
-        if (!['ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? ''))
-          throw error;
-        unlink_relative(root, name);
-      }
-    }
+    for (const name of read_directory_names(root)) remove_entry(root, name);
   });
   rmdir_relative(parent, leaf);
+}
+/** A directory goes with its contents. A file or link goes alone, and a link is never followed. */
+function remove_entry(parent: number, name: string): void {
+  try {
+    remove_tree(parent, name);
+  } catch (error) {
+    if (!['ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    unlink_relative(parent, name);
+  }
 }
 function write_all(fd: number, bytes: Buffer): void {
   let offset = 0;
@@ -501,4 +502,19 @@ export async function extract_runtime(
         'Runtime archive cleanup failed.',
       );
   }
+}
+/** Remove every installed runtime except the named ones. An extraction in progress stays. */
+export function prune_runtimes(releases: string, keep: readonly string[]): void {
+  let release: number;
+  try {
+    release = retain(open_directory_descriptor(releases));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  owned(release, () => {
+    for (const name of read_directory_names(release))
+      if (!keep.includes(name) && !name.startsWith('.install-')) remove_entry(release, name);
+    sync_directory_descriptor(release);
+  });
 }

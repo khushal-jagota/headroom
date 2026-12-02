@@ -31,6 +31,8 @@ async function execute(
       return unlink_relative(descriptor(message.arguments[0]), message.arguments[1], true);
     case 'extract_runtime':
       return archives.extract_runtime(...message.arguments);
+    case 'prune_runtimes':
+      return archives.prune_runtimes(...message.arguments);
     case 'read_runtime_record':
       return records.read_runtime_record(...message.arguments);
     case 'atomic_runtime_record':
