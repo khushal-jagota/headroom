@@ -349,6 +349,32 @@ export function require_usable_model(
       employee_launch_model: model_id,
     });
 }
+/**
+ * Refuse a start on a backend whose saved reading shows an account-wide window used up and not
+ * yet reset. No reading, or a window past its reset time, allows the start.
+ */
+export function require_backend_below_limit(
+  sql: ReadSql,
+  backend_key: BackendInstanceId,
+  machine: string,
+  now_ms = Date.now(),
+): void {
+  const full = backend_card_state(sql)
+    .read_usage(backend_key, machine)
+    ?.windows.find(
+      (w) =>
+        w.model_scope === null &&
+        w.used_percent >= 100 &&
+        w.resets_at !== null &&
+        w.resets_at.getTime() > now_ms,
+    );
+  if (!full) return;
+  throw new PlannerError(
+    'validation',
+    `${backend_key} is at its usage limit (${full.label}) until ${full.resets_at!.toISOString()}. Choose another backend.`,
+    { employee_backend: backend_key, window: full.id, resets_at: full.resets_at!.toISOString() },
+  );
+}
 export function write_model_enablement(
   tx: TransactionSql,
   backend_key: BackendInstanceId,

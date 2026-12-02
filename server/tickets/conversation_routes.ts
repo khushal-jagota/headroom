@@ -1,4 +1,4 @@
-import { require_usable_model } from '../conversation/backend_state.ts';
+import { require_backend_below_limit, require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -51,7 +51,9 @@ function resolve_configuration(
 ): EmployeeLaunchConfiguration {
   const employee_backend = require_conversation_backend_key(backend);
   services.database.read((sql) => {
-    require_usable_model(sql, employee_backend, model, data.read_ticket(sql, ticket_id).machine_id);
+    const machine_id = data.read_ticket(sql, ticket_id).machine_id;
+    require_usable_model(sql, employee_backend, model, machine_id);
+    require_backend_below_limit(sql, employee_backend, machine_id);
   });
   return {
     employee_backend,
