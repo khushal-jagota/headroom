@@ -758,6 +758,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     else if (message.type === 'assistant') await this.events.assistant_message(turn, message);
     else if (message.type === 'user') await this.events.user_message(turn, message);
     else if (message.type === 'result') await this.result_message(turn, message, result_names);
+    else if (message.type === 'system' && message.subtype === 'permission_denied')
+      await this.events.safety_refusal(turn, message);
     else if (message.type === 'system' && message.subtype === 'compact_boundary')
       await this.sink.report(turn.token, new B.ContextCompacted());
   }
@@ -799,6 +801,12 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ![...named].some((uuid) => turn.sent_user_message_uuids.has(uuid))
     )
       return;
+    if (Array.isArray(message.permission_denials)) {
+      for (const denial of message.permission_denials) {
+        if (denial !== null && typeof denial === 'object' && !Array.isArray(denial))
+          await this.events.safety_refusal(turn, denial as Record<string, unknown>);
+      }
+    }
     await this.events.usage(turn, message);
     for (const uuid of named) turn.owned_steer_uuids.delete(uuid);
     this.forget_settled_steers(turn, client);

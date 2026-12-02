@@ -127,3 +127,16 @@ describe("structured answer attachment", () => {
     expect(html).toContain("data-conversation-user-input-answers");
   });
 });
+
+it("draws safety refusals as system lines, with a reason only when available", () => {
+  const rows = [
+    rowForBody({ key: "a", source_sequence: 1, created_at: 1 }, { kind: "safety_check_refused", tool_call_id: "a", tool_name: "Bash", reason: "Blocked by classifier" }),
+    rowForBody({ key: "b", source_sequence: 2, created_at: 2 }, { kind: "safety_check_refused", tool_call_id: "b", tool_name: "Read", reason: null }),
+  ];
+  const html = render(ConversationTranscript, { props: {
+    rows: [], visibleRows: [], lens: "full", conversationId: "c",
+    projectedItems: rows.map(row => ({ kind: "row" as const, key: row.key, row, behindTheFoldOf: null })),
+  } }).body;
+  expect(html).toContain("The safety check blocked Bash. Blocked by classifier");
+  expect(html).toContain("The safety check blocked Read.");
+});

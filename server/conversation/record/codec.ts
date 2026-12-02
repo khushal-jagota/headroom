@@ -426,6 +426,12 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'context_compacted':
       return new E.ContextCompactedEventPayload();
+    case 'safety_check_refused':
+      return new E.SafetyCheckRefusedEventPayload({
+        tool_call_id: text(stored, 'tool_call_id'),
+        tool_name: text(stored, 'tool_name'),
+        reason: optionalText(stored, 'reason'),
+      });
     case 'command_reply':
       return new E.CommandReplyEventPayload({ reply_text: text(stored, 'reply_text') });
     case 'turn_ended': {
@@ -606,6 +612,12 @@ export function conversation_event_payload_json_object(
       };
     case 'context_compacted':
       return {};
+    case 'safety_check_refused':
+      return {
+        tool_call_id: payload.tool_call_id,
+        tool_name: payload.tool_name,
+        reason: payload.reason,
+      };
     case 'command_reply':
       return { reply_text: payload.reply_text };
     case 'turn_ended':

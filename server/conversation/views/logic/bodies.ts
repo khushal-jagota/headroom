@@ -278,6 +278,13 @@ export function row_body(
       };
     case 'context_compacted':
       return { kind: 'context_compacted' };
+    case 'safety_check_refused':
+      return {
+        kind: 'safety_check_refused',
+        tool_call_id: source.tool_call_id,
+        tool_name: source.tool_name,
+        reason: source.reason,
+      };
     case 'command_reply':
       return { kind: 'command_reply', reply_text: source.reply_text };
     case 'turn_ended':

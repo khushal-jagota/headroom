@@ -34,6 +34,7 @@ export const ConversationEventKind = {
   token_usage: 'token_usage',
   context_compacted: 'context_compacted',
   command_reply: 'command_reply',
+  safety_check_refused: 'safety_check_refused',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -534,6 +535,17 @@ export class ContextCompactedEventPayload {
   readonly kind = ConversationEventKind.context_compacted;
 }
 
+export class SafetyCheckRefusedEventPayload {
+  readonly kind = ConversationEventKind.safety_check_refused;
+  readonly tool_call_id: string;
+  readonly tool_name: string;
+  readonly reason: string | null;
+  constructor(values: { tool_call_id: string; tool_name: string; reason: string | null }) {
+    this.tool_call_id = values.tool_call_id;
+    this.tool_name = values.tool_name;
+    this.reason = values.reason;
+  }
+}
 export class CommandReplyEventPayload {
   readonly kind = ConversationEventKind.command_reply;
   readonly reply_text: string;
@@ -612,6 +624,7 @@ export type ConversationEventPayload =
   | TokenUsageEventPayload
   | ContextCompactedEventPayload
   | CommandReplyEventPayload
+  | SafetyCheckRefusedEventPayload
   | TurnEndedEventPayload;
 
 export type ConversationLiveTailFrame =
@@ -625,6 +638,7 @@ const conversationOnlyKinds: ReadonlySet<ConversationEventKind> = new Set([
   'token_usage',
   'context_compacted',
   'command_reply',
+  'safety_check_refused',
 ]);
 export function conversation_event_kinds_need_the_change_signal(
   kinds: Iterable<ConversationEventKind>,
