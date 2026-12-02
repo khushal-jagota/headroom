@@ -113,6 +113,8 @@ export function event_effect(
       return effect('context_compacted', false);
     case 'command_reply':
       return effect('command_reply');
+    case 'system_notice':
+      return effect('system_notice');
     case 'turn_ended':
       return effect('turn_ended', visible, { closes_turn: true });
   }

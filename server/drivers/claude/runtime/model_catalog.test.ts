@@ -117,7 +117,7 @@ it('closes the exact probe on timeout and reaps only its recorded child', async 
     cwd: '/synthetic/workspace',
     env: expect.objectContaining({
       CLAUDE_CODE_ENTRYPOINT: 'panels',
-      CLAUDE_AGENT_SDK_VERSION: '0.3.316',
+      CLAUDE_AGENT_SDK_VERSION: '0.3.334',
     }),
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',

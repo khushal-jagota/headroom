@@ -56,11 +56,11 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
     const expected_environment: NodeJS.ProcessEnv = {
       ...process.env,
       CLAUDE_CODE_ENTRYPOINT: 'panels',
-      CLAUDE_AGENT_SDK_VERSION: '0.3.316',
+      CLAUDE_AGENT_SDK_VERSION: '0.3.334',
     };
     delete expected_environment.CLAUDECODE;
     const { CLAUDE_AGENT_SDK_VERSION } = await import('./sdk.ts');
-    expect(CLAUDE_AGENT_SDK_VERSION).toBe('0.3.316');
+    expect(CLAUDE_AGENT_SDK_VERSION).toBe('0.3.334');
     const { probe_claude_model_catalog } = await import('./model_catalog.ts');
     await expect(
       probe_claude_model_catalog('/synthetic/claude-metadata-probe', children),
@@ -80,7 +80,7 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
     expect(process.env).not.toHaveProperty('NoDefaultCurrentDirectoryInExePath');
     expect({ ...process.env }).toEqual(server_environment);
     expect(captured!.options.env!.CLAUDE_CODE_ENTRYPOINT).toBe('panels');
-    expect(captured!.options.env!.CLAUDE_AGENT_SDK_VERSION).toBe('0.3.316');
+    expect(captured!.options.env!.CLAUDE_AGENT_SDK_VERSION).toBe('0.3.334');
     expect(captured!.options.env!.SDK_INHERITED_TEST_VALUE).toBe('inherited');
     expect(captured!.options.env!.HOME).toBe(process.env.HOME);
     expect(unexpected).toEqual([]);

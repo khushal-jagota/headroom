@@ -426,6 +426,8 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'context_compacted':
       return new E.ContextCompactedEventPayload();
+    case 'system_notice':
+      return new E.SystemNoticeEventPayload({ notice_text: text(stored, 'notice_text') });
     case 'command_reply':
       return new E.CommandReplyEventPayload({ reply_text: text(stored, 'reply_text') });
     case 'turn_ended': {
@@ -606,6 +608,8 @@ export function conversation_event_payload_json_object(
       };
     case 'context_compacted':
       return {};
+    case 'system_notice':
+      return { notice_text: payload.notice_text };
     case 'command_reply':
       return { reply_text: payload.reply_text };
     case 'turn_ended':

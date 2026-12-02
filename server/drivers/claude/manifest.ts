@@ -20,8 +20,8 @@ export const claude_manifest: DriverManifest = {
   },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   cli_floor: {
-    minimum_version: '2.1.259',
-    feature: 'the prompt ids that each result names',
+    minimum_version: '2.1.326',
+    feature: 'MCP configuration delivery through the SDK initialization handshake',
     version_pattern: /^(\S+) \(Claude Code\)$/,
   },
   install: {

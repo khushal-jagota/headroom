@@ -108,6 +108,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var model: String? = nil
     var reasoningEffort: String? = nil
     var replyText: String? = nil
+    var noticeText: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
     var toolKind: String? = nil
@@ -172,6 +173,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " · ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
+        case "system_notice": return noticeText ?? ""
         case "turn_stopped": return "Stopped without a recorded ending"
         case "turn_ended":
             if ending == "failed" { return errorSummary ?? "The turn failed." }

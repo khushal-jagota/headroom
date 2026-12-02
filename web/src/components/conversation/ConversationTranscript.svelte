@@ -247,6 +247,8 @@
            before it has gone from the agent's memory, and a thread that just stopped
            mentioning it would read as an agent that forgot. -->
       <SystemLine role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
+    {:else if item.row.kind === "system_notice"}
+      <p class="acp-command-reply" data-conversation-row="system_notice">{item.row.noticeText}</p>
     {:else if item.row.kind === "command_reply"}
       <!-- The backend answered a slash command itself. Its words are kept whole, quiet and
            in the tool voice, because they are the backend's output rather than the agent's. -->
