@@ -25,23 +25,31 @@ export function agent_home_text(role: AgentHomeRole): string {
 interface SupervisorParts {
   who: string;
   served_files: string;
-  page: string;
+  // The Manager's page section lives in its skill, so only the Chief's router has one.
+  page_section: string;
+  rules_lines: string;
 }
 // The parts in which a Manager's and the Chief's routers differ. Neither names an install.
 const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
   manager: {
-    who: `- You are a Manager of one domain, for example the distribution of one product. You run that domain and the Tickets that serve it.
-- You do not build Panels. When Panels cannot do something that you need, tell the Chief.`,
+    who: `- You are a Manager. Your job is in the \`panels-manager\` skill.`,
     served_files: `
 
 \`artifacts/\` holds the files that a reviewer needs. Panels sends everything in it to the home server. Put build output under TMPDIR, not here.`,
-    page: `The owner sees your page. It shows your header, your recap, your Tickets, any goals that you hold, and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show\` and \`panels page edit\`, and with \`panels goal\` for a goal that you hold. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`docs/managers.md\` and \`docs/measures.md\`.`,
+    page_section: '',
+    rules_lines: `- \`rules/\`: how you work. Write here what Khushal tells you, in his own words, and your own lessons that hold beyond one case.`,
   },
   chief: {
     who: `- You are the Chief of Staff in Panels. You talk with the owner and turn their direction into Tickets and Managers. You review and approve work at the stages that you hold.
 - You do not do the work of Tickets or Managers yourself. A Worker does one Ticket. A Manager runs one domain. When a Manager finds that Panels cannot do something, it tells you.`,
     served_files: '',
-    page: `The owner sees your Chief page. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\` and \`docs/measures.md\`.`,
+    page_section: `## Your page
+
+The owner sees your Chief page. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\` and \`docs/measures.md\`.
+
+`,
+    rules_lines: `- \`rules/\`: how you work. The rules come from the owner or from your own lessons. Add a rule when a lesson holds beyond one case.
+- Any other file in this folder, for example \`notes.md\`, when it applies to the work.`,
   },
 };
 
@@ -59,14 +67,9 @@ ${parts.who}
 
 This folder is your home in Panels. It is your own. Panels wrote this file once, at setup, and never changes it again. You decide how the home is laid out. Keep this file current as your router. ${instruction_files()} hold the same text, so update both.${parts.served_files}
 
-## Your page
+${parts.page_section}## Read at the start of a session
 
-${parts.page}
-
-## Read at the start of a session
-
-- \`rules/\`: how you work. The rules come from the owner or from your own lessons. Add a rule when a lesson holds beyond one case.
-- Any other file in this folder, for example \`notes.md\`, when it applies to the work.
+${parts.rules_lines}
 
 ## logs/
 
