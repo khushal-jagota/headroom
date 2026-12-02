@@ -41,7 +41,10 @@ import type {
   StopOptions,
 } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
-import { worker_ticket_id } from '../../../worker_supervision/logic/worker_launch.ts';
+import {
+  scratch_owner,
+  worker_ticket_id,
+} from '../../../worker_supervision/logic/worker_launch.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import { claude_sdk_client } from './query.ts';
 import type {
@@ -233,6 +236,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       worker_supervision: this.worker_supervision,
       conversation_id: start.conversation_id,
       worker_ticket_id: worker_ticket_id(start),
+      scratch_owner: scratch_owner(start),
       custody_sink: this.sink,
       cwd: start.workspace_folder,
       pathToClaudeCodeExecutable: this.launch.claude_executable,

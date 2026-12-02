@@ -20,6 +20,8 @@ export type ClaudeSdkOptions = Options & {
   conversation_id: string;
   /** From `worker_ticket_id(resolved_start)`. Null for every conversation but a Worker's. */
   worker_ticket_id: string | null;
+  /** From `scratch_owner(resolved_start)`. A Worker's Ticket or a Manager. Defaults to the Worker's Ticket. */
+  scratch_owner?: string | null;
   custody_sink?: BackendEventSink;
 };
 export interface ClaudeSdkClient {

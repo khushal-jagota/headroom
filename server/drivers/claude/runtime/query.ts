@@ -185,6 +185,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
         worker_supervision: _supervision,
         conversation_id: _conversation,
         worker_ticket_id: _ticket,
+        scratch_owner: _scratch_owner,
         custody_sink: _custody,
         ...sdk_options
       } = this.options;
@@ -240,7 +241,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     }
     return this.revocation;
   }
-  /** Every launch writes its supervision record before spawn. Only a Worker gets scratch. */
+  /** Every launch writes its supervision record before spawn. Only a Worker or a Manager gets scratch. */
   private async prepare_supervision(environment: Record<string, string>): Promise<void> {
     const supervisor = await WorkerSupervisor.create(
       environment,
@@ -253,8 +254,10 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     );
     this.supervisor = supervisor;
     Object.assign(environment, supervisor.environment);
-    if (this.options.worker_ticket_id !== null) {
+    const scratch_owner = this.options.scratch_owner ?? this.options.worker_ticket_id;
+    if (scratch_owner !== null) {
       this.scratch = await WorkerScratch.create(environment, {
+        owner: scratch_owner,
         processes: this.options.child_processes,
       });
       Object.assign(environment, this.scratch.environment);
