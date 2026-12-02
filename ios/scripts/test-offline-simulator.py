@@ -28,10 +28,10 @@ REACHABILITY_SMOKE = os.environ.get("PANELS_REACHABILITY_SMOKE") == "1"
 UPDATES_SMOKE = os.environ.get("PANELS_UPDATES_SMOKE") == "1"
 MACHINE_NAMES_SMOKE = os.environ.get("PANELS_MACHINE_NAMES_SMOKE") == "1"
 DEVICE = os.environ.get("PANELS_OFFLINE_DEVICE") or (
-    "566D051B-B6BB-4046-9038-66C05CCC2B96"
-    if REVIEW_COMPLETION
-    else "5BEBCEA8-BDF2-4F47-9CAA-0E25C1D147B6"
+    "566D051B-B6BB-4046-9038-66C05CCC2B96" if REVIEW_COMPLETION else None
 )
+if not DEVICE:
+    sys.exit("Set PANELS_OFFLINE_DEVICE to your simulator UDID (xcrun simctl list devices available).")
 LANE_LOCK = (
     "/tmp/panels-"
     + os.environ.get("PANELS_OFFLINE_LANE", "PanelsLaneB" if REVIEW_COMPLETION else "PanelsLaneA")
