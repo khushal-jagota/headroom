@@ -246,7 +246,10 @@ export async function prepare_workspace(
   await prepare_agent_home(root, 'worker');
   await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
-  const default_branch = repository?.default_branch ?? null;
+  const default_branch =
+    repository?.published_revision != null
+      ? (repository?.default_branch ?? null)
+      : (repository?.starting_branch ?? repository?.default_branch ?? null);
   if (default_branch !== null && repository_url === null)
     throw new Error('Cannot prepare Ticket workspace: default_branch requires repository_url');
   if (marker.worktree !== undefined && marker.checkout_kind === 'clone') {

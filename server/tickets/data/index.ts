@@ -1,3 +1,4 @@
+import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { validate_recap } from '../logic/recap.ts';
 import { require_usable_model } from '../../conversation/backend_state.ts';
 import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
@@ -123,6 +124,7 @@ export const TICKET_STORED_COLUMNS = [
   'employee_launch_reasoning_effort',
   'stage',
   'deadline',
+  'starting_branch',
   'project_id',
   'manager_id',
   'recap',
@@ -189,6 +191,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     employee_launch_reasoning_effort: r.employee_launch_reasoning_effort as string | null,
     stage: r.stage,
     deadline: r.deadline as string | null,
+    starting_branch: r.starting_branch as string | null,
     project_id: r.effective_project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: r.manager_id as string | null,
@@ -278,6 +281,7 @@ export interface CreationOptions {
   worker_type: string | null;
   workflow?: TicketWorkflowDefinition | null;
   brief?: string | null;
+  starting_branch?: string | null;
   project_id?: string | null;
   deadline?: string | null;
   manager_id?: string | null;
@@ -472,6 +476,11 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       context.machine_id,
     ],
   );
+  if (o.starting_branch != null)
+    tx.run('UPDATE tickets SET starting_branch=? WHERE id=?', [
+      normalizeDefaultBranch(o.starting_branch),
+      id,
+    ]);
   proposal_wake(tx, read_ticket(tx, id), o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   capture_ticket_attention(tx, id, o.now);
@@ -882,6 +891,11 @@ export function edit_ticket(
   for (const [key, before, after] of [
     ['title', t.title, title],
     ['deadline', t.deadline, deadline],
+    [
+      'starting_branch',
+      t.starting_branch,
+      'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
+    ],
     ['project_id', old, stored],
     ['manager_id', t.manager_id, manager_id],
     ['manager_kind', t.manager_kind, manager_kind],

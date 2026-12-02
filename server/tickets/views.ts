@@ -86,6 +86,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     employee_launch_reasoning_effort: ticket.employee_launch_reasoning_effort,
     stage: ticket.stage,
     deadline: ticket.deadline,
+    starting_branch: ticket.starting_branch,
     project_id: ticket.project_id,
     project: ticket.project_name,
     manager_id: ticket.manager_id,

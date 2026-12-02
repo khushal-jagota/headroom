@@ -208,6 +208,7 @@ export function write_create_ticket(
     brief,
     project_id: project?.id ?? null,
     deadline,
+    starting_branch: body_opt_str(raw, 'starting_branch'),
     manager_id: manager.kind === 'manager' ? manager.id : null,
     manager_kind: manager.kind,
     worker_type,
@@ -237,6 +238,7 @@ export function write_patch_ticket(
   const edit: TicketEdit = {};
   if ('title' in body) edit.title = body_str(body, 'title');
   if ('deadline' in body) edit.deadline = body_opt_str(body, 'deadline');
+  if ('starting_branch' in body) edit.starting_branch = body_opt_str(body, 'starting_branch');
   if ('project' in body || 'project_id' in body)
     edit.project_id =
       resolveProject(sql, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??

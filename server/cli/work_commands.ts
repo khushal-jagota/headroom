@@ -194,6 +194,7 @@ const TICKET_HEADER_KEYS = [
   'record_sha256',
   'deadline',
   'project_id',
+  'starting_branch',
   'manager_id',
   'ceiling',
   'ceiling_holder',
