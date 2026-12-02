@@ -6,11 +6,10 @@
  * index and its three triggers with the seed's text. Every other constraint keeps its text.
  * No foreign key names this table, and no column is added.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const credential_fields_step: SchemaStep = {
+export const credential_fields_step: SchemaStepBody = {
   revision: 'ts_0020_credential_fields',
-  previous_revision: 'ts_0019_live_activities',
   apply(tx) {
     tx.run(
       `CREATE TABLE credentials_new (

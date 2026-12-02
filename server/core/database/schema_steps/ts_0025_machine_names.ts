@@ -11,11 +11,10 @@
  *   `machine_`. A lease finding's key ends in the wait key, which changes from `:mac` to
  *   `:machine`, also behind a `machine=<id>:` prefix.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const machine_names_step: SchemaStep = {
+export const machine_names_step: SchemaStepBody = {
   revision: 'ts_0025_machine_names',
-  previous_revision: 'ts_0024_backend_card_reads',
   apply(tx) {
     tx.run('ALTER TABLE mac_executor_presence RENAME TO machine_presence');
     tx.run('ALTER TABLE mac_inbox_positions RENAME TO machine_inbox_positions');

@@ -5,11 +5,10 @@
  * defaults once, so the fallback can go. A Ticket that has a model is not touched, so a second
  * run changes nothing.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const ticket_saved_choice_step: SchemaStep = {
+export const ticket_saved_choice_step: SchemaStepBody = {
   revision: 'ts_0026_ticket_saved_choice',
-  previous_revision: 'ts_0025_machine_names',
   apply(tx) {
     tx.run(
       `UPDATE tickets SET

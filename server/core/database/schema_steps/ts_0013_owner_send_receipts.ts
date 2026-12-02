@@ -1,8 +1,7 @@
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const owner_send_receipts_step: SchemaStep = {
+export const owner_send_receipts_step: SchemaStepBody = {
   revision: 'ts_0013_owner_send_receipts',
-  previous_revision: 'ts_0012_empty_attachments',
   apply(tx) {
     tx.run(`CREATE TABLE owner_send_receipts (
       owner_kind TEXT NOT NULL,

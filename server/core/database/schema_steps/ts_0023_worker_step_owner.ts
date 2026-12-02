@@ -9,11 +9,10 @@
  * Reaching Done now ends the step. Every note of a done Ticket closes, and a claim that a late
  * outcome left errored or out on a done Ticket returns to rest.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const worker_step_owner_step: SchemaStep = {
+export const worker_step_owner_step: SchemaStepBody = {
   revision: 'ts_0023_worker_step_owner',
-  previous_revision: 'ts_0022_cheap_readiness_scan',
   apply(tx) {
     tx.run(
       "CREATE TABLE ticket_decision_messages_new (decision_id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,action TEXT NOT NULL,field TEXT NOT NULL,proposal_revision INTEGER,sender_kind TEXT NOT NULL,sender_id TEXT NOT NULL,request_json TEXT NOT NULL,message TEXT,model_text TEXT NOT NULL,created_at INTEGER NOT NULL,conversation_id TEXT,travel_state TEXT NOT NULL DEFAULT 'waiting' CHECK(travel_state IN ('waiting','sent','closed')),sender_message_id TEXT NOT NULL UNIQUE)",
