@@ -1099,6 +1099,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       });
       return emit(data, as_json, `Recap requested from ${scalar(identity)}.`);
     }
+    case 'manager reset':
+      await send(inv, 'POST', `/api/managers/${v.manager_id}/conversation/reset`);
+      return emit({ ok: true }, as_json, `${scalar(v.manager_id)} has a fresh session`);
+    case 'chief reset':
+      await send(inv, 'POST', '/api/chief/conversation/reset');
+      return emit({ ok: true }, as_json, 'Chief has a fresh session');
     case 'manager settle':
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/settled`, {
         json_body: { settled: !v.active },
