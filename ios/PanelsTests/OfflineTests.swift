@@ -336,6 +336,27 @@ import XCTest
         OfflineProtocol.state.reset(ticket: try Data(contentsOf: url))
     }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+    // Risk: a custom workflow can go directly from final approval to Done.
+    func testFinalApprovalWithoutConsequencesShowsDone() throws {
+        let manifest = TicketWorkerType(workerType: nil, label: "Custom", stages: [
+            .init(id: "needs_wireframe", label: "Review design", gatingField: "wireframe", isTerminal: false, ownershipMode: "worker"),
+            .init(id: "done", label: "Done", gatingField: nil, isTerminal: true, ownershipMode: nil)
+        ], fields: [.init(id: "wireframe", label: "Design")],
+            ceilingRange: ["needs_wireframe", "done"], advance: ["needs_wireframe": "done"])
+        let pending = TicketPresentation(ticket: try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket), manifest: manifest)
+        XCTAssertTrue(pending.finalApproval)
+        XCTAssertTrue(ReviewWorkerManifest(workflow: manifest).selectionApprovesPending(ceiling: "done", waitingStage: "needs_wireframe"))
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: OfflineProtocol.state.ticket) as? [String: Any])
+        payload["stage"] = "done"
+        payload["ceiling"] = "done"
+        payload["pending_proposal"] = NSNull()
+        let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
+        let presentation = TicketPresentation(ticket: completed, manifest: manifest)
+        XCTAssertEqual(presentation.heading, "Done")
+        XCTAssertTrue(presentation.terminal)
+        XCTAssertTrue(presentation.isComplete("wireframe"))
+    }
+
     /// A relaunch: a new store and outbox over the same file, with no foreground memory.
     private func relaunch() -> Outbox { store = LocalStore(url: storeURL); return Outbox(store: store) }
     private func message(_ id: String, conversation: String? = "conversation", at: TimeInterval = 1) -> PendingWork {
