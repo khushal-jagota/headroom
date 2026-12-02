@@ -1,56 +1,39 @@
 <script lang="ts">
   import { queries } from "../lib/queryCatalogue";
-  import type { ConversationStartValues } from "../lib/conversation/wire";
-  import { type TicketLocale } from "../lib/ticketMachines";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { mutateJson } from "../lib/mutate";
+  import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import { createEmployeeConfigurationEditor } from "../lib/conversation/employeeConfigurationEditor.svelte";
-  import type { EmployeeConfigurationSnapshot, TicketDetail } from "../lib/types";
+  import type { TicketDetail } from "../lib/types";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import UnifiedModelPicker from "./conversation/UnifiedModelPicker.svelte";
 
-  let {
-    destination,
-    machineId,
-    locked = false,
-    workspace,
-    ticketId,
-    employeeBackend,
-    employeeLaunchModel,
-    employeeLaunchReasoningEffort,
-    onSave
-  }: {
-    destination?: TicketLocale;
-    machineId?: string;
-    locked?: boolean;
-    workspace?: ConversationStartValues | null;
-    ticketId: string;
-    employeeBackend: string;
-    employeeLaunchModel: string | null;
-    employeeLaunchReasoningEffort: string | null;
-    onSave: (configuration: EmployeeConfigurationSnapshot) => Promise<TicketDetail>;
-  } = $props();
-
+  let { detail }: { detail: TicketDetail } = $props();
+  const workspace = createQuery(() => queries.ticketConversationStartValues(detail.id));
   const editor = createEmployeeConfigurationEditor(() => ({
-    employee_backend: employeeBackend,
-    employee_launch_model: employeeLaunchModel,
-    employee_launch_reasoning_effort: employeeLaunchReasoningEffort
-  }), (next) => onSave(next), (refresh) => ({...queries.ticketBackends(ticketId,
-    [machineId, destination, workspace?.workspace_folder, workspace?.workspace_path_policy], refresh),
-    enabled: workspace?.workspace_folder !== undefined}));
+    employee_backend: detail.employee_backend,
+    employee_launch_model: detail.employee_launch_model,
+    employee_launch_reasoning_effort: detail.employee_launch_reasoning_effort
+  }), (next) => mutateJson<TicketDetail>(`/api/tickets/${detail.id}/employee-configuration`, {
+    method: "PUT", body: next
+  }), (refresh) => ({...queries.ticketBackends(detail.id,
+    [detail.machine_id, detail.locale, workspace.data?.workspace_folder, workspace.data?.workspace_path_policy], refresh),
+    enabled: workspace.data?.workspace_folder !== undefined}));
 </script>
 
 <div
   class="employee-configuration-setup"
   data-employee-configuration-setup
-  data-ticket-id={ticketId}
+  data-ticket-id={detail.id}
   data-employee-configuration-backend={editor.selected.employee_backend}
   data-employee-configuration-model={editor.selected.employee_launch_model ?? ""}
   data-employee-configuration-reasoning={editor.selected.employee_launch_reasoning_effort ?? ""}
 >
   <span class="employee-configuration-key">runs on</span>
-  {#if destination}<MachineIdentity locale={destination} {machineId} showName />{/if}
+  <MachineIdentity locale={detail.locale} machineId={detail.machine_id} showName />
   <UnifiedModelPicker
     view={editor.picker}
     snapshots={editor.backends}
@@ -59,7 +42,7 @@
     below chevron="none"
     readError={editor.backendsError ? String(editor.backendsError) : null}
     onRetry={() => editor.loadBackends()}
-    disabled={locked || editor.saving}
+    disabled={editor.saving}
     keepOpenWhenDisabled
     attributes={{ "data-employee-configuration-picker": "" }}
     onChooseBackend={(backend, defaults) => editor.chooseBackend(backend, defaults)}
@@ -87,6 +70,7 @@
       <ErrorLine error={editor.saveError} />
     </div>
   {/if}
+  <WorkMoveDialog owner={{kind: "ticket", id: detail.id}} currentMachineId={detail.machine_id} />
 </div>
 
 <style>
