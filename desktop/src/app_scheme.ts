@@ -42,8 +42,8 @@ const MIME: Record<string, string> = {
 
 // Chromium adds these for the hop to the app scheme, and `net.fetch` sets its own.
 const REQUEST_HEADERS_NOT_FORWARDED = ['host', 'origin', 'referer', 'connection', 'content-length'];
-// `net.fetch` hands back the body already decoded, so the encoding and length no longer apply.
-const RESPONSE_HEADERS_NOT_RETURNED = ['content-encoding', 'content-length'];
+// `net.fetch` decodes encoded bodies. Only those responses lose their original length;
+// unchanged media needs its byte length so Chromium can seek through the app scheme.
 
 /** Call before the app is ready. */
 export function registerAppScheme(): void {
@@ -172,7 +172,10 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   }
   // Preserve Electron's fetch metadata and untouched body so its native relay owns
   // cancellation when the page closes a stream. A new Response loses that relay.
-  for (const name of RESPONSE_HEADERS_NOT_RETURNED) response.headers.delete(name);
+  const encoding = response.headers.get('content-encoding');
+  if (encoding && encoding.trim().toLowerCase() !== 'identity')
+    response.headers.delete('content-length');
+  response.headers.delete('content-encoding');
   return response;
 }
 

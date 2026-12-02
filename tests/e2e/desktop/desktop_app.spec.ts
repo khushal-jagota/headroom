@@ -17,6 +17,7 @@ import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
 import { launchDesktopApp, waitForScreens } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
+import { createVideoFixture } from '../support/video.ts';
 
 type NativeRequest = { id: number; url: string; ended: boolean };
 type ForwardedRequest = { path: string; method: string; identity: string | null; origin: string | null };
@@ -307,6 +308,41 @@ test('the screens reach the server through the app, and links leave it', async (
       if (process.env.PANELS_UI_PROOF_DIR)
         writeFileSync(join(process.env.PANELS_UI_PROOF_DIR, 'native-stream-requests.json'), trace);
       console.log(`DESKTOP_NAVIGATION_AND_CONTROL_MS ${Math.round(performance.now() - started)}`);
+    });
+
+    await test.step('native video controls seek through the app protocol', async () => {
+      const started = performance.now();
+      createVideoFixture(join(server.root, 'files/tickets', ticketId, 'artifacts'));
+      await page.evaluate(id => {
+        location.hash = `#/workspace/${id}?source=ticket&ticket=${id}&path=artifacts%2Fscreen-recording.mp4`;
+      }, ticketId);
+      const player = page.locator('[data-ticket-artifact] video');
+      await expect(player).toBeVisible({ timeout: WAIT_MS });
+      // Give the shared 160px fixture enough room for the native timeline and controls.
+      await player.evaluate((video: HTMLVideoElement) => { video.style.width = '640px'; });
+      let box = (await player.boundingBox())!;
+      await page.mouse.click(box.x + 24, box.y + box.height - 48);
+      await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.readyState), { timeout: WAIT_MS }).toBeGreaterThanOrEqual(1);
+      await player.evaluate((video: HTMLVideoElement) => video.pause());
+      box = (await player.boundingBox())!;
+      const x = (fraction: number) => box.x + 16 + (box.width - 32) * fraction;
+      const y = box.y + box.height - 22;
+      const near = async (target: number) => {
+        await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.seeking), { timeout: WAIT_MS }).toBe(false);
+        await expect.poll(() => player.evaluate((video: HTMLVideoElement, target) => Math.abs(video.currentTime - target), target), { timeout: WAIT_MS }).toBeLessThan(0.3);
+      };
+      await page.mouse.click(x(0.75), y);
+      await near(3);
+      await page.mouse.click(x(0.25), y);
+      await near(1);
+      await page.mouse.move(x(0.25), y);
+      await page.mouse.down();
+      await page.mouse.move(x(0.6), y, { steps: 10 });
+      await page.mouse.up();
+      await near(2.4);
+      await captureSuccess(page, 'desktop-video-scrub.png');
+      await page.locator('[data-ticket-artifact-close]').click();
+      console.log(`DESKTOP_VIDEO_SCRUB_MS ${Math.round(performance.now() - started)}`);
     });
 
     await test.step('compressed responses keep decoded bytes and remove obsolete headers', async () => {
