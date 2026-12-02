@@ -12,7 +12,7 @@
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { ReviewSendOutcome } from '../lib/review/sendOutcome.svelte';
+  import { ReviewReplyRecovery } from '../lib/review/replyRecovery.svelte';
   import { unreadOwnerMessages, reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
@@ -30,8 +30,6 @@
     item:ReviewMessageItem; onSkip:()=>void; onResolved:(through:number)=>void;
     onBusy?:(busy:boolean,conversationId:string)=>void; footer?:Snippet;
   } = $props();
-  /** How long the tick shows on the card before the card leaves. */
-  const CARD_LEAVES_AFTER_TICK_MS = 600;
   // The route keys this component by conversation, never by changing attention facts.
   const conversationId = untrack(() => item.conversation_id);
   const composer = reviewReplyComposer({
@@ -43,8 +41,8 @@
     attemptMetadataKey: `panels:review-reply-attempts:${conversationId}`,
     legacyConversationId: conversationId
   });
-  // The reply stays out of the card while it goes. The send button shows how it ended.
-  const outcome = new ReviewSendOutcome(composer);
+  // Refused or uncertain replies return to the field with their warning.
+  const recovery = new ReviewReplyRecovery(composer);
   let loaded = $state(false);
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
@@ -73,10 +71,7 @@
     const accepted = acceptedThrough !== undefined && acceptedThrough >= through;
     const settled = accepted ? acceptedThrough : events.length === 0 ? ownerReadThrough : null;
     if (settled === null || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
-    if (!accepted) { resolve(settled); return; }
-    // The send button's tick stays in view for a moment before the card leaves.
-    const timer = setTimeout(() => resolve(settled), CARD_LEAVES_AFTER_TICK_MS);
-    return () => clearTimeout(timer);
+    resolve(settled);
   });
 
   // The card arrives once its messages have loaded, so it does not grow after it is shown.
@@ -154,7 +149,7 @@
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
           sendDisabled={markingRead || !composer.ready || !through}
-          sending={outcome.sending} result={outcome.result} sendTitle={outcome.note} note={replyOnly ? composer.heldNote : undefined} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
+          sending={composer.sending} note={recovery.note ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
         {#if error || composer.error}<ErrorLine error={error ?? composer.error}/>{/if}
       </div>

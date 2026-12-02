@@ -287,7 +287,7 @@
   .mark-slot { display:grid; place-items:center; min-width:calc(var(--space-5) + var(--space-1)); }
 
   .working-spinner { flex:none; color:var(--tone-secondary); }
-  /* the sent mark, as .chat-send.sent: a solid circle with dark ink */
+  /* The completed move uses a solid circle with dark ink. */
   .mark { flex:none; border-radius:50%; display:grid; place-items:center; color:var(--surface-ink); }
   .mark svg { width:var(--button-icon); height:var(--button-icon); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mark.ok { background:var(--accent-done); }

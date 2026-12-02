@@ -4542,11 +4542,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-send.stop .chat-send-fill { border-radius: 2px; }
 .chat-send:disabled { cursor: default; }
-/* How a send ended, for a moment: a green tick, a red cross, an amber question mark. */
-.chat-send:is(.sent, .failed, .unsure) { opacity: 1; color: var(--surface-ink); }
-.chat-send.sent { background: var(--accent-done); }
-.chat-send.failed { background: var(--accent-error); }
-.chat-send.unsure { background: var(--accent-attention); }
 
 /* Composer receipt: only failures speak, as a note in the danger tone under the box. */
 .chat-receipt {

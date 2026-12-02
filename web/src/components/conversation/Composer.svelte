@@ -28,7 +28,6 @@
     title?: string;
     ready: boolean;
     sending?: boolean;
-    result?: "sent" | "failed" | "unsure";
     disabled?: boolean;
     attributes?: Attributes;
     onclick: () => void;
