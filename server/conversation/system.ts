@@ -438,6 +438,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       conversation_id?: string;
       retry_later_at?: number;
       expected_sink?: BackendEventSink;
+      refused_prompt_child?: ChildReference;
     } = {},
   ): Promise<AcceptedRecordEvent<WireValue<'JsonObject'>>> {
     return remote.take_wire_backend_event(this, turn, event, options);
@@ -585,6 +586,21 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       this.deferred_start_conversations.delete(conversation_id);
       await own_settlement(state, controls.kill(this, state));
     }
+  }
+  async kill_for_agent_reset(conversation_id: string): Promise<boolean> {
+    const state = this.conversation_state(conversation_id);
+    if (!state) return false;
+    await this.ensure_local_custody(state);
+    const recovering = await state.lock.run(
+      () =>
+        state.child_is_quarantined ||
+        state.retirement_task !== null ||
+        state.recovered_failed_child,
+    );
+    this.deferred_start_conversations.delete(conversation_id);
+    await own_settlement(state, controls.kill(this, state));
+    state.recovered_failed_child = false;
+    return recovering;
   }
   async kill_for_restart(
     conversation_id: string,

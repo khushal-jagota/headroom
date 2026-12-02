@@ -69,6 +69,10 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
         Object.hasOwn(result, 'error_message') ? result.error_message : 'provider rejected prompt',
       ),
     );
+  if (error_name === 'NeedsRebind')
+    throw new backend.NeedsRebind(String(result.error_message ?? 'remote operation refused'), {
+      failed_child_recovery: result.failed_child_recovery === true,
+    });
   const errors: Record<string, new (message: string) => backend.BackendAdapterError> = {
     BackendSpawnFailed: backend.BackendSpawnFailed,
     SessionLoadFailed: backend.SessionLoadFailed,

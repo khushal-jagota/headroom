@@ -221,15 +221,12 @@ export async function continue_core(database: Database, endpoint: HomeExecutor) 
     );
     release.resolve();
     const fate = await sending;
-    await assert.rejects(
-      killing,
-      (error: unknown) => error instanceof PlannerError && error.code === 'retry_later',
-    );
     assert.equal(fate.constructor.name, 'PromptDeliverySuppressed');
     endpoint.mailbox.put_child_command = original_put;
     await until(() => commands('withdraw', 'stop').length === 1);
     await report((await poll()).commands);
     await submit([stopped(commands('withdraw', 'stop')[0]!)]);
+    await killing;
     assert.deepEqual(rows("SELECT stop_state FROM machine_runs WHERE conversation_id='withdraw'"), [
       ['closed'],
     ]);

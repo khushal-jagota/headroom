@@ -62,6 +62,8 @@ Recipient admission gives all producers one order and releases its locks before 
 
 Failed or interrupted cleanup keeps its safety fence until an explicit retry proves cleanup. Messages to that recipient receive a terminal refusal, so the sender can continue with later writes. A new message after workspace retirement is accepted durably first, so its sender moves on at once. Cleanup of the old conversation then runs outside admission, and the held message becomes the first input of a fresh conversation. If the old conversation still runs a turn, the message receives a refusal and the turn continues. If cleanup fails or a server restart interrupts it, the held message receives one terminal refusal, and the safety fence remains until an explicit retry. Other messages to that recipient receive a refusal while cleanup runs. Pending custody limits apply per recipient, and a full recipient does not block admission for another recipient.
 
+A Manager reset that interrupts a failed child recovery retains the existing conversation after exact cleanup. A retry can finish that reset after a server restart. An older fence whose lifecycle cannot be identified stays fenced, and the reset reports that it cannot safely take it over. The available history stays linked.
+
 A busy agent is not a refusal. The sender picks how a busy agent meets the message:
 
 - **Steer**, the default for messages from people and Panels system prompts, injects text into the running turn when the backend's driver says it can steer an active turn. Antigravity cannot, so a message sent during its turn waits for the turn to end.

@@ -318,12 +318,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request) =>
       manager_lifecycle_lock(request.params.item_id).run(async () => {
         const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
-        await conversation_start.reset_agent_conversation(
+        const conversation_id = await conversation_start.reset_agent_conversation(
           conversations(services),
           database,
           item.manager_agent_key,
         );
-        return { conversation_id: null };
+        return { conversation_id };
       }),
   );
   app.delete<{ Params: { item_id: string } }>('/managers/:item_id', async (request) => ({

@@ -390,6 +390,7 @@ export interface ConversationSystem {
     withdrawn_for_edit?: boolean,
   ): Promise<boolean>;
   kill(conversation_id: string): Promise<void>;
+  kill_for_agent_reset(conversation_id: string): Promise<boolean>;
   kill_for_restart(
     conversation_id: string,
     ticket_id: string,

@@ -4,7 +4,12 @@ import { setup } from './conversation_core_fixture.ts';
 import {
   ConversationLinkLock,
   configure_conversation_start,
+  reset_agent_conversation,
 } from '../runtime/conversation_start.ts';
+import {
+  begin_recipient_lifecycle,
+  recipient_lifecycle,
+} from '../message_delivery/data/lifecycles.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
@@ -30,6 +35,163 @@ import {
   hold_recipient_delivery_for_lifecycle,
 } from '../message_delivery/data/recipient_deliveries.ts';
 import { fixture } from './ticket_fixture.ts';
+import { TurnEnded } from '../conversation/backends/contracts.ts';
+import { createDatabase } from '../core/database/index.ts';
+
+test('a definite synthetic refusal receives a receipt while its prompt is reserved', async () => {
+  const f = setup({ behavior: { barrier: 'native' } });
+  await f.start();
+  const sending = f.send('reserved', 'reserved');
+  const child = await f.child;
+  await child.wait_for_barrier('native');
+  const state = f.core.conversations.get('core')!;
+  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'core' };
+  const token = state.reserved_turn!.token;
+  state.retained_child_reference = reference;
+  try {
+    let receipts = 0;
+    const result = await f.core.take_backend_event(token, new TurnEnded({ ending: 'failed' }), {
+      conversation_id: 'core',
+      refused_prompt_child: reference,
+      in_commit: (_tx, take) => {
+        receipts++;
+        return { result: take(), taken: true, written: [] };
+      },
+    });
+    expect(result.result).toEqual({ applied: false });
+    expect(receipts).toBe(1);
+    expect(state.reserved_turn?.token).toEqual(token);
+  } finally {
+    state.retained_child_reference = null;
+    await child.release('native');
+    await sending;
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+test('an unmarked failed event waits for the prompt outcome', async () => {
+  const f = setup({ behavior: { barrier: 'native' } });
+  await f.start();
+  const sending = f.send('possibly delivered', 'legacy');
+  const child = await f.child;
+  await child.wait_for_barrier('native');
+  const token = f.core.conversations.get('core')!.reserved_turn!.token;
+  let settled = false;
+  const event = f.core
+    .take_backend_event(token, new TurnEnded({ ending: 'failed' }), {
+      conversation_id: 'core',
+      in_commit: (_tx, take) => ({ result: take(), taken: true, written: [] }),
+    })
+    .then((result) => {
+      settled = true;
+      return result;
+    });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(settled).toBe(false);
+    await child.release('native');
+    await sending;
+    expect((await event).result).toEqual({ applied: true });
+    expect((await child.inspect()).delivered_text).toEqual(['Role\n\npossibly delivered']);
+  } finally {
+    await child.release('native').catch(() => {});
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+test('a Manager reset retry retains the conversation until cleanup is proven', async () => {
+  const f = setup();
+  await f.start();
+  const target = { kind: 'manager' as const, id: 'manager-test' };
+  const key = 'manager_manager-test';
+  f.database.write((tx) => {
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [key, 'core']);
+  });
+  const kill = vi.spyOn(f.core, 'kill_for_agent_reset');
+  try {
+    kill.mockRejectedValueOnce(new PlannerError('retry_later', 'cleanup unproven'));
+    await expect(reset_agent_conversation(f.core, f.database, key)).rejects.toThrow(
+      'cleanup unproven',
+    );
+    expect(f.database.read((sql) => recipient_lifecycle(sql, target).retiring)).toBe(1);
+    expect(
+      f.database.read(
+        (sql) =>
+          sql.get<{ conversation_id: string }>(
+            'SELECT conversation_id FROM agents WHERE agent_key=?',
+            [key],
+          )?.conversation_id,
+      ),
+    ).toBe('core');
+    const reopened = createDatabase(f.database_path);
+    try {
+      expect(await reset_agent_conversation(f.core, reopened, key)).toBe('core');
+    } finally {
+      reopened.close();
+    }
+    expect(f.database.read((sql) => recipient_lifecycle(sql, target).retiring)).toBe(0);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+test('a reset does not take over an unidentified recipient lifecycle', async () => {
+  const f = setup();
+  await f.start();
+  const target = { kind: 'manager' as const, id: 'unknown-lifecycle' };
+  const key = 'manager_unknown-lifecycle';
+  f.database.write((tx) => {
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [key, 'core']);
+    begin_recipient_lifecycle(tx, target);
+  });
+  try {
+    await expect(reset_agent_conversation(f.core, f.database, key)).rejects.toThrow(
+      'cannot be identified safely',
+    );
+    expect(f.database.read((sql) => recipient_lifecycle(sql, target).retiring)).toBe(1);
+    expect(
+      f.database.read(
+        (sql) =>
+          sql.get<{ conversation_id: string }>(
+            'SELECT conversation_id FROM agents WHERE agent_key=?',
+            [key],
+          )?.conversation_id,
+      ),
+    ).toBe('core');
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+test('a normal Manager reset still starts a new conversation during prompt admission', async () => {
+  const f = setup({ behavior: { barrier: 'native' } });
+  await f.start();
+  const key = 'manager_normal-reset';
+  f.database.write((tx) =>
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [key, 'core']),
+  );
+  const sending = f.send('normal prompt', 'normal-prompt');
+  const child = await f.child;
+  await child.wait_for_barrier('native');
+  try {
+    const reset = reset_agent_conversation(f.core, f.database, key);
+    await child.release('native');
+    await sending;
+    expect(await reset).toBeNull();
+    expect(
+      f.database.read(
+        (sql) =>
+          sql.get<{ conversation_id: string | null }>(
+            'SELECT conversation_id FROM agents WHERE agent_key=?',
+            [key],
+          )?.conversation_id,
+      ),
+    ).toBeNull();
+  } finally {
+    await child.release('native').catch(() => {});
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
 
 // Existing native-receipt tests do not interleave two producers through the admission lock.
 // Reuse their scripted process. The second conversation proves the absence of a global wait.
