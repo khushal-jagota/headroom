@@ -37,7 +37,7 @@ const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
 
 \`artifacts/\` holds the files that a reviewer needs. Panels sends everything in it to the home server. Put build output under TMPDIR, not here.`,
     page_section: '',
-    rules_lines: `- \`rules/\`: how you work. Write here what Khushal tells you, in his own words, and your own lessons that hold beyond one case.`,
+    rules_lines: `- \`rules/\`: how you work. Write here what the owner tells you, in his own words, and your own lessons that hold beyond one case.`,
   },
   chief: {
     who: `- You are the Chief of Staff in Panels. You talk with the owner and turn their direction into Tickets and Managers. You review and approve work at the stages that you hold.

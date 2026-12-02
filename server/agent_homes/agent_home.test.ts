@@ -64,7 +64,7 @@ test.each(['manager', 'chief'] as const)(
       '`panels measure-source`',
     ])
       expect(text.includes(part)).toBe(role === 'chief');
-    expect(text).not.toMatch(/Wren|VPS|Mac 1/);
+    expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
     expect(text.split('\n').length).toBeLessThan(40);
   },
 );
