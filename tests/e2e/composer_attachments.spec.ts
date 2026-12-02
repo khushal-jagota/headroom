@@ -463,10 +463,9 @@ test('drop and paste reach approval notes on Ticket and Review, including artifa
   console.log(`Approval attachment placements: ${((performance.now() - started) / 1000).toFixed(2)}s, one existing rail host`);
 });
 
-test('the empty Review page shows how a send ended on its button and keeps its input for the Chief only', async ({ signalServer, newContext }) => {
-  // Only a real browser and the live send route together show the whole path: the refusal
-  // from the server, the message put back in the field, the button's cross, tick and question
-  // mark, and the page leaving the Chief box out once something waits in the queue.
+test('the empty Review page recovers failed drafts beside a plain send arrow and keeps its Chief input', async ({ signalServer, newContext }) => {
+  // Reuse the live send route and existing browser host to prove draft recovery, visible
+  // warnings beside the plain arrow, and the Chief input after the Review queue changes.
   const chiefConversation = 'review-refused-chief';
   await post(signalServer, `/api/test/signals/${chiefConversation}/start`);
   await bindConversation(signalServer, 'agent', 'chief_of_staff', chiefConversation);
@@ -481,28 +480,29 @@ test('the empty Review page shows how a send ended on its button and keeps its i
   }));
   await input.fill('Chief, please look at this.');
   await send.click();
-  await expect(send).toHaveClass(/failed/);
+  await expect(page.locator('[data-review-reply-note]')).toContainText('Not sent:');
+  await expect(send).not.toHaveClass(/sent|failed|unsure|is-sending/);
   await expect(input).toHaveValue('Chief, please look at this.');
   await expect(page.locator('[data-review-outgoing]')).toHaveCount(0);
-  await expect(send).not.toHaveClass(/failed/);
   await page.unroute(sendRoute);
   await send.click();
-  await expect(send).toHaveClass(/sent/);
   await expect(input).toHaveValue('');
   await expect(page.locator('[data-review-outgoing]')).toHaveCount(0);
-  // The connection drops: the message may have arrived, so it returns to the field with a question mark.
-  await expect(send).not.toHaveClass(/sent/);
+  await expect(send.locator('path')).toHaveAttribute('d', 'M12 19V5M5 12l7-7 7 7');
+  await expect(page.locator('[data-review-reply-note]')).toHaveCount(0);
+  // A lost response restores the draft with a duplicate-delivery warning.
   await page.route(sendRoute, (route) => route.abort());
   await input.fill('Chief, are you there?');
   await send.click();
-  await expect(send).toHaveClass(/unsure/);
+  await expect(page.locator('[data-review-reply-note]')).toContainText('Sending it again can deliver it twice.');
+  await expect(send).not.toHaveClass(/sent|failed|unsure|is-sending/);
   await expect(input).toHaveValue('Chief, are you there?');
   await expect(page.locator('[data-review-outgoing]')).toHaveCount(0);
   await page.unroute(sendRoute);
-  await expect(send).not.toHaveClass(/unsure/);
   await expect(input).toHaveValue('Chief, are you there?');
-  // A question arrives while the page is showing "nothing needs you": the Chief box stays.
+  // An edit clears the warning. A new Review item leaves the Chief box available.
   await input.fill('');
+  await expect(page.locator('[data-review-reply-note]')).toHaveCount(0);
   const ticket = await createTicketConversation(signalServer, { conversationId: 'review-waiting-agent', title: 'Waiting agent' });
   await post(signalServer, '/api/test/signals/review-waiting-agent/finish');
   await connectedMessage(signalServer, 'review-waiting-agent', ticketPrincipal(ticket), 'A question for you.');
