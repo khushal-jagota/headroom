@@ -329,7 +329,10 @@ export async function cleanup_local_workspaces(
     if (options.apply !== false) {
       await clean_mirrors(now, options);
       if (options.npm_dependency_cache_root !== undefined)
-        await clean_npm_dependency_cache(options.npm_dependency_cache_root, now);
+        await clean_npm_dependency_cache(options.npm_dependency_cache_root, now).catch((error) => {
+          options.signal?.throwIfAborted();
+          console.warn('npm dependency cache cleanup failed', error);
+        });
     }
     return result;
   } finally {

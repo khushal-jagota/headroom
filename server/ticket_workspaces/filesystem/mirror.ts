@@ -102,10 +102,12 @@ export async function link_mirror_packs(
   for (const name of await readdir(source)) {
     if (!name.startsWith('pack-') || !name.endsWith('.pack') || present.has(name)) continue;
     const base = name.slice(0, -'.pack'.length);
-    // The index goes last, because Git finds a pack by its index.
-    for (const extension of ['.pack', '.rev', '.idx'])
-      if ((await entry_stat(join(source, base + extension)))?.isFile())
-        await link(join(source, base + extension), join(target, base + extension));
+    // The index goes last, because Git finds a pack by its index. A pack or index that vanished,
+    // for example under the mirror's own background gc, throws, so the clone falls back.
+    await link(join(source, `${base}.pack`), join(target, `${base}.pack`));
+    if ((await entry_stat(join(source, `${base}.rev`)))?.isFile())
+      await link(join(source, `${base}.rev`), join(target, `${base}.rev`));
+    await link(join(source, `${base}.idx`), join(target, `${base}.idx`));
     for (const mark of marks) await writeFile(join(target, base + mark), '');
   }
   await rm(join(clone, '.git', 'objects', 'info', 'alternates'), { force: true });

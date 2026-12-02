@@ -196,8 +196,9 @@ async function install_npm_wrapper(
       'PATH=$(printf %s "$PATH" | tr : "\\n" | grep -vxF "$wrapper_dir" | paste -s -d : -)\n' +
       'export PATH\n' +
       'real=$(command -v npm) || { echo "npm: command not found" >&2; exit 127; }\n' +
-      // A Worker can outlive the release that wrote this file. Then npm runs unchanged.
-      `[ -f ${shell_quote(NPM_WRAPPER_MAIN)} ] && for argument in "$@"; do\n` +
+      // A Worker can outlive the release or Node that wrote this file. Then npm runs unchanged.
+      `[ -x ${shell_quote(process.execPath)} ] && [ -f ${shell_quote(NPM_WRAPPER_MAIN)} ] && ` +
+      'for argument in "$@"; do\n' +
       '  case $argument in ci|clean-install)\n' +
       `    exec ${shell_quote(process.execPath)} ${shell_quote(NPM_WRAPPER_MAIN)} ` +
       `${shell_quote(npm_dependency_cache_root(executor_root))} "$real" "$@";;\n` +

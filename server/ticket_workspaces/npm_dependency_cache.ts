@@ -39,6 +39,11 @@ const CI_COMMANDS = new Set(['ci', 'clean-install']);
 /** Flags that change only what npm prints, so they never split the cache. */
 const OUTPUT_ONLY =
   /^(--(no-)?(audit|fund|progress|color|update-notifier)(=.*)?|--(loglevel|logs-max)=.*|--(silent|quiet|verbose)|-[sqd])$/;
+/** Flags that stop npm from installing. The wrapper leaves them to npm. */
+const NO_INSTALL = /^(--dry-run(=true)?|--help|-h|--usage|-\?)$/;
+/** Settings that npm or common install scripts read from the environment. */
+const INSTALL_SETTINGS =
+  /^(npm_config_|ELECTRON_|PUPPETEER_|PLAYWRIGHT_|SHARP_|ESBUILD_)|^(NODE_ENV|PYTHON|CC|CXX)$/i;
 const LOCKFILES = ['npm-shrinkwrap.json', 'package-lock.json'];
 const LIFECYCLE_SCRIPTS = [
   'preinstall',
@@ -72,6 +77,7 @@ export function npm_ci_request(argv: readonly string[], cwd: string): NpmCiReque
       if (value === undefined) return null;
       prefix = value;
     } else if (argument.startsWith('--prefix=')) prefix = argument.slice('--prefix='.length);
+    else if (NO_INSTALL.test(argument)) return null;
     else if (OUTPUT_ONLY.test(argument)) continue;
     else if (argument.startsWith('-')) rest.push(argument);
     else if (command === null && CI_COMMANDS.has(argument)) command = argument;
@@ -132,7 +138,7 @@ export async function npm_ci_key(
     if (script !== undefined && !/^patch-package(\s|$)/.test(String(script))) return null;
   }
   const settings = Object.entries(environment)
-    .filter(([name]) => /^npm_config_/i.test(name) || name === 'NODE_ENV')
+    .filter(([name]) => INSTALL_SETTINGS.test(name))
     .sort(([a], [b]) => (a < b ? -1 : 1));
   const hash = createHash('sha256');
   hash.update(JSON.stringify({ format: 1, runtime, arguments: request.arguments, settings }));
@@ -140,6 +146,7 @@ export async function npm_ci_key(
     manifest,
     lockfile,
     await optional_file(join(request.directory, '.npmrc')),
+    environment.HOME ? await optional_file(join(environment.HOME, '.npmrc')) : null,
   ])
     hash.update(`${content?.length ?? -1}\0`).update(content ?? '');
   await hash_folder(hash, join(request.directory, 'patches'));
@@ -264,7 +271,9 @@ export async function run_npm_ci(
 ): Promise<number> {
   const run_real = () =>
     spawnSync(real_npm, argv, { stdio: 'inherit', cwd, env: environment }).status ?? 1;
-  const request = npm_ci_request(argv, cwd);
+  // A Worker that suspects a bad cache entry can install for itself.
+  const request =
+    environment.PANELS_NPM_DEPENDENCY_CACHE === 'off' ? null : npm_ci_request(argv, cwd);
   if (request === null) return run_real();
   let key: string | null = null;
   try {
