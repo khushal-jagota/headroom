@@ -97,6 +97,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "context_compacted":
     case "safety_check_refused":
     case "command_reply":
+    case "system_notice":
       return null;
   }
 }

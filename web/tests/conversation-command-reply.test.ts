@@ -30,6 +30,35 @@ describe("command reply", () => {
   });
 });
 
+// A system notice is stored separately from backend command output. Prove that its
+// notice_text reaches its own transcript row without conversion into an agent message.
+it("draws a system notice with the existing quiet line appearance and its own identity", () => {
+  const row = rowForBody(
+    { key: "e3", source_sequence: 3, created_at: 3 },
+    {
+      kind: "system_notice",
+      notice_text: "Automatic compaction did not finish.\nRun /compact before you continue.",
+    },
+  );
+  expect(row).toMatchObject({
+    kind: "system_notice",
+    noticeText: "Automatic compaction did not finish.\nRun /compact before you continue.",
+  });
+  const html = render(ConversationTranscript, {
+    props: {
+      rows: [],
+      visibleRows: [],
+      lens: "focus",
+      conversationId: "c",
+      projectedItems: [
+        { kind: "row", key: row.key, row, behindTheFoldOf: null },
+      ],
+    },
+  }).body;
+  expect(html).toContain('class="acp-command-reply" data-conversation-row="system_notice"');
+  expect(html).toContain("Automatic compaction did not finish.\nRun /compact before you continue.");
+});
+
 // The live task list disappears when a task ends. These rows must survive as history.
 it("keeps both background task lifecycle facts in the full transcript", () => {
   const rows = [

@@ -60,6 +60,10 @@ export function decode_scripted_event(event: ScriptedEvent): BackendEventValue {
       return new backend.AgentMessageCompleted({
         content: message_content_from_stored(values),
       });
+    case 'SystemNoticeReported':
+      return new backend.SystemNoticeReported(
+        values as Fields<typeof backend.SystemNoticeReported>,
+      );
     case 'CommandReplyReported':
       return new backend.CommandReplyReported(
         values as Fields<typeof backend.CommandReplyReported>,

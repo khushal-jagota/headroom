@@ -35,6 +35,7 @@ export const ConversationEventKind = {
   context_compacted: 'context_compacted',
   command_reply: 'command_reply',
   safety_check_refused: 'safety_check_refused',
+  system_notice: 'system_notice',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -554,6 +555,14 @@ export class CommandReplyEventPayload {
   }
 }
 
+export class SystemNoticeEventPayload {
+  readonly kind = ConversationEventKind.system_notice;
+  readonly notice_text: string;
+  constructor(values: { notice_text: string }) {
+    this.notice_text = values.notice_text;
+  }
+}
+
 export class TurnEndedEventPayload {
   readonly kind = ConversationEventKind.turn_ended;
   readonly ending: ConversationTurnEnding;
@@ -623,6 +632,7 @@ export type ConversationEventPayload =
   | ModelChangedEventPayload
   | TokenUsageEventPayload
   | ContextCompactedEventPayload
+  | SystemNoticeEventPayload
   | CommandReplyEventPayload
   | SafetyCheckRefusedEventPayload
   | TurnEndedEventPayload;
@@ -639,6 +649,7 @@ const conversationOnlyKinds: ReadonlySet<ConversationEventKind> = new Set([
   'context_compacted',
   'command_reply',
   'safety_check_refused',
+  'system_notice',
 ]);
 export function conversation_event_kinds_need_the_change_signal(
   kinds: Iterable<ConversationEventKind>,

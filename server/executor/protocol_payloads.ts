@@ -15,6 +15,7 @@ export interface EventArgumentPayloads {
   model_thinking_happened: Wire.ModelThinkingHappened;
   agent_message_completed: Wire.AgentMessageCompleted;
   command_reply_reported: Wire.CommandReplyReported;
+  system_notice_reported: Wire.SystemNoticeReported;
   tool_call_started: Wire.ToolCallStarted;
   tool_call_progress: Wire.ToolCallProgress;
   tool_call_finished: Wire.ToolCallFinished;

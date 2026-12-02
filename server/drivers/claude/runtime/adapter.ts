@@ -66,6 +66,7 @@ import {
   is_background_result,
 } from './events.ts';
 import { ClaudeAsks } from './asks.ts';
+import { system_notice } from './notices.ts';
 import {
   CLAUDE_CAPABILITIES,
   claude_selection_transition,
@@ -697,6 +698,13 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   private async take_in(message: ClaudeSdkMessage): Promise<void> {
     validate_message(message);
+    // These facts also arrive before a turn or after its final result. In particular,
+    // a write-loss frame names the current session, not necessarily the lost transcript.
+    const notice = system_notice(message);
+    if (notice !== null) {
+      await this.sink.report(null, new B.SystemNoticeReported({ notice_text: notice }));
+      return;
+    }
     const session_id = durable_session_id(message);
     if (session_id !== null) await this.note_session_id(session_id);
     if (this.wire_broken) return;

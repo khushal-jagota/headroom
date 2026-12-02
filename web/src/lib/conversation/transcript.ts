@@ -158,6 +158,7 @@ export type TranscriptRow =
   | { key: string; kind: "context_compacted"; sequence: number; createdAt: number }
   | { key: string; kind: "safety_check_refused"; sequence: number; createdAt: number; toolCallId: string; toolName: string; reason: string | null }
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
+  | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | {
       key: string;
       kind: "turn_ended";

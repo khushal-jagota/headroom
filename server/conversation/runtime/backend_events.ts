@@ -5,6 +5,7 @@ import {
   BackgroundTaskEnded,
   BackgroundTaskStarted,
   ComposerCatalogReported,
+  SystemNoticeReported,
   PermissionAskRaised,
   TurnEnded,
   UserInputRequested,
@@ -169,7 +170,8 @@ export async function take_backend_event_with_receipt(
       token === null &&
       (background_task_news ||
         event instanceof VendorSessionCursorRebound ||
-        event instanceof ComposerCatalogReported);
+        event instanceof ComposerCatalogReported ||
+        event instanceof SystemNoticeReported);
     let live =
       session ||
       (running !== null &&

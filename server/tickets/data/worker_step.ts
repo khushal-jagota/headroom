@@ -40,12 +40,6 @@ export type WorkerStepEvent =
   | { readonly kind: 'opener_not_sent'; readonly claim_revision: number }
   /** A proposal was filed or decided, or the stage moved. The step is over. */
   | { readonly kind: 'proposal_settled' }
-  /** The run went idle while the step was out and no proposal was filed. */
-  | {
-      readonly kind: 'stopped_without_proposal';
-      readonly claim_revision: number;
-      readonly stage_label: string;
-    }
   /** An explicit restart or a work move ends the old step. */
   | { readonly kind: 'released_for_restart' }
   | { readonly kind: 'released_for_move'; readonly claim_revision: number }
@@ -199,11 +193,6 @@ export function apply_worker_step_event(
     }
     case 'proposal_settled':
       return row.worker_step_claim === 'none' ? null : to('none');
-    case 'stopped_without_proposal':
-      if (!holds('out', event.claim_revision)) return null;
-      return to('errored', {
-        error_reason: `stopped without a ${event.stage_label} proposal`,
-      });
     case 'released_for_restart':
       return row.worker_step_claim === 'none' ? null : to('none');
     case 'released_for_move':

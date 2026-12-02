@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { createInterface } from 'node:readline';
 
 if (process.argv.includes('--version') || process.argv.includes('-v')) {
-  process.stdout.write('2.1.316 (Claude Code)\n');
+  process.stdout.write('2.1.326 (Claude Code)\n');
   process.exit(0);
 }
 const arguments_ = process.argv.slice(2);
@@ -93,7 +93,7 @@ function publishInit() {
     capabilities: ['interrupt_cancel_queued_v1', 'interrupt_receipt_v1'],
     terminal_slash_commands: [],
     apiKeySource: 'synthetic-fixture',
-    claude_code_version: '2.1.316',
+    claude_code_version: '2.1.326',
     output_style: 'default',
     agents: [],
     skills: [],

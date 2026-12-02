@@ -18,6 +18,7 @@ import {
   SessionLoadFailed,
   TokenUsageReported,
   TurnEnded,
+  SystemNoticeReported,
   ToolCallStarted,
 } from '../../../conversation/backends/contracts.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
@@ -1076,4 +1077,62 @@ it('takes live and result-only safety refusals once each through the existing wi
   expect(method).toBe('command_reply_reported');
   expect(decode_event_arguments({ method, arguments: args })).toEqual(replies[0]);
   await child.stop();
+});
+
+// Existing completion tests do not cover a persistence failure after the result,
+// or a startup/settings notice when there is no active turn.
+it('preserves system notices before and after a turn without a second ending', async () => {
+  const state = await child_with_named_results('system-notices');
+  const send = async (value: ClaudeSdkMessage) => {
+    const count = state.reported.filter((event) => event instanceof SystemNoticeReported).length;
+    state.deliver({ value, done: false });
+    await vi.waitFor(() =>
+      expect(state.reported.filter((event) => event instanceof SystemNoticeReported)).toHaveLength(
+        count + 1,
+      ),
+    );
+  };
+  try {
+    await send({
+      type: 'system',
+      subtype: 'informational',
+      content: 'Settings file was skipped.',
+      session_id: 'session',
+    });
+    await state.prompt(1, 'low');
+    state.result('notice-result', state.prompt_uuids);
+    await vi.waitFor(() => expect(state.turn_endings).toHaveLength(1));
+    await send({
+      type: 'system',
+      subtype: 'session_writes_lost',
+      lost: ['transcript'],
+      transcript_session_ids: ['earlier-session'],
+      error_code: 'ENOSPC',
+      session_id: 'session',
+    });
+    await send({
+      type: 'system',
+      subtype: 'session_writes_lost',
+      lost: ['global_config'],
+      error_code: 'EDQUOT',
+      session_id: 'session',
+    });
+    await send({
+      type: 'system',
+      subtype: 'notification',
+      text: 'Permission settings could not be saved.',
+    });
+    const notices = state.reported.filter(
+      (event): event is SystemNoticeReported => event instanceof SystemNoticeReported,
+    );
+    expect(notices[0]!.notice_text).toContain('Settings file was skipped.');
+    expect(notices[1]!.notice_text).toContain('history for sessions earlier-session');
+    expect(notices[1]!.notice_text).toContain('ENOSPC');
+    expect(notices[2]!.notice_text).toContain('global configuration');
+    expect(notices[2]!.notice_text).not.toContain('history');
+    expect(state.turn_endings).toHaveLength(1);
+    expect(state.turn_endings[0]!.ending).toBe('completed');
+  } finally {
+    await state.child.stop();
+  }
 });

@@ -115,6 +115,8 @@ export function event_effect(
       return effect('safety_check_refused', false);
     case 'command_reply':
       return effect('command_reply');
+    case 'system_notice':
+      return effect('system_notice');
     case 'turn_ended':
       return effect('turn_ended', visible, { closes_turn: true });
   }

@@ -630,3 +630,38 @@ test('remote transient frames publish once after their durable receipt without t
     await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
   }
 });
+
+// A wire round-trip alone cannot prove admission and durable storage outside a turn.
+// Reuse the real record fixture to protect notices before a prompt and after completion.
+test('stores decoded system notices outside turns without another terminal event', async () => {
+  const { SystemNoticeReported } = await import('../backends/contracts.ts');
+  const { encode_backend_event, decode_event_arguments } =
+    await import('../../executor/backend_events.ts');
+  const f = setup();
+  try {
+    await f.start();
+    await f.send();
+    const child = await f.child;
+    const emit = async (notice_text: string) => {
+      const [method, args] = encode_backend_event(new SystemNoticeReported({ notice_text }));
+      await child.emit(decode_event_arguments({ method, arguments: args }), null);
+      await child.flush_events();
+    };
+    await emit('Claude: Settings file was skipped.');
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    await emit('Claude could not save conversation history.');
+    const rows = f.database.read((sql) =>
+      sql.all<{ kind: string; payload: string }>(
+        'SELECT kind, payload FROM conversation_events WHERE conversation_id = ? ORDER BY sequence',
+        ['core'],
+      ),
+    );
+    expect(rows.filter((row) => row.kind === 'system_notice')).toHaveLength(2);
+    expect(rows.filter((row) => row.kind === 'turn_ended')).toHaveLength(1);
+    expect(JSON.stringify(rows)).toContain('Claude could not save conversation history.');
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+    f.database.close();
+  }
+});

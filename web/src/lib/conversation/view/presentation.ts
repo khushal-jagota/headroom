@@ -50,6 +50,7 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'turn_ended': return { ...base, kind: body.kind, ending: body.ending, errorSummary: body.error_summary, automaticCompactionResult: body.automatic_compaction_result };
         case 'safety_check_refused': return { ...base, kind: body.kind, toolCallId: body.tool_call_id, toolName: body.tool_name, reason: body.reason };
         case 'command_reply': return { ...base, kind: body.kind, replyText: body.reply_text };
+        case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
         case 'context_compacted':
         case 'turn_stopped': return { ...base, kind: body.kind };
     }

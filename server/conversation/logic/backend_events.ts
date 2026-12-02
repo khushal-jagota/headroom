@@ -3,6 +3,7 @@ import { parse_safety_refusal } from '../safety_refusal.ts';
 import {
   AgentMessageCompleted,
   CommandReplyReported,
+  SystemNoticeReported,
   ContextCompacted,
   PermissionAskRaised,
   PlanUpdated,
@@ -19,6 +20,7 @@ import {
   AutomaticCompactionResult,
   CommandReplyEventPayload,
   SafetyCheckRefusedEventPayload,
+  SystemNoticeEventPayload,
   ContextCompactedEventPayload,
   PermissionAskedEventPayload,
   PlanUpdatedEventPayload,
@@ -144,6 +146,7 @@ export function interpret_backend_event(
   else if (event instanceof ToolCallFinished) payloads = [new ToolCallFinishedEventPayload(event)];
   else if (event instanceof PlanUpdated) payloads = [new PlanUpdatedEventPayload(event)];
   else if (event instanceof TokenUsageReported) payloads = [new TokenUsageEventPayload(event)];
+  else if (event instanceof SystemNoticeReported) payloads = [new SystemNoticeEventPayload(event)];
   else if (event instanceof CommandReplyReported) {
     const refusal = parse_safety_refusal(event.reply_text);
     payloads = refusal

@@ -371,6 +371,7 @@ export type ConversationEvent =
    *  Nothing streams it, so this row is the only place it is shown. */
   | Row<"command_reply", { reply_text: string }>
   | Row<"safety_check_refused", { tool_call_id: string; tool_name: string; reason: string | null }>
+  | Row<"system_notice", { notice_text: string }>
   /** The agent's plan as it stands now. Each row is the whole plan, not a change to it,
    *  so the newest one is the plan and the ones before it are history. */
   | Row<"plan_updated", { entries: PlanEntry[] }>
