@@ -337,7 +337,7 @@ export type ConversationEvent =
     >
   | Row<
       "permission_asked",
-      { ask_id: string; title: string; detail: string | null; options: PermissionAskOption[] }
+      { ask_id: string; title: string; detail: string | null; reason?: string | null; options: PermissionAskOption[] }
     >
   | Row<"permission_answered", { ask_id: string; option_id: string; fate?: AnswerFate; answer_id?: string | null }>
   | Row<"answer_applied", { answer_id: string }>

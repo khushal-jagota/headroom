@@ -18,11 +18,6 @@ const PERMISSION_OPTIONS = [
     label: 'Approve once',
     option_kind: 'allow_once',
   }),
-  new PermissionAskOption({
-    option_id: 'always_allow_this_session',
-    label: 'Always allow this session',
-    option_kind: 'allow_always',
-  }),
   new PermissionAskOption({ option_id: 'decline', label: 'Decline', option_kind: 'reject_once' }),
 ];
 export function user_questions(input: Record<string, unknown>): UserQuestion[] | null {
@@ -128,9 +123,20 @@ export class ClaudeAsks {
         new B.PermissionAskRaised({
           ask: new B.BackendPermissionAsk({
             ask_id,
-            title: tool_name,
+            title: typeof context.title === 'string' && context.title ? context.title : tool_name,
             detail: canonical_json(tool_input),
-            options: PERMISSION_OPTIONS,
+            reason: typeof context.decisionReason === 'string' ? context.decisionReason : null,
+            options: context.suppressAlwaysAllowRule
+              ? [PERMISSION_OPTIONS[0]!, PERMISSION_OPTIONS[1]!]
+              : [
+                  PERMISSION_OPTIONS[0]!,
+                  new PermissionAskOption({
+                    option_id: 'always_allow_this_session',
+                    label: 'Always allow this session',
+                    option_kind: 'allow_always',
+                  }),
+                  PERMISSION_OPTIONS[1]!,
+                ],
           }),
         }),
       );

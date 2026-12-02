@@ -116,6 +116,7 @@ export type TranscriptRow =
       askId: string;
       title: string;
       detail: string | null;
+      reason?: string | null;
       options: readonly PermissionAskOption[];
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
