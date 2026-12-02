@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "./Button.svelte";
+  import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
   import InlineEdit from "./InlineEdit.svelte";
@@ -13,9 +14,9 @@
   import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
   import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalContentIdentity, syncProposalDraftState } from "../lib/review/proposalState";
   import type { SavedDecision } from "../lib/review/contracts";
-  import type { PendingTicketProposal, Principal } from "../lib/types";
+  import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, initialEditedBody, onEditedBodyChange, contextRow, utilityActions, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, initialEditedBody, onEditedBodyChange, briefDetail, utilityActions, composerOnly = false }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -41,7 +42,7 @@
     initialEditedBody?: string;
     onEditedBodyChange?: (text: string) => void;
     returnUnavailableReason?: string;
-    contextRow?: Snippet;
+    briefDetail?: TicketDetail;
     /** Only the note and the decisions: no stage line, approver line or proposal text. Used where the
      *  proposal's own text is already on another screen and this stands in for a conversation composer. */
     composerOnly?: boolean;
@@ -238,7 +239,7 @@
     <InlineEdit value={draft} markdown multiline dataEdit onSave={async (raw) => { draft = raw; onEditedBodyChange?.(raw); }} onCancel={() => proposal.body} />
   </div>
   {/if}
-  {#if contextRow}<div class="context">{@render contextRow()}</div>{/if}
+  {#if proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.revision}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
