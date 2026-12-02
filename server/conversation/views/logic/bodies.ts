@@ -198,6 +198,7 @@ export function row_body(
         ask_id: source.ask_id,
         title: source.title,
         detail: source.detail,
+        reason: source.reason,
         options: source.options.map((option) => ({ ...option })),
         state: answer !== null ? 'answered' : dead_reason !== null ? 'dead' : 'live',
         dead_reason: answer !== null ? null : dead_reason,

@@ -109,6 +109,7 @@ export interface PermissionRowBody {
   ask_id: string;
   title: string;
   detail: string | null;
+  reason?: string | null;
   options: Array<PermissionAskOption>;
   state: "live" | "answered" | "dead";
   dead_reason: AskDeadReason | null;

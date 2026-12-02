@@ -403,16 +403,19 @@ export class PermissionAskedEventPayload {
   readonly ask_id: string;
   readonly title: string;
   readonly detail: string | null;
+  readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
+    reason?: string | null;
     options: readonly PermissionAskOption[];
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
+    this.reason = values.reason ?? null;
     this.options = values.options;
   }
 }

@@ -2332,7 +2332,8 @@
                   ],
                   "state": "answered",
                   "dead_reason": null,
-                  "answered_option_label": "Yes"
+                  "answered_option_label": "Yes",
+                  "reason": null
                 }
               }
             },
@@ -2410,7 +2411,8 @@
                   "options": [],
                   "state": "dead",
                   "dead_reason": "turn_ended",
-                  "answered_option_label": null
+                  "answered_option_label": null,
+                  "reason": null
                 }
               }
             },
@@ -2468,7 +2470,7 @@
               }
             }
           ],
-          "body_bytes": 1062,
+          "body_bytes": 1090,
           "older": null,
           "newer": null
         },
@@ -2562,7 +2564,8 @@
                   ],
                   "state": "answered",
                   "dead_reason": null,
-                  "answered_option_label": "Yes"
+                  "answered_option_label": "Yes",
+                  "reason": null
                 }
               }
             },
@@ -2640,7 +2643,8 @@
                   "options": [],
                   "state": "dead",
                   "dead_reason": "turn_ended",
-                  "answered_option_label": null
+                  "answered_option_label": null,
+                  "reason": null
                 }
               }
             },
@@ -2698,7 +2702,7 @@
               }
             }
           ],
-          "body_bytes": 1062,
+          "body_bytes": 1090,
           "older": null,
           "newer": null
         }
@@ -3230,7 +3234,8 @@
                   "options": [],
                   "state": "dead",
                   "dead_reason": "no_ending_recorded",
-                  "answered_option_label": null
+                  "answered_option_label": null,
+                  "reason": null
                 }
               }
             },
@@ -3292,7 +3297,7 @@
               }
             }
           ],
-          "body_bytes": 547,
+          "body_bytes": 561,
           "older": null,
           "newer": null
         },
@@ -3380,7 +3385,8 @@
                   "options": [],
                   "state": "dead",
                   "dead_reason": "no_ending_recorded",
-                  "answered_option_label": null
+                  "answered_option_label": null,
+                  "reason": null
                 }
               }
             },
@@ -3442,7 +3448,7 @@
               }
             }
           ],
-          "body_bytes": 547,
+          "body_bytes": 561,
           "older": null,
           "newer": null
         }
@@ -4316,7 +4322,8 @@
                   "options": [],
                   "state": "live",
                   "dead_reason": null,
-                  "answered_option_label": null
+                  "answered_option_label": null,
+                  "reason": null
                 }
               }
             },
@@ -4349,7 +4356,7 @@
               }
             }
           ],
-          "body_bytes": 421,
+          "body_bytes": 435,
           "older": null,
           "newer": null
         },
@@ -4437,7 +4444,8 @@
                   "options": [],
                   "state": "live",
                   "dead_reason": null,
-                  "answered_option_label": null
+                  "answered_option_label": null,
+                  "reason": null
                 }
               }
             },
@@ -4470,7 +4478,7 @@
               }
             }
           ],
-          "body_bytes": 421,
+          "body_bytes": 435,
           "older": null,
           "newer": null
         }

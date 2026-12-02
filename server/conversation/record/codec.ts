@@ -320,6 +320,7 @@ export function conversation_event_payload_from_canonical_json(
         ask_id: text(stored, 'ask_id'),
         title: text(stored, 'title'),
         detail: optionalText(stored, 'detail'),
+        reason: optionalText(stored, 'reason'),
         options: sequence(stored, 'options').map((value) => {
           const fields = record(value);
           return new E.PermissionAskOption({
@@ -549,6 +550,7 @@ export function conversation_event_payload_json_object(
         ask_id: payload.ask_id,
         title: payload.title,
         detail: payload.detail,
+        reason: payload.reason,
         options: payload.options.map((option) => ({
           option_id: option.option_id,
           label: option.label,
