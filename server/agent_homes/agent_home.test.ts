@@ -54,16 +54,16 @@ test.each(['manager', 'chief'] as const)(
   'the %s file is a short router for any install that names its folders and holds no rules',
   (role) => {
     const text = agent_home_text(role);
+    for (const part of ['`rules/`', '`logs/`', 'Keep this file current'])
+      expect(text).toContain(part);
+    // Only the Chief's router carries the page section and the notes.md example.
     for (const part of [
-      '`rules/`',
-      '`logs/`',
       '`notes.md`',
       '## Your page',
       '`panels page edit',
       '`panels measure-source`',
-      'Keep this file current',
     ])
-      expect(text).toContain(part);
+      expect(text.includes(part)).toBe(role === 'chief');
     expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
     expect(text.split('\n').length).toBeLessThan(40);
   },

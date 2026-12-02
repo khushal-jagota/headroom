@@ -493,7 +493,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     expect((await stat(join(served_home, 'artifacts'))).isDirectory()).toBe(true);
     expect(existsSync(join(served_home, 'logs'))).toBe(true);
     expect(await readFile(join(served_home, 'CLAUDE.md'), 'utf8')).toContain(
-      'You are a Manager of one domain',
+      'Your job is in the `panels-manager` skill',
     );
     expect(existsSync(join(served_home, 'rules'))).toBe(true);
     // A fresh install: the first Chief starts with no home, and Panels sets one up.
