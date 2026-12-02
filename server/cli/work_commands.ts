@@ -1,9 +1,10 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { executor_client_settings } from '../core/config.ts';
 import { send, send_text, emit, fail_validation, json } from './http.ts';
-import { read_json_input, read_named_file, read_text } from './input.ts';
+import { read_json_input, read_named_file, read_bytes_file, read_text } from './input.ts';
 import { part, parse_part_names, project_record, render_text } from './record_projection.ts';
 import type { RecordParts } from './record_projection.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
@@ -637,11 +638,18 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : { kind: 'manager', id: v.manager_id };
       // One ID names the message: the machine's request ID, or the body's message_id over HTTP.
       const message_id = randomUUID();
+      const files = await Promise.all(
+        (v.files ?? []).map(async (spec: string) => ({
+          file_name: basename(spec),
+          data: (await read_bytes_file(inv, spec)).toString('base64'),
+        })),
+      );
       data = await send(inv, 'POST', '/api/messages/send', {
         json_body: {
           target,
           message: text,
           mode: v.mode,
+          ...(files.length ? { files } : {}),
           ...(executor_client_settings(inv.environment).root ? {} : { message_id }),
         },
         request_id: message_id,

@@ -114,3 +114,7 @@ export async function read_json_input(
 export async function read_named_file(inv: Invocation, spec: string): Promise<string> {
   return decode(inv, await read_bytes(inv, spec), source_name(spec)).replace(/\r\n?/g, '\n');
 }
+/** The bytes of a file named on a flag, such as `--file`. */
+export async function read_bytes_file(inv: Invocation, spec: string): Promise<Buffer> {
+  return read_bytes(inv, spec);
+}

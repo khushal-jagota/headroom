@@ -814,6 +814,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         default: 'steer',
         description: 'Steer into the running turn, queue behind it, or interrupt it.',
       }),
+      option('files', '--file <PATH>', text, {
+        description:
+          'Attach a file to the message. Repeat for each file. The recipient reads the path in its prompt.',
+        repeat: true,
+      }),
       ...text_input(),
       json_output(),
     ],
