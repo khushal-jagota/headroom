@@ -55,6 +55,7 @@ export type WorkerStepEvent =
       readonly expected: ExpectedClaim;
       readonly reason: string;
       readonly notify_supervisor?: boolean;
+      readonly notify_existing_error?: boolean;
     }
   /** A recovery prompt resumed a user-owned stage, whose opener needs no open step. */
   | { readonly kind: 'recovery_resumed_user_stage'; readonly claim_revision: number }
@@ -93,7 +94,11 @@ export function write_claim(
   ticket_id: string,
   claim: WorkerStepClaim,
   now: number,
-  options: { error_reason?: string; notify_supervisor?: boolean } = {},
+  options: {
+    error_reason?: string;
+    notify_supervisor?: boolean;
+    notify_existing_error?: boolean;
+  } = {},
 ): void {
   const before = claim_row(tx, ticket_id);
   if (before === undefined) return;
@@ -103,8 +108,8 @@ export function write_claim(
   );
   if (
     options.notify_supervisor !== false &&
-    before.worker_step_claim !== claim &&
-    claim === 'errored'
+    claim === 'errored' &&
+    (before.worker_step_claim !== claim || options.notify_existing_error === true)
   ) {
     const target =
       before.manager_kind === 'chief'
@@ -116,7 +121,8 @@ export function write_claim(
       create_worker_error_wake(tx, {
         target,
         ticket_id,
-        claim_revision: before.worker_step_claim_revision + 1,
+        claim_revision:
+          before.worker_step_claim_revision + (before.worker_step_claim === claim ? 0 : 1),
         ticket_title: before.title,
         error_reason: options.error_reason!,
         now,
@@ -207,6 +213,7 @@ export function apply_worker_step_event(
       return to('errored', {
         error_reason: event.reason,
         notify_supervisor: event.notify_supervisor,
+        notify_existing_error: event.notify_existing_error,
       });
     case 'recovery_resumed_user_stage':
       return holds('out', event.claim_revision) ? to('none') : null;
