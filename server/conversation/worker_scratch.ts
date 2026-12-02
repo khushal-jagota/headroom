@@ -14,7 +14,7 @@ import {
 import { shell_quote } from './worker_unit/logic.ts';
 
 function ticket_name(ticket_id: string): RegExp {
-  if (!/^[A-Za-z0-9_-]+$/.test(ticket_id)) throw new Error('Invalid Ticket identity for scratch');
+  if (!/^[A-Za-z0-9_-]+$/.test(ticket_id)) throw new Error('Invalid owner identity for scratch');
   return new RegExp(`^${ticket_id}-[0-9a-f]{6}$`);
 }
 async function prepare_root(home: string): Promise<string> {
@@ -219,15 +219,22 @@ export class WorkerScratch {
   }
   static async create(
     environment: Readonly<Record<string, string>>,
-    options: { processes: OwnedChildProcesses; home?: string; signal?: AbortSignal },
+    /** `owner` names the folder: a Ticket or a Manager. It defaults to the Ticket in the environment. */
+    options: {
+      processes: OwnedChildProcesses;
+      owner?: string;
+      home?: string;
+      signal?: AbortSignal;
+    },
   ): Promise<WorkerScratch> {
     options.signal?.throwIfAborted();
-    const pattern = ticket_name(environment.PLAN_TICKET_ID ?? '');
+    const owner = options.owner ?? environment.PLAN_TICKET_ID ?? '';
+    const pattern = ticket_name(owner);
     const root = await prepare_root(options.home ?? homedir());
     await disk_directory(root, options.processes);
     let directory: string;
     while (true) {
-      directory = join(root, `${environment.PLAN_TICKET_ID}-${randomBytes(3).toString('hex')}`);
+      directory = join(root, `${owner}-${randomBytes(3).toString('hex')}`);
       try {
         await mkdir(directory, { mode: 0o700 });
         break;
