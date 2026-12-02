@@ -226,7 +226,6 @@ const HEAD_REVISION = SCHEMA_STEPS.at(-1)!.revision;
 
 // Live databases store these names, so they must never change. New steps go after them.
 const FROZEN_STEP_NAMES = [
-  'ts_0027_dataset_reports_every',
   'ts_0001_open_backend_keys',
   'ts_0002_project_repository',
   'ts_0003_ticket_worker_setups',
@@ -253,6 +252,7 @@ const FROZEN_STEP_NAMES = [
   'ts_0024_backend_card_reads',
   'ts_0025_machine_names',
   'ts_0026_ticket_saved_choice',
+  'ts_0027_dataset_reports_every',
 ];
 
 const release_steps = (path: string) =>
