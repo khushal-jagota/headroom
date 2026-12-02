@@ -41,6 +41,12 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
   - Browser app: `scripts/dev npm --prefix web run check` and `scripts/dev npm --prefix web run test -- <file>`.
 - Test processes run side by side, so a test must not write outside its own temporary directory: not into the repository tree, or a fixed path or port. Give it its own copy instead.
 - The browser checks are TypeScript Playwright tests in `tests/e2e/*.spec.ts`. Each test starts its own TypeScript server on a database built from the schema seed. [tests/e2e/README.md](tests/e2e/README.md) shows how to run them. Run them on hosted CI (`typescript-backend.yml`, by hand or on its schedule), not on the VPS.
+- Command forms. Give a vitest path relative to `server/`, for example `installation/home.test.ts`. A path that starts with `server/` matches no test, and the filter is a substring.
+- Format only the files you changed, from the checkout root: `server/node_modules/.bin/prettier --write server/<file>.ts`. Never run `npm run format`, because it rewrites the whole tree. Never pass prettier a folder, because it rewrites JSON fixtures that tests pin by hash. `npm --prefix server exec prettier` resolves paths from the root and silently changes nothing.
+- `scripts/dev` runs only `npm`, from the checkout root. Run Node scripts with plain `node`, for example `node server/core/database/tools/generate_seed.ts`.
+- Before you open a pull request, also run the CI steps that your change can fail: `node server/tools/check_driver_names.ts` and `node server/core/database/tools/generate_seed.ts --check`. For iPhone work, run both `ios/scripts/test-offline.sh` and `ios/scripts/test-system-models.sh`.
+- To dogfood, start `server/test_host.ts` with `PLAN_TEST_MODE=1`, as the `railServer` fixture in `tests/e2e/support/server.ts` does. `server/main.ts` in test mode has no conversation system or update runtime. Build `web/dist` as a real folder, because the server refuses a symlinked `web/dist` or `assets`.
+- Run a baseline or final suite only while no other agent edits the worktree.
 - Tests and checks use the machine's normal agent logins. Never create separate logins, API keys or credential homes.
 - **Never launch a changed copy of a signed app.** macOS checks a Developer ID bundle before any app code runs. A launch of a copy with changed files puts a "damaged" dialog on Khushal's screen, and window hiding cannot stop it. Before you launch a signed `Panels.app` or any release bundle on a Mac, run `spctl --assess --type execute -vv` on that exact bundle. If the check fails, do not launch it. To test released code, run stock Electron at the release's Electron version against the release's unpacked app files, with no copy of `Panels.app`. `spctl` rejects stock npm Electron as an ad hoc build, and that is expected. Instead, check that it has no `com.apple.quarantine` attribute, that it is an unchanged npm install at the release's version, and that it runs a plain app folder.
 - Use Playwright E2E only when a material risk requires a real browser and live server together. Ticket plans or reviews must name that risk, the exercised boundary, and why frontend, unit, or integration tests cannot prove it. Keep the smallest E2E proof. Test other browser behavior with vitest in `web/tests`, and never rely on an eyeball check.
@@ -115,15 +121,18 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
 - Keep the worktree's database and other local state in the Ticket workspace.
   Panels owns their removal after the Ticket ends.
 - At Consequences, push the Ticket branch and open an ordinary pull request into
-  `staging`. Write an ordinary note about the change. `typecheck (merged tree)` is
-  the one required check on `staging`. Wait for it
+  `staging`. Write an ordinary note about the change. Write the final
+  description before you open the pull request, because an edit restarts
+  `typecheck (merged tree)`. Three checks are required on `staging`:
+  `typecheck (merged tree)`, `server-suite / server (22)` and
+  `web-suite / development tools (ubuntu-24.04)`. Wait for all three
   to pass, merge the pull request explicitly, and verify that it merged.
   Stop the services you started. Leave workspace removal to Panels.
   If an old direct push to `origin/staging` is rejected,
   use this pull request route. If GitHub refuses the merge because of conflicts,
   bring current `staging` into the Ticket branch. Resolve the conflicts, verify the
-  resulting revision, and push the branch. Wait for a fresh `typecheck (merged tree)`
-  pass, merge the pull request explicitly, and verify that it merged.
+  resulting revision, and push the branch. Wait for fresh passes of all three required checks,
+  merge the pull request explicitly, and verify that it merged.
 - Open a `staging` → `main` pull request only when the user explicitly requests a
   release. Deployment from `main` remains a later user action.
 
