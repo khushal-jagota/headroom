@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** The shared send control: an arrow at rest and a spinner while the send goes. */
+  /** The shared send control keeps the plain arrow, including while a send goes. */
   type Attributes = Record<string, string | boolean | undefined>;
   let {
     label,
@@ -23,11 +23,7 @@
 </script>
 
 {#snippet face()}
-  {#if sending}
-    <span class="working-spinner" aria-hidden="true"></span>
-  {:else}
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-  {/if}
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
 {/snippet}
 
 <!-- Sending leaves the cursor in the field, so a phone's keyboard stays up for the reply. -->
@@ -36,7 +32,6 @@
   class="chat-send"
   class:on={ready}
   class:chat-ask-send={asking}
-  class:is-sending={sending}
   {...attributes}
   aria-label={label}
   {title}

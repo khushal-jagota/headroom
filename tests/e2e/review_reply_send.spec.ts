@@ -83,6 +83,8 @@ test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', asyn
   await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
   await expect(page.locator('[data-review-reply]')).toBeDisabled();
   await expect(page.locator('[data-review-send]')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.locator('[data-review-send] path')).toHaveAttribute('d', 'M12 19V5M5 12l7-7 7 7');
+  await expect(page.locator('[data-review-send] .working-spinner')).toHaveCount(0);
   await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
   // The send answers at acceptance. The card leaves only once the conversation recorded the reply.
   // A text-only prompt is stored as `text`; one with several pieces as `content`.
@@ -96,7 +98,7 @@ test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', asyn
     const value = (window as unknown as { __seen: { outgoing: number; finalTexts: Set<string>; finals: Set<Element>; busy: boolean } }).__seen;
     return { outgoing: value.outgoing, finalTexts: [...value.finalTexts], finals: value.finals.size, busy: value.busy };
   });
-  expect(seen.busy, 'the send button spun while the answer was on its way').toBe(true);
+  expect(seen.busy, 'the send button retained its busy semantics while the answer was on its way').toBe(true);
   expect(seen.outgoing, 'no second copy of the reply was drawn on any frame').toBe(0);
   expect(seen.finalTexts, 'the page after the card never said that something waits').toEqual(['All clear. Nothing to review.']);
   expect(seen.finals, 'the page after the card was drawn once').toBe(1);

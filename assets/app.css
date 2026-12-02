@@ -4572,7 +4572,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 @media (prefers-reduced-motion: reduce) {
   .live-text-shimmer { background: none; color: var(--text-strong); animation: none; }
 }
-/* A spinner for work underway: the send round while a send goes, and other progress marks. */
+/* A spinner for progress marks outside the send control. */
 .working-spinner {
   width: 14px;
   height: 14px;

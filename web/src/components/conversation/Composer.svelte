@@ -816,14 +816,6 @@
   :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: #ffffff; }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* A message on its way out. The box is already empty and already typeable, so the arrow
-     staying lit is the one thing on screen that says the send has not landed yet. */
-  :global(.chat-send.is-sending:disabled) {
-    background: var(--cv-control);
-    color: var(--cv-t1);
-    opacity: 1;
-  }
-
   /* --- popovers -------------------------------------------------------------------------------- */
   /* The add menu and the model and delivery pickers float in the top layer from their own
      buttons (lib/floatingPanel). The command catalog stays over the box. */
