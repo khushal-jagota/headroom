@@ -9,11 +9,10 @@
  * - The fingerprint of the navigation derivation code that built the stored rail list. A start
  *   builds the rail list again only when the fingerprint differs.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const fast_start_step: SchemaStep = {
+export const fast_start_step: SchemaStepBody = {
   revision: 'ts_0021_fast_start',
-  previous_revision: 'ts_0020_credential_fields',
   apply(tx) {
     tx.run(
       "CREATE INDEX conversation_ask_latest ON conversation_events(conversation_id,sequence) WHERE kind IN ('permission_asked','user_input_requested')",

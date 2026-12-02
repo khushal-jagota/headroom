@@ -222,6 +222,39 @@ it('migrated database equals the generated seed; a one-character difference refu
 });
 
 /** The release chain, exactly as the installer's child runs it. */
+const HEAD_REVISION = SCHEMA_STEPS.at(-1)!.revision;
+
+// Live databases store these names, so they must never change. New steps go after them.
+const FROZEN_STEP_NAMES = [
+  'ts_0027_dataset_reports_every',
+  'ts_0001_open_backend_keys',
+  'ts_0002_project_repository',
+  'ts_0003_ticket_worker_setups',
+  'ts_0004_drop_ideas',
+  'ts_0005_client_versions',
+  'ts_0006_server_link',
+  'ts_0007_machine_backend_state',
+  'ts_0008_conversation_machine',
+  'ts_0009_work_moves',
+  'ts_0010_answer_receipt_index',
+  'ts_0011_remove_tickets_blocks',
+  'ts_0012_empty_attachments',
+  'ts_0013_owner_send_receipts',
+  'ts_0014_work_move_operations',
+  'ts_0015_owner_time_zone',
+  'ts_0016_agent_message_acceptances',
+  'ts_0017_recipient_deliveries',
+  'ts_0018_backup_failed_preference',
+  'ts_0019_live_activities',
+  'ts_0020_credential_fields',
+  'ts_0021_fast_start',
+  'ts_0022_cheap_readiness_scan',
+  'ts_0023_worker_step_owner',
+  'ts_0024_backend_card_reads',
+  'ts_0025_machine_names',
+  'ts_0026_ticket_saved_choice',
+];
+
 const release_steps = (path: string) =>
   applySchemaSteps(path, SCHEMA_STEPS, {
     head_revision: application_schema_seed.alembicRevision,
@@ -297,6 +330,13 @@ const digest = (path: string) =>
       .digest('hex'),
   );
 
+it('the frozen step names keep their order at the start of the chain', () => {
+  assert.deepEqual(
+    SCHEMA_STEPS.slice(0, FROZEN_STEP_NAMES.length).map((step) => step.revision),
+    FROZEN_STEP_NAMES,
+  );
+});
+
 it('step 1 brings a baseline database, with either trigger text and with or without the navigation table, to the exact seed with its rows', () => {
   // A wrong rebuild loses rows, breaks a reference or leaves the seed and the stepped schema
   // apart, and every update would roll back. Every used database holds the navigation table
@@ -329,39 +369,11 @@ it('step 1 brings a baseline database, with either trigger text and with or with
 
     assert.deepEqual(release_steps(path), {
       from_revision: BASELINE_SEED.alembicRevision,
-      to_revision: 'ts_0027_dataset_reports_every',
-      applied: [
-        'ts_0001_open_backend_keys',
-        'ts_0002_project_repository',
-        'ts_0003_ticket_worker_setups',
-        'ts_0004_drop_ideas',
-        'ts_0005_client_versions',
-        'ts_0006_server_link',
-        'ts_0007_machine_backend_state',
-        'ts_0008_conversation_machine',
-        'ts_0009_work_moves',
-        'ts_0010_answer_receipt_index',
-        'ts_0011_remove_tickets_blocks',
-        'ts_0012_empty_attachments',
-        'ts_0013_owner_send_receipts',
-        'ts_0014_work_move_operations',
-        'ts_0015_owner_time_zone',
-        'ts_0016_agent_message_acceptances',
-        'ts_0017_recipient_deliveries',
-        'ts_0018_backup_failed_preference',
-        'ts_0019_live_activities',
-        'ts_0020_credential_fields',
-        'ts_0021_fast_start',
-        'ts_0022_cheap_readiness_scan',
-        'ts_0023_worker_step_owner',
-        'ts_0024_backend_card_reads',
-        'ts_0025_machine_names',
-        'ts_0026_ticket_saved_choice',
-        'ts_0027_dataset_reports_every',
-      ],
+      to_revision: HEAD_REVISION,
+      applied: SCHEMA_STEPS.map((step) => step.revision),
     });
     assert.deepEqual(state(path), {
-      revision: ['ts_0027_dataset_reports_every'],
+      revision: [HEAD_REVISION],
       statements: application_schema_seed.statements,
     });
     const project_reader = createReadAccess(path);
