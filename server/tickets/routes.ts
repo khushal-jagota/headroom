@@ -179,7 +179,16 @@ export function write_create_ticket(
     project_id = body_opt_str(raw, 'project_id'),
     blocked_by_ticket_ids = body_str_list(raw, 'blocked_by_ticket_ids'),
     stated_ceiling = body_opt_str(raw, 'ceiling');
-  const workflow = 'workflow' in raw ? custom_workflow_from_dict(raw.workflow) : undefined;
+  const workflow =
+    'workflow' in raw
+      ? custom_workflow_from_dict(
+          raw.workflow,
+          worker_type,
+          worker_type
+            ? configured_worker_type_registry().require(worker_type).worker_profile.specialist_skill
+            : null,
+        )
+      : undefined;
   const employee_backend =
       'employee_backend' in raw ? body_str(raw, 'employee_backend') : undefined,
     employee_launch_model =

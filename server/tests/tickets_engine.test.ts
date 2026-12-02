@@ -512,3 +512,20 @@ test('a late opener outcome changes only its own claim and versions unresolved f
   expect(resolved.revision).not.toEqual(unresolved.revision);
   expect(resolved.body.unresolved_decision_feedback).toEqual([]);
 });
+
+// Without a Consequences gate, final approval must persist the result and finish the Ticket.
+test('a workflow without Consequences completes on final approval', () => {
+  const db = fixture();
+  const base = create(db).workflow;
+  const workflow = {
+    ...base,
+    specialist_skill: null,
+    fields: base.fields.filter((field) => field.id !== 'consequences'),
+    stages: base.stages.filter((stage) => stage.gating_field !== 'consequences'),
+  };
+  let ticket = create(db, { workflow });
+  ticket = advance(db, ticket, 'needs_implementation');
+  ticket = propose(db, ticket, 'Complete');
+  ticket = accept(db, ticket, 'implementation');
+  expect(ticket).toMatchObject({ stage: 'done', field_values: { implementation: 'Complete' } });
+});

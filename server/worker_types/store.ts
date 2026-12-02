@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -8,22 +9,27 @@ import type {
   WorkerTypeDefinition,
   TicketWorkflowDefinition,
 } from './contracts.ts';
-import { validate_definition, validate_workflow, validate_completion_stage } from './registry.ts';
+import {
+  validate_definition,
+  validate_workflow,
+  validate_completion_stage,
+  workflow_manifest,
+} from './registry.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
 function exact(value: unknown, keys: readonly string[], what: string): Record<string, unknown> {
-  if (!record(value) || Object.keys(value).sort().join('\0') !== [...keys].sort().join('\0'))
-    return fail(`stored worker type has a malformed ${what}`, {
-      expected: [...keys].sort(),
-      found: record(value) ? Object.keys(value).sort() : null,
-    });
+  if (!record(value)) return fail(`${what} must be an object`, { allowed: keys });
+  const missing = keys.filter((key) => !(key in value));
+  const unknown = Object.keys(value).filter((key) => !keys.includes(key));
+  if (missing.length || unknown.length)
+    return fail(`${what} has missing or unknown keys`, { missing, unknown, allowed: keys });
   return value;
 }
 function text(value: unknown, what: string): string {
   if (typeof value !== 'string' || !value || value !== value.trim())
-    return fail(`stored worker type has a malformed ${what}`, {
+    return fail(`${what} must be non-empty text without surrounding whitespace`, {
       value: JSON.stringify(value) ?? String(value),
     });
   return value;
@@ -38,7 +44,7 @@ function stage(raw: unknown): StageDefinition {
   const gating_field =
     payload.gating_field === null ? null : text(payload.gating_field, 'stage gating field');
   if (typeof payload.is_terminal !== 'boolean')
-    return fail('stored worker type has a malformed stage', { stage: payload.id });
+    return fail('stage is_terminal must be a boolean', { stage: payload.id });
   const ownership = payload.ownership_mode;
   if (
     ownership !== null &&
@@ -46,7 +52,7 @@ function stage(raw: unknown): StageDefinition {
     ownership !== 'user' &&
     ownership !== 'paired'
   )
-    return fail('stored worker type names an unknown ownership mode', {
+    return fail('stage ownership_mode must be worker, user, paired, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {
@@ -198,9 +204,32 @@ export function workflow_to_json(definition: TicketWorkflowDefinition): string {
     specialist_skill: definition.specialist_skill,
   });
 }
-function workflow_from_dict(raw: unknown, saved: boolean): TicketWorkflowDefinition {
+function workflow_from_dict(
+  raw: unknown,
+  saved: boolean,
+  worker_type: string | null = null,
+  profile: string | null = null,
+): TicketWorkflowDefinition {
+  const derived = [
+    'worker_type',
+    'advance',
+    'ceiling_range',
+    'default_ceiling',
+    'worker_profile_id',
+  ];
+  const input =
+    !saved && record(raw)
+      ? Object.fromEntries(Object.entries(raw).filter(([key]) => !derived.includes(key)))
+      : raw;
+  if (!saved && record(raw)) {
+    const allowed = ['label', 'guidance', 'stages', 'fields', ...derived];
+    const unknown = Object.keys(raw).filter((key) => !allowed.includes(key));
+    const missing = ['label', 'guidance', 'stages', 'fields'].filter((key) => !(key in raw));
+    if (missing.length || unknown.length)
+      fail('Ticket workflow has missing or unknown keys', { missing, unknown, allowed });
+  }
   const p = exact(
-    raw,
+    input,
     ['label', 'guidance', 'stages', 'fields', ...(saved ? ['specialist_skill'] : [])],
     'Ticket workflow',
   );
@@ -219,11 +248,27 @@ function workflow_from_dict(raw: unknown, saved: boolean): TicketWorkflowDefinit
     specialist_skill,
   };
   validate_workflow(result);
-  if (!saved) validate_completion_stage(result);
+  if (!saved) {
+    validate_completion_stage(result);
+    const manifest = workflow_manifest(result, worker_type, profile);
+    if (record(raw))
+      for (const key of derived) {
+        if (key === 'worker_profile_id' && raw[key] === null) continue;
+        if (key in raw && !isDeepStrictEqual(raw[key], manifest[key as keyof typeof manifest]))
+          fail(`workflow ${key} does not match the created workflow`, {
+            expected: manifest[key as keyof typeof manifest],
+            found: raw[key],
+          });
+      }
+  }
   return result;
 }
-export function custom_workflow_from_dict(raw: unknown): TicketWorkflowDefinition {
-  return workflow_from_dict(raw, false);
+export function custom_workflow_from_dict(
+  raw: unknown,
+  worker_type: string | null = null,
+  profile: string | null = null,
+): TicketWorkflowDefinition {
+  return workflow_from_dict(raw, false, worker_type, profile);
 }
 export function workflow_from_json(raw: string): TicketWorkflowDefinition {
   let p: unknown;
