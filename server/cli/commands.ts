@@ -464,6 +464,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'host' },
   );
 
+  group('chief', 'Change the Chief.', 'supervisor');
+  command(
+    'chief reset',
+    'Start a fresh session for the Chief. It keeps its files and notes but loses its chat context.',
+    [json_output()],
+  );
   group('manager', 'Read and change Managers.', 'supervisor');
   group('manager artifact', "Read and write a Manager's own artifacts.", 'supervisor');
   command('manager artifact delete', 'Delete one Manager artifact.', [
@@ -527,6 +533,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     MANAGER_ID(),
     json_output(),
   ]);
+  command(
+    'manager reset',
+    'Start a fresh session for a Manager. It keeps its files and notes but loses its chat context.',
+    [MANAGER_ID(), json_output()],
+  );
   command('manager set', 'Change one Manager field. The goal field is its purpose.', [
     MANAGER_ID(),
     argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
