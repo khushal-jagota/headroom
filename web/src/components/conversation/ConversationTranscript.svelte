@@ -247,6 +247,8 @@
            before it has gone from the agent's memory, and a thread that just stopped
            mentioning it would read as an agent that forgot. -->
       <SystemLine role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
+    {:else if item.row.kind === "safety_check_refused"}
+      <SystemLine data-conversation-row="safety_check_refused">The safety check blocked {item.row.toolName}.{item.row.reason ? ` ${item.row.reason}` : ""}</SystemLine>
     {:else if item.row.kind === "system_notice"}
       <p class="acp-command-reply" data-conversation-row="system_notice">{item.row.noticeText}</p>
     {:else if item.row.kind === "command_reply"}

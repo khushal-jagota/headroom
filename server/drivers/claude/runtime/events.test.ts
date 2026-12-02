@@ -1,3 +1,4 @@
+import { encode_safety_refusal } from '../../../conversation/safety_refusal.ts';
 /** Mapper risks are below the SDK/core connection already covered by the direct driver. */
 import { expect, it } from 'vitest';
 import * as B from '../../../conversation/backends/contracts.ts';
@@ -180,4 +181,27 @@ it('uses all Claude input categories for context size and skips incomplete count
     context_input_tokens: 30100,
   });
   expect(events[1].event).toMatchObject({ context_input_tokens: null });
+});
+
+it('keeps one refusal per tool call and retains a live reason', async () => {
+  const { mapper, turn, events } = fixture();
+  await mapper.safety_refusal(turn, {
+    tool_use_id: 'a',
+    tool_name: 'Bash',
+    decision_reason: 'Blocked by classifier',
+  });
+  await mapper.safety_refusal(turn, { tool_use_id: 'a', tool_name: 'Bash' });
+  await mapper.safety_refusal(turn, { tool_use_id: 'b', tool_name: 'Read' });
+  expect(events.map(({ event }) => event)).toEqual([
+    new B.CommandReplyReported({
+      reply_text: encode_safety_refusal({
+        tool_call_id: 'a',
+        tool_name: 'Bash',
+        reason: 'Blocked by classifier',
+      }),
+    }),
+    new B.CommandReplyReported({
+      reply_text: encode_safety_refusal({ tool_call_id: 'b', tool_name: 'Read', reason: null }),
+    }),
+  ]);
 });

@@ -36,6 +36,7 @@ export class TurnInFlight {
   readonly ended = new Deferred<void>();
   readonly parked_asks = new Map<string, ParkedPermission>();
   readonly parked_user_inputs = new Map<string, ParkedUserInput>();
+  readonly safety_refusal_ids = new Set<string>();
   readonly user_input_tool_use_ids = new Set<string>();
   constructor(token: TurnToken, automatic_compaction = false) {
     this.token = token;

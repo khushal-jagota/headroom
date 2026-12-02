@@ -1,3 +1,6 @@
+import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
+import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
+import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
 import { readFileSync } from 'node:fs';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 /** A terminal reader failure must not prevent cleanup of its exact injected client. */
@@ -1040,6 +1043,41 @@ it.each(['owned-first', 'background-first'] as const)(
     }
   },
 );
+
+it('takes live and result-only safety refusals once each through the existing wire event', async () => {
+  const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
+    await child_with_named_results('safety-refusals');
+  await prompt(1, 'low');
+  deliver({
+    done: false,
+    value: {
+      type: 'system',
+      subtype: 'permission_denied',
+      tool_use_id: 'a',
+      tool_name: 'Bash',
+      decision_reason: 'Classifier refused',
+      session_id: null,
+    },
+  });
+  result('result', [prompt_uuids[0]!], {
+    permission_denials: [
+      { tool_use_id: 'a', tool_name: 'Bash' },
+      { tool_use_id: 'b', tool_name: 'Read' },
+    ],
+  });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
+  const replies = reported.filter(
+    (event): event is CommandReplyReported => event instanceof CommandReplyReported,
+  );
+  expect(replies.map((event) => parse_safety_refusal(event.reply_text))).toEqual([
+    { tool_call_id: 'a', tool_name: 'Bash', reason: 'Classifier refused' },
+    { tool_call_id: 'b', tool_name: 'Read', reason: null },
+  ]);
+  const [method, args] = encode_backend_event(replies[0]!);
+  expect(method).toBe('command_reply_reported');
+  expect(decode_event_arguments({ method, arguments: args })).toEqual(replies[0]);
+  await child.stop();
+});
 
 // Existing completion tests do not cover a persistence failure after the result,
 // or a startup/settings notice when there is no active turn.

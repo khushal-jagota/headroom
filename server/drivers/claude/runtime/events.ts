@@ -1,3 +1,4 @@
+import { encode_safety_refusal } from '../../../conversation/safety_refusal.ts';
 /** Native Claude facts enter the unchanged backend event seam here. */
 import { is_record } from '../../../core/records.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../../conversation/contracts.ts';
@@ -368,6 +369,26 @@ export class ClaudeEvents {
         }),
       );
     }
+  }
+  async safety_refusal(turn: TurnInFlight, value: Record<string, unknown>): Promise<void> {
+    const id = value.tool_use_id;
+    const name = value.tool_name;
+    if (typeof id !== 'string' || typeof name !== 'string' || turn.safety_refusal_ids.has(id))
+      return;
+    turn.safety_refusal_ids.add(id);
+    await this.sink.report(
+      turn.token,
+      new B.CommandReplyReported({
+        reply_text: encode_safety_refusal({
+          tool_call_id: id,
+          tool_name: name,
+          reason:
+            typeof value.decision_reason === 'string' && value.decision_reason.trim()
+              ? value.decision_reason.trim()
+              : null,
+        }),
+      }),
+    );
   }
   async usage(turn: TurnInFlight, message: ClaudeSdkMessage): Promise<void> {
     const usage = record(message.usage) ?? {};

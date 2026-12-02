@@ -1,3 +1,4 @@
+import { parse_safety_refusal } from '../safety_refusal.ts';
 /** Translate backend facts without provider execution or database access. */
 import {
   AgentMessageCompleted,
@@ -18,6 +19,7 @@ import {
   AgentMessageEventPayload,
   AutomaticCompactionResult,
   CommandReplyEventPayload,
+  SafetyCheckRefusedEventPayload,
   SystemNoticeEventPayload,
   ContextCompactedEventPayload,
   PermissionAskedEventPayload,
@@ -145,8 +147,12 @@ export function interpret_backend_event(
   else if (event instanceof PlanUpdated) payloads = [new PlanUpdatedEventPayload(event)];
   else if (event instanceof TokenUsageReported) payloads = [new TokenUsageEventPayload(event)];
   else if (event instanceof SystemNoticeReported) payloads = [new SystemNoticeEventPayload(event)];
-  else if (event instanceof CommandReplyReported) payloads = [new CommandReplyEventPayload(event)];
-  else if (compacted) {
+  else if (event instanceof CommandReplyReported) {
+    const refusal = parse_safety_refusal(event.reply_text);
+    payloads = refusal
+      ? [new SafetyCheckRefusedEventPayload(refusal)]
+      : [new CommandReplyEventPayload(event)];
+  } else if (compacted) {
     payloads = [new ContextCompactedEventPayload()];
     if (predicted) predicted.compaction_confirmed = true;
   } else if (event instanceof PermissionAskRaised && token) {
