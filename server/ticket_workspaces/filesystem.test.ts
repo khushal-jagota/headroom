@@ -35,6 +35,7 @@ import {
   cleanup_ticket_folder,
   cleanup_local_workspaces,
   prepare_workspace_retirement,
+  retire_workspace,
   read_workspace_identity,
   reason_to_keep,
   workspace_identity,
@@ -351,12 +352,13 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   },
 );
 
-// Risk: Xcode (DerivedData) and SwiftPM (.build) keep package clones that borrow objects and
-// origin from a sibling copy by absolute path, so after the checkout moves Git cannot read them
-// and the retired checkout is kept forever. Gap: no fixture nests a shared clone in a checkout.
-// Reuses the real-Git clone fixture of the test above.
+// Risk: Xcode (DerivedData, or a named variant such as DerivedData-optimised) and SwiftPM
+// (.build) keep package clones that borrow objects and origin from a sibling copy by absolute
+// path. After the checkout moves into the retired folder Git cannot read them, and the retired
+// copy stayed forever (13.5 GB on Mac 1). Gap: no fixture nests a shared clone in a retired
+// checkout. Reuses the real-Git clone fixture of the test above.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'package clones in DerivedData and .build do not hold back the retired checkout',
+  'package clones in DerivedData folders and .build do not hold back a retired checkout',
   async () => {
     const { remote, project } = await published_project({
       '.gitignore': '.artifacts/\n.build/\n',
@@ -369,7 +371,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       );
     for (const packages of [
-      join(checkout, '.artifacts', 'DerivedData', 'SourcePackages'),
+      join(checkout, '.artifacts', 'DerivedData-optimised', 'SourcePackages'),
       join(checkout, 'Packages', 'Library', '.build'),
     ]) {
       mkdirSync(join(packages, 'checkouts'), { recursive: true });
@@ -386,15 +388,123 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         join(packages, 'checkouts', 'Package'),
       ]);
     }
+    const retired = join(dirname(dirname(path)), '.ticket-retired');
+    const state = { ticket_id: ticket, ended_at: 0, deleted: false };
+    const target = await retire_workspace(path, state, {
+      ...options,
+      retired_root: retired,
+      checkout_only: true,
+    });
+    if ('reason' in target) throw new Error(target.reason);
+    expect(await retry_retired_workspaces(retired, options)).toEqual({
+      removed: [target.path],
+      skipped: [],
+    });
+    expect(readdirSync(retired)).toEqual([]);
+  },
+);
+
+// Risk: a done Ticket's checkout stays forever when its branch was squash-merged and deleted,
+// or when it holds scratch. Unpushed commits may keep only the code, and only until day seven.
+// Gap: the tests above prove only a clean checkout whose commit is on an origin branch.
+// Reuses the real-Git clone fixture.
+test.skipIf(!['linux', 'darwin'].includes(process.platform))(
+  'at done throwaway files go, unpushed code waits for day seven, and a pull request counts as origin',
+  async () => {
+    const { remote, project } = await published_project({
+      '.gitignore': 'node_modules/\n',
+      'tracked.txt': 'published',
+    });
+    const path = folder(),
+      checkout = await prepare_workspace(
+        path,
+        ticket,
+        { repository_url: remote, default_branch: 'main' },
+        options,
+      );
+    writeFileSync(join(checkout, 'tracked.txt'), 'squash-merged');
+    await command(checkout, [
+      '-c',
+      'user.email=proof@example.test',
+      '-c',
+      'user.name=Synthetic proof',
+      'commit',
+      '-am',
+      'work',
+    ]);
+    const scratch = () => {
+      mkdirSync(join(checkout, 'node_modules', 'package'), { recursive: true });
+      writeFileSync(join(checkout, 'node_modules', 'package', 'index.js'), '');
+      mkdirSync(join(checkout, 'scratch-review'));
+      writeFileSync(join(checkout, 'scratch-review', 'notes.md'), 'scratch');
+    };
+    scratch();
+    // A scratch clone of the project is not the Ticket's work.
+    await command(root, ['clone', project, join(checkout, '.ticket-replay', 'project')]);
+    writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
-    const retired = await cleanup_local_workspaces(dirname(path), states, 1, options);
-    expect(retired.skipped).toEqual([]);
-    expect(retired.removed).toContain(checkout);
+    const kept = await cleanup_local_workspaces(dirname(path), states, 1, options);
+    expect(kept.removed).toEqual([]);
+    expect(kept.skipped).toEqual([
+      { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
+    ]);
+    expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('squash-merged');
+    for (const name of ['node_modules', 'scratch-review', '.ticket-replay'])
+      expect(existsSync(join(checkout, name))).toBe(false);
+    // GitHub merged the pull request as a squash and deleted its branch. Only the pull request
+    // ref holds the commit.
+    await command(checkout, ['push', 'origin', 'HEAD:refs/pull/1/head']);
+    scratch();
+    const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
+    expect(done).toEqual({ removed: [checkout], skipped: [] });
+    // Unpushed work also goes at day seven, with everything else except logs.
+    const again = await prepare_workspace(
+      path,
+      ticket,
+      { repository_url: remote, default_branch: 'main' },
+      options,
+    );
+    writeFileSync(join(again, 'tracked.txt'), 'unpushed');
+    await command(again, [
+      '-c',
+      'user.email=proof@example.test',
+      '-c',
+      'user.name=Synthetic proof',
+      'commit',
+      '-am',
+      'unpushed',
+    ]);
+    const expired = await cleanup_local_workspaces(
+      dirname(path),
+      states,
+      RETENTION_SECONDS,
+      options,
+    );
+    expect(expired).toEqual({ removed: [path], skipped: [] });
+    expect(readdirSync(path)).toEqual(['logs']);
+  },
+);
+
+// Risk: the home's copies of another machine's Ticket files have no workspace marker, so they
+// stayed forever (244 folders on VPS 1). Gap: every test above uses a marked folder.
+test.skipIf(!['linux', 'darwin'].includes(process.platform))(
+  "a served copy of another machine's Ticket files goes seven days after the end, except logs",
+  async () => {
+    const path = folder();
+    mkdirSync(join(path, 'artifacts'));
+    writeFileSync(join(path, 'artifacts', 'evidence.txt'), 'review evidence');
+    mkdirSync(join(path, 'logs'));
+    writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
+    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
+      removed: [],
+      skipped: [{ path, reason: 'Ticket artifacts remain for seven days' }],
+    });
     expect(
-      readdirSync(join(dirname(dirname(path)), '.ticket-retired')).filter(
-        (name) => !name.endsWith('.json'),
-      ),
-    ).toEqual([]);
+      await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options),
+    ).toEqual({ removed: [path], skipped: [] });
+    expect(readdirSync(path)).toEqual(['logs']);
+    expect(readFileSync(join(path, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
   },
 );
 
