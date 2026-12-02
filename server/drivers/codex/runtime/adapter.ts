@@ -2,7 +2,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { StopOptions, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
-import { scratch_owner, worker_ticket_id } from '../../../worker_supervision/logic/worker_launch.ts';
+import {
+  scratch_owner,
+  worker_ticket_id,
+} from '../../../worker_supervision/logic/worker_launch.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
