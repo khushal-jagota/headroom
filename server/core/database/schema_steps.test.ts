@@ -254,6 +254,7 @@ const FROZEN_STEP_NAMES = [
   'ts_0026_ticket_saved_choice',
   'ts_0027_dataset_reports_every',
   'ts_20261202_ticket_starting_branch',
+  'ts_20261202_agent_reset_ownership',
 ];
 
 const release_steps = (path: string) =>
@@ -266,7 +267,10 @@ const release_steps = (path: string) =>
 it('a database at the last numbered step upgrades through a date-named step', () => {
   // A new step has no number and no written predecessor. A database already at the last
   // numbered step must find it by the link the chain adds. Real SQLite, the release steps.
-  const numbered = SCHEMA_STEPS.slice(0, FROZEN_STEP_NAMES.length);
+  const numbered = SCHEMA_STEPS.slice(
+    0,
+    SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_0027_dataset_reports_every') + 1,
+  );
   const last_numbered = numbered.at(-1)!.revision;
   const path = baseline_database();
   applySchemaSteps(path, numbered, {
@@ -303,6 +307,41 @@ it('a database at the last numbered step upgrades through a date-named step', ()
     reader.close();
   }
   assert.deepEqual(state(path).revision, [dated.revision]);
+});
+
+it('the recovery step upgrades the staging schema and preserves recipient fences', () => {
+  const prior = SCHEMA_STEPS.slice(0, -1);
+  const path = baseline_database();
+  applySchemaSteps(path, prior, {
+    head_revision: 'ts_20261202_ticket_starting_branch',
+    expected_statements: null,
+    refuse_pending: false,
+    baseline: BASELINE_SEED,
+  });
+  write(path, ["INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)"]);
+  assert.deepEqual(release_steps(path).applied, ['ts_20261202_agent_reset_ownership']);
+  const reader = createReadAccess(path);
+  try {
+    assert.deepEqual(
+      reader.read((sql) =>
+        sql.get(
+          'SELECT generation,retiring FROM recipient_lifecycles WHERE recipient_kind=? AND recipient_id=?',
+          ['manager', 'existing'],
+        ),
+      ),
+      { generation: 7, retiring: 1 },
+    );
+    assert.deepEqual(
+      reader.read((sql) => sql.all('SELECT * FROM agent_reset_ownership')),
+      [],
+    );
+    assert.deepEqual(
+      reader.read((sql) => sql.all('SELECT * FROM executor_synthetic_receipts')),
+      [],
+    );
+  } finally {
+    reader.close();
+  }
 });
 
 const write = (path: string, statements: readonly string[]) => {

@@ -696,3 +696,124 @@ test('a Worker message is accepted, shown and answered around a stalled owner PN
     }),
   );
 }, 60_000);
+
+// A real process exit and the executor's ordered outbox must not deadlock a rebind.
+test.each(['SIGTERM', 'SIGKILL'] as const)(
+  'a stopped Manager child recovers its conversation after %s',
+  async (signal) => {
+    await join_machine();
+    const manager = server!.context.database.write((tx) =>
+      create_manager(tx, {
+        title: `Recovery ${signal}`,
+        project_id: createProject(tx, { name: `Recovery ${signal}`, summary: 'Recovery proof.' }, 0)
+          .id,
+        clock: server!.context.clock,
+      }),
+    );
+    const conversation_id = 'manager_' + randomUUID().replaceAll('-', '');
+    await command('real_child_enable', { conversation_id });
+    await start_agent_conversation(conversation_id, [
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', manager.id],
+    ]);
+    server!.context.database.write((tx) =>
+      tx.run('UPDATE agents SET conversation_id=? WHERE agent_key=?', [
+        conversation_id,
+        'manager_' + manager.id,
+      ]),
+    );
+    const send = async (text: string, id: string) => {
+      await http(`/api/managers/${manager.id}/conversation/send`, {
+        method: 'POST',
+        body: JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: id,
+        }),
+      });
+      await until(
+        () => events_for(conversation_id, id),
+        (events) => events.some((event) => event.kind === 'prompt'),
+      );
+    };
+    await send('before stop', 'before-' + signal);
+    await command('real_child_finish', { conversation_id });
+    await until(
+      () => server!.core.is_running(conversation_id),
+      (running) => !running,
+    );
+    await command('real_child_stop', { conversation_id, signal });
+    await send('after stop', 'after-' + signal);
+    const reset = await http(`/api/managers/${manager.id}/conversation/reset`, { method: 'POST' });
+    expect(reset.conversation_id).toBe(conversation_id);
+    expect(
+      server!.context.database.read(
+        (sql) =>
+          sql.get<{ conversation_id: string }>(
+            'SELECT conversation_id FROM agents WHERE agent_key=?',
+            ['manager_' + manager.id],
+          )?.conversation_id,
+      ),
+    ).toBe(conversation_id);
+    await send('after reset', 'later-' + signal);
+    expect(
+      events_for(conversation_id, 'after-' + signal).filter((event) => event.kind === 'prompt'),
+    ).toHaveLength(1);
+    expect(
+      events_for(conversation_id, 'later-' + signal).filter((event) => event.kind === 'prompt'),
+    ).toHaveLength(1);
+    if (signal === 'SIGTERM') {
+      await command('real_child_finish', { conversation_id });
+      await until(
+        () => server!.core.is_running(conversation_id),
+        (running) => !running,
+      );
+      await command('real_child_stop', { conversation_id, signal });
+      await command('real_child_hold', { conversation_id });
+      const id = 'during-reset-' + signal;
+      await http(`/api/managers/${manager.id}/conversation/send`, {
+        method: 'POST',
+        body: JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text: 'during reset' }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: id,
+        }),
+      });
+      await until(
+        () => command('state'),
+        (state) => (state.real_child_stopping as string[]).includes(conversation_id),
+      );
+      let reset_done = false;
+      const pending_reset = http(`/api/managers/${manager.id}/conversation/reset`, {
+        method: 'POST',
+      }).then((value) => {
+        reset_done = true;
+        return value;
+      });
+      await pause(100);
+      expect(reset_done).toBe(false);
+      expect(
+        server!.context.database.read(
+          (sql) =>
+            sql.get<{ retiring: number }>(
+              'SELECT retiring FROM recipient_lifecycles WHERE recipient_kind=? AND recipient_id=?',
+              ['manager', manager.id],
+            )?.retiring,
+        ),
+      ).toBe(1);
+      await command('real_child_release', { conversation_id });
+      expect((await pending_reset).conversation_id).toBe(conversation_id);
+      const outcome = await until(
+        () => http(`/api/conversation/owner-sends/${id}?owner_kind=manager&owner_id=${manager.id}`),
+        (value) => value.outcome && value.outcome.outcome !== 'pending',
+      );
+      expect(outcome.outcome.outcome).not.toBe('pending');
+      await send('after interrupted reset', 'after-reset-' + signal);
+    }
+  },
+  90_000,
+);

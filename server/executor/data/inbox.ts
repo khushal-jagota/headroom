@@ -100,6 +100,15 @@ function invalid(message: string): PlannerError {
 function record(value: WireValue<'AcceptanceReceipt'>): string {
   return JSON.stringify(as_object(value, 'AcceptanceReceipt'));
 }
+function is_synthetic_prompt_failure(envelope: WireValue<'QueuedEnvelope'>): boolean {
+  const args = envelope.payload.arguments;
+  return (
+    envelope.kind === 'backend_event' &&
+    envelope.payload.method === 'turn_ended' &&
+    is_json_object(args) &&
+    (args.synthetic_prompt_failure === 'refused' || args.synthetic_prompt_failure === 'uncertain')
+  );
+}
 interface InboxPosition {
   sequence: string;
   result_json: string;
@@ -227,6 +236,18 @@ export class InboxStore {
     receipt: WireValue<'AcceptanceReceipt'>,
     options: { dispatching?: boolean } = {},
   ): void {
+    if (is_synthetic_prompt_failure(envelope))
+      tx.run(
+        'INSERT OR IGNORE INTO executor_synthetic_receipts(machine_id,sender_id,submission_id,conversation_id,payload_json,result_json) VALUES(?,?,?,?,?,?)',
+        [
+          this.machine_id,
+          envelope.sender_id,
+          envelope.submission_id,
+          envelope.conversation_id,
+          JSON.stringify(envelope.payload),
+          record(receipt),
+        ],
+      );
     tx.run(
       'INSERT INTO machine_inbox_positions(sender_id,conversation_id,sequence,submission_id,disposition,result_json,machine_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(sender_id,conversation_id) DO UPDATE SET sequence=excluded.sequence,submission_id=excluded.submission_id,disposition=excluded.disposition,result_json=excluded.result_json',
       [
@@ -255,6 +276,24 @@ export class InboxStore {
     const reference = InboxStore.payload_child(envelope.payload);
     if (reference !== null)
       this.require_child(sql, envelope, decode_value(reference, 'ChildReference'));
+    if (is_synthetic_prompt_failure(envelope)) {
+      const previous = sql.get<{
+        conversation_id: string;
+        payload_json: string;
+        result_json: string;
+      }>(
+        'SELECT conversation_id,payload_json,result_json FROM executor_synthetic_receipts WHERE machine_id=? AND sender_id=? AND submission_id=?',
+        [this.machine_id, envelope.sender_id, envelope.submission_id],
+      );
+      if (previous) {
+        if (
+          previous.conversation_id !== envelope.conversation_id ||
+          !isDeepStrictEqual(JSON.parse(previous.payload_json), envelope.payload)
+        )
+          throw invalid('Synthetic failure submission conflicts with its first receipt');
+        return InboxStore.receipt(previous);
+      }
+    }
     if (read_agent_message(sql, envelope.submission_id) !== null) {
       const child = decode_value(reference, 'ChildReference');
       const source = current_agent_owner(sql, child) as Principal;

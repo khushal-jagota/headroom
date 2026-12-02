@@ -311,3 +311,109 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('regenerated synthetic prompt failure keeps its identity across outbox restart', async () => {
+  const { owed_outputs } = await import('./logic/outcomes.ts');
+  const { decode_value } = await import('../../protocol.ts');
+  const { InboxStore } = await import('../../data/inbox.ts');
+  const { fixture } = await import('../../../tests/ticket_fixture.ts');
+  const { ORIGINAL_MAC_MACHINE_ID } = await import('../../../execution_identity.ts');
+  const database = fixture();
+  const identity = {
+    executor_incarnation: 'inc',
+    application_revision: 'test',
+    protocol_version: PROTOCOL_VERSION,
+    spool_format_version: 5,
+    connection_generation: 0,
+  };
+  database.write((tx) => {
+    tx.run(
+      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
+      [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
+    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      identity.executor_incarnation,
+    ]);
+  });
+  const inbox = new InboxStore(database, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+  } as import('../../home_files.ts').FileStaging);
+  const root = await mkdtemp(join(tmpdir(), 'machine-failure-replay-'));
+  const stop = () => ({ deadline: performance.now() / 1000 + 10 });
+  const clock = {
+    monotonic: () => performance.now() / 1000,
+    now_ns: () => BigInt(Date.now()) * 1_000_000n,
+  };
+  const failures: unknown[] = [];
+  let store = await OutboxStore.open(root, clock, stop(), (error) => failures.push(error));
+  const child = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'one' };
+  const command = decode_value(
+    {
+      command_id: 'prompt',
+      child,
+      operation: 'write_prompt',
+      turn: { conversation_id: 'one', turn_number: 1, generation: 'turn' },
+      arguments: {
+        kind: 'write_prompt',
+        content: [{ type: 'text', text: 'hello' }],
+        sender_content: [{ type: 'text', text: 'hello' }],
+        sender_label: 'Owner',
+        mode: 'queue',
+      },
+    },
+    'ChildCommand',
+  );
+  const outcome = decode_value(
+    {
+      command_id: 'prompt',
+      child,
+      disposition: 'refused',
+      result: {
+        error_type: 'NeedsRebind',
+        error_message: 'stopped',
+        synthetic_prompt_failure_version: 1,
+      },
+    },
+    'CommandOutcome',
+  );
+  try {
+    const first = owed_outputs(command, outcome)[0]!;
+    await create_machine_output_publication(store).add(first);
+    const original = row_envelope(store.sender_id, store.pending()[0]!);
+    let deliveries = 0;
+    const write = () => {
+      deliveries++;
+      return { applied: true };
+    };
+    const receipt = inbox.accept(original, write, 1, { identity, check_files: false });
+    await store.acknowledge(
+      first.submission_id,
+      store.sender_id,
+      Buffer.from(JSON.stringify(receipt)),
+      () => {},
+    );
+    await store.stop(stop());
+    await store.settled();
+    store = await OutboxStore.open(root, clock, stop(), (error) => failures.push(error));
+    const replay = owed_outputs(command, outcome)[0]!;
+    await create_machine_output_publication(store).add(replay);
+    expect(store.pending_count()).toBe(1);
+    const envelope = row_envelope(store.sender_id, store.pending()[0]!);
+    expect(envelope.submission_id).toBe(first.submission_id);
+    expect(envelope.sequence).toBeGreaterThan(original.sequence);
+    expect(envelope.payload.arguments).toMatchObject({ synthetic_prompt_failure: 'refused' });
+    expect(inbox.accept(envelope, write, 2, { identity, check_files: false })).toEqual(receipt);
+    expect(deliveries).toBe(1);
+    const legacy = owed_outputs(command, {
+      ...outcome,
+      result: { error_type: 'NeedsRebind', error_message: 'stopped' },
+    })[0]!;
+    expect(legacy.payload.arguments).not.toHaveProperty('synthetic_prompt_failure');
+    expect(failures).toEqual([]);
+  } finally {
+    await store.stop(stop());
+    await store.settled();
+    await rm(root, { recursive: true, force: true });
+  }
+});

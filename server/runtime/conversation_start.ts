@@ -980,21 +980,62 @@ export async function reset_agent_conversation(
   system: ConversationSystem,
   database: Database,
   agent_key: string,
-): Promise<void> {
-  await run_recipient_lifecycle(`agent:${agent_key}`, async () => {
+): Promise<string | null> {
+  return await run_recipient_lifecycle(`agent:${agent_key}`, async () => {
     const target: Principal =
       agent_key === CHIEF_SETTINGS_KEY
         ? { kind: 'chief', id: 'chief' }
         : { kind: 'manager', id: agent_key.slice('manager_'.length) };
     const id = read_agent_conversation(database, agent_key);
-    const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
+    const { generation, retry } = database.write((tx) => {
+      const current = recipient_lifecycle(tx, target);
+      const previous = tx.get<{ generation: number; conversation_id: string | null }>(
+        'SELECT generation,conversation_id FROM agent_reset_ownership WHERE agent_key=?',
+        [agent_key],
+      );
+      const retry = current.retiring !== 0;
+      if (retry && (previous?.generation !== current.generation || previous.conversation_id !== id))
+        throw new PlannerError(
+          'retry_later',
+          'The earlier recipient lifecycle cannot be identified safely. The conversation remains linked and fenced.',
+        );
+      const generation = begin_recipient_lifecycle(tx, target);
+      tx.run(
+        'INSERT INTO agent_reset_ownership(agent_key,generation,conversation_id) VALUES(?,?,?) ON CONFLICT(agent_key) DO UPDATE SET generation=excluded.generation,conversation_id=excluded.conversation_id',
+        [agent_key, generation, id],
+      );
+      return { generation, retry };
+    });
     if (id === null) {
-      database.write((tx) => finish_recipient_lifecycle(tx, target, generation));
-      return;
+      database.write((tx) => {
+        finish_recipient_lifecycle(tx, target, generation);
+        tx.run('DELETE FROM agent_reset_ownership WHERE agent_key=? AND generation=?', [
+          agent_key,
+          generation,
+        ]);
+      });
+      return null;
     }
     release_admission_leases();
-    await system.kill(id);
+    const recovering = await system.kill_for_agent_reset(id);
+    if (target.kind === 'manager' && (retry || recovering)) {
+      database.write((tx) => {
+        finish_recipient_lifecycle(tx, target, generation);
+        tx.run('DELETE FROM agent_reset_ownership WHERE agent_key=? AND generation=?', [
+          agent_key,
+          generation,
+        ]);
+      });
+      return id;
+    }
     unlink_agent(database, agent_key, id, generation);
+    database.write((tx) =>
+      tx.run('DELETE FROM agent_reset_ownership WHERE agent_key=? AND generation=?', [
+        agent_key,
+        generation,
+      ]),
+    );
+    return null;
   });
 }
 export async function reset_ticket_conversation(

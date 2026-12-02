@@ -51,6 +51,8 @@ import { create_claude_cleanup_fixture } from './claude_cleanup.ts';
 import { runtime_archive } from '../updates/testing/runtime_archive.ts';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
+import { ScriptedChild } from '../../../conversation/testing/scripted_child.ts';
+import { NeedsRebind } from '../../../conversation/backends/contracts.ts';
 
 // Stdout belongs to the fixture protocol. Keep host diagnostics in the existing log.
 console.debug = console.error;
@@ -133,6 +135,17 @@ const calls = {
   user_answers: [] as unknown[],
 };
 let active_sink: BackendEventSink | undefined, turn: TurnToken | undefined;
+const real_child_conversations = new Set<string>();
+const real_children = new Map<
+  string,
+  {
+    child: ScriptedChild;
+    dead: boolean;
+    entered: boolean;
+    hold: Promise<void> | null;
+    release: (() => void) | null;
+  }
+>();
 let retired_sink: BackendEventSink | undefined;
 const sinks = new Map<string, BackendEventSink>(),
   turns = new Map<string, TurnToken>();
@@ -168,6 +181,34 @@ const bindings: MachineHostBindings = {
     return {
       ...host,
       factory: (resolved) => {
+        if (real_child_conversations.has(resolved.conversation_id)) {
+          return (values) => {
+            const child = new ScriptedChild(values.event_sink);
+            const entry: {
+              child: ScriptedChild;
+              dead: boolean;
+              entered: boolean;
+              hold: Promise<void> | null;
+              release: (() => void) | null;
+            } = { child, dead: false, entered: false, hold: null, release: null };
+            real_children.set(resolved.conversation_id, entry);
+            const write_prompt = child.write_prompt.bind(child);
+            child.write_prompt = async (...args) => {
+              if (entry.dead)
+                throw new NeedsRebind('The scripted process stopped', {
+                  failed_child_recovery: true,
+                });
+              return write_prompt(...args);
+            };
+            const stop = child.stop.bind(child);
+            child.stop = async () => {
+              entry.entered = true;
+              if (entry.hold) await entry.hold;
+              await stop();
+            };
+            return child;
+          };
+        }
         if (claude_cleanup && resolved.backend_key === 'claude') {
           const claude = host.drivers.find((driver) => driver.instance_id === 'claude')!;
           const launch = {
@@ -379,6 +420,7 @@ async function state() {
     minted: published.length,
     receipts: receipts.map((receipt) => as_object(receipt, 'AcceptanceReceipt')),
     calls,
+    real_child_stopping: [...real_children].filter(([, entry]) => entry.entered).map(([id]) => id),
     turn,
     children: service.runner.native_children.retained_children().map((child) => ({
       reference: child.reference,
@@ -648,7 +690,22 @@ try {
         continue;
       }
       if (command.operation === 'claude_finish_turn') claude_cleanup!.finish_turn();
-      else if (command.operation === 'claude_hold_cleanup') claude_cleanup!.hold_cleanup();
+      else if (command.operation === 'real_child_enable')
+        real_child_conversations.add(command.conversation_id);
+      else if (command.operation === 'real_child_finish')
+        await real_children.get(command.conversation_id)!.child.finish();
+      else if (command.operation === 'real_child_hold') {
+        const entry = real_children.get(command.conversation_id)!;
+        entry.hold = new Promise((resolve) => {
+          entry.release = resolve;
+        });
+      } else if (command.operation === 'real_child_release')
+        real_children.get(command.conversation_id)!.release?.();
+      else if (command.operation === 'real_child_stop') {
+        const entry = real_children.get(command.conversation_id)!;
+        entry.dead = true;
+        await entry.child.terminate(command.signal);
+      } else if (command.operation === 'claude_hold_cleanup') claude_cleanup!.hold_cleanup();
       else if (command.operation === 'claude_release_cleanup') claude_cleanup!.release_cleanup();
       else if (command.operation === 'emit') await emit(command.kind, command.native_id, command);
       else if (command.operation === 'configure') {
