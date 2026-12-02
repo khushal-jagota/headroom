@@ -1,6 +1,7 @@
 /** These risks are not reached by the core's no-participant recovery tests. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ import {
   settle_delivery,
   select_recoveries,
   admit_recovery,
+  report_recovery_failure,
 } from '../conversation/deploy_interruptions/data.ts';
 import { interruption_identity } from '../conversation/deploy_interruptions/identity.ts';
 import {
@@ -188,6 +190,172 @@ test('recovery restores only the captured claim and refused delivery errors that
   function readClaim(sql: import('../core/database/contracts.ts').ReadSql) {
     return sql.get<{ worker_step_claim: string }>('SELECT worker_step_claim FROM tickets')!
       .worker_step_claim;
+  }
+});
+test('a recovery failure reports the still-current interrupted claim once', async () => {
+  const f = setup();
+  try {
+    await f.start();
+    const ticket = create(f.database);
+    f.database.write((tx) => {
+      tx.run(
+        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
+        [ticket.id],
+      );
+      tx.run(
+        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
+      );
+    });
+    const capture = manifest();
+    f.database.write((tx) =>
+      reconcile(
+        tx,
+        [
+          {
+            ...capture,
+            turns: [
+              {
+                ...capture.turns[0],
+                owner_kind: 'ticket',
+                owner_id: ticket.id,
+                claim_revision: 7,
+                claim: 'out',
+              },
+            ],
+          },
+        ],
+        100,
+      ),
+    );
+    const references = f.database.read(select_recoveries).get('core')!;
+    f.database.write((tx) => {
+      report_recovery_failure(tx, references, 'recovery failed before delivery', 101);
+      report_recovery_failure(tx, references, 'recovery failed before delivery', 102);
+    });
+    const wakes = f.database.read((sql) =>
+      sql.all<{ summary: string }>(
+        "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
+        [ticket.id],
+      ),
+    );
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0].summary).toContain('Panels restart interrupted this Worker');
+    expect(wakes[0].summary).toContain('Inspect its conversation before restarting it');
+    expect(f.database.read(select_recoveries).size).toBe(0);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  }
+});
+test.each(['refused', 'start error'] as const)(
+  'recovery %s before binding notifies the supervisor',
+  async (failure) => {
+    const f = setup();
+    try {
+      await f.start();
+      const ticket = create(f.database);
+      f.database.write((tx) => {
+        tx.run(
+          "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
+          [ticket.id],
+        );
+        tx.run(
+          "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
+        );
+      });
+      const capture = manifest();
+      f.database.write((tx) =>
+        reconcile(
+          tx,
+          [
+            {
+              ...capture,
+              turns: [
+                {
+                  ...capture.turns[0],
+                  owner_kind: 'ticket',
+                  owner_id: ticket.id,
+                  claim_revision: 7,
+                  claim: 'out',
+                },
+              ],
+            },
+          ],
+          100,
+        ),
+      );
+      if (failure === 'refused')
+        vi.spyOn(f.core, 'send').mockResolvedValue(
+          new PromptDeliveryRefused({ refusal_reason: 'model_resolution_failed' }),
+        );
+      else vi.spyOn(f.core, 'is_running').mockRejectedValue(new Error('start error'));
+      await recover_conversations(f.core, f.database);
+      const wake = f.database.read((sql) =>
+        sql.get<{ summary: string }>(
+          "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
+          [ticket.id],
+        ),
+      );
+      expect(wake?.summary).toContain(
+        failure === 'refused' ? 'recovery was refused' : 'recovery failed before delivery',
+      );
+      expect(f.database.read(select_recoveries).size).toBe(0);
+    } finally {
+      await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+    }
+  },
+);
+test('a restart during recovery reports uncertainty without replay', async () => {
+  const f = setup();
+  try {
+    await f.start();
+    const ticket = create(f.database);
+    f.database.write((tx) => {
+      tx.run(
+        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
+        [ticket.id],
+      );
+      tx.run(
+        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
+      );
+    });
+    const capture = manifest();
+    f.database.write((tx) =>
+      reconcile(
+        tx,
+        [
+          {
+            ...capture,
+            turns: [
+              {
+                ...capture.turns[0],
+                owner_kind: 'ticket',
+                owner_id: ticket.id,
+                claim_revision: 7,
+                claim: 'out',
+              },
+            ],
+          },
+        ],
+        100,
+      ),
+    );
+    const references = f.database.read(select_recoveries).get('core')!;
+    f.database.write((tx) => {
+      bind_delivery(tx, 'core', 2, references);
+      admit_recovery(tx, 'core', references, 101);
+      reconcile(tx, [], 102);
+    });
+    expect(f.database.read(select_recoveries).size).toBe(0);
+    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
+    const wake = f.database.read((sql) =>
+      sql.get<{ summary: string }>(
+        "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
+        [ticket.id],
+      ),
+    );
+    expect(wake?.summary).toContain('recovery delivery is uncertain');
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
 test('lost wire intent becomes unknown at restart and cannot automatically resume', async () => {

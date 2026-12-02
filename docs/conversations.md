@@ -133,7 +133,7 @@ A save that fails for a passing reason, such as contention, retries until it suc
 
 New conversation ends the running turn, discards held work, and links a fresh conversation. The old notebook stays as history, and only the active conversation accepts sends.
 
-After a deploy or ordinary crash interrupts a session, an eligible conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
+After a deploy or ordinary crash interrupts a session, an eligible conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. If a Worker cannot resume or its recovery delivery is uncertain, its supervisor receives a notice to inspect the conversation before a restart. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
 
 Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. Local and remote retirement are separate proofs. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
 
