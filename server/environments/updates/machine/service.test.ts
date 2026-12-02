@@ -74,7 +74,8 @@ test('current accepts matching leased content across revisions and rejects unlea
 
 // Earlier report-admission coverage does not prove independent machine requests,
 // restart recovery, or server-side suppression of unchanged platform downloads.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { attempt_to_dict } from '../codec.ts';
 import { afterEach } from 'vitest';
 import type { MachineUpdateMachine, PublishedUpdate, UpdateAttempt } from '../contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
@@ -499,3 +500,47 @@ test('a refusal recorded by earlier home code is prepared once more by this home
   expect(f.service.check().target?.activate).toBe(true);
   expect(f.context.provider.download_artifact).toHaveBeenCalledTimes(1);
 });
+
+// Every preparation path keeps the prepared archive, the one in use and the one an update installs.
+test.each(['darwin', 'linux'])(
+  'preparing a %s archive removes every other archive except the one in use',
+  async (platform) => {
+    const f = machine_fixture(platform);
+    delete f.identity.build_id;
+    f.cache();
+    const owner = platform === 'linux' ? join(f.root, 'linux') : f.root;
+    const archives = join(owner, 'archives');
+    const in_use = '1'.repeat(64),
+      installing = '3'.repeat(64);
+    const artifact = (archive_sha256: string) => ({
+      artifact_id: 5,
+      archive_sha256,
+      archive_size: 1,
+    });
+    const with_archive = (archive_sha256: string) => ({
+      ...f.release,
+      ...(platform === 'linux'
+        ? { linux_executor: artifact(archive_sha256) }
+        : { mac: artifact(archive_sha256) }),
+    });
+    writeFileSync(
+      join(owner, 'applied.json'),
+      JSON.stringify(attempt_to_dict({ ...f.attempt, release: with_archive(in_use) })),
+    );
+    // An update in progress installs a release that is neither prepared now nor in use yet.
+    f.attempts.create({ ...f.attempt, state: 'installing', release: with_archive(installing) });
+    for (const name of [in_use, installing, '2'.repeat(64)])
+      writeFileSync(join(archives, name + '.tar.gz'), 'older');
+    mkdirSync(join(archives, '.download-partial'));
+    await f.service.prepare(f.release);
+    expect(f.service.machine_states(f.release)[0]?.detail).toBeNull();
+    expect(readdirSync(archives).sort()).toEqual(
+      [
+        '.download-partial',
+        in_use + '.tar.gz',
+        installing + '.tar.gz',
+        f.archive.sha + '.tar.gz',
+      ].sort(),
+    );
+  },
+);

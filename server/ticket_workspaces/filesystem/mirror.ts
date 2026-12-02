@@ -9,9 +9,6 @@ import { MIRROR_RETENTION_SECONDS } from '../contracts.ts';
 import type { WorkspaceOptions } from '../contracts.ts';
 import { entry_stat, git, token } from './shared.ts';
 
-/** Project repository mirrors live in the cache folder, which Panels does not back up or sync. */
-export const git_mirror_root = (db_path: string) => join(dirname(db_path), 'cache', 'git-mirrors');
-
 const REFSPEC = ['+refs/heads/*:refs/heads/*', '--prune'];
 
 function mirror_name(repository_url: string): string {
