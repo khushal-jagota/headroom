@@ -268,7 +268,6 @@ export class MachineHostService {
     this.lease = new MachineLeaseLoop({
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
-      workspace_root_is_shared: () => this.work_folders_are_served(),
       presence: this.presence,
       outbox,
       journal,

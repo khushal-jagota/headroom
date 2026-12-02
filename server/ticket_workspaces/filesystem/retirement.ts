@@ -14,6 +14,7 @@ import { OWNERSHIP_FILE, RETENTION_SECONDS } from '../contracts.ts';
 import { retired_ticket_folders, ticket_worktree } from '../../files/logic/ticket_folder.ts';
 import type {
   CleanupResult,
+  MaybePromise,
   RetirementOptions,
   RetirementRecord,
   RetirementTarget,
@@ -30,6 +31,7 @@ import {
   json,
   read_workspace_identity,
   ticket_match,
+  ticket_mentions,
   token,
   workspace_identity,
   write_json,
@@ -37,8 +39,10 @@ import {
 } from './shared.ts';
 import {
   cleanup_ticket_folder,
+  clear_served_files,
   reason_to_keep,
-  recorded_checkout_problem,
+  remove_throwaway_files,
+  unpublished_work,
   workspace_ticket_owners,
 } from './safety.ts';
 
@@ -187,8 +191,65 @@ async function remove_retired(path: string, options: WorkspaceOptions): Promise<
     signal: options.signal,
     admit_path: options.admit_path,
     git_execution: options.git_execution,
-    own_work: record.deleted ? 'discard' : 'protect',
+    // The pass decided before the folder moved. A retired copy goes without a second Git proof.
+    own_work: 'discard',
   });
+}
+/**
+ * Once a Ticket ends, its throwaway files go with no check of origin: build output,
+ * dependencies, caches and scratch, including scratch clones that name other Tickets. The
+ * clean waits while the checkout is on another Ticket's branch or holds a live Ticket's
+ * worktree, and while a Worker of the Ticket is busy or uncertain. It is best effort: a
+ * checkout that Git cannot clean fails the checks that follow.
+ */
+async function remove_own_throwaway_files(
+  path: string,
+  ticket_id: string,
+  states: ReadonlyMap<string, WorkspaceState>,
+  active: ReadonlySet<string>,
+  options: WorkspaceCleanupOptions,
+): Promise<void> {
+  const checkout = ticket_worktree(path);
+  if (options.apply === false || !(await entry_stat(join(checkout, '.git')))) return;
+  try {
+    const branch = await git(checkout, ['symbolic-ref', '--short', 'HEAD'], options);
+    if ([...branch.stdout.matchAll(ticket_mentions)].some((match) => match[0] !== ticket_id))
+      return;
+    if (await reason_to_keep(checkout, states, active, options, 'discard')) return;
+    await in_place(ticket_id, () => remove_throwaway_files(checkout, options), options);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    console.warn('Ticket throwaway files could not be removed', checkout, error);
+  }
+}
+function in_place(
+  ticket_id: string,
+  change: () => Promise<void>,
+  options: WorkspaceCleanupOptions,
+): MaybePromise<boolean> {
+  return options.guard_in_place
+    ? options.guard_in_place(ticket_id, change)
+    : change().then(() => true);
+}
+/**
+ * Within seven days of a Ticket's end, the checkout goes when origin holds its commits.
+ * Otherwise its code and history wait for day seven.
+ */
+async function done_checkout_problem(
+  path: string,
+  ticket_id: string,
+  states: ReadonlyMap<string, WorkspaceState>,
+  active: ReadonlySet<string>,
+  options: WorkspaceCleanupOptions,
+): Promise<string | null> {
+  const checkout = ticket_worktree(path);
+  if (!(await entry_stat(join(checkout, '.git')))) return 'Ticket artifacts remain for seven days';
+  if ((await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id))
+    return 'mixed Ticket ownership requires owner review';
+  const kept = await reason_to_keep(checkout, states, active, options, 'discard');
+  if (kept) return kept;
+  const unpublished = await unpublished_work(path, options);
+  return unpublished && `${unpublished}; the code waits for day seven`;
 }
 export async function retry_retired_workspaces(
   retired: string,
@@ -277,7 +338,7 @@ async function cleanup_pass(
 ): Promise<CleanupResult> {
   const result: CleanupResult = { removed: [], skipped: [] },
     manifest: unknown[] = [],
-    eligible: { path: string; checkout_only: boolean }[] = [];
+    eligible: { path: string; served_files: boolean; checkout_only: boolean }[] = [];
   const active = options.active_ticket_ids ?? new Set<string>();
   for (let root of [tickets_root, ...(options.extra_roots ?? [])]) {
     root = admit(root, options);
@@ -289,31 +350,39 @@ async function cleanup_pass(
       if (entry?.isSymbolicLink()) continue;
       const ticket_id = ticket_match.exec(name)?.[1] ?? null,
         state = states.get(ticket_id ?? '');
-      let reason: string | null;
-      if (root !== tickets_root)
-        reason = 'legacy scratch outside Ticket files requires one-time owner review';
-      else if (entry?.isDirectory() && (await readdir(path)).join('/') === LOGS_DIRECTORY)
-        reason = 'only logs remain';
-      else if (!state) reason = 'Ticket owner or end date is unknown; owner review required';
-      else if (active.has(ticket_id!) || state.ended_at === null) reason = 'Ticket is active';
-      // Delete just deletes: the whole folder goes now, without proof that origin holds the
-      // work. Only the checks that protect other Tickets' work remain.
-      else if (state.deleted)
-        reason = await reason_to_keep(path, states, active, options, 'discard');
-      else {
-        const checkout = ticket_worktree(path);
-        const checkout_only = now < state.ended_at + RETENTION_SECONDS;
-        reason = await recorded_checkout_problem(path, options);
-        if (!reason && checkout_only && !(await entry_stat(join(checkout, '.git'))))
-          reason = 'Ticket artifacts remain for seven days';
-        if (
-          !reason &&
-          checkout_only &&
-          (await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id)
-        )
-          reason = 'mixed Ticket ownership requires owner review';
-        if (!reason)
-          reason = await reason_to_keep(checkout_only ? checkout : path, states, active, options);
+      let reason: string | null,
+        served_files = false;
+      try {
+        if (root !== tickets_root)
+          reason = 'legacy scratch outside Ticket files requires one-time owner review';
+        else if (entry?.isDirectory() && (await readdir(path)).join('/') === LOGS_DIRECTORY)
+          reason = 'only logs remain';
+        else if (!state) reason = 'Ticket owner or end date is unknown; owner review required';
+        else if (active.has(ticket_id!) || state.ended_at === null) reason = 'Ticket is active';
+        // A folder without a workspace marker or a checkout holds only served files, such as the
+        // home's copy of another machine's Ticket artifacts. It follows the same seven-day clock.
+        else if (
+          !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
+          !(await checkouts(path)).length
+        ) {
+          served_files = true;
+          reason =
+            state.deleted || now >= state.ended_at + RETENTION_SECONDS
+              ? null
+              : 'Ticket artifacts remain for seven days';
+        }
+        // Delete just deletes, and so does day seven: the whole folder goes now, without proof
+        // that origin holds the work. Only the checks that protect other Tickets' work remain.
+        else {
+          await remove_own_throwaway_files(path, ticket_id!, states, active, options);
+          reason =
+            state.deleted || now >= state.ended_at + RETENTION_SECONDS
+              ? await reason_to_keep(path, states, active, options, 'discard')
+              : await done_checkout_problem(path, ticket_id!, states, active, options);
+        }
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        reason = `cleanup inspection failed: ${String(error)}`;
       }
       manifest.push({
         path,
@@ -328,6 +397,7 @@ async function cleanup_pass(
       else
         eligible.push({
           path,
+          served_files,
           checkout_only: !state!.deleted && now < state!.ended_at! + RETENTION_SECONDS,
         });
     }
@@ -346,8 +416,25 @@ async function cleanup_pass(
   });
   result.removed.push(...retried.removed);
   result.skipped.push(...retried.skipped);
-  for (const { path, checkout_only } of eligible)
+  for (const { path, served_files, checkout_only } of eligible)
     try {
+      if (served_files) {
+        let reason = await options.before_remove?.(path);
+        if (!reason) {
+          const ticket_id = ticket_match.exec(basename(path))![1]!;
+          const ran = await in_place(
+            ticket_id,
+            async () => {
+              reason = await clear_served_files(path, options);
+            },
+            options,
+          );
+          if (!ran) reason = 'retirement authorization refused';
+        }
+        if (reason) result.skipped.push({ path, reason });
+        else result.removed.push(path);
+        continue;
+      }
       const state = states.get(ticket_match.exec(basename(path))![1]!)!,
         identity = workspace_identity(path, { create: false });
       const before = await options.before_remove?.(path);
