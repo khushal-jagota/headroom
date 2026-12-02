@@ -239,7 +239,7 @@
     <InlineEdit value={draft} markdown multiline dataEdit onSave={async (raw) => { draft = raw; onEditedBodyChange?.(raw); }} onCancel={() => proposal.body} />
   </div>
   {/if}
-  {#if proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
+  {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.revision}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
