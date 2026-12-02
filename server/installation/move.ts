@@ -27,7 +27,6 @@ import {
   canonical_root,
   check_home_port,
   current_directory,
-  home_command_exec,
   home_command_wrapper,
   home_settings,
   same_inode,
@@ -185,7 +184,7 @@ export async function install_moved_home(
     await write_service_files(service, files, deps);
     // The machine's join may have written the command already. It is never replaced.
     if (!(await exists(command_link)))
-      await files.file(command_link, home_command_wrapper(root_path, request.port), 0o755);
+      await files.file(command_link, home_command_wrapper(root_path), 0o755);
     current_directory(root);
     current_directory(data);
     assert_release_execution(deps.execution);
@@ -241,7 +240,7 @@ export async function remove_moved_home(
   try {
     if (
       lstatSync(command_link).isFile() &&
-      (await readFile(command_link, 'utf8')).endsWith(home_command_exec(root.path))
+      (await readFile(command_link, 'utf8')) === home_command_wrapper(root.path)
     )
       await unlink(command_link);
   } catch (error) {
