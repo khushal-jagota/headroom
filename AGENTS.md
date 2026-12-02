@@ -83,9 +83,12 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
   npm ci --prefix agent_backends
   ```
 
-  An older checkout can have `node_modules` folders that link into
-  `~/.cache/headroom/dependencies`. Run `npm ci` there first, which replaces the links,
-  before any `npm install`. Otherwise npm can write into the shared cache.
+  In a Worker, `npm ci` can hard-link `node_modules` from the machine's shared npm
+  dependency cache. Its files are read-only and shared with other checkouts. Before you
+  edit one in place, replace it with a private copy:
+  `cp FILE FILE.copy && mv FILE.copy FILE && chmod u+w FILE`.
+  `npm install` and `npm uninstall` replace files, so they are safe. If a shared tree
+  looks incomplete, run `PANELS_NPM_DEPENDENCY_CACHE=off npm ci` to install your own.
 - Use the launcher for npm:
 
   ```sh

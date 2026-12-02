@@ -14,6 +14,7 @@ import type { MachineNativeChildrenContract, MachineRunningChild } from './contr
 import type { MachineRunnerContract, MachineRunnerOptions } from './lifecycle_contracts.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
 import { RetainedWorkspaceReporter } from '../../../ticket_workspaces/reporting.ts';
+import { npm_dependency_cache_root } from '../../../ticket_workspaces/npm_dependency_cache.ts';
 import { child_ticket_id } from './logic/child_owner.ts';
 
 export function same_workspace(
@@ -109,6 +110,7 @@ export class MachineWorkspaceCleanup {
       {
         git_execution: workspace_git,
         mirror_root: join(paths.root, 'cache', 'git-mirrors'),
+        npm_dependency_cache_root: npm_dependency_cache_root(paths.root),
         // The server's own Ticket folder can be shared with the server, which writes its own report.
         report_path: join(paths.root, 'ticket-workspaces-cleanup.json'),
         extra_roots: [join(workspace_home, 'panels-session-evidence')],

@@ -5,6 +5,7 @@ import { open, mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { basename, dirname, join } from 'node:path';
 import { clean_mirrors } from './mirror.ts';
+import { clean_npm_dependency_cache } from '../npm_dependency_cache.ts';
 import { flock } from '../../core/locks/flock.ts';
 import {
   snapshot_ticket_scratch,
@@ -288,10 +289,11 @@ export async function retry_retired_workspaces(
   }
   return result;
 }
+/** The disk that removing `root` frees. A file with another hard link outside it frees nothing. */
 async function allocated_bytes(root: string): Promise<number> {
   const info = await entry_stat(root);
   if (!info) return 0;
-  if (!info.isDirectory()) return info.blocks * 512;
+  if (!info.isDirectory()) return info.nlink > 1 ? 0 : info.blocks * 512;
   let total = 0;
   for (const name of await readdir(root))
     try {
@@ -324,7 +326,14 @@ export async function cleanup_local_workspaces(
       await setTimeout(20, undefined, { signal: options.signal });
     }
     const result = await cleanup_pass(tickets_root, states, now, options);
-    if (options.apply !== false) await clean_mirrors(now, options);
+    if (options.apply !== false) {
+      await clean_mirrors(now, options);
+      if (options.npm_dependency_cache_root !== undefined)
+        await clean_npm_dependency_cache(options.npm_dependency_cache_root, now).catch((error) => {
+          options.signal?.throwIfAborted();
+          console.warn('npm dependency cache cleanup failed', error);
+        });
+    }
     return result;
   } finally {
     await descriptor.close();
