@@ -580,10 +580,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           { ticket_id: id },
         );
       const body = body_str(request.body, 'body'),
+        expected_stage = request.body.expected_stage ?? null,
         now = services.clock.nowUnix();
-      return services.database.write((tx) =>
-        ticket_json(data.file_current_proposal(tx, id, { body, principal, now }), now),
-      );
+      if (expected_stage !== null && typeof expected_stage !== 'string')
+        throw new PlannerError('validation', 'expected_stage must be text');
+      return services.database.write((tx) => {
+        const { ticket, filed_stage } = data.file_proposal_with_stage(tx, id, {
+          body,
+          principal,
+          now,
+          expected_stage,
+        });
+        return { ...ticket_json(ticket, now), filed_stage };
+      });
     },
   );
   app.post<{ Params: { ticket_id: string; field: string } }>(

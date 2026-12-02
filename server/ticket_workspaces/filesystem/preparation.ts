@@ -297,7 +297,7 @@ export async function prepare_workspace(
       let recorded = false;
       try {
         const clone = (mirror: string | null) => {
-          const args = ['clone', '--filter=blob:none', '--single-branch', '--no-local'];
+          const args = ['clone', '--filter=blob:none', '--no-local'];
           if (mirror !== null) args.push('--reference', mirror);
           if (default_branch !== null) args.push('--branch', default_branch);
           args.push('--', repository_url, temporary);

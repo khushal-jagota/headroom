@@ -26,6 +26,20 @@ test('a new home gets the initial files and folders for its role', async () => {
   }
 });
 
+// Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder. The zsh note is Mac only.
+test('a Worker home names build-cache, the worktree, and the Mac shell only on a Mac', () => {
+  const linux = agent_home_text('worker', false);
+  const mac = agent_home_text('worker', true);
+  for (const text of [linux, mac]) {
+    expect(text).toContain('This folder is not a Git checkout.');
+    expect(text).toContain('Put build output in `build-cache/` in this folder');
+  }
+  expect(linux).not.toContain('zsh');
+  expect(mac).toContain(
+    "The shell on this Mac is zsh. Quote globs and patterns, for example `--include='*.swift'`.",
+  );
+});
+
 // Distinct risk: Panels starts an agent in its home at every start. A rewrite there
 // would erase the agent's own router and its other files. No other test covers this.
 test.each(['manager', 'worker'] as const)(

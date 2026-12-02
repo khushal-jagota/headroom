@@ -1008,8 +1008,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'ticket propose',
-    'File the proposal for the current Stage of your own Ticket.',
-    text_input().concat([json_output()]),
+    'File the proposal for the current Stage of your own Ticket. Prints the Stage it was filed at.',
+    text_input().concat([
+      option('stage', '--stage <STAGE>', text, {
+        description:
+          'Refuse to file unless the Ticket is at this Stage, for example needs_implementation.',
+      }),
+      json_output(),
+    ]),
     { audience: 'worker' },
   );
   command(

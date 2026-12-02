@@ -64,6 +64,24 @@ test('creation refuses Brief text unless Brief is the first gate', () => {
   expect(ticket.stage).toBe(withoutBrief.stages[0]!.id);
   expect(ticket.pending_proposal).toBeNull();
 });
+// Risk: after an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.
+test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
+  const db = fixture();
+  const t = create(db);
+  const file = (expected_stage: string | null) =>
+    db.write((tx) =>
+      data.file_proposal_with_stage(tx, t.id, {
+        body: 'Text',
+        principal: worker(t.id),
+        now,
+        expected_stage,
+      }),
+    );
+  expect(() => file('needs_consequences')).toThrow(/Ticket is at Stage .*not needs_consequences/);
+  expect(read(db, t.id).pending_proposal).toBeNull();
+  expect(file(t.stage).filed_stage).toBe(t.stage);
+});
+
 test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent', () => {
   const db = fixture();
   let t = create(db, { title: 'Proposed title', brief: 'proposed note', settle_kickoff: false });
