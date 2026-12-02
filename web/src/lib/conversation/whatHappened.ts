@@ -96,6 +96,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "token_usage":
     case "context_compacted":
     case "command_reply":
+    case "system_notice":
       return null;
   }
 }

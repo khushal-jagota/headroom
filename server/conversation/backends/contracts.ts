@@ -7,7 +7,7 @@
  *
  * Event rules every child keeps:
  * 1. Every in-turn event carries its `TurnToken`. Only `VendorSessionCursorRebound`,
- *    `ComposerCatalogReported`, `BackgroundTaskStarted`, `BackgroundTaskEnded` and
+ *    `ComposerCatalogReported`, `SystemNoticeReported`, `BackgroundTaskStarted`, `BackgroundTaskEnded` and
  *    `AgentTurnStarted` and `BackendStreamEnded` carry null.
  * 2. Every accepted `write_prompt` and agent-started turn produces exactly one `TurnEnded` for its token.
  *    `start_agent_turn` returns a core-owned token, or null when another turn owns the conversation.
@@ -316,6 +316,13 @@ export class VendorSessionCursorRebound {
     this.vendor_session_cursor = values.vendor_session_cursor;
   }
 }
+/** A persistent system line, including notices outside a model turn. */
+export class SystemNoticeReported {
+  readonly notice_text: string;
+  constructor(values: { notice_text: string }) {
+    this.notice_text = values.notice_text;
+  }
+}
 export class ComposerCatalogReported {
   readonly composer_catalog: readonly ComposerCatalogEntry[];
   constructor(values: { composer_catalog: readonly ComposerCatalogEntry[] }) {
@@ -366,6 +373,7 @@ export type BackendEventValue =
   | UserInputFailed
   | TurnEnded
   | VendorSessionCursorRebound
+  | SystemNoticeReported
   | ComposerCatalogReported
   | AgentTurnStarted
   | BackgroundTaskStarted

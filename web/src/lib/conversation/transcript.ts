@@ -157,6 +157,7 @@ export type TranscriptRow =
    *  what came before has gone rather than thinking the agent forgot. */
   | { key: string; kind: "context_compacted"; sequence: number; createdAt: number }
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
+  | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | {
       key: string;
       kind: "turn_ended";

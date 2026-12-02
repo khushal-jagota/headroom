@@ -2,6 +2,7 @@
 import {
   AgentMessageCompleted,
   CommandReplyReported,
+  SystemNoticeReported,
   ContextCompacted,
   PermissionAskRaised,
   PlanUpdated,
@@ -17,6 +18,7 @@ import {
   AgentMessageEventPayload,
   AutomaticCompactionResult,
   CommandReplyEventPayload,
+  SystemNoticeEventPayload,
   ContextCompactedEventPayload,
   PermissionAskedEventPayload,
   PlanUpdatedEventPayload,
@@ -142,6 +144,7 @@ export function interpret_backend_event(
   else if (event instanceof ToolCallFinished) payloads = [new ToolCallFinishedEventPayload(event)];
   else if (event instanceof PlanUpdated) payloads = [new PlanUpdatedEventPayload(event)];
   else if (event instanceof TokenUsageReported) payloads = [new TokenUsageEventPayload(event)];
+  else if (event instanceof SystemNoticeReported) payloads = [new SystemNoticeEventPayload(event)];
   else if (event instanceof CommandReplyReported) payloads = [new CommandReplyEventPayload(event)];
   else if (compacted) {
     payloads = [new ContextCompactedEventPayload()];

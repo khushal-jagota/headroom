@@ -47,6 +47,7 @@ export type BackendEventMethod =
   | 'model_thinking_happened'
   | 'agent_message_completed'
   | 'command_reply_reported'
+  | 'system_notice_reported'
   | 'tool_call_started'
   | 'tool_call_progress'
   | 'tool_call_finished'
@@ -477,6 +478,7 @@ export type Steer = {
   sender_label: string;
 };
 export type StopRun = { kind?: 'stop' };
+export type SystemNoticeReported = { notice_text: string };
 export type TokenUsageReported = {
   cached_input_tokens?: number | null;
   cost_usd?: number | null;
@@ -606,6 +608,7 @@ export interface WireTypes {
   CommandOutcomeReply: CommandOutcomeReply;
   CommandOutcomeReport: CommandOutcomeReport;
   CommandReplyReported: CommandReplyReported;
+  SystemNoticeReported: SystemNoticeReported;
   CommandResult: CommandResult;
   ComposerCatalogReported: ComposerCatalogReported;
   ContextCompacted: ContextCompacted;
