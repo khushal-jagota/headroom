@@ -14,7 +14,7 @@ import type {
   WorkspaceMarker,
   WorkspaceOptions,
 } from '../contracts.ts';
-import { with_mirror } from './mirror.ts';
+import { link_mirror_packs, with_mirror } from './mirror.ts';
 import { admit, entry_stat, git, json, token, workspace_identity, write_json } from './shared.ts';
 
 async function validate_clone(
@@ -293,13 +293,27 @@ export async function prepare_workspace(
       const temporary = join(root, `.clone-${token()}`);
       let recorded = false;
       try {
-        const cloned = await with_mirror(repository_url, options, (mirror) => {
+        const clone = (mirror: string | null) => {
           const args = ['clone', '--filter=blob:none', '--single-branch', '--no-local'];
-          if (mirror !== null) args.push('--reference', mirror, '--dissociate');
-          const source_branch = default_branch;
-          if (source_branch !== null) args.push('--branch', source_branch);
+          if (mirror !== null) args.push('--reference', mirror);
+          if (default_branch !== null) args.push('--branch', default_branch);
           args.push('--', repository_url, temporary);
           return git(root, args, options);
+        };
+        const cloned = await with_mirror(repository_url, options, async (mirror) => {
+          const result = await clone(mirror);
+          if (mirror === null || result.returncode) return result;
+          try {
+            await link_mirror_packs(mirror, temporary, options);
+            return result;
+          } catch (error) {
+            options.signal?.throwIfAborted();
+            // Without the links the clone still borrows from the mirror. Clone again from origin
+            // alone: a slim partial clone that needs no mirror.
+            console.warn('Ticket clone cannot link the Project mirror; cloning from origin', error);
+            await rm(temporary, { recursive: true, force: true });
+            return clone(null);
+          }
         });
         if (cloned.returncode) {
           const detail = cloned.stderr.trim();

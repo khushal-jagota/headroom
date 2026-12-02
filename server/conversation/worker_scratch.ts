@@ -1,11 +1,17 @@
 /** Disposable disk storage owned by one Worker backend process. */
-import { lstat, mkdir, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
 import { path_is_within } from '../core/path_containment.ts';
+import { EXECUTOR_ROOT_ENV } from '../executor/machine/configuration.ts';
+import {
+  NPM_WRAPPER_MAIN,
+  npm_dependency_cache_root,
+} from '../ticket_workspaces/npm_dependency_cache.ts';
+import { shell_quote } from './worker_unit/logic.ts';
 
 function ticket_name(ticket_id: string): RegExp {
   if (!/^[A-Za-z0-9_-]+$/.test(ticket_id)) throw new Error('Invalid Ticket identity for scratch');
@@ -169,6 +175,39 @@ export async function prune_ticket_scratch(
   if (!(await root_exists(home))) return true;
   return prune(await prepare_root(home), pattern, names);
 }
+/**
+ * Put Panels' `npm` wrapper first on the Worker's PATH, so `npm ci` uses the machine's shared npm
+ * dependency cache. The wrapper takes its own folder off PATH, so the real npm and everything it
+ * starts never see it. Machine code names its root in PLAN_EXECUTOR_ROOT, and the cache sits there.
+ */
+async function install_npm_wrapper(
+  directory: string,
+  environment: Record<string, string>,
+): Promise<void> {
+  const executor_root = process.env[EXECUTOR_ROOT_ENV];
+  if (!executor_root || !environment.PATH) return;
+  const bin = join(directory, 'bin');
+  await mkdir(bin, { mode: 0o700 });
+  await writeFile(
+    join(bin, 'npm'),
+    '#!/bin/sh\n' +
+      '# Panels: `npm ci` reuses the shared npm dependency cache. Other npm commands run unchanged.\n' +
+      `wrapper_dir=${shell_quote(bin)}\n` +
+      'PATH=$(printf %s "$PATH" | tr : "\\n" | grep -vxF "$wrapper_dir" | paste -s -d : -)\n' +
+      'export PATH\n' +
+      'real=$(command -v npm) || { echo "npm: command not found" >&2; exit 127; }\n' +
+      // A Worker can outlive the release that wrote this file. Then npm runs unchanged.
+      `[ -f ${shell_quote(NPM_WRAPPER_MAIN)} ] && for argument in "$@"; do\n` +
+      '  case $argument in ci|clean-install)\n' +
+      `    exec ${shell_quote(process.execPath)} ${shell_quote(NPM_WRAPPER_MAIN)} ` +
+      `${shell_quote(npm_dependency_cache_root(executor_root))} "$real" "$@";;\n` +
+      '  esac\n' +
+      'done\n' +
+      'exec "$real" "$@"\n',
+    { mode: 0o700 },
+  );
+  environment.PATH = `${bin}:${environment.PATH}`;
+}
 export class WorkerScratch {
   private closing: Promise<void> | null = null;
   readonly directory: string;
@@ -205,6 +244,7 @@ export class WorkerScratch {
     });
     try {
       await mkdir(join(directory, 'screen'), { mode: 0o700 });
+      await install_npm_wrapper(directory, scratch.environment);
       delete scratch.environment.TMUX;
       delete scratch.environment.STY;
       await prune(root, pattern, await readdir(root), directory);

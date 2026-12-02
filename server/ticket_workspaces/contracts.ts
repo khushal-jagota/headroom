@@ -3,6 +3,8 @@ import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 export const TICKET_ID_PATTERN = 't_[0-9abcdefghjkmnpqrstuvwxyz]{8}';
 export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+/** An npm dependency cache entry unused this long goes, like a mirror. */
+export const NPM_DEPENDENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const OWNERSHIP_FILE = '.panels-workspace.json';
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;
@@ -51,6 +53,8 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
   /** Where the pass writes its report. Defaults to beside the Ticket folder. */
   report_path?: string;
   measure_size?: boolean;
+  /** The machine's npm dependency cache. Cleanup removes its entries unused for 30 days. */
+  npm_dependency_cache_root?: string;
   extra_roots?: readonly string[];
   active_ticket_ids?: ReadonlySet<string>;
   apply?: boolean;

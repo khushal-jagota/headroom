@@ -567,9 +567,10 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   },
 );
 
-// Gap: no test proves a second Ticket clone reads the local mirror yet stays an independent, current checkout.
+// Gap: no test proves a second Ticket clone reads the local mirror yet stays an independent, current
+// checkout whose history is the mirror's own files, linked rather than copied.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'a second Ticket clone reuses the Project mirror, sees new commits and shares no objects',
+  'a second Ticket clone links the Project mirror packs, sees new commits and outlives the mirror',
   async () => {
     const remote = join(root, 'origin.git'),
       project = join(root, 'project');
@@ -623,9 +624,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     try {
       two = await prepare_workspace(folder(other), other, repository, mirrored);
       const clone = reused.mock.calls.find((call) => call[1].includes('clone'));
-      expect(clone?.[1]).toEqual(
-        expect.arrayContaining(['--reference', retained_mirror, '--dissociate']),
-      );
+      expect(clone?.[1]).toEqual(expect.arrayContaining(['--reference', retained_mirror]));
+      expect(clone?.[1]).not.toContain('--dissociate');
       expect(
         reused.mock.calls.some((call) => call[0] === retained_mirror && call[1].includes('fetch')),
       ).toBe(true);
@@ -635,6 +635,14 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     expect(readFileSync(join(one, 'tracked.txt'), 'utf8')).toBe('first');
     expect(readFileSync(join(two, 'tracked.txt'), 'utf8')).toBe('second');
     expect(existsSync(join(two, '.git', 'objects', 'info', 'alternates'))).toBe(false);
+    const mirror_packs = join(retained_mirror, 'objects', 'pack'),
+      copy_packs = join(two, '.git', 'objects', 'pack');
+    const shared = readdirSync(mirror_packs).filter((name) => name.endsWith('.pack'));
+    expect(shared.length).toBeGreaterThan(0);
+    for (const name of shared) {
+      expect(lstatSync(join(copy_packs, name)).ino).toBe(lstatSync(join(mirror_packs, name)).ino);
+      expect(existsSync(join(copy_packs, `${name.slice(0, -'.pack'.length)}.keep`))).toBe(true);
+    }
     expect(await command(two, ['remote', 'get-url', 'origin'])).toBe(remote);
     await command(two, ['fsck', '--no-dangling']);
     // Gap: mirror failure must not prevent a clone from the still-accessible origin.
@@ -656,6 +664,11 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       expect(readFileSync(join(fallback, 'tracked.txt'), 'utf8')).toBe('second');
       expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toEqual([]);
       expect(readdirSync(mirror_root).some((name) => name.endsWith('.tmp'))).toBe(false);
+      // The failed refresh removed the mirror. The linked copy still holds every object of its
+      // history locally: `--missing=print` lists an absent object instead of fetching it.
+      await command(two, ['fsck', '--no-dangling']);
+      const objects = await command(two, ['rev-list', '--objects', '--missing=print', '--all']);
+      expect(objects.split('\n').filter((line) => line.startsWith('?'))).toEqual([]);
     } finally {
       failed.mockRestore();
     }
