@@ -930,8 +930,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      data = await send(inv, 'POST', `/api/tickets/${tid}/propose`, { json_body: { body } });
-      return emit(data, as_json, `proposed on ${scalar(data.id)}`);
+      const json_body: Record<string, unknown> = { body };
+      if (v.stage != null) json_body.expected_stage = v.stage;
+      data = await send(inv, 'POST', `/api/tickets/${tid}/propose`, { json_body });
+      return emit(data, as_json, `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}`);
     }
     case 'ticket approve':
       return approve(inv);

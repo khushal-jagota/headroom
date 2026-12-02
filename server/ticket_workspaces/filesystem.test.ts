@@ -354,6 +354,10 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       );
     expect(lstatSync(join(checkout, '.git')).isDirectory()).toBe(true);
     expect(await command(checkout, ['remote', 'get-url', 'origin'])).toBe(remote);
+    // Risk: a single-branch clone left origin/main and feature branches out of the checkout.
+    expect(await command(checkout, ['config', '--get-all', 'remote.origin.fetch'])).toBe(
+      '+refs/heads/*:refs/remotes/origin/*',
+    );
     expect(
       await prepare_workspace(
         path,

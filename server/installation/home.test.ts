@@ -605,7 +605,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.equal(readFileSync(token_file, 'utf8'), f.request.update_token + '\n');
     assert.equal(statSync(token_file).mode & 0o777, 0o600);
     assert.equal(statSync(dirname(token_file)).mode & 0o777, 0o700);
-    const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
+    const wrapper = `#!/bin/sh\nexport PLAN_SERVER_URL="\${PLAN_SERVER_URL:-http://127.0.0.1:${f.request.port}}"\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
     assert.equal(statSync(command_link).mode & 0o777, 0o755 & ~process.umask());
     // A second home refuses the existing command before it writes anything.

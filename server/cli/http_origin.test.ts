@@ -22,6 +22,14 @@ vi.mock('node:https', async (original) => ({
   }),
 }));
 
+// Risk: a CLI with no address reached the live home from a test install.
+test('the CLI refuses to run without PLAN_SERVER_URL and sends nothing', async () => {
+  const reply = await run(['ticket', 'list', '--json'], {});
+  expect(reply.exit_code).toBe(1);
+  expect(JSON.parse(reply.stderr).error.message).toContain('PLAN_SERVER_URL is not set');
+  expect(request).not.toHaveBeenCalled();
+});
+
 test('api refuses relative paths and shared transport refuses an origin escape before credentials leave', async () => {
   const environment = {
     PLAN_SERVER_URL: 'http://configured.invalid:8767',

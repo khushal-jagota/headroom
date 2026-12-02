@@ -564,6 +564,8 @@ export function file_current_proposal(
     body: string;
     principal: Principal;
     now: number;
+    /** Refuse the proposal when the Ticket is not at this Stage. */
+    expected_stage?: string | null;
   },
 ): Ticket {
   if (o.principal.kind !== 'ticket' || o.principal.id !== id)
@@ -572,15 +574,21 @@ export function file_current_proposal(
       "only the Ticket's own Worker can file its proposal",
       { ticket_id: id },
     );
-  const t = load_ticket_for_write(tx, id),
-    parked = routing.parked_destination(
-      routing.route_proposal({
-        stage: t.stage,
-        ceiling: t.ceiling,
-        holder: t.ceiling_holder,
-        worker_type_definition: t.workflow,
-      }),
+  const t = load_ticket_for_write(tx, id);
+  if (o.expected_stage != null && o.expected_stage !== t.stage)
+    throw new PlannerError(
+      'validation',
+      `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
+      { stage: t.stage, expected_stage: o.expected_stage },
     );
+  const parked = routing.parked_destination(
+    routing.route_proposal({
+      stage: t.stage,
+      ceiling: t.ceiling,
+      holder: t.ceiling_holder,
+      worker_type_definition: t.workflow,
+    }),
+  );
   const d = resolution.decide_file_proposal(t, {
     body: o.body,
     principal: o.principal,
@@ -592,6 +600,15 @@ export function file_current_proposal(
   proposal_wake(tx, updated, o.now);
   give_back(tx, updated, o.now);
   return load_ticket_for_write(tx, id);
+}
+/** Files the proposal and names the Stage it was filed at, which an auto-accept can move past. */
+export function file_proposal_with_stage(
+  tx: TransactionSql,
+  id: string,
+  o: Parameters<typeof file_current_proposal>[2],
+): { ticket: Ticket; filed_stage: string } {
+  const filed_stage = load_ticket_for_write(tx, id).stage;
+  return { ticket: file_current_proposal(tx, id, o), filed_stage };
 }
 function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
   let name =

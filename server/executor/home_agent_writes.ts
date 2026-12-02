@@ -36,7 +36,7 @@ import {
   write_patch_ticket,
   write_reject_ticket_proposal,
 } from '../tickets/routes.ts';
-import { file_current_proposal } from '../tickets/data/index.ts';
+import { file_proposal_with_stage } from '../tickets/data/index.ts';
 import { ticket_json } from '../tickets/views.ts';
 import { notify_review_transfers } from '../tickets/review_transfer.ts';
 import type { ReviewTransferNotice } from '../tickets/contracts.ts';
@@ -220,10 +220,15 @@ export function write_ticket_mutation(
       throw new PlannerError('agent_forbidden', "only the Ticket's Worker can propose");
     if (typeof body.body !== 'string')
       throw new PlannerError('validation', 'proposal body must be text');
-    return ticket_json(
-      file_current_proposal(tx, ticket_id, { body: body.body, principal, now: clock.nowUnix() }),
-      clock.nowUnix(),
-    ) as Json;
+    if (body.expected_stage != null && typeof body.expected_stage !== 'string')
+      throw new PlannerError('validation', 'expected_stage must be text');
+    const { ticket, filed_stage } = file_proposal_with_stage(tx, ticket_id, {
+      body: body.body,
+      principal,
+      now: clock.nowUnix(),
+      expected_stage: body.expected_stage as string | null | undefined,
+    });
+    return { ...ticket_json(ticket, clock.nowUnix()), filed_stage } as Json;
   }
   if (write.operation === 'ticket.edit')
     return write_patch_ticket(

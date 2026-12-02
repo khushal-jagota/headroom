@@ -521,9 +521,14 @@ export async function write_service_files(
   for (const link of service.links) await files.link(link.path, link.target);
 }
 /** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
-export function home_command_wrapper(root_path: string): string {
+export function home_command_exec(root_path: string): string {
   // It names the app folder, so it follows each update that swaps that folder.
-  return `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
+  return `exec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
+}
+/** The command names this home's address, because the CLI has no default address. */
+export function home_command_wrapper(root_path: string, port: number): string {
+  const address = `http://127.0.0.1:${port}`;
+  return `#!/bin/sh\nexport PLAN_SERVER_URL="\${PLAN_SERVER_URL:-${address}}"\n${home_command_exec(root_path)}`;
 }
 export async function install_home(
   input: HomeInstallSubmission,
@@ -567,7 +572,7 @@ export async function install_home(
       await files.file(join(root_path, HOME_UPDATE_TOKEN_FILE), update_token + '\n', 0o600);
     await write_service_files(service, files, deps);
     if (!request.skip_command_link)
-      await files.file(command_link, home_command_wrapper(root_path), 0o755);
+      await files.file(command_link, home_command_wrapper(root_path, request.port), 0o755);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));
     await deps.initialize_database(

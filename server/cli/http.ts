@@ -385,7 +385,11 @@ async function request(
 ): Promise<{ response: { status: number; ok: boolean }; text: string }> {
   const env = inv.environment;
   try {
-    const base = env.PLAN_SERVER_URL?.trim() || 'http://127.0.0.1:8767';
+    const base = env.PLAN_SERVER_URL?.trim();
+    if (!base)
+      throw new ClientConfigurationError(
+        'PLAN_SERVER_URL is not set. Set it to the address of the Panels server to use.',
+      );
     if (!base.includes('://'))
       throw new Error("Request URL is missing an 'http://' or 'https://' protocol.");
     let url: URL;
