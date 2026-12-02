@@ -278,18 +278,17 @@ export async function unpublished_work(
       if (!revision || !ref) continue;
       (ref.startsWith('refs/pull/') ? pull_requests : branches_and_tags).add(revision);
     }
-    const refs = ['HEAD'];
-    const marker = await json<WorkspaceMarker>(join(root, OWNERSHIP_FILE));
-    if (marker.branch) refs.push(`refs/heads/${marker.branch}`);
-    const tips: string[] = [];
-    for (const ref of refs) {
-      const tip = await git(
-        checkout,
-        ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
-        options,
-      );
-      if (!tip.returncode && tip.stdout.trim()) tips.push(tip.stdout.trim());
-    }
+    // HEAD and every local branch. A commit on any of them that origin lacks is unpushed work.
+    const head = await git(checkout, ['rev-parse', '--verify', 'HEAD^{commit}'], options);
+    const branches = await git(
+      checkout,
+      ['for-each-ref', '--format=%(objectname)', 'refs/heads'],
+      options,
+    );
+    if (head.returncode || branches.returncode) return `Git cannot read the commits in ${checkout}`;
+    const tips = [
+      ...new Set([head.stdout.trim(), ...branches.stdout.trim().split('\n')].filter(Boolean)),
+    ];
     // A tip that origin advertises is published with all of its history. A pull request head
     // is checked only this way, so the check never downloads every pull request.
     const remaining = tips.filter((tip) => !pull_requests.has(tip) && !branches_and_tags.has(tip));
@@ -326,15 +325,22 @@ export async function clear_served_files(
   options: WorkspaceOptions = {},
 ): Promise<string | null> {
   root = admit(root, options);
+  const root_identity = await lstat(root);
+  if (!root_identity.isDirectory() || root_identity.isSymbolicLink())
+    return 'Ticket folder is not a directory';
+  if (await entry_stat(join(root, OWNERSHIP_FILE)))
+    return 'the folder gained a workspace marker before removal';
   if ((await checkouts(root)).length)
     return 'a folder without a workspace marker holds a Git checkout';
-  const root_identity = await lstat(root);
-  if (!root_identity.isDirectory()) return 'Ticket folder is not a directory';
-  for (const name of await readdir(root)) {
+  const names = await readdir(root);
+  for (const name of names) {
     if (name === LOGS_DIRECTORY) continue;
     const path = join(root, name);
     await remove_anchored(path, options.signal, await lstat(path), root_identity);
   }
+  // A folder with no logs goes too, so it is not reported again on every pass.
+  if (!names.includes(LOGS_DIRECTORY))
+    await remove_anchored(root, options.signal, root_identity, await lstat(dirname(root)));
   return null;
 }
 

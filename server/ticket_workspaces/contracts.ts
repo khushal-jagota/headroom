@@ -55,6 +55,12 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
   active_ticket_ids?: ReadonlySet<string>;
   apply?: boolean;
   before_remove?: (path: string) => MaybePromise<string | null>;
+  /**
+   * Runs a change to a folder in place, without retirement. It runs under this machine's
+   * workspace custody, and only while no Worker of the Ticket is busy or uncertain. Returns
+   * whether the change ran.
+   */
+  guard_in_place?: (ticket_id: string, change: () => Promise<void>) => MaybePromise<boolean>;
   authorize_retirement?: (
     state: WorkspaceState,
     identity: WorkspaceIdentity,

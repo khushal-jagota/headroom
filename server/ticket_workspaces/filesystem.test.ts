@@ -454,6 +454,24 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // GitHub merged the pull request as a squash and deleted its branch. Only the pull request
     // ref holds the commit.
     await command(checkout, ['push', 'origin', 'HEAD:refs/pull/1/head']);
+    // A commit on another local branch is unpushed work too.
+    const work_branch = await command(checkout, ['symbolic-ref', '--short', 'HEAD']);
+    await command(checkout, ['switch', '-c', 'side']);
+    writeFileSync(join(checkout, 'tracked.txt'), 'side');
+    await command(checkout, [
+      '-c',
+      'user.email=proof@example.test',
+      '-c',
+      'user.name=Synthetic proof',
+      'commit',
+      '-am',
+      'side',
+    ]);
+    await command(checkout, ['switch', work_branch]);
+    expect((await cleanup_local_workspaces(dirname(path), states, 1, options)).skipped).toEqual([
+      { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
+    ]);
+    await command(checkout, ['branch', '-D', 'side']);
     scratch();
     const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(done).toEqual({ removed: [checkout], skipped: [] });

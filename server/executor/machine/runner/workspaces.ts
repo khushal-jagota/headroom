@@ -121,6 +121,18 @@ export class MachineWorkspaceCleanup {
               return ticket_id === null ? [] : [ticket_id];
             }),
         ),
+        guard_in_place: (ticket_id, change) =>
+          workspace_lock.run(async () => {
+            if (this.dependencies.cleanup_refused(ticket_id)) return false;
+            if (
+              native_children
+                .retained_children()
+                .some((child) => child_ticket_id(child.owner) === ticket_id && this.busy(child))
+            )
+              return false;
+            await change();
+            return true;
+          }),
         retirement_is_committed: (state, workspace) =>
           workspace_lock.run(() => this.authorize(state, workspace, true)),
         retire: (path, state, workspace, checkout_only) =>
