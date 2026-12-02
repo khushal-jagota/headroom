@@ -28,6 +28,18 @@ import {
 afterEach(() => vi.restoreAllMocks());
 // A custom workflow can omit Brief or put it later. Neither can accept create-time
 // Brief text without losing it or settling the wrong stage.
+// Risk: the saved choice or the target instruction can be lost when a Worker step starts.
+test('starting branch survives edits and reaches the Worker step', () => {
+  const db = fixture();
+  let ticket = create(db, { starting_branch: 'feature/shared' });
+  expect(read(db, ticket.id).starting_branch).toBe('feature/shared');
+  expect(
+    compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow }).model_text,
+  ).toContain('Target it for the pull request');
+  expect(() => edit(db, ticket, { starting_branch: '-bad' })).toThrow();
+  ticket = edit(db, ticket, { starting_branch: null });
+  expect(read(db, ticket.id).starting_branch).toBeNull();
+});
 test('creation refuses Brief text unless Brief is the first gate', () => {
   const db = fixture();
   const base = create(db, { settle_kickoff: false }).workflow;

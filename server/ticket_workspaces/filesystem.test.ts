@@ -131,6 +131,38 @@ async function published_project(files: Record<string, string>) {
   return { remote, project };
 }
 
+// Risk: the selected branch differs from the Project default, and later edits must not move existing work.
+test('new checkout starts from the selected branch and an existing checkout stays put', async () => {
+  const { remote, project } = await published_project({ 'tracked.txt': 'main' });
+  await command(project, ['switch', '-c', 'feature/shared']);
+  writeFileSync(join(project, 'tracked.txt'), 'feature');
+  await command(project, ['commit', '-am', 'feature']);
+  await command(project, ['push', 'origin', 'feature/shared']);
+  const path = folder();
+  const checkout = await prepare_workspace(
+    path,
+    ticket,
+    { repository_url: remote, default_branch: 'main', starting_branch: 'feature/shared' },
+    options,
+  );
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('feature');
+  await prepare_workspace(
+    path,
+    ticket,
+    { repository_url: remote, default_branch: 'main' },
+    options,
+  );
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('feature');
+  await expect(
+    prepare_workspace(
+      folder('t_missing'),
+      't_missing',
+      { repository_url: remote, default_branch: 'missing' },
+      options,
+    ),
+  ).rejects.toThrow(/Cannot clone/);
+});
+
 test('the synthetic guard rejects outside paths and symlink escapes before product dispatch', () => {
   expect(() => admit('/home/vps/Deployments/Panels')).toThrow('outside synthetic root');
   expect(() => admit('/home/vps/Deployments/Panels/current/data/files/tickets/' + ticket)).toThrow(
@@ -1057,7 +1089,12 @@ test('a move recovers untouched and published work but refuses unpublished work'
   await command(project, ['commit', '-m', 'advance origin after source proof']);
   await command(project, ['push', 'origin', 'main']);
   const target = join(root, 'other-machine', ticket);
-  const moved = await prepare_workspace(target, ticket, { ...repository, ...untouched }, options);
+  const moved = await prepare_workspace(
+    target,
+    ticket,
+    { ...repository, starting_branch: 'deleted-feature', ...untouched },
+    options,
+  );
   expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(untouched.published_revision);
   expect(await command(moved, ['symbolic-ref', '--short', 'HEAD'])).toBe(current_branch);
   expect(existsSync(join(moved, 'later.txt'))).toBe(false);

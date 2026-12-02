@@ -36,6 +36,7 @@ export interface ProjectRepository {
   readonly published_branch?: string | null;
   readonly published_revision?: string | null;
   readonly default_branch?: string | null;
+  readonly starting_branch?: string | null;
 }
 export interface WorkspaceOptions {
   signal?: AbortSignal;

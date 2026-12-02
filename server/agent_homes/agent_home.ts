@@ -84,6 +84,10 @@ function worker_home_text(): string {
 
 This folder is your home in Panels. You are the Worker for one Ticket. \`worktree/\` holds the code. \`artifacts/\` holds the files that a reviewer needs.
 
+## Pull requests
+
+Read the Ticket starting branch. If it is set, target that branch by default. Follow any explicit Ticket instruction that names another target.
+
 ## logs/
 
 Write down problems in \`logs/\`, so that they can be found and fixed later. A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.

@@ -108,3 +108,5 @@ The Ticket page is the inspector: the stage ladder, the current gate with its pr
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 
 _Last verified: 2026-11-25._
+
+A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.

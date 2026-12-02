@@ -25,6 +25,7 @@ import { worker_step_owner_step } from './ts_0023_worker_step_owner.ts';
 import { backend_card_reads_step } from './ts_0024_backend_card_reads.ts';
 import { machine_names_step } from './ts_0025_machine_names.ts';
 import { ticket_saved_choice_step } from './ts_0026_ticket_saved_choice.ts';
+import { ticket_starting_branch_step } from './ts_20261202_ticket_starting_branch.ts';
 import { dataset_reports_every_step } from './ts_0027_dataset_reports_every.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
@@ -100,6 +101,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   machine_names_step,
   ticket_saved_choice_step,
   dataset_reports_every_step,
+  ticket_starting_branch_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

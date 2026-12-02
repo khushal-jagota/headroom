@@ -17,6 +17,8 @@ const CREATE: Record<TicketCreateKey, string> = {
   title: 'Required. A short title.',
   brief: 'Required. What the Ticket is for, in Markdown.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
+  starting_branch:
+    'Remote branch for the initial checkout and default pull request target, or null.',
   project: 'Project name. Use project or project_id.',
   project_id: 'Project id.',
   manager:
@@ -29,6 +31,7 @@ const CREATE: Record<TicketCreateKey, string> = {
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null to clear it.',
+  starting_branch: 'Remote branch for new checkouts and default pull request target, or null.',
   project: 'Project name, or null.',
   project_id: 'Project id, or null.',
   manager: 'Move it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}.',

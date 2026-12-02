@@ -559,6 +559,7 @@ export type WorkspaceRepository = {
   published_branch?: string | null;
   published_revision?: string | null;
   repository_url: string | null;
+  starting_branch?: string | null;
 };
 export type WorkspaceRetirementReply = { authorized: boolean };
 export type WorkspaceRetirementRequest = {

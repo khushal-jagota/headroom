@@ -232,6 +232,9 @@ export function worker_resolve(
       '\n\n[Ticket workflow guidance]\n' +
       render_workflow_guide(ticket.workflow) +
       '\n[/Ticket workflow guidance]' +
+      (ticket.starting_branch
+        ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
+        : '') +
       '\n\n[Ticket machine]\n' +
       `This Ticket runs on ${database.read((sql) => read_machine(sql, ticket.machine_id).name)}. ` +
       `Its current destination is ${ticket.machine_id}. ` +
