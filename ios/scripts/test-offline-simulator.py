@@ -27,6 +27,7 @@ REVIEW_COMPLETION = os.environ.get("PANELS_REVIEW_COMPLETION") == "1"
 REACHABILITY_SMOKE = os.environ.get("PANELS_REACHABILITY_SMOKE") == "1"
 UPDATES_SMOKE = os.environ.get("PANELS_UPDATES_SMOKE") == "1"
 MACHINE_NAMES_SMOKE = os.environ.get("PANELS_MACHINE_NAMES_SMOKE") == "1"
+USAGE_CARDS_SMOKE = os.environ.get("PANELS_USAGE_CARDS_SMOKE") == "1"
 DEVICE = os.environ.get("PANELS_OFFLINE_DEVICE") or (
     "566D051B-B6BB-4046-9038-66C05CCC2B96" if REVIEW_COMPLETION else None
 )
@@ -66,6 +67,37 @@ DOCK_MARKDOWN = (
     '[{"label":"Week 1","value":2},{"label":"Week 2","value":3}]}]}\n'
     "```\n"
 )
+
+
+def usage_cards_limits(refreshed: bool) -> dict[str, Any]:
+    """USAGE_CARDS_SMOKE's every-machine limits: before a refresh, Mac 1's Codex card read
+    failed after an account switch; after one, Mac 1 answered with the new account."""
+    now = time.time()
+    def at(seconds_ago: float) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - seconds_ago))
+    def limits(used: float, seconds_ago: float) -> dict[str, Any]:
+        return {"checkedAt": at(seconds_ago), "windows": [
+            {"id": "five_hour", "kind": "session", "label": "5 hours", "usedPercent": used, "resetsAt": at(-7200)},
+            {"id": "seven_day", "kind": "weekly", "label": "7 days", "usedPercent": used / 2, "resetsAt": at(-86400 * 3)},
+        ]}
+    mac = {
+        "machine_id": "mac-1", "machine_name": "Mac 1", "backend_key": "codex",
+        "account_label": "new@example.com", "account_detail": None,
+        "previous_account_label": None if refreshed else "old@example.com",
+        "card_read_at": at(5 if refreshed else 3600),
+        "card_refresh_failure": None if refreshed else {"failed_at": at(60), "reason": "The machine did not answer."},
+        "limits": limits(12 if refreshed else 64, 5 if refreshed else 3700),
+    }
+    home = {
+        "machine_id": "home", "machine_name": "VPS 1", "backend_key": "codex",
+        "account_label": "me@example.com", "account_detail": None, "previous_account_label": None,
+        "card_read_at": at(5 if refreshed else 90), "card_refresh_failure": None,
+        "limits": limits(30, 5 if refreshed else 90),
+    }
+    return {"readings": [home, mac], "failures": [] if refreshed else [{
+        "machine_id": "mac-1", "machine_name": "Mac 1", "backend_key": "claude",
+        "outcome": "unauthenticated", "detail": None, "failed_at": at(60),
+    }]}
 
 
 def main() -> int:
@@ -396,7 +428,10 @@ def main() -> int:
         "slow": (
             not REVIEW_COMPLETION and not GOALS_SMOKE
             and not REACHABILITY_SMOKE and not DESIGN_REVIEW and not MACHINE_NAMES_SMOKE
+            and not USAGE_CARDS_SMOKE
         ),
+        # Machines that USAGE_CARDS_SMOKE's Usage refresh asked, in order.
+        "usage_refreshed": [],
         "writes": [],
         "messages": [],
         "recording": None,
@@ -1325,6 +1360,19 @@ def main() -> int:
             if MACHINE_NAMES_SMOKE and path == "/api/machines":
                 self.respond({"machines": [{"machine_id": "mac-names-proof", "name": state.get("machine_name", "Mac 1")}]})
                 return
+            if USAGE_CARDS_SMOKE and path == "/api/machines":
+                self.respond({"machines": [
+                    {"machine_id": "home", "name": "VPS 1", "available": True},
+                    {"machine_id": "mac-1", "name": "Mac 1", "available": True},
+                    {"machine_id": "mac-2", "name": "Mac 2", "available": False},
+                ]})
+                return
+            if USAGE_CARDS_SMOKE and path == "/api/conversation/usage/limits":
+                self.respond(usage_cards_limits(bool(state["usage_refreshed"])))
+                return
+            if USAGE_CARDS_SMOKE and path == "/proof/usage-cards/refreshed":
+                self.respond({"machines": state["usage_refreshed"]})
+                return
             if MACHINE_NAMES_SMOKE and path == "/api/executor/health":
                 self.respond({"mode": "remote", "connection_state": "disconnected", "last_contact_at_ms": None})
                 return
@@ -2187,6 +2235,16 @@ def main() -> int:
             if self.disconnected():
                 return
             path = urlparse(self.path).path
+            if USAGE_CARDS_SMOKE and path == "/api/conversation/backends/refresh":
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                with lock:
+                    state["usage_refreshed"].append(parse_qs(urlparse(self.path).query).get("machine_id", [""])[0])
+                self.respond({"backends": [], "usage_outcomes": []})
+                return
+            if USAGE_CARDS_SMOKE and path == "/api/conversation/usage/rates/refresh":
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.respond({"sources": []})
+                return
             if path == "/files/tickets/offline-1/page-post" and REVIEW_MESSAGES:
                 # The proof page's own write. Like the server's trusted ingress, a write
                 # whose Origin is not the server's own address is refused.

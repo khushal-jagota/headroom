@@ -397,13 +397,18 @@ spring, with instant changes under Reduce Motion.
 
 ## Usage, VPS and Settings
 
-Usage reads cached allowances for the backends the server says report them, plus recorded local CLI token and
+Usage reads every machine's saved allowances, one section per backend and machine
+("Codex on Mac 1"), plus recorded local CLI token and
 cost totals for today, 7, 30 or 90 days. Provider filters apply to the totals and
 chart. Missing values stay unavailable and partial source reads show their issues.
-Pull-to-refresh and the toolbar refresh button request fresh provider allowances
-and reread local CLI records, just like Usage on the web. Existing readings stay
-visible during refresh, with each source’s last-read time; failed provider reads
-keep the previous allowance and show the error. Refresh gives haptic feedback.
+Each allowance section shows its card line as the web words it: the account and
+when the machine last answered, a sentence when the last card read failed, and one
+when the figures belong to the previous account.
+Pull-to-refresh and the toolbar refresh button ask every available machine at once
+for fresh allowances and reread local CLI records, just like Usage on the web. An
+unavailable machine is named and keeps its last figures. Existing readings stay
+visible during refresh; a failed read keeps the previous allowance and says so.
+Refresh gives haptic feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
 opening a page. Beside it, the Updates row opens the shared update card. Only that row

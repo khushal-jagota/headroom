@@ -36,6 +36,41 @@ final class SidebarNavigationTests: XCTestCase {
         capture("machine-name-conversation-renamed-studio")
     }
 
+    /// One-off capture of Usage › Limits on the existing loopback host (PANELS_USAGE_CARDS_SMOKE):
+    /// each machine's card line, a failed card read, and a refresh that asks every available machine.
+    /// The wording and the refresh fan-out have model tests; this shows the real screen.
+    @MainActor func testUsageLimitsShowEveryMachinesCard() async throws {
+        continueAfterFailure = false
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
+        let app = XCUIApplication()
+        app.launchArguments = ["--conversation-stub", base]
+        app.launch()
+        defer { app.terminate() }
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+        }
+        func shown(_ prefix: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        app.openDestination("sidebar-settings")
+        XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 10)); app.buttons["Usage"].tap()
+        XCTAssertTrue(shown("Codex on Mac 1 could not be read just now.").waitForExistence(timeout: 15))
+        XCTAssertTrue(shown("Claude on Mac 1: not signed in.").exists)
+        capture("usage-cards-1-stale")
+        app.swipeUp()
+        capture("usage-cards-2-stale-scrolled")
+        app.buttons["usage.refresh"].tap()
+        XCTAssertTrue(shown("Mac 2 is unavailable").waitForExistence(timeout: 15))
+        XCTAssertFalse(shown("Codex on Mac 1 could not be read just now.").exists)
+        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/usage-cards/refreshed")!)
+        let asked = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: [String]])["machines"] ?? []
+        XCTAssertEqual(Set(asked), ["home", "mac-1"], "Refresh asks every available machine")
+        app.swipeDown()
+        capture("usage-cards-3-refreshed")
+    }
+
     /// A notification leaves Review's artifact path retained behind Chief. This one-off
     /// walk proves that the real Sidebar selection discards it, which a queue test cannot.
     /// It reuses the split fixture and host; no production notification service is involved.
