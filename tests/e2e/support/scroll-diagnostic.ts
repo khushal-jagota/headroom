@@ -13,7 +13,7 @@ export function installScrollDiagnostic() {
       setTimeout(() => {
         if (time !== last) return;
         const thread = document.querySelector<HTMLElement>('[data-conversation-thread]');
-        const sent = thread?.querySelector<HTMLElement>('[data-conversation-outgoing]:last-of-type');
+        const sent = [...(thread?.querySelectorAll<HTMLElement>('[data-conversation-outgoing]') ?? [])].at(-1);
         const ancestors = [];
         for (let e = sent || thread; e && ancestors.length < 20; e = e.parentElement) {
           const box = e.getBoundingClientRect();
