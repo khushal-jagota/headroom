@@ -20,13 +20,20 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
  */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
-import { fixture } from '../tests/ticket_fixture.ts';
+import { create, fixture } from '../tests/ticket_fixture.ts';
 import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import type { Principal } from '../core/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import {
+  HOME_MACHINE_ID,
+  ORIGINAL_MAC_MACHINE_ID,
+  type ExecutorIdentity,
+} from '../execution_identity.ts';
+import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { conversation_link_lock } from '../runtime/conversation_start.ts';
+import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { InboxStore } from './data/inbox.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
@@ -41,8 +48,9 @@ const identity: ExecutorIdentity = {
   connection_generation: 0,
 };
 /** One child of machine code, assigned to the given owner, and the real inbox store. */
-function world(owner: { kind: string; id: string }) {
+function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MACHINE_ID) {
   const database = fixture();
+  if (owner.kind === 'ticket') owner = { kind: 'ticket', id: create(database).id };
   const child = {
     executor_incarnation: identity.executor_incarnation,
     child_id: `${owner.kind}-child`,
@@ -51,10 +59,10 @@ function world(owner: { kind: string; id: string }) {
   database.write((tx) => {
     tx.run(
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
-      [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
+      [identity.executor_incarnation, machine_id],
     );
     tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
-      ORIGINAL_MAC_MACHINE_ID,
+      machine_id,
       identity.executor_incarnation,
     ]);
     tx.run(
@@ -73,7 +81,7 @@ function world(owner: { kind: string; id: string }) {
       ]);
     }
   });
-  const store = new InboxStore(database, { machine_id: ORIGINAL_MAC_MACHINE_ID } as FileStaging);
+  const store = new InboxStore(database, { machine_id } as FileStaging);
   const writes = new AgentWrites(
     store,
     buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
@@ -93,7 +101,7 @@ function world(owner: { kind: string; id: string }) {
     file_dependencies: [],
   });
   const send = (item: QueuedEnvelope) => writes.accept(item, identity, async () => null);
-  return { database, child, writes, envelope, send };
+  return { database, child, owner, writes, envelope, send };
 }
 
 test('an agent request runs its route once as the child and keeps that one receipt', async () => {
@@ -426,15 +434,12 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
   }
 });
 
-// Gap: prior relay tests await the route result. This proves an agent can continue
-// after home custody while a real scripted backend withholds its native receipt.
-test('recipient custody releases the sender before a native receipt and survives later inbox writes', async () => {
-  const w = world({ kind: 'manager', id: 'm_accept' });
+async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[0]>['behavior']) {
+  const w = world({ kind: 'ticket', id: '' }, HOME_MACHINE_ID);
   w.database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']),
   );
-  const { ConversationStartRequest } = await import('../conversation/contracts.ts');
-  const f = core_setup({ restart_of: w.database, behavior: { barrier: 'native-receipt' } });
+  const f = core_setup({ restart_of: w.database, behavior });
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
@@ -443,28 +448,75 @@ test('recipient custody releases the sender before a native receipt and survives
       workspace_folder: '/workspace',
     }),
   );
-  w.database.write((tx) =>
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['chief_of_staff', 'core']),
-  );
-  w.writes.conversations = f.core;
+  w.database.write((tx) => {
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [
+      w.child.conversation_id,
+      w.owner.id,
+    ]);
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
+      CHIEF_SETTINGS_KEY,
+      'core',
+    ]);
+  });
+  const inbox = new MachineInbox(w.writes.store, w.writes.clock, w.writes.runs);
+  inbox.agent_writes.conversations = f.core;
+  const accept = (envelope: QueuedEnvelope) =>
+    inbox.accept_batch(
+      w.child.conversation_id,
+      { sender_id: envelope.sender_id, items: [{ envelope, sender_refusal: null }] },
+      identity,
+    );
+  return { w, f, inbox, accept };
+}
+
+// Gap: prior relay tests await the route result. This proves an agent can continue
+// after home custody while a real scripted backend withholds its native receipt.
+// Fire the deadline after the transaction commits and before it announces custody.
+test('recipient custody releases the sender before a native receipt and survives later inbox writes', async () => {
+  const { w, f, inbox, accept } = await chief_inbox({ barrier: 'native-receipt' });
+  const expiry = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(expiry.signal);
+  const core_send = f.core.send.bind(f.core);
+  const sender = vi.spyOn(f.core, 'send').mockImplementation((id, content, options) => {
+    const admitted = options.recording_receipt!.admitted!;
+    return core_send(id, content, {
+      ...options,
+      recording_receipt: {
+        ...options.recording_receipt!,
+        admitted: () => {
+          expiry.abort();
+          admitted();
+        },
+      },
+    });
+  });
   const first = w.envelope(1, 'message.send', {
     body: { target: { kind: 'chief', id: 'chief' }, message: 'correction', mode: 'steer' },
   });
   try {
-    const accepted = await w.send(first);
-    expect(accepted.result).toMatchObject({ fate: 'accepted', submission_id: first.submission_id });
+    const result = await accept(first);
+    expect(expiry.signal.aborted).toBe(true);
+    expect(result.stop).toBeNull();
+    const [accepted] = result.receipts;
+    expect(accepted?.result).toMatchObject({
+      fate: 'accepted',
+      submission_id: first.submission_id,
+    });
     const child = await f.child;
     await child.wait_for_barrier('native-receipt');
-    const reply = await w.send(
+    const reply = await accept(
       w.envelope(2, 'message.send', {
         body: { target: { kind: 'owner', id: 'owner' }, message: 'owner reply' },
       }),
     );
-    expect(reply.result).toMatchObject({ fate: 'recorded' });
+    expect(reply).toMatchObject({
+      stop: null,
+      receipts: [{ disposition: 'accepted', result: { fate: 'recorded' } }],
+    });
     expect(f.store.read_events_after(w.child.conversation_id, 0).map((row) => row.kind)).toEqual([
       'message_to_owner',
     ]);
-    expect(await w.send(first)).toEqual(accepted);
+    expect(await accept(first)).toEqual(result);
     await child.release('native-receipt');
     await vi.waitFor(() =>
       expect(
@@ -478,6 +530,125 @@ test('recipient custody releases the sender before a native receipt and survives
     );
     expect((await child.inspect()).delivered_text).toEqual(['Role\n\ncorrection']);
   } finally {
+    timeout.mockRestore();
+    sender.mockRestore();
+    await inbox.stop({ deadline: performance.now() / 1000 + 10 });
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Gap: the existing native receipt test starts after custody. Prove an expired Chief link
+// wait saves a replayable refusal and releases the ordered inbox while the link stays held.
+test('an expired Chief link wait refuses the send and records the next owner reply', async () => {
+  const { w, f, inbox, accept } = await chief_inbox();
+  const expiry = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(expiry.signal);
+  const held = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const lock = conversation_link_lock(`agent:${CHIEF_SETTINGS_KEY}`);
+  const holder = lock.run_lifecycle(() => {
+    entered.resolve();
+    return held.promise;
+  });
+  const first = w.envelope(1, 'message.send', {
+    body: { target: { kind: 'chief', id: 'chief' }, message: 'held Chief message' },
+  });
+  const reply = w.envelope(2, 'message.send', {
+    body: { target: { kind: 'owner', id: 'owner' }, message: 'later owner reply' },
+  });
+  try {
+    await entered.promise;
+    const pending = accept(first);
+    await vi.waitFor(() => expect(timeout).toHaveBeenCalledWith(15_000));
+    expiry.abort();
+    const refusal = await pending;
+    expect(refusal).toMatchObject({
+      stop: null,
+      receipts: [
+        {
+          submission_id: first.submission_id,
+          disposition: 'refused',
+          result: {
+            error: {
+              code: 'message_admission_timed_out',
+              message: expect.stringContaining('Send it again.'),
+            },
+          },
+        },
+      ],
+    });
+    const recorded = await accept(reply);
+    expect(recorded).toMatchObject({
+      stop: null,
+      receipts: [{ disposition: 'accepted', result: { fate: 'recorded' } }],
+    });
+    expect(await accept(first)).toEqual(refusal);
+    expect(await accept(reply)).toEqual(recorded);
+    expect(f.store.read_events_after(w.child.conversation_id, 0).map((row) => row.kind)).toEqual([
+      'message_to_owner',
+    ]);
+    held.resolve();
+    await holder;
+    await lock.run(async () => {});
+    expect(
+      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+    ).toEqual([]);
+    const fresh = await accept({ ...first, sequence: 3, submission_id: 'fresh-send' });
+    expect(fresh).toMatchObject({ stop: null, receipts: [{ disposition: 'accepted' }] });
+    expect(await accept(first)).toEqual(refusal);
+    expect(await accept({ ...first, sequence: 3, submission_id: 'fresh-send' })).toEqual(fresh);
+    await vi.waitFor(() =>
+      expect(
+        w.database.read((sql) => sql.all('SELECT submission_id, state FROM recipient_deliveries')),
+      ).toEqual([{ submission_id: 'core:fresh-send', state: 'delivered' }]),
+    );
+  } finally {
+    held.resolve();
+    await holder;
+    timeout.mockRestore();
+    await inbox.stop({ deadline: performance.now() / 1000 + 10 });
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Gap: the link can open before the deadline while the raw core send is still pending.
+// Delay that exchange and let it reach the real custody transaction after the refusal.
+test('an expired pre-custody send cannot enter the recipient journal later', async () => {
+  const { w, f, inbox, accept } = await chief_inbox();
+  const expiry = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(expiry.signal);
+  const sending = Promise.withResolvers<{ completion: ReturnType<typeof f.core.send> }>();
+  const release = Promise.withResolvers<void>();
+  const core_send = f.core.send.bind(f.core);
+  const sender = vi.spyOn(f.core, 'send').mockImplementation((id, content, options) => {
+    const completion = release.promise.then(() => core_send(id, content, options));
+    sending.resolve({ completion });
+    return completion;
+  });
+  const item = w.envelope(1, 'message.send', {
+    body: { target: { kind: 'chief', id: 'chief' }, message: 'late Chief message' },
+  });
+  try {
+    const pending = accept(item);
+    const { completion } = await sending.promise;
+    expiry.abort();
+    expect(await pending).toMatchObject({
+      stop: null,
+      receipts: [
+        { disposition: 'refused', result: { error: { code: 'message_admission_timed_out' } } },
+      ],
+    });
+    const fenced = expect(completion).rejects.toMatchObject({ name: 'AbortError' });
+    release.resolve();
+    await fenced;
+    expect(
+      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+    ).toEqual([]);
+  } finally {
+    release.resolve();
+    timeout.mockRestore();
+    sender.mockRestore();
+    await inbox.stop({ deadline: performance.now() / 1000 + 10 });
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
@@ -490,7 +661,6 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
     tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']);
     tx.run("INSERT INTO recipient_lifecycles VALUES('chief','chief',1,1)");
   });
-  const { ConversationStartRequest } = await import('../conversation/contracts.ts');
   const f = core_setup({ restart_of: w.database });
   await f.start();
   await f.core.start_conversation(
@@ -544,7 +714,6 @@ test('a queued Ticket creation records the Ticket once in the chat that asked', 
       w.child.conversation_id,
     ]);
   });
-  const { ConversationStartRequest } = await import('../conversation/contracts.ts');
   const f = core_setup({ restart_of: w.database });
   await f.start();
   await f.core.start_conversation(
