@@ -546,3 +546,24 @@ test('manager order validates direction and sends the relative move', async () =
     request.mockRestore();
   }
 });
+
+// Risk: after a restart, --previous reads the new conversation, or nothing at all.
+test('ticket history --previous reads the conversation before the current one', async () => {
+  const request = vi
+    .spyOn(http, 'send')
+    .mockResolvedValueOnce({
+      conversation_id: 'conv_new',
+      conversation_history: ['conv_first', 'conv_old', 'conv_new'].map((conversation_id) => ({
+        conversation_id,
+      })),
+    })
+    .mockResolvedValueOnce({ events: [], has_more: false });
+  try {
+    expect(await run(['ticket', 'history', 't_1', '--previous'], SERVER)).toMatchObject({
+      exit_code: 0,
+    });
+    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
+  } finally {
+    request.mockRestore();
+  }
+});

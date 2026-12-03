@@ -959,6 +959,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         envNames: ['PLAN_TICKET_ID'],
         description: 'Default: your own Ticket.',
       }),
+      option('previous', '--previous', boolean, {
+        default: false,
+        description: 'Read the Worker conversation before the current one.',
+      }),
       option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
       option('before', '--before <INTEGER>', integer(), {
         description: 'Read the page before this sequence.',
