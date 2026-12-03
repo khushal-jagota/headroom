@@ -104,25 +104,23 @@ export function refreshWorkspaceRailSignals(current: WorkspaceRail, next: Worksp
     items: refreshItems(current.items), settledItems: refreshItems(current.settledItems)};
 }
 
-const STAGE_SENTENCE: Record<WorkItemTicketFacts["group"], string> = {
-  awaiting_approval: "Awaiting your approval at",
-  awaiting_answer: "Awaiting your answer at",
-  assigned: "Awaiting you at",
-  awaiting_reply: "At",
-  status_awaiting_approval: "Awaiting an agent's approval at",
-  blocked: "Blocked at",
-  errored: "The last turn failed at",
-  agent: "At",
-  backlog: "At",
-  empty: "At",
-  done: "At"
-};
-/** One sentence per group. A live turn says so while the Ticket is with its Worker. */
+/** State the stage and approval scope using the Ticket's saved workflow. */
 export function workspaceWorkerStageSentence(ticket: WorkItemTicketFacts): string {
   const stage = ticket.stage_label;
+  if (ticket.terminal || ticket.group === "done") return "Done";
   if (!stage) return "";
-  if (ticket.group === "agent" && ticket.conversation_signal?.working) return `Currently doing ${stage}.`;
-  return `${STAGE_SENTENCE[ticket.group]} ${stage}.`;
+  const holder = ticket.ceiling_holder;
+  const reviewer = holder?.kind === "owner" ? "you" : holder?.kind === "chief" ? "Chief" : ticket.ceiling_holder_name ?? "Manager";
+  if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
+    return holder?.kind === "owner" ? `Waiting for your review of ${stage}` : `Waiting for ${reviewer} to review ${stage}`;
+  const limit = ticket.ceiling_label ? ` · approved until ${ticket.ceiling_label}${ticket.ceiling === "done" ? "" : ` · then ${reviewer} ${holder?.kind === "owner" ? "review" : "reviews"}`}` : "";
+  if (ticket.group === "blocked") return `Blocked at ${stage}${limit}`;
+  if (ticket.group === "errored") return `The last turn failed at ${stage}${limit}`;
+  if (ticket.group === "awaiting_answer") return `Awaiting your answer at ${stage}${limit}`;
+  if (ticket.group === "backlog") return `In backlog at ${stage}${limit}`;
+  if (ticket.group === "assigned") return `Awaiting you at ${stage}${limit}`;
+  if (ticket.conversation_signal?.working) return `${ticket.stage_ownership === "paired" ? "Working with you on" : "Working on"} ${stage}${limit}`;
+  return `At ${stage} · no Worker running${limit}`;
 }
 
 /** A popover recap operates like any other recap: the real text, or nothing. */

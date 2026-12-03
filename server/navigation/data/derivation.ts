@@ -236,7 +236,14 @@ export function derive(
       stage_ownership: stage.ownership_mode,
     });
     if (snapshots)
-      Object.assign(value, { stage_label: stage.label, workflow_label: workflow.label });
+      Object.assign(value, {
+        stage_label: stage.label,
+        workflow_label: workflow.label,
+        ceiling_label:
+          t.ceiling === 'none'
+            ? 'No further'
+            : (workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling)),
+      });
     if (version >= 3)
       Object.assign(value, {
         updated_at: t.updated_at,
