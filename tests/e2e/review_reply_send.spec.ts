@@ -25,8 +25,8 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false): Promise<string> {
-  const project = await api.post(server, '/api/projects', { name: 'Reply proof' });
+async function ticketMessage(server: ServerHandle, finishTurn = true, artifact = false, conversation = 'reply-proof'): Promise<string> {
+  const project = await api.post(server, '/api/projects', { name: `Reply proof ${conversation}` });
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Reply proof ticket', worker_type: 'coding', brief: 'Agreed brief.',
     project_id: project.id, manager: { kind: 'chief', id: 'chief' },
@@ -34,16 +34,16 @@ async function ticketMessage(server: ServerHandle, finishTurn = true, artifact =
   await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, {
     next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
   });
-  await post(server, '/api/test/signals/reply-proof/start');
-  if (finishTurn) await post(server, '/api/test/signals/reply-proof/finish');
-  await bindConversation(server, 'ticket', String(ticket.id), 'reply-proof');
+  await post(server, `/api/test/signals/${conversation}/start`);
+  if (finishTurn) await post(server, `/api/test/signals/${conversation}/finish`);
+  await bindConversation(server, 'ticket', String(ticket.id), conversation);
   if (artifact) {
     const folder = join(server.root, 'files', 'tickets', String(ticket.id), 'artifacts');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'reply.md'), '# Reply artifact');
   }
   const message = artifact ? `Read [the artifact](/files/tickets/${ticket.id}/artifacts/reply.md).` : 'Which database should the migration use?';
-  await connectedMessage(server, 'reply-proof', ticketPrincipal(String(ticket.id)), message);
+  await connectedMessage(server, conversation, ticketPrincipal(String(ticket.id)), message);
   return String(ticket.id);
 }
 
@@ -212,6 +212,41 @@ test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sen
   await expect(input).toHaveValue('');
   await expect.poll(height, { message: 'a sent message lets the box shrink back' }).toBeLessThan(oneLine + 2);
   if (evidence) await chief.screenshot({ path: `${evidence}/after-send.png` });
+});
+
+// Acceptance closes the artifact and replaces nested cards. The next card must arrive visibly.
+test('an artifact reply reveals the next actionable review card', async ({ signalServer, newContext }) => {
+  await ticketMessage(signalServer, true, true, 'artifact-next');
+  await ticketMessage(signalServer, true, true, 'artifact-first');
+  const page = await openPage(await newContext(), signalServer, '#/review', '[data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  const first = await page.locator('[data-review-card][data-review-loaded="true"]').first().getAttribute('data-conversation-id');
+  const nextId = first === 'artifact-first' ? 'artifact-next' : 'artifact-first';
+  await page.locator('a[href*="reply.md"]').first().click();
+  const footer = page.locator('[data-artifact-bar]');
+  await footer.locator('[data-review-reply]').fill('Go ahead.');
+  let releaseLoad!: () => void;
+  const loadGate = new Promise<void>((resolve) => { releaseLoad = resolve; });
+  let loadStarted!: () => void;
+  const loadRequest = new Promise<void>((resolve) => { loadStarted = resolve; });
+  await page.route(new RegExp(`/conversation/conversations/${nextId}$`), async (route) => {
+    loadStarted();
+    await loadGate;
+    await route.continue();
+  });
+  await footer.locator('[data-review-send]').click();
+  const next = page.locator(`[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-conversation-id="${nextId}"]`);
+  try {
+    await loadRequest;
+    await expect(next).toHaveAttribute('data-review-loaded', 'false');
+    await expect(next).toBeHidden();
+  } finally {
+    releaseLoad();
+  }
+  await expect(next).toBeVisible();
+  await expect(next.locator('[data-review-reply]')).toBeEnabled();
+  await next.locator('[data-review-reply]').fill('Next reply');
+  await expect(next.locator('[data-review-reply]')).toHaveValue('Next reply');
 });
 
 // A reply under an artifact uses the same animated field in a separate footer.
