@@ -88,8 +88,8 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.goto(server.base + `/#/workspace/item/${item.id}`);
   const children = page.locator(`[data-manager-children="manager:${item.id}"]`);
   const backlogGroup = children.locator('[data-workspace-group="backlog"]');
-  await backlogGroup.locator(':scope > summary').click();
-  await expect(backlogGroup).toHaveAttribute('open', '');
+  await backlogGroup.locator('.group-head').click();
+  await expect(backlogGroup.locator('.group-head')).toHaveAttribute('aria-expanded', 'true');
   const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
