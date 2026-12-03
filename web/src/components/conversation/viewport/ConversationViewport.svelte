@@ -403,7 +403,7 @@
   /**
    * Where the thread belongs, said as what is there rather than as a pixel offset.
    * - newest: the newest line at the bottom. `clearOfTheRoom` keeps it within the content, below no answer room.
-   *   While the dock opens for a send, the thread never starts below that message's top.
+   *   While the dock opens for a send, the thread never starts below that message's start.
    * - sent: the sent message at the top, clear of the fade.
    * - kept: something now at page y `nowAt` stays at page y `wantedAt` (a pin, a saved line, the
    *   line a reader was reading when the room under them went). Resolved once, never per frame.
@@ -424,9 +424,9 @@
     const end = geometry.newestLineScrollTop(geometry.read(reservedSpacePixels).newestLineBottomPixels);
     if (target.clearOfTheRoom) return Math.max(0, Math.min(end, Math.round(geometry.baseHeight()) - thread.clientHeight));
     // A dock that has just started to open can leave the thread too short for a sent message
-    // and the space under it. The message then starts at the thread's top, so its words show.
+    // and the space under it. The thread then starts at the message, so its words show.
     const waiting = dockIsOpening(thread) ? sendWaitingForPlacement(thread) : undefined;
-    return waiting === undefined ? end : Math.min(end, geometry.messageAtTheEndScrollTop(waiting));
+    return waiting === undefined ? end : Math.min(end, geometry.messageStartScrollTop(waiting));
   }
 
   /** Was the reader with the newest line? Read before the write, while it is still true. */
@@ -564,7 +564,7 @@
     }
     const held = resolveTarget(thread, { kind: 'kept', nowAt: element.getBoundingClientRect().top, wantedAt: pin.top });
     // The pin never holds the send lower than its own place at the end of the thread, which is
-    // the thread's top while the thread is too short for it. So a send goes up with an opening
+    // the message's start while the thread is too short for it. So a send goes up with an opening
     // dock until it has that room, and never goes under the composer. It never comes back down.
     const wanted = Math.max(held, geometry.messageAtTheEndScrollTop(element));
     pin.top -= wanted - held;
@@ -676,8 +676,7 @@
       retirementOwner = null;
       withTheNewestLineBeforeTheWrite = true;
     } else if (!manualReader && !pinOwnsThePosition(thread)) {
-      // A scroll the pin made says nothing about the reader. A gesture marks them as scrolled
-      // away before it scrolls, so it never comes here.
+      // A scroll while the pin holds a send says nothing about the reader.
       // A scroll the layout made (native anchoring, a clamp as the thread shrank) keeps a
       // reader who was with the newest line there; the next layout pass puts it back in view.
       const keptByLayout = newestLineOutOfSight && withTheNewestLineBeforeTheWrite && layoutMovedTheNewestLine(thread);

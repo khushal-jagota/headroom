@@ -35,8 +35,11 @@ export type ThreadGeometry = {
   sentMessage(messageId: string): Element | null;
   /** Where the thread must be for this element to sit at the top, clear of the fade. */
   elementAtTheTopScrollTop(element: Element): number;
+  /** Where a thread starts at this message: under the usual top gap, or under as much of that
+   *  gap as a thread that a dock has just started to open can spare. */
+  messageStartScrollTop(message: Element): number;
   /** Where the thread must be for this message to end the view, with the usual space under it.
-   *  A thread too short for both starts at the message's top instead. */
+   *  A thread too short for both starts at the message instead. */
   messageAtTheEndScrollTop(message: Element): number;
   answerRoomMessage(): Element | null;
   answerRoomPixels(message: Element): number;
@@ -68,6 +71,12 @@ export function threadGeometry(
   /** Where a sent message sits at the top, clear of the fade. */
   function elementAtTheTopScrollTop(element: Element): number {
     return Math.max(0, topWithin(element) - SENT_MESSAGE_TOP_GAP_PIXELS);
+  }
+
+  function messageStartScrollTop(message: Element): number {
+    const style = getComputedStyle(thread);
+    const spare = thread.clientHeight - (Number.parseFloat(style.paddingTop) || 0) - (Number.parseFloat(style.paddingBottom) || 0);
+    return topWithin(message) - Math.max(0, Math.min(SENT_MESSAGE_TOP_GAP_PIXELS, spare));
   }
 
   function topWithin(element: Element): number {
@@ -216,8 +225,10 @@ export function threadGeometry(
 
     elementAtTheTopScrollTop,
 
+    messageStartScrollTop,
+
     messageAtTheEndScrollTop(message: Element): number {
-      return Math.min(topWithin(message), newestLineScrollTop(topWithin(message) + message.getBoundingClientRect().height));
+      return Math.min(messageStartScrollTop(message), newestLineScrollTop(topWithin(message) + message.getBoundingClientRect().height));
     },
 
     sentMessageScrollTop: elementAtTheTopScrollTop
