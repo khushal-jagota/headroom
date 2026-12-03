@@ -4,7 +4,6 @@ import type {
   LocalChildCustodyInspection,
   RecordedSourceSettlement,
 } from '../local_child_custody_contracts.ts';
-import type { WorkspaceIdentity } from '../../ticket_workspaces/contracts.ts';
 import type { CapturedTurn } from '../deploy_interruptions/contracts.ts';
 /** The durable record boundary used by the conversation core. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -317,10 +316,6 @@ export interface ConversationRecordStore {
     options?: { inspect_only?: boolean; deadline?: number },
   ): Promise<RecordedSourceSettlement | null>;
   settled_recorded_turn(conversation_id: string): TurnToken | null;
-  workspace_conversation_ids(
-    ticket_id: string,
-    identity: WorkspaceIdentity,
-  ): Promise<readonly string[]>;
   prepare_reconciliation(open_runs: ReadonlyMap<string, OpenRunTurn>): Promise<void>;
   readonly start_admission_database: AdmissionDatabase;
   automatic_start_request(identity: string, conversation_id: string): StartRequest;

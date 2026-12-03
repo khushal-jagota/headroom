@@ -31,7 +31,7 @@ export function same_workspace(
 
 export interface MachineWorkspaceCleanupDependencies extends Pick<
   MachineRunnerOptions,
-  'workspace_git' | 'retire_workspace' | 'retirement_is_committed'
+  'workspace_git' | 'retire_workspace'
 > {
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
@@ -54,6 +54,7 @@ export class MachineWorkspaceCleanup {
     const { sources, commands } = this.dependencies;
     return (
       child.active_turn !== null ||
+      child.pending_agent_turn != null ||
       child.background_task_ids.size !== 0 ||
       child.open_tool_calls.size !== 0 ||
       sources.count(child.reference) !== 0 ||
@@ -66,10 +67,9 @@ export class MachineWorkspaceCleanup {
     );
   }
 
-  private async authorize(
+  private async prepare_cleanup(
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
-    replay: boolean,
   ): Promise<boolean> {
     if (this.dependencies.cleanup_refused(state.ticket_id)) return false;
     const children = this.dependencies.native_children
@@ -80,12 +80,7 @@ export class MachineWorkspaceCleanup {
           same_workspace(child.workspace, workspace),
       );
     if (children.some((child) => this.busy(child))) return false;
-    const grant = replay
-      ? this.dependencies.retirement_is_committed
-      : this.dependencies.retire_workspace;
-    let granted = await grant(state, workspace);
-    if (replay && !granted) granted = await this.dependencies.retire_workspace(state, workspace);
-    if (!granted) return false;
+    if (!(await this.dependencies.retire_workspace(state, workspace))) return false;
     if (children.some((child) => this.busy(child))) return false;
     for (const child of children) {
       const result = await this.dependencies.stop_and_publish({
@@ -97,7 +92,7 @@ export class MachineWorkspaceCleanup {
       });
       if (result.disposition !== 'succeeded') return false;
     }
-    return true;
+    return children.length === 0 || this.dependencies.retire_workspace(state, workspace);
   }
 
   async cleanup(states: readonly WorkspaceState[], now: number): Promise<void> {
@@ -135,14 +130,12 @@ export class MachineWorkspaceCleanup {
             await change();
             return true;
           }),
-        retirement_is_committed: (state, workspace) =>
-          workspace_lock.run(() => this.authorize(state, workspace, true)),
         retire: (path, state, workspace, checkout_only) =>
           workspace_lock.run(async () => {
             if (!same_workspace(workspace_identity(path), workspace))
               return { reason: 'workspace ownership changed' };
-            if (!(await this.authorize(state, workspace, false)))
-              return { reason: 'retirement authorization refused' };
+            if (!(await this.prepare_cleanup(state, workspace)))
+              return { reason: 'workspace cleanup check refused' };
             return retire_workspace(path, state, {
               git_execution: workspace_git,
               identity: workspace,

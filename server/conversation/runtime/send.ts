@@ -36,18 +36,6 @@ import { conversation_event_payload_from_canonical_json } from '../record/codec.
 import type { ConversationEventKind } from '../events.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-function workspace_is_retiring(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-): boolean {
-  return (
-    host.retiring_workspace_conversations.has(state.record.conversation_id) ||
-    host.retiring_workspace_tickets.has(
-      new Map(state.record.identity_environment_variables).get('PLAN_TICKET_ID') ?? '',
-    )
-  );
-}
-
 export function publish_held_prompts_changed(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -72,8 +60,6 @@ export async function send(
     if (!state) return new PromptDeliveryRefused({ refusal_reason: R.no_such_conversation });
     if (state.restart_retired)
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
-    if (workspace_is_retiring(host, state))
-      throw new Error('Ticket workspace admission is closed for retirement.');
     return own_settlement(
       state,
       send_owned(host, state, require_message_content(content), options),
@@ -515,11 +501,7 @@ export async function drain_held_prompts(
 ): Promise<void> {
   if (host.shutting_down || state.restart_retired) return;
   await host.ensure_local_custody(state);
-  if (
-    workspace_is_retiring(host, state) ||
-    host.options.store.blocked_local_conversations.has(state.record.conversation_id)
-  )
-    return;
+  if (host.options.store.blocked_local_conversations.has(state.record.conversation_id)) return;
   host.require_runtime_ownership();
   if (host.execution_refusal(state.record.conversation_id) !== null) {
     deprioritize_held(host, state);

@@ -38,8 +38,7 @@ import { HomeBackendControlRelay } from './backend_control_relay.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { as_object, decode_event_arguments } from './protocol.ts';
 import {
-  authorize_retirement,
-  has_committed_retirement,
+  can_clean_workspace,
   read_workspace_states_for_tickets,
   register_workspace as register_ticket_workspace,
 } from '../ticket_workspaces/data.ts';
@@ -384,11 +383,10 @@ export class HomeExecutor {
     identity: ExecutorIdentity,
     state: WireValue<'WorkspaceState'>,
     workspace: WireValue<'WorkspaceIdentity'>,
-    options: { replay?: boolean } = {},
   ): Promise<WireValue<'WorkspaceRetirementReply'>> {
     return this.owned_work(
       async () =>
-        this.database.write((tx) => {
+        this.database.read((tx) => {
           require_current_incarnation_in_transaction(
             tx,
             identity.executor_incarnation,
@@ -412,18 +410,13 @@ export class HomeExecutor {
           // An adopted workspace can still hold a process that the server started before the
           // switch. Its record must be retired before the folder goes.
           if (
-            !options.replay &&
             tx.get(
               "SELECT 1 FROM ticket_workspace_conversations w JOIN conversation_child_custody c USING(conversation_id) WHERE w.ticket_id=? AND w.machine_id=? AND c.state!='retired' LIMIT 1",
               [state.ticket_id, workspace.machine_id],
             ) !== undefined
           )
             return { authorized: false };
-          return {
-            authorized: options.replay
-              ? has_committed_retirement(tx, state, workspace)
-              : authorize_retirement(tx, state, this.clock.nowUnix(), workspace),
-          };
+          return { authorized: can_clean_workspace(tx, state) };
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,
       true,

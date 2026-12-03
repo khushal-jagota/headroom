@@ -1,6 +1,7 @@
-/** Durable clocks and grants for exact physical Ticket workspaces. */
+/** Cleanup clocks and physical Ticket workspace registrations. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WorkspaceIdentity, WorkspaceState } from './contracts.ts';
+import { read_worker_setup } from './worker_setup.ts';
 
 type StateRow = { ticket_id: string; ended_at: number | null; deleted: number };
 function state(row: StateRow): WorkspaceState {
@@ -48,20 +49,8 @@ export function register_workspace(
     'INSERT INTO ticket_workspace_conversations (conversation_id,ticket_id,machine_id,workspace_id) VALUES(?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET machine_id=excluded.machine_id,workspace_id=excluded.workspace_id',
     [conversation_id, ticket_id, identity.machine_id, identity.workspace_id],
   );
-  sql.run(
-    'DELETE FROM ticket_workspace_retirements WHERE ticket_id=? AND machine_id=? AND workspace_id=?',
-    [ticket_id, identity.machine_id, identity.workspace_id],
-  );
 }
-export function conversation_workspace_retired(sql: ReadSql, conversation_id: string): boolean {
-  return (
-    sql.get(
-      'SELECT 1 FROM ticket_workspace_conversations w JOIN ticket_workspace_retirements r USING(ticket_id,machine_id,workspace_id) WHERE w.conversation_id=?',
-      [conversation_id],
-    ) !== undefined
-  );
-}
-export function has_workspace_activity(sql: ReadSql, ticket_id: string): boolean {
+function has_workspace_activity(sql: ReadSql, ticket_id: string): boolean {
   return (
     sql.get(
       `SELECT 1 FROM conversations c JOIN json_each(c.identity_environment_variables) owner
@@ -76,12 +65,7 @@ export function has_workspace_activity(sql: ReadSql, ticket_id: string): boolean
     ) !== undefined
   );
 }
-export function authorize_retirement(
-  sql: TransactionSql,
-  expected: WorkspaceState,
-  now: number,
-  identity: WorkspaceIdentity,
-): boolean {
+export function can_clean_workspace(sql: ReadSql, expected: WorkspaceState): boolean {
   const current = read_workspace_states_for_tickets(sql, [expected.ticket_id])[0];
   if (
     !current ||
@@ -90,28 +74,11 @@ export function authorize_retirement(
     expected.ended_at === null
   )
     return false;
-  if (
+  return (
     sql.get("SELECT 1 FROM tickets WHERE id=? AND worker_step_claim='out'", [
       expected.ticket_id,
-    ]) !== undefined ||
-    has_workspace_activity(sql, expected.ticket_id)
-  )
-    return false;
-  sql.run(
-    'INSERT OR IGNORE INTO ticket_workspace_retirements (ticket_id,machine_id,workspace_id,authorized_at) VALUES(?,?,?,?)',
-    [expected.ticket_id, identity.machine_id, identity.workspace_id, now],
-  );
-  return true;
-}
-export function has_committed_retirement(
-  sql: ReadSql,
-  expected: WorkspaceState,
-  identity: WorkspaceIdentity,
-): boolean {
-  return (
-    sql.get(
-      'SELECT 1 FROM ticket_workspace_retirements WHERE ticket_id=? AND machine_id=? AND workspace_id=?',
-      [expected.ticket_id, identity.machine_id, identity.workspace_id],
-    ) !== undefined
+    ]) === undefined &&
+    read_worker_setup(sql, expected.ticket_id) === null &&
+    !has_workspace_activity(sql, expected.ticket_id)
   );
 }
