@@ -233,8 +233,7 @@ export function managerFileTarget(
 export function chiefFileTarget(
   path: string
 ): Extract<FilePreviewTarget, { kind: "chief-file" }> | null {
-  // The server never serves these two folders of the Chief's home.
-  if (!safeManagedPath(path) || [".claude", "tmp"].includes(path.split("/")[0])) return null;
+  if (!safeManagedPath(path)) return null;
   return { kind: "chief-file", path };
 }
 
