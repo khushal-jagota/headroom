@@ -188,7 +188,7 @@ test('Manager reads count needs over every Ticket and leave done and backlog out
     expect(list.managers[0].ticket_rollup).toBeUndefined();
     expect(list.page.not_shown).toEqual({ settled: 1 });
     const one = await f.get(`/managers?detail=full&id=${f.held}`);
-    expect(one).toMatchObject({ ticket_needs: list.managers[0].ticket_needs, goals: [] });
+    expect(one).toMatchObject({ ticket_needs: list.managers[0].ticket_needs });
   } finally {
     await f.app.close();
   }

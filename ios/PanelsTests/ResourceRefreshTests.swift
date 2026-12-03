@@ -775,17 +775,17 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         let after = await transport.count
         XCTAssertEqual(before, after, "A global wake does not fetch an inactive body")
     }
-    func testTwoActiveGoalDocumentsRefreshOnlyTheChangedGoalAndList() async throws {
+    func testTwoActivePageDocumentsRefreshOnlyTheChangedPageAndList() async throws {
         let transport = OwnerTransport()
         let shared = self.owner(transport)
-        let handles = ["/api/goals", "/api/goals/A", "/api/goals/B"].map { shared.handle(ResourceRegistration<String>(key: $0)) }
+        let handles = ["/api/headlines", "/api/managers/A/page", "/api/managers/B/page"].map { shared.handle(ResourceRegistration<String>(key: $0)) }
         handles.forEach { $0.acquire() }; defer { handles.forEach { $0.release() }; shared.stop() }
         for handle in handles { await handle.refresh() }
         await transport.clearReads()
-        await transport.setRevision("2", keys: ["/api/goals", "/api/goals/A"])
+        await transport.setRevision("2", keys: ["/api/headlines", "/api/managers/A/page"])
         await shared.reconcile()
         let keys = await transport.readKeys
-        XCTAssertEqual(Set(keys), ["/api/goals", "/api/goals/A"])
+        XCTAssertEqual(Set(keys), ["/api/headlines", "/api/managers/A/page"])
         XCTAssertEqual(handles[2].value, "1")
     }
     func testBurstCoalescesReconciliationAndBoundsProbeBatchesAndReads() async throws {

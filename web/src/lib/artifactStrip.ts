@@ -20,7 +20,6 @@ export type ArtifactStripItem = {
 };
 
 function targetKey(target: ManagedFileTarget): string {
-  if (target.kind === "goal-file") return `goal:${target.goalId}:${target.path}`;
   if (target.kind === "chief-file") return `chief:${target.path}`;
   return target.kind === "ticket-file"
     ? `ticket:${target.ticketId}:${target.path}`

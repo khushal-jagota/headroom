@@ -83,10 +83,6 @@ export interface MachineRunnerOptions {
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
   ) => Promise<boolean>;
-  readonly retirement_is_committed: (
-    state: WorkspaceState,
-    workspace: WorkspaceIdentity,
-  ) => Promise<boolean>;
   readonly cleanup: CleanupReconciliationDependencies;
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;

@@ -2,7 +2,7 @@
 
 Navigation owns every record derivation and one shared view engine. Later domains do not register navigation sources or implement views. Their writes use the write door. Existing source triggers populate `navigation_dirty`; the navigation commit step resolves dependencies, derives all affected roots, updates records, journals the revision, and updates the shared projection.
 
-`data/derivation.ts` covers Tickets, Managers, Chief, Projects, goals, conversations, addresses, and totals. Ticket records carry the approval limit label from the Ticket’s saved workflow. It reads canonical source rows. `views/projection.ts` owns memberships, counts, owner relationships, and change footprints. `views/read.ts` owns bounded windows, closures, Review context, paging, overlap, and recap references.
+`data/derivation.ts` covers Tickets, Managers, Chief, Projects, conversations, addresses, and totals. Ticket records carry the approval limit label from the Ticket’s saved workflow. It reads canonical source rows. `views/projection.ts` owns memberships, counts, owner relationships, and change footprints. `views/read.ts` owns bounded windows, closures, Review context, paging, overlap, and recap references.
 
 ## Ordering and bounded reads
 

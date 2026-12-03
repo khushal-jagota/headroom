@@ -92,16 +92,9 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
   });
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  function requireGoal(id: string): void {
-    services.database.read((sql) => {
-      if (!sql.get('SELECT 1 FROM goals WHERE id=?', [id]))
-        throw new PlannerError('not_found', 'goal not found', {});
-    });
-  }
-  for (const family of ['tickets', 'managers', 'sprint-items', 'goals'] as const) {
-    const kind: OwnerKind =
-      family === 'tickets' ? 'ticket' : family === 'goals' ? 'goal' : 'manager';
-    const parameter = kind === 'ticket' ? 'ticket_id' : kind === 'goal' ? 'goal_id' : 'manager_id';
+  for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
+    const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
+    const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';
     const label = kind === 'manager' ? 'Manager' : kind;
     app.route({
       method: ['GET', 'HEAD'],
@@ -111,7 +104,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           owner = params[parameter]!;
         const missing = () => new PlannerError('not_found', `${label} file not found`, {});
         if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
-        if (kind === 'goal') requireGoal(owner);
         let file: string;
         try {
           file = resolveFile(services.config.db_path, kind, owner, params['*']!);
@@ -135,32 +127,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           if (method === 'PUT' && !dictionaryBody(request.body, reply)) return;
           const content =
             method === 'PUT' ? body_str(request.body as Record<string, unknown>, 'content') : '';
-          const work = () => {
-            if (kind === 'goal') requireGoal(owner);
-            const root = ownerRoot(services.config.db_path, kind, owner, method === 'PUT');
-            if (method === 'PUT') writeText(root!, path, content, label);
-            else deleteFile(root, path, label);
-          };
-          if (kind === 'goal') services.database.write(work);
-          else work();
+          const root = ownerRoot(services.config.db_path, kind, owner, method === 'PUT');
+          if (method === 'PUT') writeText(root!, path, content, label);
+          else deleteFile(root, path, label);
           if (method === 'DELETE') return { ok: true, [parameter]: owner, path };
-          return {
-            [parameter]: owner,
-            path,
-            url: `/files/${kind === 'manager' ? 'managers' : 'goals'}/${owner}/${
-              kind === 'goal'
-                ? path
-                    .split('/')
-                    .map((p) =>
-                      encodeURIComponent(p).replace(
-                        /[!'()*]/g,
-                        (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
-                      ),
-                    )
-                    .join('/')
-                : path
-            }`,
-          };
+          return { [parameter]: owner, path, url: `/files/managers/${owner}/${path}` };
         },
       });
   }
@@ -184,14 +155,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.get('/api/artifact-catalog/:kind/:owner_id', async (request) => {
     const { kind, owner_id: owner } = request.params as { kind: OwnerKind; owner_id: string };
-    if (!['ticket', 'manager', 'goal'].includes(kind))
+    if (!['ticket', 'manager'].includes(kind))
       throw new HttpError(422, [
         {
           type: 'literal_error',
           loc: ['path', 'kind'],
-          msg: "Input should be 'ticket', 'manager' or 'goal'",
+          msg: "Input should be 'ticket' or 'manager'",
           input: kind,
-          ctx: { expected: "'ticket', 'manager' or 'goal'" },
+          ctx: { expected: "'ticket' or 'manager'" },
         },
       ]);
     const query = scalarQueries(request.query as Record<string, string>),
@@ -212,7 +183,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     }
     if (offset < 0 || limit < 1 || limit > PAGE_SIZE)
       throw new PlannerError('validation', 'invalid artifact page', {});
-    if (kind === 'goal') requireGoal(owner);
     if (kind === 'ticket')
       services.database.read((sql) => {
         if (!sql.get('SELECT 1 FROM tickets WHERE id=?', [owner]))

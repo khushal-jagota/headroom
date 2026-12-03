@@ -71,22 +71,14 @@ export function managed_href(href: string, origin: string): string | null {
         ? 'tickets'
         : source === 'manager' || source === 'sprint-item'
           ? 'managers'
-          : source === 'goal'
-            ? 'goals'
-            : source === 'chief'
-              ? 'chief'
-              : '';
+          : source === 'chief'
+            ? 'chief'
+            : '';
     owner =
       kind === 'chief'
         ? ''
         : (params.get(
-            kind === 'tickets'
-              ? 'ticket'
-              : source === 'sprint-item'
-                ? 'item'
-                : kind === 'goals'
-                  ? 'goal'
-                  : 'manager',
+            kind === 'tickets' ? 'ticket' : source === 'sprint-item' ? 'item' : 'manager',
           ) ?? '');
     path = params.get('path') ?? '';
   } else {
@@ -100,7 +92,7 @@ export function managed_href(href: string, origin: string): string | null {
     if (
       parts.length < (chief ? 4 : 5) ||
       parts[1] !== 'files' ||
-      !['tickets', 'managers', 'sprint-items', 'goals', 'chief'].includes(parts[2]!)
+      !['tickets', 'managers', 'sprint-items', 'chief'].includes(parts[2]!)
     )
       return null;
     kind = parts[2]!;
@@ -117,11 +109,9 @@ export function managed_href(href: string, origin: string): string | null {
       ? /^t_[a-z0-9]+$/
       : kind === 'managers'
         ? /^si_[a-z0-9]+$/
-        : kind === 'goals'
-          ? /^goal_[a-z0-9]+$/
-          : kind === 'chief'
-            ? /^$/
-            : null;
+        : kind === 'chief'
+          ? /^$/
+          : null;
   if (
     !expected?.test(owner) ||
     !path ||

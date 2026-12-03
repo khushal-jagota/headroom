@@ -23,7 +23,7 @@ extension APIClient {
 
     /// Keep the loaded Chief history window across changes; never substitute the
     /// app-wide active window, which may omit this Chief's workers entirely.
-    func holderTickets(_ holder: GoalHolder, filter: TicketFilter, through lastOffset: Int = 0) async throws -> TicketsResponse {
+    func holderTickets(_ holder: PageHolder, filter: TicketFilter, through lastOffset: Int = 0) async throws -> TicketsResponse {
         let principal = Principal(kind: holder.kind.rawValue, id: holder.id ?? "chief")
         var page = try await tickets(manager: principal, filter: filter)
         var rows = page.tickets
@@ -44,7 +44,7 @@ enum ChiefResources {
 }
 
 enum HolderTicketResources {
-    static func page(_ holder: GoalHolder, filter: TicketFilter, offset: Int) -> ResourceRegistration<TicketsResponse> {
+    static func page(_ holder: PageHolder, filter: TicketFilter, offset: Int) -> ResourceRegistration<TicketsResponse> {
         var parts = URLComponents()
         parts.path = "/api/tickets"
         var query = [URLQueryItem(name: "detail", value: "summary"), .init(name: "limit", value: "30"), .init(name: "offset", value: String(offset))]

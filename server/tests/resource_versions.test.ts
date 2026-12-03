@@ -7,12 +7,17 @@ describe('resource revision probe', () => {
     const capture = (key: string) => {
       if (key === '/api/tickets/deleted/workspace')
         throw new PlannerError('not_found', 'ticket not found');
-      return key === '/api/goals' ? { revision: '7' } : null;
+      return key === '/api/projects' ? { revision: '7' } : null;
     };
-    const keys = ['/api/goals', '/api/tickets/deleted/workspace', '/api/unregistered', 'not-a-key'];
+    const keys = [
+      '/api/projects',
+      '/api/tickets/deleted/workspace',
+      '/api/unregistered',
+      'not-a-key',
+    ];
     expect(keys.map((key) => revisionFor(key, capture))).toEqual(['7', null, null, null]);
     expect(() =>
-      revisionFor('/api/goals', () => {
+      revisionFor('/api/projects', () => {
         throw new TypeError('provider defect');
       }),
     ).toThrow('provider defect');

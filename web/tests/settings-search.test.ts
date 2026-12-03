@@ -4,7 +4,6 @@ import { buildSettingsSearchEntries, searchSettings } from "../src/lib/settings/
 // Search is the only way to reach a row without knowing its section. A row the index
 // leaves out, or a result that opens the wrong page, cannot be seen any other way.
 const entries = buildSettingsSearchEntries({
-  goalSidebarRows: true,
   notificationSubjects: [{ key: "tickets", label: "Tickets", types: [
     { id: "awaiting_approval", label: "Needs approval", description: "A Ticket has a proposal waiting for your decision.", enabled: false }
   ] }],
@@ -18,7 +17,6 @@ const entries = buildSettingsSearchEntries({
 describe("Settings search", () => {
   it("finds a row in every section and opens it where it lives", () => {
     const cases: [string, string, string | null, string][] = [
-      ["sidebar", "#/settings/general", "general:goal-sidebar-rows", "General › Sidebar · On"],
       ["approval", "#/settings/notifications", "notifications:tickets:awaiting_approval", "Notifications › Tickets · Off"],
       ["manager", "#/settings/agents", "agents:manager", "Agents · Opus 5.5 · medium"],
       ["coding", "#/settings/workers", "workers:coding", "Workers · GPT-6.1-Sol · medium"],

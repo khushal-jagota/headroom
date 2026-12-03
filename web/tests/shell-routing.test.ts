@@ -10,7 +10,8 @@ describe("historical shell addresses", () => {
     ["#/backlog", "#/workspace"],
     ["#/backlog?project=old", "#/workspace"],
     ["#/workspace/item/si_existing?view=items", "#/workspace/manager/si_existing?view=managers"],
-    ["#/settings/config", "#/settings/general"],
+    ["#/settings/config", "#/settings/notifications"],
+    ["#/settings/general", "#/settings/notifications"],
     ["#/settings/config/chief-of-staff", "#/settings/agents/chief-of-staff"],
     ["#/settings/config/manager", "#/settings/agents/manager"],
     ["#/settings/config/worker-skill", "#/settings/agents/worker-skill"],
@@ -19,7 +20,7 @@ describe("historical shell addresses", () => {
     ["#/vps", "#/settings/diagnostics"],
     ["#/notifications", "#/settings/notifications"],
     ["#/notifications?legacy=true", "#/settings/notifications?legacy=true"],
-    ["#/config", "#/settings/general"],
+    ["#/config", "#/settings/notifications"],
     ["#/config/chief-of-staff", "#/settings/agents/chief-of-staff"],
     ["#/config/manager", "#/settings/agents/manager"],
     ["#/config/worker-skill", "#/settings/agents/worker-skill"],
@@ -78,8 +79,8 @@ it("opens the review queue for the bare address and keeps the old Home alias on 
 });
 
 describe("where a Settings page can be", () => {
-  it("opens General on the bare address without choosing it", () => {
-    expect(parseSettingsPath([])).toEqual({ section: "general", detail: null, chosen: false });
+  it("opens Notifications on the bare address without choosing it", () => {
+    expect(parseSettingsPath([])).toEqual({ section: "notifications", detail: null, chosen: false });
     expect(parseSettingsPath(["notifications"])).toEqual({ section: "notifications", detail: null, chosen: true });
     expect(parseSettingsPath(["agents", "manager"])).toEqual({ section: "agents", detail: "manager", chosen: true });
     expect(parseSettingsPath(["workers", "type%2Fwith%20space"])).toEqual({ section: "workers", detail: "type/with space", chosen: true });

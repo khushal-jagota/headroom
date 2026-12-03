@@ -2,12 +2,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
-import type { ChartBlock, ChartSeries, ChartProjection } from '../../goals/contracts';
+import type { ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
 import { chartHeadline, chartTone, formatReading, formatAxisTick, hasCountAxis, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
-import { seriesColor } from './goal-indicators';
+import { seriesColor } from './indicators';
 
 /** Side-by-side series are compared, not summed, so the second one cannot be a dimmer step
  *  of the first's blue: on the dark card it all but vanished. It takes the warm sand

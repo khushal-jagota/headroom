@@ -387,16 +387,15 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
   }
 });
 
-// Risk: manager show names the wrong document as the visible page (the logic that
-// manager workspace held), or reads the caller's own Manager when an id is given.
-test('manager show defaults to the caller and names the visible page', async () => {
+// Risk: manager show names the wrong page commands, or reads the caller's own Manager
+// when an id is given.
+test('manager show defaults to the caller and names its page commands', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({
     id: 'si_me',
     title: 'Mine',
     settled: false,
     goal: 'Purpose',
     recap: 'Recap',
-    goals: [{ id: 'goal_1', title: 'Grow', active: true }],
     ticket_needs: { owner_approval: 1, working: 2, done: 4 },
   });
   try {
@@ -406,8 +405,7 @@ test('manager show defaults to the caller and names the visible page', async () 
       PLAN_MANAGER_ID: 'si_me',
     });
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
-    expect(own.stdout).toContain('  visible_page: held goal Grow (goal_1)\n');
-    expect(own.stdout).toContain('  page_edit: panels goal edit goal_1\n');
+    expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
     expect(own.stdout).toContain(`  tickets: 1 Owner: approve, 2 ${WORKER_STATUS_LABEL}; 4 done\n`);
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
@@ -542,6 +540,27 @@ test('manager order validates direction and sends the relative move', async () =
       expect(output.stderr).toContain('Choose exactly one');
     }
     expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});
+
+// Risk: after a restart, --previous reads the new conversation, or nothing at all.
+test('ticket history --previous reads the conversation before the current one', async () => {
+  const request = vi
+    .spyOn(http, 'send')
+    .mockResolvedValueOnce({
+      conversation_id: 'conv_new',
+      conversation_history: ['conv_first', 'conv_old', 'conv_new'].map((conversation_id) => ({
+        conversation_id,
+      })),
+    })
+    .mockResolvedValueOnce({ events: [], has_more: false });
+  try {
+    expect(await run(['ticket', 'history', 't_1', '--previous'], SERVER)).toMatchObject({
+      exit_code: 0,
+    });
+    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
   } finally {
     request.mockRestore();
   }

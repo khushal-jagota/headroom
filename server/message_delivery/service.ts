@@ -81,6 +81,8 @@ export interface SendMessageOptions {
   system_message?: boolean;
   admission?: MessageAdmission | null;
   recording_receipt?: NativeMessageOperation | null;
+  /** Executor cancellation before a send to Chief reaches custody. */
+  chief_admission_signal?: AbortSignal;
 }
 export function send_message(
   conversations: ConversationSystem,
@@ -222,6 +224,7 @@ async function send_message_owned(
       delivered = await conversation_start
         .conversation_link_lock(`agent:${CHIEF_SETTINGS_KEY}`)
         .run(async () => {
+          options.chief_admission_signal?.throwIfAborted();
           if (admission !== null) {
             const prior = await admission.preflight(
               conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY),
@@ -248,13 +251,14 @@ async function send_message_owned(
             values,
             {
               ...metadata,
+              signal: options.chief_admission_signal,
               pick,
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),
             },
           );
-        });
+        }, options.chief_admission_signal);
     } else {
       delivered = await manager_lifecycle_lock(recipient.id).run(async () => {
         const item = database.read((sql) => read_manager(sql, recipient.id).item);

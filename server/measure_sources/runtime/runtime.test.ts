@@ -4,6 +4,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import type { RequestListener } from 'node:http';
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { Runtime } from './supervisor.ts';
 import { parse_runtime_json, stringify_runtime_json } from './json.ts';
@@ -214,7 +215,7 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
     response.setHeader('Content-Type', 'application/json');
     if (request.url === '/fail') {
       response.writeHead(401);
-      response.end('{"error":"synthetic-provider-secret"}');
+      response.end(`{"error":"synthetic refusal of ${authorization}"}`);
     } else response.end('{"value":12.5}');
   });
   // The canonical collection below proves the same encrypted credential/HTTP path.
@@ -295,7 +296,9 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
   expect(failed.executed.observations).toEqual([]);
   expect(failed.completed.run.status).toBe('failed');
   expect(authorization).toBe('Bearer synthetic-only-token');
-  expect(JSON.stringify(failed)).not.toContain('synthetic-provider-secret');
+  expect(failed.completed.run.failure?.response_body).toBe(
+    '{"error":"synthetic refusal of [redacted]"}',
+  );
   expect(JSON.stringify(failed)).not.toContain('synthetic-only-token');
   const episode = db.read((sql) => read_failure_episode(sql, source.id));
   expect(episode).toMatchObject({
@@ -474,6 +477,55 @@ test('decoded HTTP bytes accumulate across responses and exhaust the run budget'
   );
   expect(result.failure?.budget).toBe('response_bytes');
   expect(result.metrics.response_bytes).toBe(20);
+});
+// Binary and failed replies had no coverage across the child boundary: bytes() and the excerpt.
+test('a binary reply keeps its bytes inside the request and byte budgets', async () => {
+  const file = gzipSync('date\tunits\n2026-11-12\t7\n');
+  const url = await provider((_request, response) => response.end(file));
+  const result = await new Runtime().execute(
+    admission(
+      `import { gunzipSync } from 'node:zlib';\n` +
+        module(`
+    const response = await request(${JSON.stringify(url)});
+    const row = gunzipSync(await response.bytes()).toString().split('\\n')[1];
+    await record('measure-test','2026-11-12',Number(row.split('\\t')[1]));
+  `),
+    ),
+    noCredentials,
+  );
+  expect(result.failure).toBeNull();
+  expect(numeric_value(result.observations[0]!.value)).toBe(7);
+  expect(result.metrics).toMatchObject({ request_count: 1, response_bytes: file.length });
+});
+// A leaked secret here would be retained in the run record.
+test.each([
+  ['raise_for_status()', 'response.raise_for_status();', 'http_error'],
+  ['a later script error', 'throw new Error();', 'runtime_failure'],
+])('a failed reply is kept without credential values after %s', async (_name, then, code) => {
+  const url = await provider((request, response) => {
+    response.writeHead(403);
+    response.end(
+      `denied ${request.headers.authorization} ${request.headers['x-signed']} key-7731 ` +
+        'x'.repeat(10000),
+    );
+  });
+  const result = await new Runtime().execute(
+    admission(
+      `export default async function ({request,credential_fields}) {
+        const {key_id} = await credential_fields('signing');
+        const response = await request(${JSON.stringify(url)}, {
+          headers: {Authorization: 'Bearer derived-token', 'X-Signed': 'derived-signature'},
+        });
+        ${then}
+      }`,
+    ),
+    { resolve: () => ({ secret: { kind: 'fields', fields: { key_id: 'key-7731' } } }) as never },
+  );
+  expect(result.failure).toMatchObject({ code, http_status: 403 });
+  const body = result.failure!.response_body!;
+  expect(body.startsWith('denied [redacted] [redacted] [redacted] x')).toBe(true);
+  expect(body).not.toMatch(/derived|key-7731/);
+  expect(body).toHaveLength(4096);
 });
 test('V8 old-space exhaustion is a safe budget failure and the child is reaped', async () => {
   const result = await new Runtime().execute(

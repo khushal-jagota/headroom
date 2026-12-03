@@ -326,7 +326,7 @@ export function createManagedMarkdownSurface(
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // Links are claimed when they name a managed ticket, Manager, goal or Chief file. Other
+      // Links are claimed when they name a managed ticket, Manager or Chief file. Other
       // links stay the anchor Markdown rendered. Images are claimed wherever the preview
       // renders one, except inside a link that was left standing.
       const claimed = isImage

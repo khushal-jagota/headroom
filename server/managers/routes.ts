@@ -39,7 +39,7 @@ import { ConversationMessageFiles } from '../conversation/record/message_files.t
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send } from '../message_delivery/owner_sends.ts';
 import { read_page, write_page, page_readings_snapshot } from './pages.ts';
-import { calendar_now } from '../goals/calendar.ts';
+import { calendar_now } from '../pages/calendar.ts';
 import { stringify_numeric_response } from '../core/http/numeric_intake.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 function conversations(services: AreaServices): ConversationSystem {
@@ -206,10 +206,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (id !== undefined) {
         requireFullForOne(level);
         rejectParameters('id', { search, settled, project, project_id, limit, offset });
-        const row = {
-          ...views.manager_detail(sql, id),
-          goals: views.manager_held_goals(sql, id, calendar_now(clock)),
-        };
+        const row = views.manager_detail(sql, id);
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
@@ -232,16 +229,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/workspace-content',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      return database.read((sql) =>
-        views.manager_workspace_document(sql, request.params.item_id, calendar_now(clock)),
-      );
+      return database.read((sql) => views.manager_workspace_document(sql, request.params.item_id));
     },
   );
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
     const id = request.params.item_id;
     const workspace = database.read((sql) => ({
       ...views.manager_detail(sql, id),
-      ...views.manager_workspace_document(sql, id, calendar_now(clock)),
+      ...views.manager_workspace_document(sql, id),
       tickets: views.manager_tickets(sql, id),
     }));
     const result = {

@@ -1,4 +1,4 @@
-/** Goal and dataset services for Manager pages. */
+/** Chart, measure and dataset services for Manager and Chief pages. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ManagerPageDocument as PageDocument } from './contracts.ts';
 /** The raw `part` and `ranges` queries of a page charts read. */
@@ -8,13 +8,6 @@ export interface PageReadingsPart {
   chart_ranges?: string;
 }
 export interface ManagerDocumentDependencies {
-  /** Read and present the holder's goals at one snapshot and date. */
-  manager_goals(
-    sql: ReadSql,
-    manager_id: string,
-    now: Date,
-    calendar_iso?: string,
-  ): Record<string, unknown>[];
   /** Prepare charts, including category and formula validation. */
   prepare_rich_document(document: unknown): PageDocument;
   /** Validate measure, formula graph, dataset, and manual-origin bindings. */
@@ -44,7 +37,9 @@ export function configure_manager_documents(value: ManagerDocumentDependencies):
 }
 export function manager_document_dependencies(): ManagerDocumentDependencies {
   if (!dependencies)
-    throw new Error('Manager goal, measure, formula, and dataset dependencies are not composed');
+    throw new Error(
+      'Manager page chart, measure, formula, and dataset dependencies are not composed',
+    );
   return dependencies;
 }
 export function has_manager_document_dependencies(): boolean {

@@ -19,10 +19,7 @@ export function standsAbove(caller: Principal, target: Target, facts: ChainFacts
   if (caller.kind === 'owner' || caller.kind === 'chief') return true;
   if (isSelf(caller, target, facts)) return false;
   if (caller.kind === 'manager')
-    return (
-      (target.kind === 'ticket' || target.kind === 'goal') &&
-      facts.targetParentManagerId === caller.id
-    );
+    return target.kind === 'ticket' && facts.targetParentManagerId === caller.id;
   if (caller.kind === 'ticket')
     return (facts.callerDeclaredTargets ?? []).some((declared) => covers(declared, target));
   return false;

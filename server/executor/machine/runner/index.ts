@@ -145,7 +145,6 @@ export class MachineRunner implements MachineRunnerContract {
       workspace_lock,
       workspace_git: options.workspace_git,
       retire_workspace: options.retire_workspace,
-      retirement_is_committed: options.retirement_is_committed,
       cleanup_refused: (ticket_id) =>
         this.cleanup_notice !== null ||
         this.uncertainties.some((item) => item.ticket_id === ticket_id),

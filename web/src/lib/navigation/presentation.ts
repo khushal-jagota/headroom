@@ -1,6 +1,6 @@
 import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
 import { EXTERNAL_LOCALE } from "../ticketMachines";
-import type { TicketValue, WorkerSetup, TicketRecord, GoalRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
+import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
 import type { WorkspaceTicket, WorkspaceManager, WorkspaceSettledManager, WorkspaceChief } from '../workspaceRail';
@@ -41,7 +41,6 @@ function decided(row: object): TicketPresentation {
 export function navigationWorkspacePresentation(view: EffectiveNavigationView): NavigationPresentation {
   const records=view.publication.records;
   const conversationSignals=new Map([...view.conversations].map(([id,knowledge])=>[id,signal(knowledge)]));
-  const rawGoalsById=new Map<string,GoalRecord>();
   const rawTicketsById=new Map<string,TicketRecord>();
   const rawManagersById=new Map<string,ManagerRecord>();
   const rawSettledManagersById=new Map<string,ViewSettledManagerRecord>();
@@ -72,7 +71,6 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     else if(record.kind==='project') rawProjectsById.set(record.id,record);
     else if(record.kind==='chief') chiefRecord=record;
-    else if(record.kind==='goal') rawGoalsById.set(record.id,record);
     else if(record.kind==='address') {const addresses=addressesByConversation.get(record.value.conversation_id) ?? [];addresses.push(record);addressesByConversation.set(record.value.conversation_id,addresses);}
   }
   const projects=new Map([...rawProjectsById].map(([id,record])=>[id,record.value]));
@@ -237,7 +235,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     unreadConversationIdsByWindow.set(window.window_id,ids);
   }
-  return {tickets,managers,settledManagers,chief,messages,conversationSignals,rawGoalsById,rawTicketsById,rawManagersById,rawProjectsById,
+  return {tickets,managers,settledManagers,chief,messages,conversationSignals,rawTicketsById,rawManagersById,rawProjectsById,
     ticketsById:byTicket,managersById:new Map(managers.map(item=>[item.id,item])),
     ticketsByParent,ticketMastheadsById,addressesByConversation,
     unreadConversationIdsByWindow,
@@ -322,7 +320,6 @@ export function navigationTicketMasthead(view:EffectiveNavigationView,id:string)
 }
 
 export type NavigationPresentationIndexes = {
-  readonly rawGoalsById: ReadonlyMap<string,GoalRecord>;
   readonly unreadConversationIdsByWindow:ReadonlyMap<string,ReadonlySet<string>>;
   readonly addressesByConversation:ReadonlyMap<string,readonly AddressRecord[]>;
   readonly rawTicketsById:ReadonlyMap<string,TicketRecord>;

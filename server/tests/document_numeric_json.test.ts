@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { JsonNumber, clone_numeric_json, parse_numeric_json } from '../core/http/numeric_json.ts';
 import { stringify_numeric_response } from '../core/http/numeric_intake.ts';
-import { document_edit } from '../goals/logic/revisions.ts';
+import { document_edit } from '../pages/logic/revisions.ts';
 
 // HTTP output keeps exact integer tokens and preserves unsafe computed float tokens.
 // Safe whole floats use native spelling without exposing internal numeric markers.

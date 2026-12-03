@@ -1,7 +1,7 @@
 import { PlannerError } from '../core/contracts.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
-import type { ChartBlock, PageDocument } from '../goals/contracts.ts';
-import { measure_ids } from '../goals/logic/documents.ts';
+import type { PageDocument } from '../pages/contracts.ts';
+import { measure_ids } from '../pages/logic/documents.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
@@ -45,38 +45,9 @@ export function manager_manual_measure(sql: ReadSql, id: string, measure_id: str
   if (read_measure(sql, measure_id).origin !== 'manual') return false;
   const row = sql.get<{ page: string | null }>('SELECT page FROM managers WHERE id=?', [id]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  if (
-    row.page !== null &&
-    measure_ids(null, JSON.parse(row.page) as PageDocument).includes(measure_id)
-  )
-    return true;
-  return sql
-    .all<{ primary_chart: string | null; page: string }>(
-      "SELECT primary_chart,page FROM goals WHERE holder_kind='manager' AND holder_id=? ORDER BY id",
-      [id],
-    )
-    .some((goal) =>
-      measure_ids(
-        goal.primary_chart === null ? null : (JSON.parse(goal.primary_chart) as ChartBlock),
-        JSON.parse(goal.page) as PageDocument,
-      ).includes(measure_id),
-    );
-}
-function require_manual_author(sql: ReadSql, actor: Principal, id: string): void {
-  if (actor.kind !== 'goal') return;
-  const row = sql.get<{ primary_chart: string | null; page: string }>(
-    'SELECT primary_chart,page FROM goals WHERE id=?',
-    [actor.id],
+  return (
+    row.page !== null && measure_ids(JSON.parse(row.page) as PageDocument).includes(measure_id)
   );
-  if (!row) throw new PlannerError('not_found', 'goal not found');
-  if (
-    read_measure(sql, id).origin !== 'manual' ||
-    !measure_ids(
-      row.primary_chart ? (JSON.parse(row.primary_chart) as ChartBlock) : null,
-      JSON.parse(row.page) as PageDocument,
-    ).includes(id)
-  )
-    throw new PlannerError('agent_forbidden', 'goal can write only its bound manual measures');
 }
 function receipt(r: Record<string, unknown>): ManualWriteReceipt {
   return {
@@ -99,7 +70,6 @@ export function write_value(
 ) {
   const request = parse_write(body),
     payload = fingerprint(id, request);
-  require_manual_author(sql, actor, id);
   const accepted = sql.get<Record<string, unknown>>(
     'SELECT * FROM manual_measure_writes WHERE request_id=?',
     [request.request_id],

@@ -43,8 +43,6 @@ export async function run(
       case 'serve':
       case 'restart':
         return await (await import('./operator_commands.ts')).run_operator_command(invocation);
-      case 'goal':
-        return await (await import('../goals/cli/index.ts')).run_goal_command(invocation);
       case 'page':
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
       case 'credential':

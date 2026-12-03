@@ -24,11 +24,7 @@ const unexpected_workspace_operation = (): never => {
 };
 export const unexpected_workspaces: Pick<
   MachineRunnerOptions,
-  | 'workspace_git'
-  | 'register_workspace'
-  | 'report_worker_setup'
-  | 'retire_workspace'
-  | 'retirement_is_committed'
+  'workspace_git' | 'register_workspace' | 'report_worker_setup' | 'retire_workspace'
 > = {
   workspace_git: {
     environment: {},
@@ -43,7 +39,6 @@ export const unexpected_workspaces: Pick<
   // Every start reports its setup steps; this fixture discards them.
   report_worker_setup: async () => {},
   retire_workspace: async () => unexpected_workspace_operation(),
-  retirement_is_committed: async () => unexpected_workspace_operation(),
 };
 
 export const gate = () => new Deferred<void>();

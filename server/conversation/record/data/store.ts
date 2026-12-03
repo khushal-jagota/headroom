@@ -10,7 +10,6 @@ import type {
   LocalChildCustodyRow,
   RecordedSourceSettlement,
 } from '../../local_child_custody_contracts.ts';
-import type { WorkspaceIdentity } from '../../../ticket_workspaces/contracts.ts';
 import type { TurnToken } from '../../backends/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
 import { read_unresolved_turns } from '../../deploy_interruptions/capture.ts';
@@ -576,19 +575,6 @@ export class ConversationStore
   }
   settled_recorded_turn(conversation_id: string): TurnToken | null {
     return this.#settled_recorded_turns.get(conversation_id) ?? null;
-  }
-  async workspace_conversation_ids(
-    ticket_id: string,
-    identity: WorkspaceIdentity,
-  ): Promise<readonly string[]> {
-    return this.database.read((sql) =>
-      sql
-        .all<{ conversation_id: string }>(
-          'SELECT conversation_id FROM ticket_workspace_conversations WHERE ticket_id=? AND machine_id=? AND workspace_id=?',
-          [ticket_id, identity.machine_id, identity.workspace_id],
-        )
-        .map((row) => row.conversation_id),
-    );
   }
   async retire_idle_recorded_source(
     conversation_id: string,
