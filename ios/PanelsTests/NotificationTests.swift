@@ -1,5 +1,6 @@
 import XCTest
 import UserNotifications
+import os
 @testable import Panels
 
 final class NotificationTests: XCTestCase {
@@ -337,13 +338,21 @@ private final class NativePushURLProtocol: URLProtocol, @unchecked Sendable {
 
 /// Reuses the existing host's URLProtocol boundary, with responses held until the test releases them.
 private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Sendable {
-    @MainActor struct Report {
+    struct Report: Sendable {
         let transport: SerialLiveActivityURLProtocol
-        let fields: [String: Any]
+        let body: Data
+        var fields: [String: Any] {
+            (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        }
     }
-    @MainActor static var reports: [Report] = []
-    @MainActor static var registrations = 0
-    @MainActor static func reset() { reports = []; registrations = 0 }
+    private struct State: Sendable {
+        var reports: [Report] = []
+        var registrations = 0
+    }
+    private static let state = OSAllocatedUnfairLock(initialState: State())
+    static var reports: [Report] { state.withLock { $0.reports } }
+    static var registrations: Int { state.withLock { $0.registrations } }
+    static func reset() { state.withLock { $0 = State() } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -357,19 +366,17 @@ private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Senda
                 body.append(buffer, count: count)
             }
         }
-        let captured = body
-        let transport: SerialLiveActivityURLProtocol = self
-        let path = request.url?.path
-        Task { @MainActor [transport, captured, path] in
-            if path == "/api/notifications/apns/devices" {
-                Self.registrations += 1
-                transport.complete(body: #"{"registered":true,"registration_version":\#(Self.registrations)}"#)
-            } else {
-                let fields = (try? JSONSerialization.jsonObject(with: captured)) as? [String: Any] ?? [:]
-                Self.reports.append(Report(transport: transport, fields: fields))
+        if request.url?.path == "/api/notifications/apns/devices" {
+            let version = Self.state.withLock { state in
+                state.registrations += 1
+                return state.registrations
             }
+            complete(body: #"{"registered":true,"registration_version":\#(version)}"#)
+        } else {
+            Self.state.withLock { $0.reports.append(Report(transport: self, body: body)) }
         }
     }
+
     func complete(generation: Int) {
         complete(body: #"{"registered":true,"applied":true,"generation":\#(generation)}"#)
     }
