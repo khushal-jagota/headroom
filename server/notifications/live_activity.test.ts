@@ -236,6 +236,14 @@ test('late success and dead-token results for start, update, and end preserve a 
   for (const kind of ['start', 'update', 'end'] as const) {
     expect(reservation.plan.kind).toBe(kind);
     f.active(reservation.generation, 'ee');
+    f.report({
+      observed_generation: reservation.generation,
+      activities: [{ id: 'activity-new', generation: reservation.generation, state: 'active' }],
+      selected_activity_id: 'activity-new',
+      update_token: null,
+    });
+    expect(f.row().update_token).toBe('ee'); // An inventory can precede this launch's token callback.
+
     const before = f.row();
     f.finish(reservation, { delivered: false, dead_token: true, status: 410 }, 1100);
     f.finish(reservation, { delivered: true, status: 200 }, 1101);

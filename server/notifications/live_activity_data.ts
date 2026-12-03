@@ -119,7 +119,8 @@ export function register_live_activity(
     generation = selected.generation ?? row.generation;
     const same = selected.id === row.selected_activity_id && generation === row.generation;
     phase = same && row.phase === 'ending' ? 'ending' : 'active';
-    token = report.update_token ?? null;
+    // An inventory can arrive before this launch receives the same activity's token.
+    token = report.update_token ?? (same ? row.update_token : null);
     selected_id = selected.id;
     started_at =
       same || (generation === row.generation && row.phase === 'starting')
