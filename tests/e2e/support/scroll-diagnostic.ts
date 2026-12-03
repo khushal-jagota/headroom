@@ -1,0 +1,30 @@
+// Temporary investigation instrumentation, used only by the two selected browser tests.
+export function installScrollDiagnostic() {
+  const w = window as any;
+  w.__scrollDiagnostic = [];
+  w.__paintSamples = [];
+  w.__startPaintSamples = () => {
+    const samples = w.__paintSamples = [];
+    let last = 0;
+    const start = performance.now();
+    const read = (time: number) => {
+      last = time;
+      if (time - start < 3600) requestAnimationFrame(read);
+      setTimeout(() => {
+        if (time !== last) return;
+        const thread = document.querySelector<HTMLElement>('[data-conversation-thread]');
+        const sent = thread?.querySelector<HTMLElement>('[data-conversation-outgoing]:last-of-type');
+        const ancestors = [];
+        for (let e = sent || thread; e && ancestors.length < 20; e = e.parentElement) {
+          const box = e.getBoundingClientRect();
+          const style = getComputedStyle(e);
+          ancestors.push({tag:e.tagName, cls:e.className, top:box.top, bottom:box.bottom,
+            overflow:style.overflow, overflowY:style.overflowY, visibility:style.visibility, opacity:style.opacity});
+        }
+        samples.push({time, readTime:performance.now(), top:thread?.scrollTop, height:thread?.clientHeight,
+          scrollHeight:thread?.scrollHeight, ancestors});
+      }, 0);
+    };
+    requestAnimationFrame(read);
+  };
+}

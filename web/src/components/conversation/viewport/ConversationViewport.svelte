@@ -188,6 +188,7 @@
   function setThreadPlacedState(state: typeof threadPlacedState): void {
     threadPlacedState = state;
     // A thread without a place has nothing for a pin to keep.
+    debugScroll('placed-state', state);
     if (state === 'unplaced' || state === 'recovering') pin = null;
     placementReady = state === 'provisional' || state === 'placed';
   }
@@ -371,7 +372,20 @@
    * scrolled away (free) is not moved. A running move reads its own target every frame, so it is
    * left alone.
    */
+  function debugScroll(event: string, extra: unknown = null): void {
+    const events = (window as any).__scrollDiagnostic;
+    if (!events) return;
+    const thread = threadElement;
+    events.push({time: performance.now(), event, extra, state: conversationState, placed: threadPlacedState,
+      manualReader, following: withTheNewestLineBeforeTheWrite, pin: pin && {messageId: pin.messageId, top: pin.top},
+      heldSent: heldSent?.messageId ?? null, reserved: reservedSpacePixels, latestPending,
+      dock: thread?.closest('[data-conversation-dock-state]')?.getAttribute('data-conversation-dock-state'),
+      transition: thread?.closest('[data-conversation-dock-state]')?.hasAttribute('data-conversation-dock-transition'),
+      top: thread?.scrollTop, height: thread?.clientHeight, scrollHeight: thread?.scrollHeight});
+  }
+
   function place(thread: HTMLDivElement, target?: ThreadTarget): void {
+    debugScroll('place', target?.kind ?? null);
     if (target !== undefined) {
       moveTheThread(thread, resolveTarget(thread, target));
       return;
@@ -553,6 +567,7 @@
     // A new newest row is a new element to keep, measured where it first stands.
     if (pin?.messageId !== id || pin.element !== element) {
       pin = { messageId: id, element, top: element.getBoundingClientRect().top };
+      debugScroll('pin-created', id);
       return;
     }
     const kept: ThreadTarget = { kind: 'kept', nowAt: element.getBoundingClientRect().top, wantedAt: pin.top };
@@ -591,7 +606,9 @@
     if (Math.abs(thread.scrollTop - clamped) >= 0.5) {
       const before = thread.scrollTop;
       if (!correctingRetirement) navigationPending = false;
+      debugScroll('write-before', {wanted, clamped, stack: new Error().stack});
       thread.scrollTop = clamped;
+      debugScroll('write-after');
       positionWritesPixels += thread.scrollTop - before;
       // A tab can disappear between motion frames. Remember the line actually
       // on screen without changing the motion's follow or gesture intent.
@@ -647,6 +664,7 @@
   }
 
   function onThreadScroll(): void {
+    debugScroll('scroll-event-before');
     const thread = threadElement;
     if (thread === null || correctingRetirement || !canMeasure() || !placed() || latestIntent?.cause === 'restoration-fallback' || conversationMotion(thread).active(positionMotion)) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
@@ -674,6 +692,7 @@
     noteFollowShape(thread);
     rememberNavigationPosition(thread);
     saveLogicalAnchor(thread);
+    debugScroll('scroll-event-after');
   }
 
   function isCurrentLatest(intent: typeof latestIntent): boolean {
@@ -1342,6 +1361,7 @@
     const onDockTransitionEnd = (event: Event): void => {
       if (!(event.target instanceof Node) || !event.target.contains(thread)) return;
       // The newest line's pin ends with the dock's move. A send's pin waits for its slide.
+      debugScroll('dock-end');
       if (pin?.messageId === null) pin = null;
       requestReconciliation();
     };

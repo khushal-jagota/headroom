@@ -1,3 +1,4 @@
+import { installScrollDiagnostic } from './support/scroll-diagnostic';
 /**
  * A message that goes into a conversation moves the thread once.
  *
@@ -81,6 +82,7 @@ type DockedFrame = { time: number; visible: boolean; shown: boolean; top: number
  */
 async function startReadingFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
+    (window as any).__startPaintSamples();
     const frames: DockedFrame[] = [];
     (window as any).__dockedFrames = frames;
     const start = performance.now();
@@ -117,6 +119,8 @@ async function startReadingFrames(page: Page): Promise<void> {
 }
 
 async function readFrames(page: Page, testInfo: any): Promise<DockedFrame[]> {
+  const diagnostic = await page.evaluate(() => ({events:(window as any).__scrollDiagnostic, paints:(window as any).__paintSamples}));
+  writeFileSync(testInfo.outputPath('diagnostic-send.json'), JSON.stringify(diagnostic));
   const all: DockedFrame[] = await page.evaluate(() => (window as any).__dockedFrames);
   // Written beside the test's other output, so a run keeps the trace whether it passes or fails.
   writeFileSync(testInfo.outputPath('frames.json'), JSON.stringify(all));
@@ -234,6 +238,7 @@ for (const [name, pane, steer] of [['open pane', 'open', false], ['open pane, st
  */
 test('a send from a dock that was never opened starts at the newest line', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
+  await context.addInitScript(installScrollDiagnostic);
   const conversation = 'send-motion-chief-never-opened';
   await post(signalServer, `/api/test/signals/${conversation}/start`);
   await bindConversation(signalServer, 'agent', 'chief_of_staff', conversation);

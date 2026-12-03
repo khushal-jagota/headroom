@@ -32,7 +32,7 @@ jobs:
     # or pushes.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +85,7 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
-          node_modules/.bin/playwright test
+          node_modules/.bin/playwright test conversation_open_bottom.spec.ts conversation_send_motion.spec.ts --grep "every way back to a conversation|a send from a dock that was never opened" --repeat-each=20
           BROWSER
       - name: Preserve browser evidence
         if: always()

@@ -1,3 +1,4 @@
+import { installScrollDiagnostic } from './support/scroll-diagnostic';
 /**
  * Every explicit conversation open lands at the bottom on its first visible frame and stays.
  *
@@ -175,6 +176,7 @@ async function measuredContext(
 ): Promise<BrowserContext> {
   const { desktopWindow = false, ...contextOptions } = options;
   const context = await newContext({ viewport: { width: 1280, height: 800 }, ...contextOptions });
+  await context.addInitScript(installScrollDiagnostic);
   await context.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [LENS_STORAGE_KEY, lens] as const);
   if (desktopWindow) {
     // What the desktop app's preload does on macOS (desktop/src/preload.ts).
@@ -215,7 +217,7 @@ async function dockReady(page: Page): Promise<void> {
 /** Start the probe, do the action, and read the probe when its window ends. */
 async function measure(page: Page, action: (() => Promise<void>) | null, options: Partial<ProbeOptions> = {}): Promise<ProbeState> {
   if (action !== null) {
-    await page.evaluate((probe) => window.__startOpenProbe(probe), { ...PROBE, ...options });
+    await page.evaluate((probe) => { (window as any).__startPaintSamples(); window.__startOpenProbe(probe); }, { ...PROBE, ...options });
     await action();
   }
   await page.waitForFunction(() => window.__openProbe?.done === true, undefined, { timeout: PROBE.waitMs + 5_000 });
@@ -240,6 +242,7 @@ async function attachFrames(testInfo: TestInfo, name: string, state: ProbeState)
 
 /** A screenshot only for a case that has just failed, before its page closes. */
 async function captureIfFailed(page: Page, testInfo: TestInfo, errorsBefore: number, name: string): Promise<void> {
+  if (name === 'dock-reopen') { const data = await page.evaluate(() => ({events:(window as any).__scrollDiagnostic, paints:(window as any).__paintSamples})); writeFileSync(testInfo.outputPath('diagnostic-reopen.json'), JSON.stringify(data)); }
   if (testInfo.errors.length === errorsBefore) return;
   await testInfo.attach(`${name}.png`, { body: await page.screenshot({ timeout: 5_000 }).catch(() => Buffer.alloc(0)), contentType: 'image/png' });
 }
