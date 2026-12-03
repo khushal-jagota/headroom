@@ -146,19 +146,6 @@ extension APIClient {
         return try Self.decoder().decode(Response.self, from: data).transcript
     }
 
-    /// Sends skips to the shared list. The answer is the whole list after the server's merge.
-    /// The ids in the marks are keys, so no key strategy may touch them.
-    func sendReviewSkips(_ list: ReviewSkipList) async throws -> ReviewSkipList {
-        var request = try self.request(try url("/api/review-skips"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
-        request.httpBody = try JSONEncoder().encode(list)
-        let (data, response) = try await self.data(for: request)
-        try Self.validate(response, data: data)
-        return try JSONDecoder().decode(ReviewSkipList.self, from: data)
-    }
-
     func reviewWrite<T: Encodable>(_ path: String, method: String = "POST", body: T) async throws -> Data {
         var request = try self.request(try url(path))
         request.httpMethod = method

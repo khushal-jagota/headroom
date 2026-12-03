@@ -277,6 +277,12 @@ enum ReviewSkipResources {
     }
 
     /// The phone's own store, under the server's address and the installation that the view names.
+    /// The phone's store for the app's server, which sends to that server.
+    static func shared(_ app: AppStore) -> ReviewSkipStore {
+        let client = app.client
+        return local(server: LocalStore.server(app.baseURL), send: { try await client.sendReviewSkips($0) })
+    }
+
     static func local(server: String, in store: LocalStore = .shared, send: @escaping Send) -> ReviewSkipStore {
         ReviewSkipStore(load: { kind, installation in
             try? store.record(server: server, kind: kind, id: installation)?.payload
@@ -359,5 +365,20 @@ enum ReviewSkipResources {
     @discardableResult private func keep(_ list: ReviewSkipList, for installation: String) -> Bool {
         pending[installation] = list
         return save(Self.pendingKind, installation, list.isEmpty ? nil : (try? JSONEncoder().encode(list)))
+    }
+}
+
+extension APIClient {
+    /// Sends skips to the shared list. The answer is the whole list after the server's merge.
+    /// The ids in the marks are keys, so no key strategy may touch them.
+    func sendReviewSkips(_ list: ReviewSkipList) async throws -> ReviewSkipList {
+        var request = try self.request(try url("/api/review-skips"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 25
+        request.httpBody = try JSONEncoder().encode(list)
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+        return try JSONDecoder().decode(ReviewSkipList.self, from: data)
     }
 }

@@ -330,10 +330,7 @@ struct ReviewQueue: Equatable, Sendable {
     /// Counts explicit summary selections, so one made during a pass start's read wins.
     @ObservationIgnored private var summarySelections = 0
 
-    init(skipStores: @escaping (AppStore) -> ReviewSkipStore = { store in
-             let client = store.client
-             return ReviewSkipStore.local(server: LocalStore.server(store.baseURL), send: { try await client.sendReviewSkips($0) })
-         },
+    init(skipStores: @escaping (AppStore) -> ReviewSkipStore = ReviewSkipStore.shared,
          readTail: @escaping TailRead = { store, limit, cohort, skipped in
              try? await store.readReviewTail(limit: limit, cohort: cohort, skipped: skipped) },
          entryWait: Duration = .seconds(3)) {

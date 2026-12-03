@@ -62,10 +62,13 @@ class ReviewSkipStore {
   received(scope: string, entries: readonly ReviewSkipEntry[]): void {
     this.#open(scope);
     const list = skipsFromWire(entries);
-    const changed = !this.#server.has(scope) || this.#unreadable.has(scope) || !sameSkips(this.#server.get(scope)!, list);
+    // The first list makes Review ready, even when it holds nothing and the shown list stays the same.
+    const first = !this.#server.has(scope);
+    if (!first && !this.#unreadable.has(scope) && sameSkips(this.#server.get(scope)!, list)) return this.#send(scope);
     this.#unreadable.delete(scope);
     this.#server.set(scope, list);
-    if (changed) this.#update(scope);
+    this.#update(scope);
+    if (first) this.#version += 1;
     this.#send(scope);
   }
 
