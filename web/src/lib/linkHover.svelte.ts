@@ -9,7 +9,7 @@
  * file, which happens once per file, after the pop-up is on screen.
  */
 import { untrack } from "svelte";
-import { resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
+import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
 import { parseShellDestination } from "./shellDestination";
 
 /** What the pop-up says about one link. */
@@ -50,7 +50,9 @@ function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescrip
   const resolved = resolvePreview(file);
   const owner = file.kind === "ticket-file"
     ? `Ticket “${names.ticket(file.ticketId) ?? file.ticketId}”`
-    : `Manager “${names.manager(file.managerId) ?? file.managerId}”`;
+    : file.kind === "manager-file"
+      ? `Manager “${names.manager(file.managerId) ?? file.managerId}”`
+      : "the Chief’s home";
   const kind = KIND_NAMES[resolved.kind];
   return {
     what: resolved.label,
@@ -97,7 +99,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
   if (url.origin === page.origin) {
     if (url.pathname.startsWith("/files/")) {
       const target = targetFromHref(url.pathname + url.search + url.hash);
-      if (target.kind === "ticket-file" || target.kind === "manager-file") {
+      if (isManagedFile(target)) {
         return fileDescription(target, names);
       }
     }

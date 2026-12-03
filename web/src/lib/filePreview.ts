@@ -6,14 +6,19 @@ import {
 export type FilePreviewTarget =
   | { kind: "ticket-file"; ticketId: string; path: string; htmlSearch?: string; htmlHash?: string }
   | { kind: "manager-file"; managerId: string; path: string; htmlSearch?: string; htmlHash?: string }
+  | { kind: "chief-file"; path: string; htmlSearch?: string; htmlHash?: string }
   | { kind: "conversation-file"; href: string; fileName: string }
   | { kind: "external-link"; href: string; label?: string };
 
 /** A file Panels itself serves and can name in an address. */
 export type ManagedFileTarget = Extract<
   FilePreviewTarget,
-  { kind: "ticket-file" | "manager-file" }
+  { kind: "ticket-file" | "manager-file" | "chief-file" }
 >;
+
+export function isManagedFile(target: FilePreviewTarget): target is ManagedFileTarget {
+  return target.kind !== "external-link" && target.kind !== "conversation-file";
+}
 
 export type FilePreviewKind =
   | "markdown"
@@ -117,6 +122,9 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
   ) {
     throw new Error("unsafe Manager file target");
   }
+  if (target.kind === "chief-file" && !chiefFileTarget(target.path)) {
+    throw new Error("unsafe Chief file target");
+  }
   return {
     kind: KIND_BY_EXTENSION.get(extensionFor(target.path)) || "download",
     target,
@@ -195,6 +203,8 @@ export function targetFromHref(href: string, label = ""): FilePreviewTarget {
   if (ticketTarget) return htmlLocation(ticketTarget, href);
   const managerTarget = managerFileTargetFromHref(href);
   if (managerTarget) return htmlLocation(managerTarget, href);
+  const chiefTarget = chiefFileTargetFromHref(href);
+  if (chiefTarget) return htmlLocation(chiefTarget, href);
   return { kind: "external-link", href, label: label || href };
 }
 
@@ -220,6 +230,13 @@ export function managerFileTarget(
   return { kind: "manager-file", managerId, path };
 }
 
+export function chiefFileTarget(
+  path: string
+): Extract<FilePreviewTarget, { kind: "chief-file" }> | null {
+  if (!safeManagedPath(path)) return null;
+  return { kind: "chief-file", path };
+}
+
 /** One managed file, named in an address.
  *
  * The same three parameters everywhere a file rides in a hash: the `#/preview` address,
@@ -229,6 +246,9 @@ export function managerFileTarget(
 export function previewQuery(target: ManagedFileTarget): string {
   const suffix = (target.htmlSearch ? `&htmlSearch=${encodeURIComponent(target.htmlSearch)}` : "") +
     (target.htmlHash ? `&htmlHash=${encodeURIComponent(target.htmlHash)}` : "");
+  if (target.kind === "chief-file") {
+    return "source=chief" + `&path=${encodeURIComponent(target.path)}` + suffix;
+  }
   if (target.kind === "manager-file") {
     return (
       "source=manager" +
@@ -254,6 +274,9 @@ export function targetFromPreviewQuery(params: URLSearchParams): ManagedFileTarg
 
 function baseTargetFromPreviewQuery(params: URLSearchParams): ManagedFileTarget | null {
   const path = params.get("path") || "";
+  if (params.get("source") === "chief") {
+    return chiefFileTarget(path);
+  }
   if (params.get("source") === "ticket") {
     return ticketFileTarget(params.get("ticket") || "", path);
   }
@@ -289,6 +312,7 @@ export function targetFromPreviewHref(href: string | null | undefined): ManagedF
 }
 
 function managedFileHref(target: ManagedFileTarget): string {
+  if (target.kind === "chief-file") return `/files/chief/${encodedManagedPath(target.path)}`;
   return target.kind === "ticket-file" ? ticketFileHref(target) : managerFileHref(target);
 }
 
@@ -314,6 +338,17 @@ function managerFileTargetFromHref(href: string): ManagedFileTarget | null {
   const parts = managedHrefParts(href, "/files/managers/") ?? managedHrefParts(href, "/files/sprint-items/");
   if (!parts) return null;
   return managerFileTarget(parts.entityId, parts.path);
+}
+
+function chiefFileTargetFromHref(href: string): ManagedFileTarget | null {
+  const prefix = "/files/chief/";
+  const pathname = rawPathnameFromHref(href);
+  if (!isSameOriginHref(href) || !pathname.startsWith(prefix)) return null;
+  try {
+    return chiefFileTarget(decodeURIComponent(pathname.slice(prefix.length)));
+  } catch {
+    return null;
+  }
 }
 
 function isSameOriginHref(href: string): boolean {

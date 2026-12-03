@@ -25,16 +25,20 @@
   let target = $derived(suppliedTarget ?? parseTarget());
   let ticketId = $derived(target?.kind === "ticket-file" ? target.ticketId : "");
   let managerId = $derived(target?.kind === "manager-file" ? target.managerId : "");
+  let chiefOwned = $derived(target?.kind === "chief-file");
+  const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: chiefOwned }));
   const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
   const ticketStart = createQuery(() => ({ ...queries.ticketConversationStartValues(ticketId), enabled: Boolean(ticketId) }));
   const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(managerId), enabled: Boolean(managerId) }));
+  const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: chiefOwned }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
     : managerId && manager.data?.id === managerId ? { kind: "manager" as const, id: managerId, title: manager.data.title, conversationId: manager.data.manager.conversation_id }
+    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "Chief of Staff", conversationId: chief.data.conversation_id }
     : null);
-  let ownerError = $derived(ticketId ? ticket.error : manager.error);
-  let ownerLoaded = $derived(ticketId ? ticket.isSuccess : manager.isSuccess);
-  let startValues = $derived(ticketId ? ticketStart.data : managerStart.data);
+  let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : chief.error);
+  let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : chief.isSuccess);
+  let startValues = $derived(ticketId ? ticketStart.data : managerId ? managerStart.data : chiefStart.data);
   let shownFile = $state<ManagedFileTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
   let backends = $state<readonly BackendSnapshot[]>([]);
