@@ -31,7 +31,7 @@ describe("a created Ticket", () => {
     read.data = { title: "Renamed since" };
     const html = draw();
     expect(html).toContain('href="#/workspace/t_synthetic"');
-    expect(html).toContain('data-link-name="Renamed since"');
+    expect(html).toContain("Renamed since");
     expect(html).toContain("Ticket created");
   });
 

@@ -176,7 +176,7 @@ async function readHead(href: string): Promise<string> {
 export const LINK_HOVER_DELAY_MS = 500;
 
 /** The link under the pointer: its address, and where it is on the Panels page. */
-export type HoveredLink = { url: URL; rect: () => DOMRect; ticketName?: string };
+export type HoveredLink = { url: URL; rect: () => DOMRect };
 
 /** The link the pointer rests on, or null. The pop-up reads it. */
 export const linkHover = $state<{ link: HoveredLink | null }>({ link: null });
@@ -203,13 +203,12 @@ export function watchLinkHover(inside: Window, offset: () => { left: number; top
   function over(event: PointerEvent): void {
     if (event.pointerType !== "mouse") return;
     const anchor = linkUnder(event.target);
-    if (!anchor) return;
+    // A link that shows its own preview gets no pop-up over it.
+    if (!anchor || anchor.hasAttribute("data-own-preview")) return;
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
     hoverLink({
       url,
-      // A Ticket link that holds its own title names it for the pop-up.
-      ticketName: anchor.getAttribute("data-link-name") ?? undefined,
       rect: () => {
         const box = anchor.getBoundingClientRect();
         const { left, top } = offset();
