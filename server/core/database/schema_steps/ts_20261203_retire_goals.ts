@@ -5,7 +5,8 @@
  * copies its files before this step runs, so nothing in the goals table is lost.
  *
  * The goals table, its triggers, its conversation catalog rows, its agents, and the goal
- * rows of notifications, wakes and navigation go. A source a goal held passes to the goal's
+ * rows of notifications, wakes and navigation go. A stored message to or from a goal
+ * now names the goal's holder. A source a goal held passes to the goal's
  * holder, and measure sources lose their goal responsibility column. The CHECK lists that still admit a 'goal' value elsewhere are
  * left alone: no code writes that value, and rebuilding those tables gains nothing.
  */
@@ -16,6 +17,9 @@ const page_ids = (page: string) =>
   `SELECT json_extract(t.value,'$.id') FROM json_tree(${page},'$.blocks') t WHERE t.type='object' AND json_extract(t.value,'$.id') IS NOT NULL AND (json_extract(t.value,'$.type') IS NOT NULL OR t.path LIKE '%.items')`;
 // IDs of a Manager goal's page that its holder's page or another of its goals already uses.
 const taken_ids = `(SELECT * FROM (${page_ids('(SELECT m.page FROM managers m WHERE m.id=goals.holder_id)')}) UNION ALL SELECT json_extract(t.value,'$.id') FROM goals o, json_tree(o.page,'$.blocks') t WHERE o.holder_kind='manager' AND o.holder_id=goals.holder_id AND o.id<>goals.id AND t.type='object' AND json_extract(t.value,'$.id') IS NOT NULL AND (json_extract(t.value,'$.type') IS NOT NULL OR t.path LIKE '%.items'))`;
+// A stored principal that names a goal becomes the goal's holder.
+const holder_principal = (field: string) =>
+  `'$.${field}',CASE WHEN json_extract(payload,'$.${field}.kind')='goal' THEN json(coalesce((SELECT CASE WHEN g.holder_kind='manager' THEN json_object('kind','manager','id',g.holder_id) END FROM goals g WHERE g.id=json_extract(payload,'$.${field}.id')),json_object('kind','chief','id','chief'))) ELSE json(json_extract(payload,'$.${field}')) END`;
 const goal_sections =
   "SELECT json_object('type','section','id',g.id,'title',g.title,'blocks',json(json_extract(g.page,'$.blocks'))) AS value, 1 AS part, g.created_at AS position, g.id AS tie FROM goals g WHERE g.holder_kind='manager' AND g.holder_id=managers.id";
 const holder_blocks =
@@ -46,6 +50,11 @@ export const retire_goals_step: SchemaStepBody = {
         " ORDER BY g.active DESC, g.created_at DESC, g.id LIMIT 1))) WHERE json_extract(page,'$.headline') IS NULL AND EXISTS(SELECT 1 " +
         headline_goal +
         ')',
+    );
+    // A stored message to or from a goal now names the goal's holder. Its sender label still
+    // names the goal. json_replace leaves an absent field absent.
+    tx.run(
+      `UPDATE conversation_events SET payload=json_replace(payload,${['sender', 'recipient', 'prompt_sender'].map(holder_principal).join(',')}) WHERE instr(payload,'"kind":"goal"')>0`,
     );
     tx.run("DELETE FROM conversation_history_catalog WHERE owner_kind='goal'");
     tx.run("DELETE FROM notification_deliveries WHERE subject_kind='goal'");

@@ -156,6 +156,28 @@ function seed(path: string): void {
     "INSERT INTO manager_wake_batches (id,sender_message_id,message,status,created_at,updated_at,target_kind,target_id) VALUES (1,'m','x','delivered',?,?,'goal','goal_wren')",
   ).run(now, now);
   db.prepare('INSERT INTO manager_wake_batch_members (batch_id,wake_id) VALUES (1,1)').run();
+  // Stored messages from a Manager goal and to the Chief goal.
+  db.prepare(
+    "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('m','Home','server','cyan',1)",
+  ).run();
+  db.prepare(
+    "INSERT INTO conversations (conversation_id,backend_key,workspace_folder,access,created_at,machine_id) VALUES ('c','claude','w','full',?,'m')",
+  ).run(now);
+  const event = db.prepare(
+    "INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES ('c',?,?,?,?)",
+  );
+  event.run(
+    1,
+    'message_to_owner',
+    '{"sender":{"kind":"goal","id":"goal_wren"},"recipient":{"kind":"owner","id":"owner"},"sender_label":"Ship Wren","n":1.10}',
+    now,
+  );
+  event.run(
+    2,
+    'prompt',
+    '{"sender":{"kind":"chief","id":"chief"},"recipient":{"kind":"goal","id":"goal_pace"},"text":"x"}',
+    now,
+  );
   db.close();
 }
 
@@ -226,6 +248,19 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='goals'").get(), undefined);
   assert.equal(db.prepare("SELECT 1 FROM agents WHERE agent_key LIKE 'goal%'").get(), undefined);
   assert.equal(db.prepare('SELECT 1 FROM manager_wake_batch_members').get(), undefined);
+  // A stored goal principal now names the goal's holder; nothing else in the event changes.
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT payload FROM conversation_events WHERE conversation_id='c' ORDER BY sequence",
+      )
+      .pluck()
+      .all(),
+    [
+      '{"sender":{"kind":"manager","id":"si_wren"},"recipient":{"kind":"owner","id":"owner"},"sender_label":"Ship Wren","n":1.10}',
+      '{"sender":{"kind":"chief","id":"chief"},"recipient":{"kind":"chief","id":"chief"},"text":"x"}',
+    ],
+  );
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   db.close();
 
