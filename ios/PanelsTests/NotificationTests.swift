@@ -343,13 +343,15 @@ private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Senda
             }
         }
         let captured = body
-        Task { @MainActor in
-            if request.url?.path == "/api/notifications/apns/devices" {
+        let transport: SerialLiveActivityURLProtocol = self
+        let path = request.url?.path
+        Task { @MainActor [transport, captured, path] in
+            if path == "/api/notifications/apns/devices" {
                 Self.registrations += 1
-                complete(body: #"{"registered":true,"registration_version":\#(Self.registrations)}"#)
+                transport.complete(body: #"{"registered":true,"registration_version":\#(Self.registrations)}"#)
             } else {
                 let fields = (try? JSONSerialization.jsonObject(with: captured)) as? [String: Any] ?? [:]
-                Self.reports.append(Report(transport: self, fields: fields))
+                Self.reports.append(Report(transport: transport, fields: fields))
             }
         }
     }
