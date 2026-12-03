@@ -383,15 +383,23 @@ describe("manager rail projection", () => {
     message=false;expect(matches(false)).toBe(true);
   });
 
-  it("states only saved stage labels and facts that prove work", () => {
-    const reviewing = card("reviewing", {stage:"review", stage_label:"Review", ticket_status:"agent_owned"});
-    expect(workspaceWorkerStageSentence(reviewing)).toBe("At Review.");
-    expect(workspaceWorkerStageSentence({...reviewing, conversation_signal:{working:true,message_for_owner:false}})).toBe("Currently doing Review.");
-    expect(workspaceWorkerStageSentence({...reviewing, group:"awaiting_approval", conversation_signal:{working:true,message_for_owner:false}})).toBe("Awaiting your approval at Review.");
-    expect(workspaceWorkerStageSentence({...reviewing, group:"status_awaiting_approval"})).toBe("Awaiting an agent's approval at Review.");
-    expect(workspaceWorkerStageSentence({...reviewing, group:"errored"})).toBe("The last turn failed at Review.");
-    expect(workspaceWorkerStageSentence({...reviewing, group:"blocked", conversation_signal:{working:true,message_for_owner:false}})).toBe("Blocked at Review.");
-    expect(workspaceWorkerStageSentence({...reviewing, stage_label:undefined})).toBe("");
+  it("states the stage, approval limit and reviewer for each hover state", () => {
+    const ticket = {...card("reviewing", {stage:"review", stage_label:"Review"}), ceiling:"needs_consequences",
+      ceiling_label:"Consequences", ceiling_holder:{kind:"chief",id:"chief"}, conversation_signal:{working:true}};
+    expect(workspaceWorkerStageSentence(ticket)).toBe("Working on Review · approved until Consequences · then Chief reviews");
+    expect(workspaceWorkerStageSentence({...ticket, stage_ownership:"paired"})).toBe("Working with you on Review · approved until Consequences · then Chief reviews");
+    expect(workspaceWorkerStageSentence({...ticket, group:"status_awaiting_approval"})).toBe("Waiting for Chief to review Review");
+    expect(workspaceWorkerStageSentence({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toBe("Waiting for your review of Review");
+    expect(workspaceWorkerStageSentence({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"})).toContain("then Design reviews");
+    expect(workspaceWorkerStageSentence({...ticket, ceiling_holder:{kind:"owner",id:"owner"}})).toContain("then you review");
+    expect(workspaceWorkerStageSentence({...ticket, group:"done"})).toBe("Done");
+    expect(workspaceWorkerStageSentence({...ticket, conversation_signal:{working:false}})).toBe("At Review · no Worker running · approved until Consequences · then Chief reviews");
+    expect(workspaceWorkerStageSentence({...ticket, ceiling:"done", ceiling_label:"Done"})).toBe("Working on Review · approved until Done");
+    expect(workspaceWorkerStageSentence({...ticket, group:"blocked"})).toContain("Blocked at Review");
+    expect(workspaceWorkerStageSentence({...ticket, group:"errored"})).toContain("The last turn failed at Review");
+    expect(workspaceWorkerStageSentence({...ticket, group:"awaiting_answer"})).toContain("Awaiting your answer at Review");
+    expect(workspaceWorkerStageSentence({...ticket, group:"backlog"})).toContain("In backlog at Review");
+    expect(workspaceWorkerStageSentence({...ticket, stage_label:undefined})).toBe("");
   });
 });
 
@@ -416,6 +424,16 @@ const sourceRecords:NavigationRecord[]=[sourceTicket,conversation('conversation'
   {kind:'address',id:'address',value:{owner_kind:'ticket',owner_id:'source-ticket',conversation_id:'conversation',current:true,parent_kind:'manager',parent_id:'item'}}];
 
 describe('canonical navigation workspace presentation',()=>{
+  it('carries the workflow limit and holder name into the hover facts',()=>{
+    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
+    try {
+      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'paired',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
+      adapter.publishSnapshot(currentSnapshot({...continuity,records:[source,...sourceRecords.slice(1)]}),'hover');
+      const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
+      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'paired'});
+      expect(workspaceWorkerStageSentence(ticket)).toBe('Awaiting your answer at Implementation · approved until Consequences · then Parent reviews');
+    } finally {adapter.destroy();}
+  });
   it('joins masthead Project through the assigned parent without a raw Ticket fallback',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
@@ -506,7 +524,7 @@ describe('canonical navigation workspace presentation',()=>{
       expect(staleLabels.gatingField.needs_implementation).toBe('implementation');
       const ticket=navigationWorkspacePresentation(knowledge.getView()!).tickets[0];
       expect(ticket.gating_field).toBe('consequences');
-      expect(workspaceWorkerStageSentence(ticket)).toBe('At Implementation.');
+      expect(workspaceWorkerStageSentence(ticket)).toBe('At Implementation · no Worker running');
     } finally {adapter.destroy();}
   });
   it('retains exact historical unread addresses independently of current conversation and visible sidebar classification',()=>{

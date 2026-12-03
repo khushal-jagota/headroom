@@ -94,7 +94,9 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     const parent=row.manager_kind==='chief' ? null : row.manager_id;
     const workerSetup=row.worker_setup ?? null;
-    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
+    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,ceiling:row.ceiling,ceiling_label:row.ceiling_label,ceiling_holder:row.ceiling_holder,
+      ceiling_holder_name:row.ceiling_holder.kind === "manager" ? managersById.get(row.ceiling_holder.id)?.title : undefined,
+      stage_ownership:row.stage_ownership,worker_type:row.worker_type,
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
       activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
