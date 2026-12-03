@@ -11,12 +11,12 @@ permissions:
 jobs:
   host-tests:
     name: Native ${{ matrix.suite }} host tests
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        suite: [offline]
+        suite: [system-models, offline]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,9 +33,8 @@ jobs:
       - name: Host tests
         run: bash ios/scripts/test-${{ matrix.suite }}.sh
   simulator:
-    if: ${{ false }}
     name: Unsigned iOS Simulator build
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
