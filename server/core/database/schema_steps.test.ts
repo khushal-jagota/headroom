@@ -255,6 +255,7 @@ const FROZEN_STEP_NAMES = [
   'ts_0027_dataset_reports_every',
   'ts_20261202_ticket_starting_branch',
   'ts_20261202_agent_reset_ownership',
+  'ts_20261203_review_skips',
 ];
 
 const release_steps = (path: string) =>
@@ -310,7 +311,10 @@ it('a database at the last numbered step upgrades through a date-named step', ()
 });
 
 it('the recovery step upgrades the staging schema and preserves recipient fences', () => {
-  const prior = SCHEMA_STEPS.slice(0, -1);
+  const prior = SCHEMA_STEPS.slice(
+    0,
+    SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261202_agent_reset_ownership'),
+  );
   const path = baseline_database();
   applySchemaSteps(path, prior, {
     head_revision: 'ts_20261202_ticket_starting_branch',
@@ -319,7 +323,10 @@ it('the recovery step upgrades the staging schema and preserves recipient fences
     baseline: BASELINE_SEED,
   });
   write(path, ["INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)"]);
-  assert.deepEqual(release_steps(path).applied, ['ts_20261202_agent_reset_ownership']);
+  assert.deepEqual(release_steps(path).applied, [
+    'ts_20261202_agent_reset_ownership',
+    'ts_20261203_review_skips',
+  ]);
   const reader = createReadAccess(path);
   try {
     assert.deepEqual(

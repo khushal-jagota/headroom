@@ -23,6 +23,8 @@
   import {reviewHistoryKey,currentReviewSummary,remainingReviewSummary,sameReviewHistory,NEW_RETURN_LABEL,SKIPPED_RETURN_LABEL,type ReviewSummaryState} from "../lib/review/return";
   import {applyingSkips,isSkipped,skipHistoryKeys,skipKey,unloadedSkipKeys} from "../lib/review/skips";
   import {reviewSkips} from "../lib/review/skipStore.svelte";
+  import {createQuery} from "@tanstack/svelte-query";
+  import {queries} from "../lib/queryCatalogue";
   import {REVIEW_PASS_CONTEXT,type ReviewPassAction} from "../lib/review/pass";
   import {createEntryCheck} from "../lib/review/entryCheck";
   import {chooseShown,reconcileShown,sameShown,type ReviewShown} from "../lib/review/shown";
@@ -52,9 +54,15 @@
   onDestroy(()=>navigation.owner.setDemand('review',undefined));
   // Cards skipped on this visit. They stay hidden until the visit ends, even if the card changes.
   let skipped = $state<Record<string, boolean>>({});
-  // Cards this device skipped on any visit, kept by the skip store for this server. Review shows the
+  // Cards the owner skipped on any device, kept by the server and the skip store. Review shows the
   // cards that are not skipped, and "Review skipped" shows these. A skip ends when its card changes.
   const skipScope=$derived(displayed?.publication.authority.permit.installation_id ?? null);
+  const serverSkips=createQuery(()=>queries.reviewSkips());
+  $effect(()=>{
+    const scope=skipScope, entries=serverSkips.data?.entries, failed=serverSkips.isError;
+    if(scope===null)return;
+    untrack(()=>{ if(entries)reviewSkips.received(scope,entries); else if(failed)reviewSkips.unreadable(scope); });
+  });
   const skips=$derived(reviewSkips.list(skipScope));
   // What the server counts as skipped: the skips that still apply to the cards the page has loaded.
   const loadedCards=$derived(reviewSkips.known(skipScope));
@@ -71,7 +79,8 @@
     settle:cohort=>{returnCohort=cohort;tailLimit=null;settled=true;}});
   onDestroy(()=>entryCheck.dispose());
   $effect(()=>{
-    if(settled || skipScope===null || !review || !queueWindow)return;
+    // The skips are checked once the server's list is here, or could not be read.
+    if(settled || skipScope===null || !review || !queueWindow || !reviewSkips.ready(skipScope))return;
     const stored=untrack(()=>skips);
     if(!Object.keys(stored).length){entryCheck.finish([]);return;}
     // Waiting for a queue read of this session is not worth a blank page for long: the check gives up after a while.
@@ -96,17 +105,12 @@
   // Which pass this is, and for the skipped pass, the cards it holds. The set stays as it was when the pass began.
   let pass=$state<'new'|'skipped'>('new');
   let passKeys=$state<ReadonlySet<string>>(new Set());
-  // The queue loads one window at a time. Each window is handed to the store, so the count and the pruning know
-  // every card the walk has loaded. The skips of cards that left the queue end when a walk from the top reaches the
-  // last window. Only a queue read this session counts: a copy saved by the last session can be older than a skip.
+  // The queue loads one window at a time. Each window is handed to the store, so the count knows every card the
+  // page has loaded. The server removes the skips of cards that left the queue.
   $effect(()=>{
     const items=review?.items;
     if(!items || !displayed?.runtimeCurrent || skipScope===null || !queueWindow || !settled || queueWindow.request.direction==='before')return;
-    // The tail is not a walk from the top of the queue, so it never says that a card left.
-    const publication=displayed.publication.view;
-    const current=Boolean(publication?.reviewSummary && publication.scopeGeneration===navigation.owner.getRequest().scope_generation);
-    const deadKeysSent=current && publication!.reviewSummary!.skipped<untrack(()=>skippedHistory).length;
-    untrack(()=>reviewSkips.observe(skipScope,items,{first:queueWindow.request.anchor===null,last:!queueWindow.next && deadKeysSent}));
+    untrack(()=>reviewSkips.know(skipScope,items));
   });
   // The note and edited text of the proposal on screen. The card and the bar under its
   // artifact are one decision, so they read and write the same draft.

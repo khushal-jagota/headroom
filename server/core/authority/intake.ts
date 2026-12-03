@@ -168,7 +168,10 @@ export function admitCommand(
     own = true;
   } else if (family === 'chief' && writing)
     target = { kind: 'owner_only', id: 'chief conversation' };
-  else if (['projects', 'skills', 'workers', 'worker-types'].includes(family!) && writing)
+  else if (
+    ['projects', 'review-skips', 'skills', 'workers', 'worker-types'].includes(family!) &&
+    writing
+  )
     target = {
       kind: 'owner_only',
       id:

@@ -1,11 +1,12 @@
 import { reviewProposalIdentity } from '../navigation/presentation';
 import type { NavigationReviewItem, ReviewHistoryKey } from '../navigation/contracts';
 import { reviewHistoryKey } from './return';
+import type { ReviewSkipEntry } from '../../../../server/review_skips/contracts.ts';
 
 /**
- * The cards this device skipped. A skip lives here only: the server never hears of it, so a skip
- * on the phone leaves the same card waiting on the desktop. Panels has one owner per server, so a
- * list belongs to a server and to no one else.
+ * The owner's skipped cards. The server keeps the one list that web, desktop and iPhone share
+ * (server/review_skips), and this page adds the skips it has not sent yet (see skipStore).
+ * Panels has one owner per server, so a list belongs to a server and to no one else.
  *
  * Each entry remembers the parts of the card that were waiting when it was skipped. A skip ends
  * when the card shows a part that is newer or new. It never ends because a part is gone: an answered
@@ -19,10 +20,11 @@ export type SkipMarks = {
   /** When the ask in each conversation was raised. */
   asks: Record<string, number>;
 };
-export type SkipEntry = { marks: SkipMarks; at: number };
+/** `at` is when the entry was last skipped, in milliseconds. `whole` says that every card of the entry was skipped then. */
+export type SkipEntry = { marks: SkipMarks; at: number; whole: boolean };
 export type SkipList = Record<string, SkipEntry>;
 
-/** The most skips one device keeps. */
+/** The most skips the server keeps, and the most one write sends. */
 export const SKIP_LIMIT = 500;
 const STORED_VERSION = 1;
 
@@ -49,9 +51,12 @@ export function skipMarks(item: NavigationReviewItem): SkipMarks {
 const later = (left: number | null, right: number | null): boolean => left !== null && (right === null || left > right);
 const laterOrder = (left: [number, number], right: [number, number]): boolean => left[0] > right[0] || (left[0] === right[0] && left[1] > right[1]);
 
-/** The card shows a proposal, a message or an ask that is newer than the marks, or that they never held. */
-export function hasNewer(marks: SkipMarks, item: NavigationReviewItem): boolean {
-  const now = skipMarks(item);
+/**
+ * The card shows a proposal, a message or an ask that is newer than the marks, or that they never held.
+ * server/review_skips/logic/marks.ts and the iPhone hold the same rule, tested against server/review_skips/skip_rule_cases.json.
+ */
+export function hasNewer(marks: SkipMarks, item: NavigationReviewItem): boolean { return showsNewer(marks, skipMarks(item)); }
+export function showsNewer(marks: SkipMarks, now: SkipMarks): boolean {
   if (now.proposal && (!marks.proposal || (now.proposal.identity !== marks.proposal.identity && laterOrder(now.proposal.order, marks.proposal.order)))) return true;
   for (const [conversation, sequence] of Object.entries(now.messages))
     if (!(conversation in marks.messages) || later(sequence, marks.messages[conversation])) return true;
@@ -65,8 +70,21 @@ export function mergeMarks(left: SkipMarks, right: SkipMarks): SkipMarks {
     messages[conversation] = conversation in messages && !later(sequence, messages[conversation]) ? messages[conversation] : sequence;
   const asks = { ...left.asks };
   for (const [conversation, raised] of Object.entries(right.asks)) asks[conversation] = Math.max(raised, asks[conversation] ?? raised);
-  const proposal = !left.proposal ? right.proposal : !right.proposal ? left.proposal : laterOrder(right.proposal.order, left.proposal.order) ? right.proposal : left.proposal;
+  const proposal = !left.proposal ? right.proposal : !right.proposal ? left.proposal
+    : laterOrder(right.proposal.order, left.proposal.order) || (!laterOrder(left.proposal.order, right.proposal.order) && right.proposal.identity > left.proposal.identity) ? right.proposal : left.proposal;
   return { proposal, messages, asks };
+}
+
+/** Two skips of one entry: the marks merge, and the later skip gives the time and `whole`. The order they arrive in does not matter. */
+export function mergeEntry(held: SkipEntry, sent: SkipEntry): SkipEntry {
+  return { marks: mergeMarks(held.marks, sent.marks), at: Math.max(held.at, sent.at), whole: held.at === sent.at ? held.whole || sent.whole : held.at > sent.at ? held.whole : sent.whole };
+}
+export function mergeSkips(left: SkipList, right: SkipList): SkipList {
+  if (!Object.keys(right).length) return left;
+  if (!Object.keys(left).length) return right;
+  const merged = { ...left };
+  for (const [key, entry] of Object.entries(right)) merged[key] = merged[key] ? mergeEntry(merged[key], entry) : entry;
+  return merged;
 }
 
 export function isSkipped(list: SkipList, item: NavigationReviewItem): boolean {
@@ -76,27 +94,22 @@ export function isSkipped(list: SkipList, item: NavigationReviewItem): boolean {
 export function withSkip(list: SkipList, item: NavigationReviewItem, at: number): SkipList {
   const key = skipKey(reviewHistoryKey(item));
   const marks = skipMarks(item);
-  return { ...list, [key]: { marks: list[key] ? mergeMarks(list[key].marks, marks) : marks, at } };
+  // The page shows each entry as one card, so a skip here skips the whole entry.
+  return { ...list, [key]: { marks: list[key] ? mergeMarks(list[key].marks, marks) : marks, at, whole: true } };
 }
 
 /**
  * The skips that still apply, for the count the server makes. A card the page has loaded must not
- * show something newer. A card it has not loaded cannot be checked, so its skip counts.
+ * show something newer. A card it has not loaded cannot be checked, so its skip counts when it was whole.
  */
 export function applyingSkips(list: SkipList, items: readonly NavigationReviewItem[]): SkipList {
   const loaded = new Map(items.map(item => [skipKey(reviewHistoryKey(item)), item]));
-  return Object.fromEntries(Object.entries(list).filter(([key, entry]) => { const item = loaded.get(key); return !item || !hasNewer(entry.marks, item); }));
+  return Object.fromEntries(Object.entries(list).filter(([key, entry]) => { const item = loaded.get(key); return item ? !hasNewer(entry.marks, item) : entry.whole; }));
 }
 
 /** The skips for cards the page has not loaded, so that their change cannot be checked. */
 export function unloadedSkipKeys(list: SkipList, loaded: ReadonlySet<string>): ReviewHistoryKey[] {
   return skipHistoryKeys(Object.fromEntries(Object.entries(list).filter(([key]) => !loaded.has(key))));
-}
-
-/** Drops the skips of cards that left the queue: those the page never saw in any window it loaded. */
-export function dropUnseen(list: SkipList, seen: ReadonlySet<string>): SkipList {
-  const kept = Object.entries(list).filter(([key]) => seen.has(key));
-  return kept.length === Object.keys(list).length ? list : Object.fromEntries(kept);
 }
 
 /** Keeps `limit` skips. The cards the page has not seen go first, the oldest first, because they may be gone. */
@@ -115,7 +128,8 @@ export function parseSkips(raw: string | null): SkipList {
     const list: SkipList = {};
     for (const [key, entry] of Object.entries(value.entries)) {
       const marks = isObject(entry) ? readMarks(entry.marks) : null;
-      if (marks && isObject(entry) && typeof entry.at === 'number' && Number.isFinite(entry.at) && validKey(key)) list[key] = { marks, at: entry.at };
+      // A list written before skips were shared has no `whole`: the page skipped whole entries then.
+      if (marks && isObject(entry) && typeof entry.at === 'number' && Number.isFinite(entry.at) && validKey(key)) list[key] = { marks, at: entry.at, whole: entry.whole !== false };
     }
     return limitSkips(list, new Set());
   } catch { return {}; }
@@ -138,4 +152,12 @@ function validKey(key: string): boolean {
     const [kind, id] = JSON.parse(key) as [unknown, unknown];
     return (kind === 'ticket' || kind === 'conversation') && typeof id === 'string';
   } catch { return false; }
+}
+
+/** The list as the server sends and takes it. */
+export function skipsToWire(list: SkipList): ReviewSkipEntry[] {
+  return skipHistoryKeys(list).map(key => ({ ...key, ...list[skipKey(key)] }));
+}
+export function skipsFromWire(entries: readonly ReviewSkipEntry[]): SkipList {
+  return Object.fromEntries(entries.map(entry => [skipKey(entry), { marks: entry.marks, at: entry.at, whole: entry.whole }]));
 }
