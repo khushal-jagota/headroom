@@ -4,7 +4,7 @@
 # Usage: machine.sh start|stop R
 set -eu
 ACT=$1 R=$2
-L=9a82958aa24646893b0e77a6527a922ac86a0d0f
+L=${LIVE_SHA:?set LIVE_SHA to the full live SHA}
 UNIT="panels-rehearsal-$(basename "$R")-mach.service"
 case "$ACT" in
 start)
