@@ -1,0 +1,105 @@
+{
+  "about": "The one skip rule, shared by the server, web and iPhone tests. Each case merges its skips in the order given and in reverse, and each card must read as skipped or new. A card's marks are the parts it shows: a proposal by [waiting_since, revision], the newest owner message sequence per conversation, and the ask time per conversation. The iPhone splits a card with several parts into one card per part, and the card is skipped when every part is.",
+  "cases": [
+    {
+      "name": "none skipped",
+      "skips": [],
+      "cards": [
+        { "marks": { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": {}, "asks": {} }, "skipped": false }
+      ]
+    },
+    {
+      "name": "all skipped",
+      "skips": [
+        { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": { "c1": 10 }, "asks": { "c1": 7 } }
+      ],
+      "cards": [
+        { "marks": { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": { "c1": 10 }, "asks": { "c1": 7 } }, "skipped": true },
+        { "marks": { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": {}, "asks": {} }, "skipped": true },
+        { "marks": { "proposal": null, "messages": { "c1": 10 }, "asks": {} }, "skipped": true }
+      ]
+    },
+    {
+      "name": "partly skipped entry: only the proposal card was skipped",
+      "skips": [
+        { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": {}, "asks": {} }
+      ],
+      "cards": [
+        { "marks": { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": {}, "asks": {} }, "skipped": true },
+        { "marks": { "proposal": null, "messages": { "c1": 10 }, "asks": {} }, "skipped": false },
+        { "marks": { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": { "c1": 10 }, "asks": {} }, "skipped": false }
+      ]
+    },
+    {
+      "name": "two partial skips from two devices cover the whole entry",
+      "skips": [
+        { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": {}, "asks": {} },
+        { "proposal": null, "messages": { "c1": 10 }, "asks": {} }
+      ],
+      "cards": [
+        { "marks": { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": { "c1": 10 }, "asks": {} }, "skipped": true }
+      ]
+    },
+    {
+      "name": "newer proposal revision",
+      "skips": [
+        { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": {}, "asks": {} }
+      ],
+      "cards": [
+        { "marks": { "proposal": { "identity": "p2", "order": [100, 2] }, "messages": {}, "asks": {} }, "skipped": false },
+        { "marks": { "proposal": { "identity": "p3", "order": [120, 1] }, "messages": {}, "asks": {} }, "skipped": false }
+      ]
+    },
+    {
+      "name": "newer message",
+      "skips": [
+        { "proposal": null, "messages": { "c1": 10 }, "asks": {} }
+      ],
+      "cards": [
+        { "marks": { "proposal": null, "messages": { "c1": 11 }, "asks": {} }, "skipped": false },
+        { "marks": { "proposal": null, "messages": { "c2": 1 }, "asks": {} }, "skipped": false }
+      ]
+    },
+    {
+      "name": "newer ask",
+      "skips": [
+        { "proposal": null, "messages": {}, "asks": { "c1": 7 } }
+      ],
+      "cards": [
+        { "marks": { "proposal": null, "messages": {}, "asks": { "c1": 9 } }, "skipped": false },
+        { "marks": { "proposal": null, "messages": {}, "asks": { "c2": 7 } }, "skipped": false }
+      ]
+    },
+    {
+      "name": "a skip from an older view does not make a newer skip older",
+      "skips": [
+        { "proposal": { "identity": "p2", "order": [100, 2] }, "messages": { "c1": 10 }, "asks": { "c1": 7 } },
+        { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": { "c1": 8 }, "asks": { "c1": 5 } }
+      ],
+      "cards": [
+        { "marks": { "proposal": { "identity": "p2", "order": [100, 2] }, "messages": { "c1": 10 }, "asks": { "c1": 7 } }, "skipped": true },
+        { "marks": { "proposal": null, "messages": { "c1": 11 }, "asks": {} }, "skipped": false }
+      ]
+    },
+    {
+      "name": "a card that lost a part stays skipped",
+      "skips": [
+        { "proposal": { "identity": "p1", "order": [100, 1] }, "messages": { "c1": 10, "c2": 4 }, "asks": {} }
+      ],
+      "cards": [
+        { "marks": { "proposal": null, "messages": { "c2": 4 }, "asks": {} }, "skipped": true },
+        { "marks": { "proposal": null, "messages": { "c1": 9 }, "asks": {} }, "skipped": true }
+      ]
+    },
+    {
+      "name": "a message with no sequence",
+      "skips": [
+        { "proposal": null, "messages": { "c1": null }, "asks": {} }
+      ],
+      "cards": [
+        { "marks": { "proposal": null, "messages": { "c1": null }, "asks": {} }, "skipped": true },
+        { "marks": { "proposal": null, "messages": { "c1": 3 }, "asks": {} }, "skipped": false }
+      ]
+    }
+  ]
+}

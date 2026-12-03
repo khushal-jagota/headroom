@@ -180,6 +180,9 @@
     "ts_20261203_manager_order": [
       "ts_20261202_agent_reset_ownership"
     ],
+    "ts_20261203_review_skips": [
+      "ts_20261203_manager_order"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

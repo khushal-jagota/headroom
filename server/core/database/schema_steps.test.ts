@@ -329,6 +329,7 @@ it('recovery and Manager order upgrade the staging schema and preserve existing 
   assert.deepEqual(release_steps(path).applied, [
     'ts_20261202_agent_reset_ownership',
     'ts_20261203_manager_order',
+    'ts_20261203_review_skips',
   ]);
   const reader = createReadAccess(path);
   try {

@@ -2,9 +2,9 @@ import Foundation
 import XCTest
 @testable import Panels
 
-/// The skips saved on the phone and the two passes, as the web keeps them
-/// (web/tests/review-skips.test.ts). Pure checks of the list, then the session over a fake
-/// store and a fake read of the end of the queue. No server, no SwiftUI.
+/// The shared skips and the two passes, as the web keeps them (web/tests/review-skips.test.ts).
+/// Pure checks of the list and the rule the server shares, the store over the phone's store,
+/// then the session over a fake server and a fake read of the end of the queue. No SwiftUI.
 final class ReviewSkipsTests: XCTestCase {
     private let proposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 1)
     private func message(_ conversation: String, owner: String = "a", since: Double = 2, latest: Int?) -> ReviewItem {
@@ -47,11 +47,54 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertTrue(merged.isSkipped(message("a-c", latest: 9)))
         let revisedSkip = ReviewSkipList().skipping(revised, at: 1, whole: true).skipping(proposal, at: 2, whole: true)
         XCTAssertTrue(revisedSkip.isSkipped(revised))
+        // Two skips merge as the server merges them, in either order: two proposals at one
+        // place keep the larger identity, and a tie in time keeps `whole` from either.
+        let spec = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "spec", title: "A", waitingSince: 1, proposalRevision: 1)
+        let left = ReviewSkipList.Entry(marks: ReviewSkipMarks(proposal), at: 5, whole: false)
+        let right = ReviewSkipList.Entry(marks: ReviewSkipMarks(spec), at: 5, whole: true)
+        XCTAssertEqual(left.merged(right), right.merged(left))
+        XCTAssertEqual(left.merged(right).marks.proposal?.identity, max(proposal.id, spec.id))
+        XCTAssertTrue(left.merged(right).whole)
+        XCTAssertFalse(left.merged(ReviewSkipList.Entry(marks: right.marks, at: 4, whole: true)).whole, "The later skip decides")
     }
 
-    /// Risk: the server counts or orders the wrong entries, or skips of cards that left are
-    /// never removed. Known entries count when every card is skipped, unknown ones as they
-    /// were skipped; the cap drops the entries the phone has not seen first, oldest first.
+    /// Risk: the phone and the server disagree on the rule. The cases the server and web tests
+    /// run (server/review_skips/skip_rule_cases.json), read through the wire format and merged
+    /// in both orders. The phone splits a card into one card per part.
+    func testTheSharedSkipRuleCases() throws {
+        struct Card: Decodable { let marks: ReviewSkipMarks.Wire; let skipped: Bool }
+        struct Case: Decodable { let name: String; let skips: [ReviewSkipMarks.Wire]; let cards: [Card] }
+        struct Cases: Decodable { let cases: [Case] }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../server/review_skips/skip_rule_cases.json").standardizedFileURL
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).cases
+        XCTAssertFalse(cases.isEmpty)
+        for rule in cases {
+            let skips = try rule.skips.map { try XCTUnwrap($0.marks, rule.name) }
+            for order in [skips, Array(skips.reversed())] {
+                let merged = order.reduce(ReviewSkipMarks()) { $0.merged($1) }
+                for card in rule.cards {
+                    let marks = try XCTUnwrap(card.marks.marks, rule.name)
+                    var parts: [ReviewItem] = []
+                    if let held = marks.proposal {
+                        parts.append(ReviewItem(reviewItemType: "proposal", ticketId: "t", field: "f", title: "T", waitingSince: held.waitingSince, proposalRevision: held.revision))
+                    }
+                    for (conversation, message) in marks.messages {
+                        var item = ReviewItem(reviewItemType: "message", title: "M", waitingSince: 0, conversationId: conversation)
+                        item.latestOwnerMessageSequence = message.sequence
+                        parts.append(item)
+                    }
+                    for (conversation, raised) in marks.asks {
+                        parts.append(ReviewItem(reviewItemType: "ask", title: "A", waitingSince: raised, conversationId: conversation))
+                    }
+                    XCTAssertEqual(parts.allSatisfy(merged.covers), card.skipped, rule.name)
+                }
+            }
+        }
+    }
+
+    /// Risk: the server counts or orders the wrong entries, or one send passes the server's
+    /// limit. Known entries count when every card is skipped, unknown ones as they were
+    /// skipped; the cap keeps the entries the phone has seen first, then the newest.
     func testSkippedKeysAndTheLimit() {
         let other = message("chief", owner: "x", latest: 1)
         let list = ReviewSkipList().skipping(proposal, at: 1, whole: false).skipping(other, at: 2, whole: true)
@@ -60,7 +103,6 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(list.applyingKeys(known: [ticketA: [proposal]]), [ticketA, x], "The Ticket's other card has gone")
         XCTAssertEqual(list.applyingKeys(known: [ticketA: [proposal, message("a-c", latest: 1)]]), [x])
         XCTAssertEqual(list.applyingKeys(known: [x: [message("chief", owner: "x", latest: 2)]]), [], "A changed card is not skipped")
-        XCTAssertEqual(list.keeping([x]).keys, [x])
 
         var many = ReviewSkipList()
         for index in 0..<4 { many = many.skipping(message("c\(index)", owner: "t\(index)", latest: 1), at: Double(index), whole: true) }
@@ -68,54 +110,80 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(Set(many.limited(seen: seen, to: 2).keys.map(\.id)), ["t0", "t3"])
     }
 
-    /// Risk: a skip is lost on relaunch, one server's skips apply to another, a stored value
-    /// this build did not write breaks Review, or the sweep of old lists removes the current one.
-    @MainActor func testListsAreKeptPerInstallationAndSurviveRelaunch() throws {
+    /// Risk: the skips an earlier build kept on the phone are lost, a skip made offline is
+    /// lost or never sent, or a refused skip is sent forever. The old list waits to be sent and
+    /// then goes; a skip waits through a relaunch until a send reaches the server; a refusal drops it.
+    @MainActor func testTheOldListAndOfflineSkipsWaitUntilTheServerHasThem() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let local = LocalStore(url: directory.appendingPathComponent("skips.store"))
-        let list = ReviewSkipList().skipping(message("a-n", latest: nil), at: 1, whole: true)
-        ReviewSkipStore.local(server: "https://one", in: local).write(list, for: "install-1")
-        let reopened = ReviewSkipStore.local(server: "https://one", in: local)
-        XCTAssertEqual(reopened.list("install-1"), list)
-        XCTAssertTrue(reopened.list("install-2").isEmpty, "Another installation at the same address")
-        XCTAssertTrue(ReviewSkipStore.local(server: "https://two", in: local).list("install-1").isEmpty, "Another server")
-        XCTAssertTrue(ReviewSkipList(stored: Data("garbage".utf8)).isEmpty)
-        // A row that does not read costs only itself; a part a later build left out reads as none.
+        let server = Saved()
+        server.offline = true
+        let send: ReviewSkipStore.Send = { try await server.answer($0) }
+        // A row that does not read costs only itself; a part the old build left out reads as none.
         let rows = """
         {"version":1,"entries":[{"kind":"ticket","id":"a","entry":{"marks":{"asks":{"c":4}},"at":1,"whole":true}},
         {"kind":"ticket","id":"b","entry":{"marks":"bad","at":1,"whole":true}}]}
         """
-        XCTAssertEqual(ReviewSkipList(stored: Data(rows.utf8)).keys, [ticketA])
-        // A list a later build wrote reads as no skips, and this build never writes over it.
-        let later = Data("{\"version\":9,\"entries\":[]}".utf8)
-        try local.put(server: "https://one", kind: ReviewSkipStore.kind, id: "install-1", data: later)
-        let older = ReviewSkipStore.local(server: "https://one", in: local)
-        XCTAssertTrue(older.list("install-1").isEmpty)
-        older.write(list, for: "install-1")
-        XCTAssertEqual(try local.record(server: "https://one", kind: ReviewSkipStore.kind, id: "install-1")?.payload, later)
+        try local.put(server: "https://one", kind: ReviewSkipStore.kind, id: "install-1", data: Data(rows.utf8))
+        let skips = ReviewSkipStore.local(server: "https://one", in: local, send: send)
+        XCTAssertEqual(skips.list("install-1").keys, [ticketA])
+        XCTAssertNil(try local.record(server: "https://one", kind: ReviewSkipStore.kind, id: "install-1"), "Gone once it waits to be sent")
+        XCTAssertTrue(skips.list("install-2").isEmpty, "Another installation")
+        XCTAssertTrue(ReviewSkipStore.local(server: "https://two", in: local, send: send).list("install-1").isEmpty, "Another server")
 
-        // Lists untouched for 30 days go, except the one in use.
-        let relaunched = ReviewSkipStore.local(server: "https://one", in: local)
-        relaunched.write(list, for: "install-1")
-        ReviewSkipStore.local(server: "https://two", in: local).write(list, for: "install-9")
-        for row in try local.records(kind: ReviewSkipStore.kind) { row.updatedAt = .now.addingTimeInterval(-31 * 24 * 60 * 60) }
-        XCTAssertEqual(relaunched.list("install-1"), list)
-        XCTAssertEqual(try local.records(kind: ReviewSkipStore.kind).map(\.server), ["https://one"])
+        let chief = message("chief", owner: "x", latest: 1)
+        skips.write(skips.list("install-1").skipping(chief, at: 2, whole: true), for: "install-1")
+        let offline = await skips.sendPending("install-1")
+        XCTAssertFalse(offline)
+        let relaunched = ReviewSkipStore.local(server: "https://one", in: local, send: send)
+        XCTAssertEqual(relaunched.list("install-1").keys, [ticketA, chief.historyKey], "Kept through a relaunch")
+        server.offline = false
+        let online = await relaunched.sendPending("install-1")
+        XCTAssertTrue(online)
+        XCTAssertEqual(server.list.keys, [ticketA, chief.historyKey])
+        XCTAssertNil(try local.record(server: "https://one", kind: ReviewSkipStore.pendingKind, id: "install-1"), "Nothing waits")
+        XCTAssertEqual(relaunched.list("install-1"), server.list)
+
+        server.refuse = true
+        relaunched.write(relaunched.list("install-1").skipping(proposal, at: 3, whole: false), for: "install-1")
+        let refused = await relaunched.sendPending("install-1")
+        XCTAssertTrue(refused)
+        XCTAssertEqual(relaunched.list("install-1"), server.list, "A refused skip goes")
+        // The server's list arrives as the wire format, in milliseconds.
+        XCTAssertEqual(try JSONDecoder().decode(ReviewSkipList.self, from: JSONEncoder().encode(server.list)), server.list)
     }
 
     // MARK: The session
 
-    @MainActor private final class Saved { var lists: [String: ReviewSkipList] = [:] }
+    /// The phone's records and a server that merges what it is sent.
+    @MainActor private final class Saved {
+        var records: [String: Data] = [:]
+        var list = ReviewSkipList()
+        var offline = false
+        var refuse = false
+        func answer(_ sent: ReviewSkipList) async throws -> ReviewSkipList {
+            if offline { throw URLError(.notConnectedToInternet) }
+            if refuse { throw APIError(status: 400, message: "invalid skip") }
+            list = list.merging(sent)
+            return list
+        }
+    }
     @MainActor private final class Reads { var calls: [(limit: Int, cohort: [RecordKey])] = []; var answer: [ReviewItem]? = []; var hang = false }
     @MainActor private func session(_ saved: Saved, _ reads: Reads, wait: Duration = .seconds(3)) -> ReviewSession {
-        ReviewSession(skipStores: { _ in
-            ReviewSkipStore(load: { saved.lists[$0]?.encoded() }, save: { installation, data in saved.lists[installation] = ReviewSkipList(stored: data) })
+        let session = ReviewSession(skipStores: { _ in
+            ReviewSkipStore(load: { saved.records[$0 + "/" + $1] }, save: { kind, installation, data in
+                saved.records[kind + "/" + installation] = data
+                return true
+            }, send: { try await saved.answer($0) })
         }, readTail: { _, limit, cohort, _ in
             reads.calls.append((limit, cohort))
             if reads.hang { try? await Task.sleep(for: .seconds(30)) }
             return reads.answer
         }, entryWait: wait)
+        // The server's list as the shell hands it over, before the view names the installation.
+        session.receiveServerSkips(saved.list, store: AppStore(baseURL: URL(string: "http://127.0.0.1:1")!))
+        return session
     }
     @MainActor private func review(_ items: [ReviewItem], unloaded: Int = 0, total: Int? = nil, current: Bool = true, whole: Bool = true, tail: Bool = false,
                                    serverSkipped: Int? = nil, sent: [RecordKey]? = nil) -> ReviewResponse {
@@ -163,7 +231,7 @@ final class ReviewSkipsTests: XCTestCase {
     @MainActor func testTheEntryCheckReadsOnlyTheSkipsNotLoadedAfterTheFirstFreshWindow() async {
         let saved = Saved(), reads = Reads()
         let far = message("far", owner: "f", since: 8, latest: 1), farther = message("farther", owner: "g", since: 9, latest: 1)
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: true).skipping(far, at: 2, whole: true).skipping(farther, at: 3, whole: true)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: true).skipping(far, at: 2, whole: true).skipping(farther, at: 3, whole: true)
         let review = session(saved, reads), app = store([proposal], unloaded: 2, whole: false)
         review.update(store: app, savedWork: ReviewSavedWork(), freshSession: nil)
         await settle()
@@ -187,7 +255,7 @@ final class ReviewSkipsTests: XCTestCase {
         let saved = Saved(), reads = Reads()
         reads.hang = true
         let far = message("far", owner: "f", since: 8, latest: 1)
-        saved.lists["install"] = ReviewSkipList().skipping(far, at: 2, whole: true)
+        saved.list = ReviewSkipList().skipping(far, at: 2, whole: true)
         let review = session(saved, reads, wait: .milliseconds(50)), app = store([proposal], unloaded: 1, whole: false)
         review.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         XCTAssertEqual(review.queue.history.priority, [])
@@ -203,7 +271,7 @@ final class ReviewSkipsTests: XCTestCase {
     @MainActor func testEachPassStartReadsTheEndAgainAndWaitsForItsWindow() async {
         let saved = Saved(), reads = Reads()
         let far = message("far", owner: "f", since: 8, latest: 1)
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: true).skipping(far, at: 2, whole: true)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: true).skipping(far, at: 2, whole: true)
         let chief = message("chief", owner: "x", since: 3, latest: 1)
         // 40 entries: more than one window from the top holds.
         let session = session(saved, reads), app = store([chief], unloaded: 39, total: 40, whole: false)
@@ -249,7 +317,7 @@ final class ReviewSkipsTests: XCTestCase {
     @MainActor func testAPassStopsWaitingForItsWindowAfterTheWait() async throws {
         let saved = Saved(), reads = Reads()
         reads.answer = nil
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: true)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: true)
         let chief = message("chief", owner: "x", since: 3, latest: 1)
         let session = session(saved, reads, wait: .milliseconds(50)), app = store([proposal, chief], unloaded: 38, total: 40, whole: false)
         session.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
@@ -266,7 +334,7 @@ final class ReviewSkipsTests: XCTestCase {
     @MainActor func testASummarySelectionDuringThePassReadKeepsTheSummary() async throws {
         let saved = Saved(), reads = Reads()
         reads.hang = true
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: true)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: true)
         let chief = message("chief", owner: "x", since: 3, latest: 1)
         let session = session(saved, reads, wait: .milliseconds(200)), app = store([proposal, chief], unloaded: 38, total: 40, whole: false)
         session.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
@@ -284,24 +352,26 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(app.viewRequest.windows.first, NavigationScope.baseWindows[0])
     }
 
-    /// Risk: a skip of a card that left the queue is kept forever, or one that is still
-    /// there is dropped. Only a read of the whole queue from the top in this run, where the
-    /// server counted fewer skips than it was sent, drops it.
-    @MainActor func testOnlyAReadOfTheWholeQueueDropsTheSkipsOfCardsThatLeft() async {
+    /// Risk: another device's skip, or an entry the server removed, never reaches the phone,
+    /// or an ordinary new list ends the pass. The server's list replaces the queue's skips and
+    /// the pass goes on.
+    @MainActor func testTheServersListReachesTheQueueAndThePassGoesOn() async {
         let saved = Saved(), reads = Reads()
-        let gone = message("gone", owner: "g", latest: 1)
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: true).skipping(gone, at: 2, whole: true)
-        let sent = [ticketA, gone.historyKey]
-        let session = session(saved, reads)
-        session.update(store: store([proposal], current: false, serverSkipped: 1, sent: sent), savedWork: ReviewSavedWork(), freshSession: 1)
-        session.update(store: store([proposal], serverSkipped: 1, sent: sent), savedWork: ReviewSavedWork(), freshSession: nil)
-        XCTAssertEqual(saved.lists["install"]?.keys.count, 2, "A saved view, or no stream, is not a read of this run")
-        session.update(store: store([proposal], whole: false, serverSkipped: 1, sent: sent), savedWork: ReviewSavedWork(), freshSession: 1)
-        XCTAssertEqual(saved.lists["install"]?.keys.count, 2, "One window of a larger queue")
-        session.update(store: store([proposal], serverSkipped: 2, sent: sent), savedWork: ReviewSavedWork(), freshSession: 1)
-        XCTAssertEqual(saved.lists["install"]?.keys.count, 2, "The server still counts every key sent")
-        session.update(store: store([proposal], serverSkipped: 1, sent: sent), savedWork: ReviewSavedWork(), freshSession: 1)
-        XCTAssertEqual(saved.lists["install"]?.keys, [ticketA])
+        let chief = message("chief", owner: "x", since: 3, latest: 1)
+        let review = session(saved, reads), app = store([proposal, chief])
+        review.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        await review.startPass(.new, store: app)
+        XCTAssertEqual(review.shown?.id, proposal.id)
+        // The desktop skipped the Chief's message.
+        review.receiveServerSkips(ReviewSkipList().skipping(chief, at: 5, whole: true), store: app)
+        XCTAssertTrue(review.queue.saved.isSkipped(chief))
+        XCTAssertEqual(review.pass, .new)
+        XCTAssertEqual(review.upcoming(3).map(\.id), [proposal.id])
+        XCTAssertEqual(review.queue.history.skipped, [chief.historyKey])
+        // The entry left Review, and the server removed its skip.
+        review.receiveServerSkips(ReviewSkipList(), store: app)
+        XCTAssertTrue(review.queue.saved.isEmpty)
+        XCTAssertEqual(review.upcoming(3).map(\.id), [proposal.id, chief.id])
     }
 
     /// Risk: in a queue longer than the window from the end, the skipped pass never reaches a
@@ -311,7 +381,7 @@ final class ReviewSkipsTests: XCTestCase {
         let saved = Saved(), reads = Reads()
         let ticketMessage = message("a-c", latest: 1)
         let chief = message("chief", owner: "x", since: 3, latest: 1)
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: false).skipping(chief, at: 2, whole: true)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: false).skipping(chief, at: 2, whole: true)
         let session = session(saved, reads), app = store([proposal, ticketMessage, chief], unloaded: 70, total: 72, whole: false)
         reads.answer = []
         session.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
@@ -329,8 +399,7 @@ final class ReviewSkipsTests: XCTestCase {
     @MainActor func testANewInstallationStartsOverWithItsOwnList() async {
         let saved = Saved(), reads = Reads()
         let far = message("far", owner: "f", since: 8, latest: 1)
-        saved.lists["install"] = ReviewSkipList().skipping(proposal, at: 1, whole: true)
-        saved.lists["install-2"] = ReviewSkipList().skipping(far, at: 1, whole: true)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: true)
         let session = session(saved, reads), app = store([proposal], unloaded: 40, total: 41, whole: false)
         session.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         await settle()
@@ -339,6 +408,8 @@ final class ReviewSkipsTests: XCTestCase {
         var next = review([proposal], unloaded: 40, total: 41, whole: false)
         next.installationId = "install-2"
         reads.answer = []
+        // The new installation's list, read after the server changed.
+        session.receiveServerSkips(ReviewSkipList().skipping(far, at: 1, whole: true), store: app)
         app.review = next
         session.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         await settle()

@@ -34,8 +34,8 @@ never shows again before then; a refusal brings it back. A refusal or a move tha
 happens while the owner is elsewhere just waits for the summary screen.
 
 Skip follows the web's rule (see [Review](../docs/review.md)), with the differences
-below. A skip is saved on the phone, one list per server installation, and survives a
-relaunch. The server never hears of it. Review has two passes. Review new shows the
+below. The server keeps one list of skips that the web, the desktop and the phone share
+(`/api/review-skips`), so a skip here skips the same card everywhere. Review has two passes. Review new shows the
 cards that are not skipped. Review skipped shows the cards that were skipped when the
 pass began. A skip remembers the part of its card: the proposal revision, the newest
 message in the conversation, or the ask's time. It ends only when that part is newer.
@@ -58,14 +58,17 @@ message in the conversation, or the ask's time. It ends only when that part is n
   put every entry with a skipped card last, also one whose other cards are new. The new
   pass puts only the wholly skipped entries last. Until the window a pass asked for
   arrives, the pass shows no card and no summary, for at most 3 seconds.
-- **Removal.** The skips of entries that left the queue go when a fresh window from the
-  top holds the whole queue and the server counted fewer skips than the phone sent.
-  Otherwise the cap of 500 removes unseen entries first. A list untouched for 30 days is
-  removed. A saved view never changes the list.
-- **Stored lists.** A stored row that does not read is dropped and the rest are kept. A
-  list written by a later build reads as no skips, and this build never writes over it.
-  When the server's installation changes during a run, Review returns to its summary
-  and starts over with that installation's list.
+- **Sharing.** The phone keeps the server's last list and the skips it has not sent,
+  per server installation. A skip waits on the phone and goes to the server at once; offline
+  it waits through a relaunch and goes when the view follows changes again. The server
+  merges what it is sent and never makes a skip older; a skip it refuses is dropped. The
+  change signal reads the list again, so another device's skip reaches the queue during a
+  pass without ending it. The list an earlier build kept on the phone only is sent once.
+- **Removal.** Only the server removes skips: those of entries that left Review, and past
+  its cap of 500. The phone never does. Unsent skips of another server or installation
+  go after 30 days untouched.
+- **Installations.** When the server's installation changes during a run, Review returns
+  to its summary and starts over with that installation's list.
 - **Counts.** A card counts as skipped by its saved skip alone. A card skipped in this
   pass that then gains a newer part counts as new, though the pass still hides it.
 

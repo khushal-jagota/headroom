@@ -22,7 +22,7 @@ import { project, sectionKey, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
 import type { OrderedRows } from './ordered.ts';
-import { canonicalReviewAddress, record, reviewMessageItems } from './review.ts';
+import { canonicalReviewAddress, record, reviewMessageItems, reviewQueueKey } from './review.ts';
 const identity = (key: Key): string => compact(key);
 function sortPairs(left: Key, right: Key): number {
   return binaryCompare(left[0], right[0]) || binaryCompare(left[1], right[1]);
@@ -236,29 +236,8 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   function historyMembers(items: ReviewHistoryKey[]): Set<string> {
     const found = new Set<string>();
     for (const item of items) {
-      let key: Key;
-      if (item.kind === 'ticket') key = ['ticket', item.id];
-      else {
-        const conversation = record(sql, ['conversation', item.id]);
-        // A card held in history is a conversation with a message or an ask waiting.
-        if (
-          !conversation?.attention.durable.message_for_owner &&
-          !conversation?.attention.current.awaiting_answer
-        )
-          continue;
-        const addressId = canonicalReviewAddress(sql, item.id);
-        const address = addressId === null ? null : record(sql, ['address', addressId]);
-        if (address === null || addressId === null) continue;
-        key =
-          address.owner_kind === 'ticket' ? ['ticket', address.owner_id] : ['address', addressId];
-      }
-      if (
-        sql.get(
-          'SELECT 1 FROM navigation_view_memberships WHERE section_key=? AND profile=? AND locale=? AND kind=? AND id=?',
-          [...reviewBase, ...key],
-        )
-      )
-        found.add(identity(key));
+      const key = reviewQueueKey(sql, item, value.locale);
+      if (key) found.add(identity(key));
     }
     return found;
   }
