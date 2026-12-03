@@ -9,13 +9,17 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
 
-const SIZES = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } };
+const INPUTS = [
+  { name: 'desktop', viewport: { width: 1280, height: 800 }, hasTouch: false },
+  // Keep the rail in view while Chromium also exposes a coarse touch pointer.
+  { name: 'touch', viewport: { width: 1280, height: 800 }, hasTouch: true },
+];
 
-for (const [name, viewport] of Object.entries(SIZES)) {
+for (const { name, viewport, hasTouch } of INPUTS) {
   test(`manager_settle_button_visibility_${name}`, async ({ server, newContext }) => {
     const project = await api.post(server, '/api/projects', { name: 'Settle proof' });
     const item = await api.post(server, '/api/managers', { title: 'Settle visibility', project_id: project.id });
-    const context = await newContext({ viewport, hasTouch: name === 'phone', isMobile: name === 'phone' });
+    const context = await newContext({ viewport, hasTouch });
     const page = await openPage(context, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
     page.setDefaultTimeout(WAIT_MS);
     const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
@@ -37,7 +41,7 @@ for (const [name, viewport] of Object.entries(SIZES)) {
     await expect(pageSettle).toBeVisible();
     await expect(railSettle).toBeAttached();
     const restingOpacity = await railSettle.evaluate((element) => getComputedStyle(element).opacity);
-    if (name === 'phone') {
+    if (name === 'touch') {
       expect(restingOpacity).toBe('1');
       await expect(railSettle).toBeVisible();
       await shoot('touch-rest');
@@ -56,6 +60,12 @@ for (const [name, viewport] of Object.entries(SIZES)) {
     await page.keyboard.press('Shift+Tab');
     await expect(railSettle).toBeVisible();
     await expect(railSettle).toBeFocused();
-    await shoot(name === 'phone' ? 'touch-focus' : 'focus');
+    await shoot(name === 'touch' ? 'touch-focus' : 'focus');
+    if (name === 'touch') {
+      const bounds = await railSettle.boundingBox();
+      expect(bounds).not.toBeNull();
+      await page.touchscreen.tap(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+      await expect(card).toHaveCount(0);
+    }
   });
 }
