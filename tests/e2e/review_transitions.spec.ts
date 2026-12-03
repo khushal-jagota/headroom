@@ -131,7 +131,9 @@ for (const delay of [0, 400]) {
     page.setDefaultTimeout(WAIT_MS);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(800);
-    const button = (name: RegExp) => page.locator(`${FRONT} button`, { hasText: name }).first();
+    const button = (name: RegExp) => delay && name.source === '^Skip$'
+      ? page.getByRole('button', { name: 'Skip', exact: true }).first()
+      : page.locator(`${FRONT} button`, { hasText: name }).first();
     const card = '[data-deck-item]:not([data-deck-leaving]) [data-review-card]';
     const final = '[data-review-return]';
 
