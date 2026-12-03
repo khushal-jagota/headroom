@@ -9,7 +9,7 @@ import {
   NOTIFICATION_TYPE_BY_ID,
   notification_preference_is_valid,
 } from './contracts.ts';
-import type { APNsDevice } from './contracts.ts';
+import type { APNsDevice, LiveActivityReport } from './contracts.ts';
 import { canonical_server_origin } from './apns.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
@@ -185,10 +185,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       throw new PlannerError('gateway_offline', 'native push delivery is not configured');
     if (!config.bundle_ids.includes(request.body.bundle_id))
       throw new PlannerError('validation', 'native push bundle ID is not allowed');
-    services.database.write((sql) =>
+    const registration_version = services.database.write((sql) =>
       apns_data.register_device(sql, { ...request.body, now: services.clock.nowUnix() }),
     );
-    return { registered: true };
+    return { registered: true, registration_version };
   });
   app.delete<{
     Body: { device_token: string; bundle_id: string; environment: APNsDevice['environment'] };
@@ -198,15 +198,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       removed: apns_data.remove_device(sql, request.body),
     }));
   });
-  // The app reports its Live Activity tokens. A field left out keeps its value and null clears it.
+  app.get('/notifications/apns/live-activity/history', async (request) => {
+    authenticated_owner(request, services);
+    return { events: services.database.read(live_activity_data.live_activity_history) };
+  });
+  // Legacy token-only reports never authorize starts. Modern reports are registration-scoped.
   app.put<{
     Body: {
       device_token: string;
       bundle_id: string;
       environment: APNsDevice['environment'];
-      push_to_start_token?: string | null;
-      update_token?: string | null;
-    };
+    } & LiveActivityReport;
   }>(
     '/notifications/apns/live-activity',
     {
@@ -217,24 +219,60 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             ...deviceBody.properties,
             push_to_start_token: tokenField,
             update_token: tokenField,
+            registration_version: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+            revision: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+            observed_generation: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+            selected_activity_id: { type: ['string', 'null'], maxLength: 200 },
+            activities: {
+              type: 'array',
+              maxItems: 100,
+              items: {
+                type: 'object',
+                required: ['id', 'generation', 'state'],
+                additionalProperties: false,
+                properties: {
+                  id: { type: 'string', minLength: 1, maxLength: 200 },
+                  generation: {
+                    type: ['integer', 'null'],
+                    minimum: 0,
+                    maximum: Number.MAX_SAFE_INTEGER,
+                  },
+                  state: { type: 'string', enum: ['active', 'stale', 'ended', 'dismissed'] },
+                },
+              },
+            },
+          },
+          dependencies: {
+            activities: [
+              'registration_version',
+              'revision',
+              'observed_generation',
+              'selected_activity_id',
+            ],
+            registration_version: [
+              'activities',
+              'revision',
+              'observed_generation',
+              'selected_activity_id',
+            ],
           },
         },
       },
     },
     async (request) => {
       authenticated_owner(request, services);
-      const { push_to_start_token, update_token, ...device } = request.body;
-      const registered = services.database.write((sql) =>
+      const { device_token, bundle_id, environment, ...report } = request.body;
+      const result = services.database.write((sql) =>
         live_activity_data.register_live_activity(
           sql,
-          device,
-          { push_to_start_token, update_token },
+          { device_token, bundle_id, environment },
+          report,
           services.clock.nowUnix(),
         ),
       );
-      if (!registered)
+      if (!result.registered)
         throw new PlannerError('not_found', 'register this device for native push first');
-      return { registered: true };
+      return result;
     },
   );
 };

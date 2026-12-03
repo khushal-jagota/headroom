@@ -309,11 +309,11 @@ it('a database at the last numbered step upgrades through a date-named step', ()
   assert.deepEqual(state(path).revision, [dated.revision]);
 });
 
-it('recovery and Manager order upgrade the staging schema and preserve existing facts', () => {
-  const prior = SCHEMA_STEPS.slice(
-    0,
-    SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261202_agent_reset_ownership'),
+it('release upgrades preserve Manager order, recipient fences, and activity reconciliation', () => {
+  const recovery_index = SCHEMA_STEPS.findIndex(
+    (step) => step.revision === 'ts_20261202_agent_reset_ownership',
   );
+  const prior = SCHEMA_STEPS.slice(0, recovery_index);
   const path = baseline_database();
   applySchemaSteps(path, prior, {
     head_revision: 'ts_20261202_ticket_starting_branch',
@@ -325,12 +325,13 @@ it('recovery and Manager order upgrade the staging schema and preserve existing 
     "INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)",
     "INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Project',0,0)",
     "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES('z','Old','p','codex','model',1,5),('b','Tie B','p','codex','model',2,6),('a','Tie A','p','codex','model',2,7)",
+    "INSERT INTO notification_apns_devices(device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at) VALUES ('phone','owner','ab','com.example.panels','production',1,0,0)",
+    "INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,started_at,last_cards_json,updated_at) VALUES ('phone','cc','dd',1,'[]',1)",
   ]);
-  assert.deepEqual(release_steps(path).applied, [
-    'ts_20261202_agent_reset_ownership',
-    'ts_20261203_manager_order',
-    'ts_20261203_review_skips',
-  ]);
+  assert.deepEqual(
+    release_steps(path).applied,
+    SCHEMA_STEPS.slice(recovery_index).map((step) => step.revision),
+  );
   const reader = createReadAccess(path);
   try {
     assert.deepEqual(
@@ -361,6 +362,21 @@ it('recovery and Manager order upgrade the staging schema and preserve existing 
     assert.deepEqual(
       reader.read((sql) => sql.all('SELECT * FROM executor_synthetic_receipts')),
       [],
+    );
+    assert.deepEqual(
+      reader.read((sql) =>
+        sql.get(
+          'SELECT generation,phase,report_registration_version,pending_attempt_id,update_token FROM notification_live_activities WHERE device_id=?',
+          ['phone'],
+        ),
+      ),
+      {
+        generation: 0,
+        phase: 'unknown',
+        report_registration_version: 0,
+        pending_attempt_id: null,
+        update_token: 'dd',
+      },
     );
   } finally {
     reader.close();

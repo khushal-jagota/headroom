@@ -8,6 +8,8 @@ struct ReviewActivityContentState: Codable, Hashable {
     /// The card that just arrived. Only the expanded Island shows it.
     var arrivedTitle: String?
 
+    var countSuffix: String { " to review." }
+    var headline: String { isClear ? "All clear." : "\(count)\(countSuffix)" }
     var isClear: Bool { count == 0 }
     /// The second line, in the Review summary's voice.
     var detail: String { isClear ? "Nothing to review." : "Ready to review." }

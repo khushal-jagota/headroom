@@ -3,31 +3,11 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { review_body } from '../navigation/views/review_cards.ts';
 import { reviewMessageItems } from '../navigation/views/review.ts';
 
-/** iOS ends an activity after about 8 hours. The server starts a new one a little before. */
-export const LIVE_ACTIVITY_LIFETIME_SECONDS = 7.5 * 3600;
-/** A start that the app has not answered with an update token is not repeated before this. */
-export const LIVE_ACTIVITY_START_RETRY_SECONDS = 15 * 60;
-/** The attributes type that the app and the widget extension share. */
-export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = 'ReviewActivityAttributes';
-
-export interface ReviewCardSummary {
-  key: string;
-  title: string;
-}
-/** The state that the widget draws. `arrivedTitle` shows only in the expanded Island. */
-export interface ReviewActivityContent {
-  count: number;
-  arrivedTitle?: string;
-}
-export interface ActivityDeviceState {
-  push_to_start_token: string | null;
-  update_token: string | null;
-  started_at: number | null;
-  last_cards: string[] | null;
-}
-export type LiveActivityPlan =
-  | { kind: 'update'; token: string; content: ReviewActivityContent }
-  | { kind: 'start'; token: string; content: ReviewActivityContent };
+import type { LiveActivityPlan, ReviewCardSummary } from './contracts.ts';
+import { LIVE_ACTIVITY_ATTRIBUTES_TYPE } from './config.ts';
+export { plan_live_activity } from './logic/live_activity.ts';
+export { LIVE_ACTIVITY_LIFETIME_SECONDS } from './config.ts';
+export type { ActivityDeviceState } from './contracts.ts';
 
 /**
  * One entry per card, as the phone's summary counts them: a Ticket's proposal, each of its
@@ -53,43 +33,7 @@ export function read_review_cards(sql: ReadSql): ReviewCardSummary[] | null {
   return cards;
 }
 
-/** What to push to one device now, or null when the activity already shows the queue. */
-export function plan_live_activity(
-  device: ActivityDeviceState,
-  cards: readonly ReviewCardSummary[],
-  now: number,
-): LiveActivityPlan | null {
-  const content: ReviewActivityContent = { count: cards.length };
-  const running =
-    device.update_token !== null &&
-    device.started_at !== null &&
-    now - device.started_at < LIVE_ACTIVITY_LIFETIME_SECONDS;
-  if (running) {
-    const known = device.last_cards;
-    const added = known === null ? [] : cards.filter((card) => !known.includes(card.key));
-    const unchanged =
-      known !== null &&
-      known.length === cards.length &&
-      cards.every((card) => known.includes(card.key));
-    if (unchanged) return null;
-    // The newest card that was not in the last push shows its title in the expanded Island.
-    const arrived = added.at(-1);
-    if (arrived) content.arrivedTitle = arrived.title;
-    return { kind: 'update', token: device.update_token!, content };
-  }
-  if (device.push_to_start_token === null) return null;
-  const waiting =
-    device.update_token === null &&
-    device.started_at !== null &&
-    now - device.started_at < LIVE_ACTIVITY_START_RETRY_SECONDS;
-  if (waiting) return null;
-  return { kind: 'start', token: device.push_to_start_token, content };
-}
-
-/**
- * The APNs body. `content-state` must decode into the widget's `ContentState` by key.
- * No push carries an `alert`: the activity changes in place, with no sound, haptic or banner.
- */
+/** Start requires Apple's alert. Updates and ends carry no alert or sound. */
 export function live_activity_payload(plan: LiveActivityPlan, now: number): Buffer {
   const aps: Record<string, unknown> = {
     timestamp: now,
@@ -98,7 +42,10 @@ export function live_activity_payload(plan: LiveActivityPlan, now: number): Buff
   };
   if (plan.kind === 'start') {
     aps['attributes-type'] = LIVE_ACTIVITY_ATTRIBUTES_TYPE;
-    aps.attributes = {};
+    aps.attributes = { generation: plan.generation };
+    aps.alert = { title: 'Review', body: 'Ready to review.' };
+    aps['input-push-token'] = 1;
   }
+  if (plan.kind === 'end') aps['dismissal-date'] = now - 1;
   return Buffer.from(JSON.stringify({ aps }));
 }

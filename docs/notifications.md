@@ -57,7 +57,7 @@ Headroom can be installed from the browser. Pushes need HTTPS outside localhost,
 - `static/service-worker.js`: the service worker.
 - `web/src/components/settings/NotificationSettings.svelte`: the settings section.
 
-_Last verified: 2026-11-26._
+_Last verified: 2026-12-03._
 
 
 ## Desktop app
@@ -73,11 +73,15 @@ Native push for other homes is deferred. The stock app does not require the owne
 
 ## Review Live Activity
 
-The iPhone shows the Review count outside the app: a card on the Lock Screen and a count in the Dynamic Island. It reads `3 new.` / `Ready to review.`, or `All clear.` / `Nothing to review.` when the queue is empty. A tap opens Review's summary. This is not a notification and does not pass the policy. It follows the queue itself.
+The iPhone shows the number of Review cards that wait for Khushal on the Lock Screen and in the Dynamic Island. It reads `3 to review.` and `Ready to review.` A tap opens Review. Until Review skips are shared, this total includes skipped cards and does not call them new.
 
-The count is the number of cards that the summary screen counts: a Ticket's proposal, each of its unread runs and its ask, and a Manager's or Chief's run and ask. The server does not know which cards the phone skipped, so skipped cards count as new here. An unavailable queue sends nothing, so the card never says `All clear.` by mistake.
+The server starts an activity only when Review has work and the phone reports that no earlier activity remains. It ends the activity when Review is empty. Before a replacement, it ends the old activity and waits for the phone to report removal. If the phone cannot report, the replacement waits. Old app builds receive no new activity until the new build reports. An unavailable Review queue causes no push.
 
-The notification loop already wakes on every commit. Each pass also compares the queue with what it last sent to each phone and pushes an APNs `liveactivity` update when the cards differ. Every Live Activity push is silent: it carries no alert, so the activity changes in place with no sound, haptic, or banner. The expanded Island shows the title of the newest card that was not in the last push. The phone reports two tokens: a push-to-start token and, once an activity runs, its update token. With no running activity, the server starts one. iOS ends an activity after about eight hours, so the server starts a new one shortly before that, and the app ends the older one. A refused update token means that the activity ended, and the server starts a new one. A phone that cannot start an activity is tried again every 15 minutes.
+The phone keeps the newest start generation and dismisses older activities. Ordered phone reports and guarded push results preserve newer state when tokens or network responses arrive late. Missing tokens and timeouts do not authorize another start. APNs acceptance does not prove delivery to the phone.
+
+Apple requires an alert for each start. The start alert has no sound. iOS can show an alert or expanded activity, subject to presentation and settings. Successful replacements while work waits can produce about three or four start alerts per day. Dismissals and later restarts can add more, so there is no fixed daily maximum. No start means no start alert. Updates and ends carry no alert.
+
+The server retains bounded, token-free history of push attempts and phone inventories. Authenticated owner access can inspect this history to distinguish APNs outcomes from phone reports.
 
 ## Publisher configuration for iOS push
 

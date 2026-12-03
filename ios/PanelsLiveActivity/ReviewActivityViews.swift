@@ -35,7 +35,7 @@ struct ReviewHero: View {
                 } else {
                     HStack(spacing: 0) {
                         RollingCount(count: state.count)
-                        Text(" new.")
+                        Text(state.countSuffix)
                     }
                 }
             }
