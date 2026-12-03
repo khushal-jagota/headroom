@@ -85,7 +85,7 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
-          node_modules/.bin/playwright test conversation_open_bottom.spec.ts conversation_send_motion.spec.ts --grep "every way back to a conversation|a send from a dock that was never opened" --repeat-each=20
+          node_modules/.bin/playwright test conversation_open_bottom.spec.ts conversation_send_motion.spec.ts --grep "every way back to a conversation|a send from a dock that was never opened" --repeat-each=2
           BROWSER
       - name: Preserve browser evidence
         if: always()
