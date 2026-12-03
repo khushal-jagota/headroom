@@ -275,6 +275,31 @@ test('restart defers the next opener and only one starts a fresh conversation', 
   }
 });
 
+// Gap: the restart cases above let the restart's own start win. When the readiness loop takes the
+// step first, the restart finds nothing to do and must not report a failed start. The in-memory
+// system and an explicit first start fix the order that the loop wins by chance.
+test.each(['running', 'still starting'] as const)(
+  'restart reports no failure when another start takes the step and its Worker is %s',
+  async (worker) => {
+    const { db, system, options } = setup();
+    const ticket = create(db);
+    await start_ready_worker_step(ticket.id, options);
+    const result = await restart_worker(system, db, OWNER, ticket.id, {
+      now: options.now,
+      start_worker_step: async () => {
+        await start_ready_worker_step(ticket.id, options);
+        if (worker === 'still starting') vi.spyOn(system, 'is_running').mockResolvedValue(false);
+        return start_ready_worker_step(ticket.id, options);
+      },
+    });
+    expect(result).toMatchObject({
+      started: worker === 'running',
+      start_under_way: worker === 'still starting',
+      not_started_because: null,
+    });
+  },
+);
+
 // The HTTP restart list never reaches an absent Mac. Admission must not kill,
 // start, edit launch configuration, or change its already-owned claim/link.
 test('restart refuses a Mac ticket while the Mac is away without changing it', async () => {

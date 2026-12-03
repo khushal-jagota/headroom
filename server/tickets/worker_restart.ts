@@ -10,7 +10,7 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import { read_machine } from '../machines/data.ts';
-import type { WorkerStepStartResult } from '../runtime/worker_step_readiness_loop.ts';
+import { WorkerStepStartResult } from '../runtime/worker_step_readiness_loop.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import * as tickets_data from './data/index.ts';
@@ -156,7 +156,18 @@ export async function restart_worker(
     }
   });
   // Starting obtains fresh ownership after the link mutation is complete.
-  const start_result = await options.start_worker_step();
+  let start_result = await options.start_worker_step();
+  // The readiness loop can take the step first. Then this start finds nothing to do.
+  const linked_id = database.read((sql) =>
+    tickets_data.read_ticket(sql, ticket_id),
+  ).conversation_id;
+  if (
+    !start_result.started &&
+    start_result.delivery_fate === null &&
+    linked_id !== null &&
+    (await conversations.is_running(linked_id))
+  )
+    start_result = new WorkerStepStartResult({ started: true, delivery_fate: 'started' });
   return database.read((sql) =>
     _restart_result(
       sql,
@@ -216,6 +227,12 @@ export function _restart_result(
   revision_restarted_in_fresh_conversation: boolean,
 ): Record<string, unknown> {
   const restarted = tickets_data.read_ticket(sql, ticket_id);
+  const found_nothing_to_do = !start_result.started && start_result.delivery_fate === null;
+  // Another start holds the step in a new conversation, and its turn does not run yet.
+  const start_under_way =
+    found_nothing_to_do &&
+    restarted.conversation_id !== null &&
+    restarted.worker_step_claim === 'out';
   return {
     ticket_id,
     killed_conversation_id,
@@ -230,11 +247,12 @@ export function _restart_result(
     conversation_id: restarted.conversation_id,
     started: start_result.started,
     delivery_fate: start_result.delivery_fate,
+    start_under_way,
     not_started_because:
-      start_result.started || start_result.delivery_fate !== null
-        ? null
-        : worker_step_readiness.worker_step_blocker(sql, restarted, {
+      found_nothing_to_do && !start_under_way
+        ? worker_step_readiness.worker_step_blocker(sql, restarted, {
             worker_type_definition: restarted.workflow,
-          }),
+          })
+        : null,
   };
 }
