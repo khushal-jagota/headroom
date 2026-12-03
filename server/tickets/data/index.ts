@@ -1,9 +1,6 @@
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { validate_recap } from '../logic/recap.ts';
-import {
-  require_backend_below_limit,
-  require_usable_model,
-} from '../../conversation/backend_state.ts';
+import { require_usable_model } from '../../conversation/backend_state.ts';
 import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
 import { createHash } from 'node:crypto';
@@ -367,11 +364,6 @@ export function resolve_ticket_draft_context(
     sql,
     require_conversation_backend_key(launch_configuration.employee_backend),
     launch_configuration.employee_launch_model!,
-    machine_id,
-  );
-  require_backend_below_limit(
-    sql,
-    require_conversation_backend_key(launch_configuration.employee_backend),
     machine_id,
   );
   let p = o.project_id ?? null;
@@ -1065,7 +1057,6 @@ export function write_employee_configuration(
   const backend = require_conversation_backend_key(o.employee_backend);
   const t = load_ticket_for_write(tx, id);
   require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id);
-  require_backend_below_limit(tx, backend, t.machine_id);
   const current = employee_launch_configuration(t),
     d = employee.normalize_employee_launch_configuration(current, o);
   if (equal(current, d)) return t;
