@@ -529,6 +529,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
     { audience: 'everyone' },
   );
+  command('manager order', 'Move a Manager in the shared sidebar order. Owner and Chief only.', [
+    MANAGER_ID(),
+    option('before', '--before <MANAGER_ID>', text, {
+      description: 'Place before this Manager. Choose exactly one of --before or --after.',
+    }),
+    option('after', '--after <MANAGER_ID>', text, {
+      description:
+        'Place after this Manager. New Managers append. Settled Managers retain their position.',
+    }),
+    json_output(),
+  ]);
   command('manager request-recap', 'Ask a Manager below you for a fresh recap.', [
     MANAGER_ID(),
     json_output(),

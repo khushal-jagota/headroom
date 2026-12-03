@@ -150,11 +150,6 @@ export function buildWorkspaceRail(
     rested: item.settled === true
   } satisfies WorkspaceRailItem));
 
-  items.sort(
-    (left, right) =>
-      left.createdAt - right.createdAt ||
-      left.id.localeCompare(right.id)
-  );
   const chiefTickets = cards.filter((card) =>
     card.manager?.kind === "chief" ||
     (card.manager == null && card.manager_id == null)

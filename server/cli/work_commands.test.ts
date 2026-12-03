@@ -515,3 +515,34 @@ test('manager reset and chief reset post to the app reset routes', async () => {
     request.mockRestore();
   }
 });
+
+// Gap: the new command must send one relative move and print the returned global order.
+// This parser/transport seam needs no server, identity token or browser.
+test('manager order validates direction and sends the relative move', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue({
+    managers: [
+      { id: 'si_b', title: 'Second', settled: false },
+      { id: 'si_a', title: 'First', settled: true },
+    ],
+  });
+  try {
+    for (const direction of ['before', 'after']) {
+      const output = await run(['manager', 'order', 'si_b', `--${direction}`, 'si_a'], SERVER);
+      expect(output).toMatchObject({ exit_code: 0, stdout: 'si_b Second\nsi_a First (settled)\n' });
+      expect(request.mock.lastCall?.slice(1)).toEqual([
+        'PATCH',
+        '/api/managers/si_b/order',
+        { json_body: { [direction]: 'si_a' } },
+      ]);
+    }
+    request.mockClear();
+    for (const flags of [[], ['--before', 'si_a', '--after', 'si_c']]) {
+      const output = await run(['manager', 'order', 'si_b', ...flags], SERVER);
+      expect(output.exit_code).not.toBe(0);
+      expect(output.stderr).toContain('Choose exactly one');
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});

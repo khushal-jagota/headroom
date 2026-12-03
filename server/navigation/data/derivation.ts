@@ -267,7 +267,12 @@ export function derive(
       const t = sql.get<Row>('SELECT * FROM managers WHERE id=?', [id]);
       if (!t) return result();
       key = 'manager_' + id;
-      value = { title: t.title, project_id: t.project_id, settled: Boolean(t.settled) };
+      value = {
+        title: t.title,
+        project_id: t.project_id,
+        settled: Boolean(t.settled),
+        sidebar_position: t.sidebar_position,
+      };
       if (version >= 3)
         Object.assign(value, {
           created_at: t.created_at,

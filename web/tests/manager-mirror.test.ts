@@ -174,7 +174,7 @@ describe("the shared Item and Ticket presentation", () => {
     expect(buildWorkspaceRail([], []).items).toEqual([]);
   });
 
-  it("keeps board membership and age, ID order with complete children", () => {
+  it("keeps supplied board membership and order with complete children", () => {
     const summaries = [
       { ...boardItem([]), id: "si_newer", created_at: 2 },
       { ...boardItem([ticket("done", { stage: "done", group: "done" }), ticket("off-day", { group: "assigned", assigned: true })]), id: "si_mirror", created_at: 1 },
@@ -182,7 +182,7 @@ describe("the shared Item and Ticket presentation", () => {
       { ...boardItem([]), id: "si_after", created_at: 1 }
     ];
     const rail = buildWorkspaceRail([], summaries);
-    expect(rail.items.map((item) => item.id)).toEqual(["si_oldest", "si_after", "si_mirror", "si_newer"]);
+    expect(rail.items.map((item) => item.id)).toEqual(["si_newer", "si_mirror", "si_oldest", "si_after"]);
     expect(rail.items.find((item) => item.id === "si_mirror")?.rested).toBe(false);
     expect(rail.items.find((item) => item.id === "si_mirror")?.groups[0].cards[0].id).toBe("off-day");
   });

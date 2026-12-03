@@ -309,8 +309,11 @@ it('a database at the last numbered step upgrades through a date-named step', ()
   assert.deepEqual(state(path).revision, [dated.revision]);
 });
 
-it('the recovery step upgrades the staging schema and preserves recipient fences', () => {
-  const prior = SCHEMA_STEPS.slice(0, -1);
+it('recovery and Manager order upgrade the staging schema and preserve existing facts', () => {
+  const prior = SCHEMA_STEPS.slice(
+    0,
+    SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261202_agent_reset_ownership'),
+  );
   const path = baseline_database();
   applySchemaSteps(path, prior, {
     head_revision: 'ts_20261202_ticket_starting_branch',
@@ -318,8 +321,15 @@ it('the recovery step upgrades the staging schema and preserves recipient fences
     refuse_pending: false,
     baseline: BASELINE_SEED,
   });
-  write(path, ["INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)"]);
-  assert.deepEqual(release_steps(path).applied, ['ts_20261202_agent_reset_ownership']);
+  write(path, [
+    "INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)",
+    "INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Project',0,0)",
+    "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES('z','Old','p','codex','model',1,5),('b','Tie B','p','codex','model',2,6),('a','Tie A','p','codex','model',2,7)",
+  ]);
+  assert.deepEqual(release_steps(path).applied, [
+    'ts_20261202_agent_reset_ownership',
+    'ts_20261203_manager_order',
+  ]);
   const reader = createReadAccess(path);
   try {
     assert.deepEqual(
@@ -330,6 +340,18 @@ it('the recovery step upgrades the staging schema and preserves recipient fences
         ),
       ),
       { generation: 7, retiring: 1 },
+    );
+    // Distinct gap: a fresh schema cannot prove that upgrade preserves creation order,
+    // including tied timestamps, or that migration leaves ordinary recency facts intact.
+    assert.deepEqual(
+      reader.read((sql) =>
+        sql.all('SELECT id,sidebar_position,updated_at FROM managers ORDER BY sidebar_position'),
+      ),
+      [
+        { id: 'z', sidebar_position: 0, updated_at: 5 },
+        { id: 'a', sidebar_position: 1, updated_at: 7 },
+        { id: 'b', sidebar_position: 2, updated_at: 6 },
+      ],
     );
     assert.deepEqual(
       reader.read((sql) => sql.all('SELECT * FROM agent_reset_ownership')),

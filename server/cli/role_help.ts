@@ -42,6 +42,7 @@ const CHIEF_CARD: Card = [
       ...STEER,
       'ticket assign',
       'manager create',
+      'manager order',
       'manager set',
       'manager request-recap',
       'manager reset',
