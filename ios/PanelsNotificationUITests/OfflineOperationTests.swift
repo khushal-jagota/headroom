@@ -251,11 +251,8 @@ final class OfflineOperationTests: XCTestCase {
             XCTAssertEqual(reads.count, 0, "A read note appeared (\(moment)): \(reads.allElementsBoundByIndex.map(\.readableContent))")
         }
     }
-    /// Review opens on its summary at launch and after another destination.
     @MainActor private func enterCards(_ app: XCUIApplication) {
-        let reviewReturn = app.buttons["review.return"]
-        XCTAssertTrue(reviewReturn.waitForExistence(timeout: 12), "Review did not show its summary")
-        reviewReturn.tap()
+        app.openReviewCards()
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

@@ -59,6 +59,7 @@ struct AppShell: View {
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
+        .task { reviewSession.openReview(store: store) }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -88,6 +89,7 @@ struct AppShell: View {
         .onChange(of: store.baseURL) { _, _ in
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             reviewSession.receiveServerSkips(reviewSkips.value, store: store)
+            reviewSession.openReview(store: store)
             if destination != .review { showDestination(.review) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -161,7 +163,7 @@ struct AppShell: View {
 
     private func select(_ next: AppDestination) {
         if next == .review {
-            reviewSession.showSummary()
+            reviewSession.openReview(store: store)
             paths[.review] = []
         }
         showDestination(next)
@@ -212,7 +214,7 @@ struct AppShell: View {
         sidebar.reset()
         switch destination {
         case .review(let ticketID):
-            if ticketID == nil { reviewSession.showSummary() }
+            if ticketID == nil { reviewSession.openReview(store: store) }
             paths[.review] = ticketID.map { [.ticket($0)] } ?? []
             showDestination(.review)
         case .ticket(let id): paths[.review] = [.ticket(id)]; showDestination(.review)

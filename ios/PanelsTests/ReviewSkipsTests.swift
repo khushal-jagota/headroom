@@ -200,6 +200,33 @@ final class ReviewSkipsTests: XCTestCase {
     /// Lets the session's own tasks run.
     @MainActor private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
 
+    /// Entry must wait for the window and choose new work before saved skips.
+    /// The queue-only tests do not exercise the session's asynchronous entry.
+    @MainActor func testReviewEntryChoosesWaitingPassAndKeepsClearSummary() async {
+        let saved = Saved(), reads = Reads()
+        let chief = message("chief", owner: "x", since: 3, latest: 1)
+        saved.list = ReviewSkipList().skipping(proposal, at: 1, whole: true)
+        let review = session(saved, reads), app = store([proposal, chief])
+        review.openReview(store: app)
+        XCTAssertTrue(review.opening)
+        review.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        await settle()
+        XCTAssertEqual(review.shown?.id, chief.id)
+        app.review = self.review([proposal])
+        review.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        review.openReview(store: app)
+        await settle()
+        XCTAssertEqual(review.shown?.id, proposal.id)
+        XCTAssertEqual(review.pass, .skipped)
+        app.review = self.review([])
+        review.update(store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        review.openReview(store: app)
+        await settle()
+        XCTAssertNil(review.shown)
+        XCTAssertFalse(review.opening)
+        XCTAssertEqual(review.summary.headline, "All clear.")
+    }
+
     /// Risk: a skip lasts one app run, or the passes mix. A skip survives a relaunch; the new
     /// pass leaves it out, and the skipped pass holds only it.
     @MainActor func testASkipSurvivesARelaunchAndThePassesSplitTheQueue() async {
