@@ -602,7 +602,7 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
     timeout: WAIT_MS,
   });
   await expect(card).toContainText(
-    "approved until What Changes · then Chief reviews",
+    "Approved through this stage, then Chief reviews",
   );
   await expect(card.locator("[data-request-recap]")).toBeVisible();
   await expect(page.locator("[data-link-hover]")).toHaveCount(0);

@@ -10,7 +10,6 @@
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, type NavigationPresentation } from "../lib/navigation/presentation";
   import { stabilizeWorkspaceRail } from "../lib/workspaceRail";
-  import { workspaceWorkerStageSentence } from "../lib/workspaceRail";
   import {goalSidebarRows} from "../lib/goals/sidebarRows.svelte";
   import {goalsForHolder,goalRailWindowLimit} from "../lib/goals/holders";
   import {refreshAtBoundary} from "../lib/goals/presentation";

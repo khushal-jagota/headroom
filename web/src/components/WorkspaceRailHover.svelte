@@ -14,7 +14,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { RAIL_HOVER_RECAP_MAX_LINES } from "../lib/workspaceRailInteraction";
-  import { workspaceWorkerStageSentence } from "../lib/workspaceRail";
+  import { workspaceWorkerStage } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import RequestRecapAction from "./RequestRecapAction.svelte";
   import RecapSlot from "./RecapSlot.svelte";
@@ -44,8 +44,8 @@
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
   let unknownMachine = $derived(worker?.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
   let externalMachineHealth = $derived(health.isError ? undefined : health.data);
-  let stageSentence = $derived(unknownMachine ? (worker ? machineTicketActivityLabel(externalMachineHealth, worker, machineName) : null) ?? machinePresenceLabel(externalMachineHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`
-    : currentWorker ? workspaceWorkerStageSentence(currentWorker) : "");
+  let stage = $derived(unknownMachine ? { current: (worker ? machineTicketActivityLabel(externalMachineHealth, worker, machineName) : null) ?? machinePresenceLabel(externalMachineHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`, approval: "" }
+    : currentWorker ? workspaceWorkerStage(currentWorker) : { current: "", approval: "" });
   let recapText = $derived(currentWorker ? currentWorker.recap ?? "" : recap);
   let recapIdentity = $derived(recapTarget ? `${recapTarget.kind}:${recapTarget.id}` : null);
   let pointerVisit = $state<{ target: HTMLElement | null; recapIdentity: string | null } | null>(null);
@@ -59,7 +59,7 @@
   // Measure the fixed content, never the clamped recap. This keeps the budget
   // independent of the height that the budget itself produces.
   $effect(() => {
-    recapText; stageSentence; title; preview.modelLabel; activity; goals; holdRecapHeight;
+    recapText; stage; title; preview.modelLabel; activity; goals; holdRecapHeight;
     if (!visible || !element) return;
     const panel = element;
     const recapBox = recapElement;
@@ -180,7 +180,7 @@
     </div>
   {/if}
   {#if !worker && goals.length}<div class="manager-goals" style:max-height={goalsMaxHeight===null?undefined:`${goalsMaxHeight}px`} data-manager-goals><ManagerGoalPreview {goals} {onDismiss}/></div>{/if}
-  {#if worker && stageSentence}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}>{stageSentence}</div>{/if}
+  {#if worker && stage.current}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}><div class="current">{stage.current}</div>{#if stage.approval}<div class="approval">{stage.approval}</div>{/if}</div>{/if}
 </div>
 <style>
   /* Staging's preview, on the rail's float surface (a fill and a soft shadow, no ring): where it
@@ -205,6 +205,9 @@
   /* The ask lives inside the recessed block, under the line it replaces, at the right. */
   .recap :global(.recap-ask) { display:flex; justify-content:flex-end; margin-top:var(--space-2); font-size:var(--type-small); }
   .manager-goals { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-  .doing { margin-top:var(--space-3); font-size:var(--type-small); color:var(--tone-secondary); }
+  .doing { margin-top:var(--space-3); font-size:var(--type-small); line-height:1.45; overflow-wrap:anywhere; }
+  .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }
+  .doing[data-machine-stage-unknown] .current { color:var(--tone-secondary); font-weight:normal; }
+  .doing .approval { color:var(--tone-secondary); margin-top:4px; }
   @media (prefers-reduced-motion:reduce) { .rail-hover-panel { transition:none; transform:none; } }
 </style>
