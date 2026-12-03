@@ -18,6 +18,7 @@ import { body_str, body_opt_str } from '../tickets/routes.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
+import { order_manager } from './order.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
@@ -153,6 +154,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       }
     }
     return { ...database.read((sql) => views.manager_detail(sql, item.id)), startup };
+  });
+  app.patch<{ Params: { item_id: string } }>('/managers/:item_id/order', async (request, reply) => {
+    if (!dictionaryBody(request.body, reply)) return;
+    const body = request.body;
+    if (Object.keys(body).some((key) => !['before', 'after'].includes(key)))
+      throw new PlannerError('validation', 'Only before or after is accepted');
+    const placement = {
+      ...(Object.hasOwn(body, 'before') ? { before: body_str(body, 'before') } : {}),
+      ...(Object.hasOwn(body, 'after') ? { after: body_str(body, 'after') } : {}),
+    };
+    return database.write((tx) =>
+      order_manager(tx, request.params.item_id, placement, services.identity(request)),
+    );
   });
   app.get('/managers', async (request, reply) => {
     const query = new URL(request.url, 'http://panels.invalid').searchParams;

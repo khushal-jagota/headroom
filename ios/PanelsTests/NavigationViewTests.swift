@@ -7,6 +7,23 @@ import XCTest
 final class NavigationViewTests: XCTestCase {
     // MARK: Frame application (web/src/lib/navigation/views/applyFrame.ts)
 
+    func testActiveManagersKeepRailWindowOrderAcrossReplacement() throws {
+        func manager(_ id: String, createdAt: Int) -> [String: Any] {
+            var record = sourceManager
+            record["id"] = id
+            record["value"] = (record["value"] as! [String: Any]).merging(["created_at": createdAt]) { $1 }
+            return record
+        }
+        let records = [manager("first-created", createdAt: 1), manager("dependency", createdAt: 0),
+                       manager("last-created", createdAt: 3), manager("middle-created", createdAt: 2), project("project", "Project")]
+        for ids in [["middle-created", "last-created", "first-created"], ["first-created", "middle-created", "last-created"]] {
+            let window = viewWindow("rail_parents", members: ids.map { ["kind": "manager", "id": $0] })
+            let current = try snapshot(records, windows: [window])
+            let rows = try XCTUnwrap(NavigationPresentation(current.content.records).workspaceManagers(in: current))
+            XCTAssertEqual(rows.map(\.id), ids, "The Sidebar receives window order, independent of record and creation order")
+        }
+    }
+
     func testSettledWindowKeepsLeanMembersAndSignalsFromItsOwnSnapshot() throws {
         let first: [String: Any] = ["kind": "manager", "id": "first", "value": ["title": "First", "created_at": 1, "updated_at": 2, "settled": true, "conversation_id": "c"]]
         let second: [String: Any] = ["kind": "manager", "id": "second", "value": ["title": "Second", "created_at": 2, "updated_at": 3, "settled": true, "conversation_id": NSNull()]]

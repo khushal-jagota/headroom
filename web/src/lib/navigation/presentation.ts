@@ -76,7 +76,12 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     else if(record.kind==='address') {const addresses=addressesByConversation.get(record.value.conversation_id) ?? [];addresses.push(record);addressesByConversation.set(record.value.conversation_id,addresses);}
   }
   const projects=new Map([...rawProjectsById].map(([id,record])=>[id,record.value]));
-  const managerRecords=[...rawManagersById.values()];
+  // Rail members carry the shared order. Other loaded Managers remain available to detail consumers.
+  const railMembers=view.publication.view?.windows.find(window=>window.request.section==='rail_parents')?.members ?? [];
+  const railIds=new Set(railMembers.map(key=>key.id));
+  const managerRecords=[...railMembers.flatMap(key=>{
+    const record=rawManagersById.get(key.id);return record ? [record] : [];
+  }),...[...rawManagersById.values()].filter(record=>!railIds.has(record.id))];
   const managersById=new Map([...managerRecords,...rawSettledManagersById.values()].map(record=>[record.id,record.value]));
   const tickets: NavigationTicket[]=[...rawTicketsById.values()].flatMap<NavigationTicket>(record=>{
     if(record.kind!=='ticket') return [];

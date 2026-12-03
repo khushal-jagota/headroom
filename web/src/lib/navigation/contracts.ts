@@ -90,6 +90,7 @@ export interface BrokenTicketValue {
 }
 
 export interface ManagerValue {
+  sidebar_position: number;
   updated_at: number;
   title: string;
   recap: string;
@@ -484,6 +485,7 @@ export interface ViewBrokenTicketValue extends TicketPresentation {
 }
 
 export interface ViewManagerValue {
+  sidebar_position: number;
   updated_at: number;
   title: string;
   recap: string;

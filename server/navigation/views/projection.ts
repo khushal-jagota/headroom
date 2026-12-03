@@ -125,7 +125,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
         null,
         'all',
         'all',
-        value.settled ? -Number(value.updated_at) : Number(value.created_at),
+        value.settled ? -Number(value.updated_at) : Number(value.sidebar_position),
         sortKey('', 'binary'),
       );
     } else if (kind === 'ticket') {
