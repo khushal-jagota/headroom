@@ -20,9 +20,9 @@
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { goals = [], visible, instant, target, title, kicker, recap = "", worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, element = $bindable<HTMLDivElement | null>(null) }: {
+  let { goals = [], visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, element = $bindable<HTMLDivElement | null>(null) }: {
     goals?: GoalResponse[]; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
-    recap?: string; worker?: WorkItemTicketFacts | null;
+    recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     rail: HTMLElement | null; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
@@ -168,7 +168,7 @@
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
-        <HoverRecap recap={recapText} lines={recapLines} target={recapTarget} hold={holdRecapHeight} />
+        <HoverRecap recap={recapText} updatedAt={currentWorker ? currentWorker.recap_updated_at ?? null : recapUpdatedAt ?? null} lines={recapLines} target={recapTarget} hold={holdRecapHeight} />
       {/key}
     </div>
   {/if}

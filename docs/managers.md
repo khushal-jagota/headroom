@@ -63,7 +63,7 @@ The Workspace shows Chief first, then active Managers with their Tickets grouped
 
 The Tickets box appears below the header, before goals and the page document. See [Goals](goals.md). It shows the same Ticket groups as that holder's sidebar card, with the same labels, order and row marks, but it stands alone and never follows the sidebar's Focus switch. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and only Needs your approval starts open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows a blue count of its Tickets that wait on the owner's approval or hold a message for the owner. Backlogged and Done never show a count.
 
-Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
+Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
 `panels manager show` explains which document the browser displays and gives its edit command. `panels page` reads and edits Manager and Chief documents. `panels goal` edits a held goal's document. Their schema commands explain the accepted content and share one set of page guidance. The plain purpose, recap, and artifacts remain separate.
 

@@ -31,6 +31,7 @@ import { dataset_reports_every_step } from './ts_0027_dataset_reports_every.ts';
 import { manager_order_step } from './ts_20261203_manager_order.ts';
 import { agent_reset_ownership_step } from './ts_20261202_agent_reset_ownership.ts';
 
+import { chief_recap_time_step } from './ts_20261204_chief_recap_time.ts';
 import { review_activity_lifecycle_step } from './ts_20261203_review_activity_lifecycle.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
@@ -111,6 +112,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   manager_order_step,
   review_skips_step,
   review_activity_lifecycle_step,
+  chief_recap_time_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

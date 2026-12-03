@@ -52,7 +52,7 @@ export async function request_recap(
     } else if (recipient.kind === 'manager') {
       update_manager(tx, recipient.id, { edits: { recap: '' }, clock });
     } else {
-      update_chief_recap_in_transaction(tx, { recap: '' });
+      update_chief_recap_in_transaction(tx, { recap: '' }, clock.nowUnix());
     }
   };
   database.read((sql) => {

@@ -155,6 +155,7 @@ export type ChiefManagementSettings = {
   employee_id: string;
   label: string;
   recap: string;
+  recap_updated_at: number | null;
   skill: ManagedSkill;
   launch_defaults: EmployeeConfigurationSnapshot;
   conversation_id: string | null;

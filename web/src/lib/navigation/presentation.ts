@@ -93,7 +93,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
         ticket_status:'errored',is_backlogged:row.is_backlogged,blocked:false,integrity_error:row.integrity_error,
         activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:signal(knowledge),
         awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-        ...decided(row),gating_field:null,recap:row.recap,recap_preview:row.recap_preview,
+        ...decided(row),gating_field:null,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_preview:row.recap_preview,
         manager:parent===null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
         manager_id:parent,manager_title:parent===null ? null : managersById.get(parent)?.title ?? null}];
     }
@@ -106,7 +106,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
       activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
       ...decided(row),
-      gating_field:row.gating_field,recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,
+      gating_field:row.gating_field,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,
       manager:parent === null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
       manager_id:parent,manager_title:parent === null ? null : managersById.get(parent)?.title ?? null}];
   });
@@ -131,7 +131,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,title:row.title,created_at:row.created_at,updated_at:row.updated_at,
       settled:row.settled,project_id:row.project_id,project:projects.get(row.project_id)?.name,
-      recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
+      recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
       awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:conversationAgentState(knowledge)};

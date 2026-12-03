@@ -4,8 +4,8 @@
   import { fateSentence } from "../lib/conversation/composer";
   import type { PromptDeliveryFate } from "../lib/conversation/wire";
 
-  let { recap, lines, target, hold }: {
-    recap: string; lines: number; target: { kind: "ticket" | "manager" | "chief"; id: string } | null; hold: boolean;
+  let { recap, updatedAt, lines, target, hold }: {
+    recap: string; updatedAt: number | null; lines: number; target: { kind: "ticket" | "manager" | "chief"; id: string } | null; hold: boolean;
   } = $props();
   let box = $state<HTMLDivElement | null>(null);
   let height = $state<number | null>(null);
@@ -13,23 +13,20 @@
   let sending = $state(false);
   let note = $state<string | null>(null);
   let uncertain = $state(false);
-  let requestedText = $state("");
-  let sawEmpty = $state(false);
+  let requestedAt = $state<number | null>(null);
 
   $effect(() => {
     if (!hold) height = null;
   });
   $effect(() => {
     if (!waiting) return;
-    if (!recap) sawEmpty = true;
-    else if (recapRequestComplete(recap, requestedText, sawEmpty)) waiting = false;
+    if (recapRequestComplete(updatedAt, requestedAt)) waiting = false;
   });
 
   async function ask() {
     if (!target || waiting || sending || uncertain) return;
     height = box?.getBoundingClientRect().height ?? null;
-    requestedText = recap;
-    sawEmpty = !recap;
+    requestedAt = updatedAt;
     note = null;
     uncertain = false;
     waiting = true;

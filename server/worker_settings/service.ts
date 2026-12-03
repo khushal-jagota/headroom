@@ -129,8 +129,10 @@ export function update_worker_launch_defaults(
   );
 }
 export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
-  const row = sql.get<LaunchConfiguration & { label: string; recap: string }>(
-    'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap FROM chief_settings WHERE employee_id = ?',
+  const row = sql.get<
+    LaunchConfiguration & { label: string; recap: string; recap_updated_at: number | null }
+  >(
+    'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at FROM chief_settings WHERE employee_id = ?',
     [CHIEF_SETTINGS_KEY],
   );
   if (!row) fail('managed Chief settings are invalid');
@@ -138,6 +140,7 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     employee_id: CHIEF_SETTINGS_KEY,
     label: row!.label,
     recap: row!.recap,
+    recap_updated_at: row!.recap_updated_at,
     skill: read_skill(sql, CHIEF_SKILL_NAME),
     launch_defaults: {
       employee_backend: row!.employee_backend,
@@ -146,12 +149,17 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     },
   };
 }
-export function update_chief_recap(database: Database, payload: unknown): ManagedChiefSettings {
-  return database.write((tx) => update_chief_recap_in_transaction(tx, payload));
+export function update_chief_recap(
+  database: Database,
+  payload: unknown,
+  now: number,
+): ManagedChiefSettings {
+  return database.write((tx) => update_chief_recap_in_transaction(tx, payload, now));
 }
 export function update_chief_recap_in_transaction(
   tx: TransactionSql,
   payload: unknown,
+  now: number,
 ): ManagedChiefSettings {
   if (
     !payload ||
@@ -162,8 +170,10 @@ export function update_chief_recap_in_transaction(
   )
     fail('Chief recap requires exactly one string recap');
   validate_recap((payload as { recap: string }).recap);
-  tx.run('UPDATE chief_settings SET recap = ? WHERE employee_id = ?', [
-    (payload as { recap: string }).recap,
+  const recap = (payload as { recap: string }).recap;
+  tx.run('UPDATE chief_settings SET recap = ?, recap_updated_at = ? WHERE employee_id = ?', [
+    recap,
+    recap.trim() ? now : null,
     CHIEF_SETTINGS_KEY,
   ]);
   return read_chief_settings(tx);
