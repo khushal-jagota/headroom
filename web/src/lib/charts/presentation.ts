@@ -86,7 +86,7 @@ function periodLabels(range: CategoryChartRange['id'], date: string): { label: s
   const day = new Date(date + 'T12:00:00Z'), format = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
   if (range === 'monthly') return { label: format({ month: 'long', year: 'numeric' }), axisLabel: format({ month: 'short' }) };
   const short = format({ month: 'short', day: 'numeric' });
-  return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: date, axisLabel: short };
+  return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: short, axisLabel: short };
 }
 
 /** True when the x axis holds dates rather than named categories. Hand-written points count as dates only when every key is an ISO date. */
@@ -261,7 +261,7 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
     const inspected = activeKey ? selected?.point_summaries.find(item => item.key === activeKey) : undefined;
     const summary = inspected?.summary ?? selected?.summary;
     return {
-      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? ` · ${summary.date}` : '') + (summary?.actual.partial ? ' · Some readings missing' : '') : undefined,
+      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? ` · ${periodLabels(selected.headline_label === 'Most recent week' ? 'weekly' : selected.headline_label === 'Most recent month' ? 'monthly' : 'daily', summary.date).label}` : '') + (summary?.actual.partial ? ' · Some readings missing' : '') : undefined,
       value: categoryNumber(summary?.actual), target: categoryNumber(summary?.comparison),
       label: inspected ? data.find(item => item.key === inspected.key)?.label : summary?.date ?? undefined,
       missingCount: summary?.actual.missing_dates.length ?? 0, categorySummary: summary, coverage_status: categoryCoverage(summary),

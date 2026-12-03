@@ -100,10 +100,11 @@ function project(
   results: DatasetResult[],
   options: {
     definition?: Dataset;
-    first?: string;
+    first?: string | null;
     last?: string;
     labels?: DatasetReading['labels'];
     ranges?: ReadonlySet<'week' | 'month' | 'all'>;
+    now?: number;
   } = {},
 ): CategoryChartProjection {
   const reading: DatasetReading = {
@@ -119,9 +120,9 @@ function project(
     truncated: false,
   };
   return dataset_chart_projection(chart, reading, {
-    now: NOW,
+    now: options.now ?? NOW,
     earliest_date: results.map((item) => item.date).sort()[0] ?? null,
-    first_date: options.first ?? '2026-10-28',
+    first_date: options.first === null ? null : (options.first ?? '2026-10-28'),
     last_date: options.last ?? '2026-10-29',
     ranges: options.ranges,
   });
@@ -855,4 +856,30 @@ test('monthly headlines use the last complete calendar month', () => {
   expect(average.headline_label).toContain('Average a month');
   expect(recent.summary.actual.value).toBe(30);
   expect(recent.summary.date).toBe('2026-09-01');
+});
+
+test('weekly report periods start on their own Wednesday, including the first All result', () => {
+  const chart = { ...dataset_chart(), stacked: true };
+  const definition = { ...dataset(), reports_every: 'week' as const };
+  const rows = [
+    result('2026-10-07', [row('a', 14)]),
+    result('2026-10-14', [row('a', 28)]),
+    result('2026-10-21', [row('a', 3)]),
+  ];
+  for (const day of ['2026-10-26', '2026-10-27']) {
+    const options = {
+      definition,
+      first: null,
+      last: day,
+      now: Date.parse(day + 'T12:00:00Z') / 1000,
+    };
+    for (const range of ['weekly', 'all']) {
+      const average = selected(project({ ...chart, headline: 'average' }, rows, options), range);
+      const recent = selected(project({ ...chart, headline: 'most_recent' }, rows, options), range);
+      expect(average.summary.actual.value, `${day}/${range}`).toBe(21);
+      expect(average.headline_label).toBe('Average a week');
+      expect(recent.summary.actual.value).toBe(28);
+      expect(recent.summary.date).toBe('2026-10-14');
+    }
+  }
 });

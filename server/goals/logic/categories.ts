@@ -747,7 +747,20 @@ export function dataset_chart_projection(
         id === 'monthly' ? 'month' : id === 'weekly' || reports_every === 'week' ? 'week' : 'day';
       const bar_id = period === 'month' ? 'monthly' : period === 'week' ? 'weekly' : 'daily';
       const bars = range_bars(bar_id, days, reported, reports_every);
+      const anchor = options.earliest_date ?? [...results.keys()].sort()[0];
       const complete = bars.filter((bar) => {
+        if (reports_every === 'week' && period === 'week') {
+          // A weekly report starts on its own date, not the surrounding Monday.
+          if (!bar.days.length && anchor) {
+            const weekday = calendar_date(anchor).getUTCDay();
+            bar.date = offset_date(bar.date, (weekday + 6) % 7);
+          }
+          return (
+            bar.date >= first &&
+            offset_date(bar.date, 7) <= offset_date(last, 1) &&
+            offset_date(bar.date, 7) <= today
+          );
+        }
         const interval = period_interval(bar.date, period);
         return (
           interval.start_date >= first &&
@@ -837,7 +850,7 @@ export function dataset_chart_projection(
       id === 'monthly' ? 'month' : id === 'weekly' || reports_every === 'week' ? 'week' : 'day';
     result_range.headline_label =
       choice === 'average'
-        ? `Average a ${unit} · current ${unit} excluded`
+        ? `Average a ${unit}`
         : choice === 'most_recent'
           ? `Most recent ${unit}`
           : choice === 'latest'

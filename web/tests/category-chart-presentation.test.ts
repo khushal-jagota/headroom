@@ -53,7 +53,7 @@ describe('category chart projection adapters', () => {
     expect(data[0].comparisons).toBeUndefined();
     expect(data.map(item => item.position)).toEqual([0, 1]);
     expect(chartHeadline(chart, data, null, source)).toMatchObject({ value: 0.41, target: 0.5, categorySummary: { difference: -0.09 } });
-    expect(chartHeadline(chart, data, '2026-10-29', source)).toMatchObject({ value: 0.55, label: '2026-10-29' });
+    expect(chartHeadline(chart, data, '2026-10-29', source)).toMatchObject({ value: 0.55, label: 'Oct 29' });
     expect(comparisonText(chart, 0.41, 0.5, undefined, dateRange.summary)).toBe('0.09 below target');
     const corrected = projection({ ...dateRange, series: dateRange.series.map(item => item.key === 'category:actual' ? { ...item, label: 'Revised Actual', points: item.points.map(point => point.key === '2026-10-29' ? { ...point, actual: reading(0.8) } : point) } : item), point_summaries: dateRange.point_summaries.map(item => item.key === '2026-10-29' ? { ...item, summary: summary(reading(0.75), reading(0.5), 0.25, true, '2026-10-29') } : item) });
     expect(selectedSeries(chart, 'all', corrected)[0]).toMatchObject({ key: 'category:actual', name: 'Revised Actual' });
@@ -281,8 +281,8 @@ it('shows the server headline label, then the inspected date and value', () => {
   const block: ChartBlock = { ...chart, kind: 'bar', stacked: true, headline: 'most_recent' };
   const range = { ...dateRange, headline_label: 'Most recent week', summary: summary(reading(0.41), null, null, null, '2026-10-19') };
   const source = projection(range), data = chartData(block, [], 'all', source);
-  expect(chartHeadline(block, data, null, source)).toMatchObject({ value: 0.41, figureLabel: 'Most recent week · 2026-10-19' });
-  expect(chartHeadline(block, data, '2026-10-29', source)).toMatchObject({ value: 0.55, figureLabel: '2026-10-29' });
+  expect(chartHeadline(block, data, null, source)).toMatchObject({ value: 0.41, figureLabel: 'Most recent week · Week of Oct 19' });
+  expect(chartHeadline(block, data, '2026-10-29', source)).toMatchObject({ value: 0.55, figureLabel: 'Oct 29' });
   const markup = renderToStaticMarkup(createElement(GoalChart, { block, values: [], projection: source, narrow: false, preferenceKey: 'headline-label' }));
-  expect(markup).toContain('Most recent week · 2026-10-19');
+  expect(markup).toContain('Most recent week · Week of Oct 19');
 });

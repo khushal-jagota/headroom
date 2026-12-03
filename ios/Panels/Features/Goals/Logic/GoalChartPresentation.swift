@@ -275,7 +275,11 @@ enum GoalChartPresentation {
             let inspected = selected["point_summaries"].array.first { $0["key"].string == active && active != nil }
             let summary = inspected?["summary"] ?? selected["summary"]
             var figureLabel = inspected == nil ? selected["headline_label"].string : data.first { $0.id == active }?.label
-            if inspected == nil, block["headline"].text == "most_recent", let date = summary["date"].string { figureLabel = (figureLabel ?? "") + " · " + date }
+            if inspected == nil, block["headline"].text == "most_recent", let date = summary["date"].string {
+                let period = figureLabel == "Most recent week" ? "weekly" : figureLabel == "Most recent month" ? "monthly" : "daily"
+                let dateLabel = periodLabel(period, date)
+                figureLabel = (figureLabel ?? "") + " · " + (period == "weekly" ? "Week of " : "") + dateLabel
+            }
             if inspected == nil, summary["actual"]["partial"].bool == true, let label = figureLabel { figureLabel = label + " · Some readings missing" }
             return .init(value: validNumber(summary["actual"]), target: validNumber(summary["comparison"]), label: inspected == nil ? summary["date"].string : data.first { $0.id == active }?.label, missingCount: summary["actual"]["missing_dates"].array.count, comparison: summary["meets_expectation"].bool, difference: summary["difference"].number, evidence: [summary], figureLabel: figureLabel)
         }
