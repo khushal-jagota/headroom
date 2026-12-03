@@ -179,6 +179,8 @@ A first start can take minutes, because the clone runs before the agent exists. 
 
 The worktree and its sibling artifacts folder follow the lifetime in [Environments](environments.md#ticket-scratch). The Chief and each Manager instead start in a home folder of their own on their machine, made on their first start. On the server's machine that is `data/files/chief/` for the Chief, and the Manager's files folder for a Manager, beside the `artifacts/` the owner sees. On another machine, machine code keeps the folder and sends the Manager's `artifacts/` to the server, as for a Ticket. On that first start Panels writes a short router `CLAUDE.md` and `AGENTS.md` and makes `logs/` and `rules/`, each only when missing, and never changes them again. They keep their own notes, scratch files and rules there, and their role text names the workspace on their execution machine. A new configuration applies to new conversations. [Environments](environments.md) covers the server default.
 
+The server serves the Chief's home on its own machine read-only at `/files/chief/<path>`. The owner and every identified agent can read it. A request with no Panels identity is refused. The `.claude/` and `tmp/` folders are never served, even through a link. A folder address opens nothing, so a link must name a file.
+
 ## What comes back out
 
 The owner can request a fresh recap from any agent. Chief can request one from any Manager or Ticket. A Manager can request one from its own Tickets. A Ticket cannot request one. The request clears the previous recap and sends the standard Panels instruction with the requester identified.

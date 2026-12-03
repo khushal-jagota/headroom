@@ -1,4 +1,4 @@
-import { is_private_ticket_name } from '../logic/paths.ts';
+import { is_private_chief_name, is_private_ticket_name } from '../logic/paths.ts';
 import MarkdownIt, { type Token } from 'markdown-it';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 const parser = new MarkdownIt({ html: true, linkify: true })
@@ -51,6 +51,11 @@ export function canonical_origin(value: string, default_scheme = ''): string | n
   const scheme = p.scheme || default_scheme;
   return `${scheme ? scheme + ':' : ''}//${host}${port !== null && !((scheme === 'http' && port === 80) || (scheme === 'https' && port === 443)) ? ':' + port : ''}`;
 }
+/** The file path inside a canonical managed address. A Chief address has no owner ID. */
+export function managed_target_path(target: string): string {
+  const parts = target.split('/');
+  return decodeURIComponent(parts.slice(parts[2] === 'chief' ? 3 : 4).join('/'));
+}
 export function managed_href(href: string, origin: string): string | null {
   const hash = href.startsWith('/#') ? href.slice(1) : href;
   let kind: string, owner: string, path: string;
@@ -68,17 +73,21 @@ export function managed_href(href: string, origin: string): string | null {
           ? 'managers'
           : source === 'goal'
             ? 'goals'
-            : '';
+            : source === 'chief'
+              ? 'chief'
+              : '';
     owner =
-      params.get(
-        kind === 'tickets'
-          ? 'ticket'
-          : source === 'sprint-item'
-            ? 'item'
-            : kind === 'goals'
-              ? 'goal'
-              : 'manager',
-      ) ?? '';
+      kind === 'chief'
+        ? ''
+        : (params.get(
+            kind === 'tickets'
+              ? 'ticket'
+              : source === 'sprint-item'
+                ? 'item'
+                : kind === 'goals'
+                  ? 'goal'
+                  : 'manager',
+          ) ?? '');
     path = params.get('path') ?? '';
   } else {
     const p = split(href);
@@ -87,16 +96,17 @@ export function managed_href(href: string, origin: string): string | null {
       return null;
     if (/%(?![a-fA-F0-9]{2})/.test(p.path)) return null;
     const parts = p.path.split('/');
+    const chief = parts[2] === 'chief';
     if (
-      parts.length < 5 ||
+      parts.length < (chief ? 4 : 5) ||
       parts[1] !== 'files' ||
-      !['tickets', 'managers', 'sprint-items', 'goals'].includes(parts[2]!)
+      !['tickets', 'managers', 'sprint-items', 'goals', 'chief'].includes(parts[2]!)
     )
       return null;
     kind = parts[2]!;
     try {
-      owner = decodeURIComponent(parts[3]!);
-      path = decodeURIComponent(parts.slice(4).join('/'));
+      owner = chief ? '' : decodeURIComponent(parts[3]!);
+      path = decodeURIComponent(parts.slice(chief ? 3 : 4).join('/'));
     } catch {
       return null;
     }
@@ -109,7 +119,9 @@ export function managed_href(href: string, origin: string): string | null {
         ? /^si_[a-z0-9]+$/
         : kind === 'goals'
           ? /^goal_[a-z0-9]+$/
-          : null;
+          : kind === 'chief'
+            ? /^$/
+            : null;
   if (
     !expected?.test(owner) ||
     !path ||
@@ -120,7 +132,10 @@ export function managed_href(href: string, origin: string): string | null {
   )
     return null;
   if (kind === 'tickets' && is_private_ticket_name(path.split('/')[0]!)) return null;
-  return `/files/${kind}/${owner}/` + path.split('/').map(encodeURIComponent).join('/');
+  if (kind === 'chief' && is_private_chief_name(path.split('/')[0]!)) return null;
+  return (
+    `/files/${kind}/${owner ? owner + '/' : ''}` + path.split('/').map(encodeURIComponent).join('/')
+  );
 }
 export function finalize(sql: TransactionSql): void {
   if (!sql.get("SELECT 1 FROM sqlite_master WHERE name='ticket_artifact_link_dirty'")) return;
@@ -150,7 +165,7 @@ export function finalize(sql: TransactionSql): void {
             const origin = canonical_origin(href);
             const target = managed_href(href, origin ?? 'http://planner.local');
             if (!target) continue;
-            const path = decodeURIComponent(target).split('/').slice(4).join('/');
+            const path = managed_target_path(target);
             const parts = path.split('/');
             const file = parts.at(-1)!;
             const dot = file.lastIndexOf('.');

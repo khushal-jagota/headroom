@@ -29,18 +29,19 @@
   let goalId = $derived(target?.kind === "goal-file" ? target.goalId : "");
   const goal = createQuery(() => ({ ...goalQueries.detail(goalId), enabled: Boolean(goalId), retry: false }));
   let managerId = $derived(target?.kind === "manager-file" ? target.managerId : goal.data?.holder_kind==='manager'?goal.data.holder_id!:"");
-  const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: goal.data?.holder_kind==='chief' }));
+  let chiefOwned = $derived(target?.kind === "chief-file" || goal.data?.holder_kind === "chief");
+  const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: chiefOwned }));
   const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
   const ticketStart = createQuery(() => ({ ...queries.ticketConversationStartValues(ticketId), enabled: Boolean(ticketId) }));
   const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(managerId), enabled: Boolean(managerId) }));
-  const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: goal.data?.holder_kind==='chief' }));
+  const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: chiefOwned }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
     : managerId && manager.data?.id === managerId ? { kind: "manager" as const, id: managerId, title: manager.data.title, conversationId: manager.data.manager.conversation_id }
-    : goalId && goal.data?.id === goalId && goal.data.holder_kind==='chief' && chief.data ? { kind: "chief" as const, id: "chief", title: "Chief of Staff", conversationId: chief.data.conversation_id }
+    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "Chief of Staff", conversationId: chief.data.conversation_id }
     : null);
   let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : goal.error ?? chief.error);
-  let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : goal.isSuccess && chief.isSuccess);
+  let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : (!goalId || goal.isSuccess) && chief.isSuccess);
   let startValues = $derived(ticketId ? ticketStart.data : managerId ? managerStart.data : chiefStart.data);
   let shownFile = $state<ManagedFileTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
