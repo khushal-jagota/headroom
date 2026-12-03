@@ -35,6 +35,7 @@ import {
   write_create_ticket,
   write_patch_ticket,
   write_reject_ticket_proposal,
+  ticket_created_event,
 } from '../tickets/routes.ts';
 import { file_proposal_with_stage } from '../tickets/data/index.ts';
 import { ticket_json } from '../tickets/views.ts';
@@ -282,15 +283,31 @@ export class AgentWrites {
     if (write.operation === 'message.send')
       return this.deliver_message(envelope, write, principal, identity, published);
     const notices: ReviewTransferNotice[] = [];
-    const receipt = this.store.accept(
-      envelope,
-      (tx) => {
-        require_same_agent_owner(tx, write.child, principal);
-        return write_ticket_mutation(tx, write, principal, this.clock, notices);
-      },
-      now_ms(),
-      { identity, published },
-    );
+    const mutate = (tx: TransactionSql) => {
+      require_same_agent_owner(tx, write.child, principal);
+      return write_ticket_mutation(tx, write, principal, this.clock, notices);
+    };
+    const options = { identity, published };
+    const chat = context.conversationId;
+    const receipt =
+      write.operation === 'ticket.create' &&
+      chat !== null &&
+      this.conversations.record_events_transaction
+        ? await this.conversations.record_events_transaction(chat, (tx) => {
+            // A replayed submission is not fresh, so the chat records the Ticket once.
+            const [receipt, fresh] = this.store.accept_in_transaction(
+              tx,
+              envelope,
+              mutate,
+              now_ms(),
+              options,
+            );
+            return {
+              value: receipt,
+              payloads: fresh ? [ticket_created_event(receipt.result as Json)] : [],
+            };
+          })
+        : this.store.accept(envelope, mutate, now_ms(), options);
     if (receipt.disposition !== 'refused' && notices.length)
       await notify_review_transfers(this.conversations, this.store.database, notices, {
         now: this.clock.nowUnix(),

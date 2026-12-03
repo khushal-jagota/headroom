@@ -533,6 +533,48 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   }
 });
 
+// Risk: an agent on a joined machine creates a Ticket through the transactional inbox, not the
+// route. Its chat must record the Ticket once, also when the machine sends the item again.
+test('a queued Ticket creation records the Ticket once in the chat that asked', async () => {
+  const w = world({ kind: 'chief', id: 'chief' });
+  w.database.write((tx) => {
+    tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']);
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
+      'chief_of_staff',
+      w.child.conversation_id,
+    ]);
+  });
+  const { ConversationStartRequest } = await import('../conversation/contracts.ts');
+  const f = core_setup({ restart_of: w.database });
+  await f.start();
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: w.child.conversation_id,
+      model: 'model',
+      workspace_folder: '/workspace',
+    }),
+  );
+  w.writes.conversations = f.core;
+  const item = w.envelope(1, 'ticket.create', {
+    body: { title: 'From a joined machine', brief: 'Brief', worker_type: 'coding' },
+  });
+  try {
+    const receipt = await w.send(item);
+    expect(receipt.disposition).toBe('accepted');
+    expect(await w.send(item)).toEqual(receipt);
+    expect(f.store.read_events_after(w.child.conversation_id, 0).map((row) => row.payload)).toEqual(
+      [
+        expect.objectContaining({
+          kind: 'ticket_created',
+          ticket_id: (receipt.result as { id: string }).id,
+        }),
+      ],
+    );
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
 // Risk: a dispatch reservation written before recipient journals holds no message, so it reads
 // as uncertain forever although its recipient recorded the prompt or refused it. Gap: nothing
 // read these rows. Reuse the real inbox store and a real conversation for the event.
