@@ -260,7 +260,7 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
 }
 
 /** A message held for failed or interrupted cleanup receives one terminal lifecycle refusal. */
-export async function refuse_lifecycle_held_delivery(
+async function refuse_lifecycle_held_delivery(
   host: SqliteProcessConversationSystem,
   submission_id: string,
   detail: string,
@@ -302,7 +302,7 @@ export async function refuse_lifecycle_held_delivery(
 export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
   const database = host.options.store.start_admission_database;
   database.write(prune_finished_recipient_deliveries);
-  // The restart interrupted that cleanup, and its fence remains until an explicit retry.
+  // Older releases could leave a message held for a replacement conversation.
   for (const row of database.read((sql) =>
     sql.all<{ submission_id: string }>(
       "SELECT submission_id FROM recipient_deliveries WHERE state='awaiting_lifecycle' ORDER BY delivery_order",
@@ -312,7 +312,7 @@ export function resume_recipient_deliveries(host: SqliteProcessConversationSyste
       refuse_lifecycle_held_delivery(
         host,
         row.submission_id,
-        'A server restart interrupted workspace cleanup before this message reached a fresh conversation.',
+        'The previous release held this message for workspace cleanup and never delivered it.',
       ),
     ).catch((error) => console.error('Lifecycle-held delivery recovery failed', error));
   const rows = database.read((sql) =>

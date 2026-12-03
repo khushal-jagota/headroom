@@ -70,12 +70,6 @@ function stored_hermes() {
       [MODEL],
     );
     tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'hermes',?,NULL)", [MODEL]);
-    tx.run(
-      `INSERT INTO goals (id,project_id,title,why,kind,active,completed,page,revision,created_at,
-        updated_at,employee_backend,employee_launch_model)
-        VALUES ('goal_hermes','project','Goal','Why','binary',1,0,'{}',1,0,0,'hermes',?)`,
-      [MODEL],
-    );
     const manager = create_manager(tx, {
       title: 'Saved Hermes Manager',
       project_id: 'project',
@@ -229,7 +223,6 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     const managers = await call('GET', '/managers?detail=full');
     expect(managers.body.managers[0].manager.launch_configuration.employee_backend).toBe('hermes');
     expect((await call('GET', '/managers/launch-defaults')).body.employee_backend).toBe('hermes');
-    expect((await call('GET', '/goals/goal_hermes')).body.employee_backend).toBe('hermes');
     expect(
       (await call('GET', '/workers/coding')).body.settings.launch_defaults.employee_backend,
     ).toBe('hermes');

@@ -240,10 +240,7 @@ export function read_source(sql: ReadSql, id: string): Source {
     scope: { project_id: String(r.project_id), account: String(r.account) },
     responsible: {
       kind,
-      id:
-        kind === 'chief'
-          ? 'chief'
-          : String(kind === 'goal' ? r.responsible_goal_id : r.responsible_manager_id),
+      id: kind === 'chief' ? 'chief' : String(r.responsible_manager_id),
     } as Principal,
     enabled: Boolean(r.enabled),
   };

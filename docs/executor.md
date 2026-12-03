@@ -77,6 +77,8 @@ When a backend's initialization times out on a machine, the executor keeps the w
 
 The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts.
 
+For a machine’s send to Chief, the home allows 15 seconds to take custody. If this wait expires, the sender receives a saved refusal and can send again. The expired attempt cannot enter Chief’s conversation. The sender’s next item can proceed, and a replay receives the saved result.
+
 A synthetic prompt failure names its outcome. When a definite refusal belongs to a reserved prompt, the home records its receipt without waiting for that prompt. The prompt owner records the outcome and still waits for exact-child stop proof before a replacement starts. Uncertain failures retain the ordinary ordering. The home retains the synthetic receipt by submission identity, so a regenerated event cannot apply twice. Failures already recorded by an older executor remain unmarked, including after replay, because their delivery cannot be inferred safely.
 
 During a home update trial, the home defers new result receipts. Extra machines retain output until the healthy home or restored previous home accepts it. A rollback never removes an accepted result from that boundary.
@@ -89,7 +91,7 @@ Machine code on the local executor link works in the server's own folders, not i
 
 A Manager or the Chief puts a named file into a Mac Ticket with `panels send-message --ticket TICKET_ID --file PATH`. Repeat `--file` for more files. The home keeps each file with the message, and the Mac executor downloads it before it delivers the prompt. The prompt names each file and its local path. The file is not in the Ticket's `artifacts/` folder, because that folder syncs only to the home. A file must be a supported document type (for example PDF, text, CSV or JSON) of at most 10 MB. This route does not carry video.
 
-Each Worker uses its own local Ticket workspace. The executor transfers prompts, skills, and the Ticket's `artifacts/` folder. It does not transfer the private worktree, its dependencies, or any other file in the Ticket folder. The home grants workspace retirement only for the exact registered folder and its owning destination. See [Ticket workspaces](environments.md#ticket-scratch).
+Each Worker uses its own local Ticket workspace. The executor transfers prompts, skills, and the Ticket's `artifacts/` folder. It does not transfer the private worktree, its dependencies, or any other file in the Ticket folder. The home checks that the machine owns the folder and that the Ticket still qualifies for cleanup. See [Ticket workspaces](environments.md#ticket-scratch).
 
 Agents can send a proposal back with `panels ticket send-back TICKET_ID` and guidance
 on stdin, from `--message TEXT`, or from `--body-file PATH`. The executor

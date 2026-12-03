@@ -86,7 +86,7 @@ Permission alone does not prove delivery. Simulator injections bypass Apple and 
 
 ## Review Live Activity
 
-The widget extension `PanelsLiveActivity` draws the Review Live Activity. The server starts, updates, and ends it by push. See [Notifications](../docs/notifications.md#review-live-activity) for the lifecycle and start alerts.
+The widget extension `PanelsLiveActivity` draws the Review Live Activity. The server starts, updates, and ends it by push. See [Notifications](../docs/notifications.md#review-live-activity) for the lifecycle and start alerts. Its two lines are the Review summary's words for the pushed `count` and `skipped`. The compact Island shows the new cards in the accent, or the skipped cards in the quiet tone when only those wait. A push without `skipped` keeps the neutral `to review.` words.
 
 `ReviewLiveActivityController` enumerates activities at launch, foreground refresh, and activity changes. It keeps the newest start generation and dismisses older activities. Its generation watermark survives activity removal. Token arrival order does not select the activity. Legacy IDs provide stable order without a claim about creation time.
 

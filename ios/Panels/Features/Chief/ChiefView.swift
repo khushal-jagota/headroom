@@ -38,7 +38,7 @@ struct ChiefView: View {
 }
 
 struct HolderTickets: View {
-    let holder: GoalHolder
+    let holder: PageHolder
     @Environment(AppStore.self) private var store
     @State private var through: [String: Int] = [:]
     @State private var loadingMore = false

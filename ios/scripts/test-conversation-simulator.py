@@ -559,21 +559,18 @@ def main() -> int:
                 snapshot = navigation_snapshot(json.loads(parse_qs(urlparse(self.path).query)["view"][0]))
                 self.respond(snapshot)
                 return
-            if path == "/api/goals":
+            if path == "/api/headlines":
                 self.respond({
-                    "goals": [], "status_date": "2026-11-15",
+                    "headlines": [], "status_date": "2026-11-15",
                     "next_refresh_at": time.time() + 3600,
                 })
-                return
-            if path == "/api/projects":
-                self.respond({"projects": []})
                 return
             holder_pages = {"/api/chief/page", "/api/managers/si_4chgag3w/page"}
             if path in holder_pages:
                 self.respond({"page": {"blocks": []}, "page_revision": 1})
                 return
             if path.removesuffix("/readings") in holder_pages and path.endswith("/readings"):
-                self.respond({"goal_id": "fixture", "revision": 1, "status": "neutral",
+                self.respond({"page_id": "fixture", "revision": 1, "status": "neutral",
                     "status_date": "2026-11-15", "next_refresh_at": time.time() + 3600,
                     "values": [], "sources": [], "charts": {}})
                 return

@@ -4,19 +4,13 @@ import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
   recipient_lifecycle,
-  require_recipient_available,
 } from '../message_delivery/data/lifecycles.ts';
-import { hold_recipient_delivery_for_lifecycle } from '../message_delivery/data/recipient_deliveries.ts';
-import { own_recipient_delivery } from '../message_delivery/lifetime.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import {
-  ensure_workspace_activity,
-  conversation_workspace_retired,
-} from '../ticket_workspaces/data.ts';
+import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** Route-owned start/send/reset phases. No SQL capability survives an await. */
@@ -29,10 +23,8 @@ import { PlannerError } from '../core/contracts.ts';
 import {
   ConversationRoleMaterials,
   ConversationStartRequest,
-  PromptDeliveryQueued,
   PromptDeliveryRefused,
   PromptDeliveryStarted,
-  PromptQueueReason,
   require_conversation_backend_key,
 } from '../conversation/contracts.ts';
 import type {
@@ -440,182 +432,6 @@ async function let_go_ticket(
     tickets.remove_ticket_conversation_start(tx, id, { conversation_id, now }),
   );
 }
-/**
- * A message to a Ticket whose workspace was retired gets durable custody first. Cleanup and
- * the fresh conversation follow outside admission, so the sender's later writes never wait.
- */
-async function renew_retired_ticket_conversation(
-  system: ConversationSystem,
-  database: Database,
-  ticket_id: string,
-  retired_conversation_id: string,
-  content: ConversationMessageContent,
-  options: TicketMessageOptions,
-): Promise<DeliveredMessage> {
-  const target = { kind: 'ticket' as const, id: ticket_id };
-  const fresh_conversation_id = options.created_conversation_id ?? new_conversation_id();
-  const resolved = await observe_conversation_operation(
-    () => message_content_for(content, fresh_conversation_id),
-    options.signal,
-  );
-  const sender_message_id = options.sender_message_id ?? `message_${randomUUID()}`;
-  const { generation, submission_id } = database.write((tx) => {
-    require_recipient_available(tx, target);
-    const generation = begin_recipient_lifecycle(tx, target);
-    const submission_id = hold_recipient_delivery_for_lifecycle(
-      tx,
-      fresh_conversation_id,
-      retired_conversation_id,
-      target,
-      {
-        requested_mode: options.mode ?? 'queue',
-        held_prompt_id: '',
-        content: resolved,
-        sender_label: options.sender_label,
-        sender: options.sender ?? null,
-        recipient: options.recipient ?? target,
-        sender_message_id,
-        sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
-        snapshot_sent_at_unix_milliseconds: 0,
-        selection_change: null,
-        owner_read_through_sequence: null,
-        acknowledge_owner_on_failure: false,
-        recovery_references: [],
-        recording_receipt: options.recording_receipt ?? null,
-        queue_reason: PromptQueueReason.requested,
-        delivery_uncertain: false,
-        system_generated: options.sender == null,
-        reconciles_sequence: options.reconciles_sequence ?? null,
-      },
-    );
-    return { generation, submission_id };
-  });
-  options.recording_receipt?.admitted?.();
-  release_admission_leases();
-  void own_recipient_delivery(system, () =>
-    finish_retired_ticket_renewal(system, database, {
-      ticket_id,
-      retired_conversation_id,
-      fresh_conversation_id,
-      generation,
-      submission_id,
-      content: resolved,
-      options: {
-        ...options,
-        signal: undefined,
-        // The owner's read boundary belongs to the retired conversation.
-        owner_read_through_sequence: null,
-        conversation_id: null,
-        created_conversation_id: fresh_conversation_id,
-        sender_message_id,
-        recording_receipt: null,
-        record_refusal: true,
-      },
-    }),
-  ).catch((error) => console.error('Retired workspace renewal failed', error));
-  return {
-    conversation_id: fresh_conversation_id,
-    fate: new PromptDeliveryQueued({ queue_position: 1 }),
-  };
-}
-async function finish_retired_ticket_renewal(
-  system: ConversationSystem,
-  database: Database,
-  renewal: {
-    ticket_id: string;
-    retired_conversation_id: string;
-    fresh_conversation_id: string;
-    generation: number;
-    submission_id: string;
-    content: MessageContent;
-    options: TicketMessageOptions;
-  },
-): Promise<void> {
-  const { ticket_id, retired_conversation_id, generation } = renewal;
-  const target = { kind: 'ticket' as const, id: ticket_id };
-  const key = `ticket:${ticket_id}`;
-  const require_current_retirement = (sql: ReadSql) => {
-    const current = recipient_lifecycle(sql, target);
-    if (
-      current.generation !== generation ||
-      !current.retiring ||
-      tickets.read_ticket(sql, ticket_id).conversation_id !== retired_conversation_id
-    )
-      throw new PlannerError('validation', 'The recipient changed during workspace cleanup.');
-  };
-  let detail = 'The fresh conversation did not accept the message.';
-  try {
-    await run_recipient_lifecycle(key, async () => {
-      database.read(require_current_retirement);
-      release_admission_leases();
-      // Nothing is cleaned up before this check, so a refusal here releases the fence.
-      let running: string | null;
-      try {
-        running = (await system.is_running(retired_conversation_id))
-          ? 'The retired workspace still has an active conversation'
-          : null;
-      } catch (error) {
-        if (is_shutdown_business_cancellation(error)) throw error;
-        running = `The retired workspace conversation could not be checked: ${error instanceof Error ? error.message : String(error)}`;
-      }
-      if (running !== null) {
-        database.write((tx) => finish_recipient_lifecycle(tx, target, generation));
-        throw new PlannerError('already_running', running);
-      }
-      try {
-        await system.kill(retired_conversation_id);
-      } catch (error) {
-        if (is_shutdown_business_cancellation(error)) throw error;
-        throw new PlannerError(
-          'validation',
-          `The retired workspace could not be cleaned up. Restart this Ticket before sending another message: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    });
-    // The held message takes fresh admission before the fence lifts for anyone else.
-    const delivered = await conversation_link_lock(key).run(async () => {
-      database.write((tx) => {
-        require_current_retirement(tx);
-        tickets.clear_ticket_conversation_link(tx, ticket_id, {
-          expected_conversation_id: retired_conversation_id,
-          now: renewal.options.now,
-        });
-        finish_recipient_lifecycle(tx, target, generation);
-      });
-      return send_to_ticket_conversation(
-        system,
-        database,
-        ticket_id,
-        renewal.content,
-        renewal.options,
-      );
-    });
-    // Another start linked first, and that conversation admitted the message under its own row.
-    if (
-      delivered.conversation_id !== null &&
-      delivered.conversation_id !== renewal.fresh_conversation_id
-    ) {
-      database.write((tx) => {
-        tx.run(
-          "UPDATE recipient_deliveries SET state='discarded',settled_at=? WHERE submission_id=? AND state='awaiting_lifecycle'",
-          [Date.now(), renewal.submission_id],
-        );
-        // Decision notes travelled with the message, so their outcome is the admitting row's.
-        tx.run(
-          "UPDATE ticket_decision_messages SET conversation_id=? WHERE ticket_id=? AND conversation_id=? AND travel_state='sent'",
-          [delivered.conversation_id, ticket_id, renewal.fresh_conversation_id],
-        );
-      });
-      return;
-    }
-  } catch (error) {
-    // Shutdown leaves the held message to restart recovery, which refuses it once.
-    if (is_shutdown_business_cancellation(error)) throw error;
-    detail = error instanceof Error ? error.message : String(error);
-  }
-  // Nothing happens if the fresh conversation already admitted the held message.
-  await system.refuse_lifecycle_held_delivery(renewal.submission_id, detail);
-}
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
   database: Database,
@@ -625,20 +441,6 @@ export async function send_to_ticket_conversation(
 ): Promise<DeliveredMessage> {
   // An absent machine refuses nothing here: the conversation holds the message until it returns.
   const ticket = database.read((sql) => tickets.read_ticket(sql, ticket_id));
-  const current = options.conversation_id ?? ticket.conversation_id;
-  if (
-    current !== null &&
-    current === ticket.conversation_id &&
-    database.read((sql) => conversation_workspace_retired(sql, current))
-  )
-    return renew_retired_ticket_conversation(
-      system,
-      database,
-      ticket_id,
-      current,
-      content,
-      options,
-    );
   if (options.conversation_id === null && ticket.conversation_id === null) {
     if (!options.workspace_activity_recorded)
       database.write((tx) => ensure_workspace_activity(tx, ticket_id, options.now));

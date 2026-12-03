@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'; const C = createRequire(import.meta
 const ROOT = (process.env.PANELS_CHECKOUT || new URL('../../', import.meta.url).pathname).replace(/\/$/, '');
 // compare replay output with live, ignoring "today" drift: re-run bench logic inline
 const W = process.argv[2] ? process.argv[2].replace(/\/$/, '') : ROOT;
-const { dataset_chart_projection } = await import(W + '/server/goals/logic/categories.ts');
+const { dataset_chart_projection } = await import(W + '/server/pages/logic/categories.ts');
 const live = JSON.parse(fs.readFileSync(C.file('readings.json'), 'utf8')); const page = JSON.parse(fs.readFileSync(C.file('chiefpage.json'), 'utf8'));
 const blocks = []; (function w(v) { if (Array.isArray(v)) v.forEach(w); else if (v && typeof v === 'object') { if (v.type === 'chart') blocks.push(v); Object.values(v).forEach(w); } })(page);
 const readings = new Map();

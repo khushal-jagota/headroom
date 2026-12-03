@@ -1,13 +1,13 @@
 import React, { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RequestSession, type ManualWriteCommand, type RequestReceipt } from '../../goals/requestSessions';
+import { RequestSession, type ManualWriteCommand, type RequestReceipt } from '../../pageKit/requestSessions';
 import { motion, useReducedMotion } from 'motion/react';
-import type { ChartBlock, ManualMeasureState, MeasureValue } from '../../goals/contracts';
-import { isManualWriteConflict, manualAcceptedValue, manualConflictState, manualErrorMessage, manualMeasurementHttp, manualStateCanReplace, parseManualDraft, submitManualWrite, type ManualMeasurementAdapter } from '../../goals/manualMeasurements';
+import type { ChartBlock, ManualMeasureState, MeasureValue } from '../../pageKit/contracts';
+import { isManualWriteConflict, manualAcceptedValue, manualConflictState, manualErrorMessage, manualMeasurementHttp, manualStateCanReplace, parseManualDraft, submitManualWrite, type ManualMeasurementAdapter } from '../../pageKit/manualMeasurements';
 import { AnimatedCounter } from './animated-counter';
 import { LineChart } from './line-chart-integrated';
 import { motionTokens } from '../lib/motion-tokens';
 import { SupportingMetric } from './supporting-metric';
-import { Range } from '../GoalChart';
+import { Range } from '../ChartView';
 import { chartData, chartTone, comparisonText, formatReading, readChartPreference, referenceAt, selectedTarget, readingSuffix } from '../presentation';
 import { ChartInspectionContent } from './chart-inspection-content';
 import { GaugeVisual } from './gauge-visual';

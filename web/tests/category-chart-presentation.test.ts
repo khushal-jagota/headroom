@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { CategoryChartProjection, CategoryChartRange, CategoryChartSummary, CategoryChartValue, ChartBlock } from '../src/lib/goals/contracts';
+import type { CategoryChartProjection, CategoryChartRange, CategoryChartSummary, CategoryChartValue, ChartBlock } from '../src/lib/pageKit/contracts';
 import { allocationData, chartData, chartHeadline, chartTone, chosenRange, comparisonText, formatAxisTick, hasCountAxis, rangeChoices, selectedSeries } from '../src/lib/charts/presentation';
-import { AllocationCard, ProgressCard, TimeBudgetCard } from '../src/lib/charts/components/goal-indicators';
-import { GoalChart } from '../src/lib/charts/GoalChart';
+import { AllocationCard, ProgressCard, TimeBudgetCard } from '../src/lib/charts/components/indicators';
+import { ChartView } from '../src/lib/charts/ChartView';
 
 const chart: ChartBlock = {
   type: 'chart', id: 'categories', kind: 'line', placement: 'primary',
@@ -101,7 +101,7 @@ describe('category chart projection adapters', () => {
     source.dataset_results = [retainedResult()];
     source.ranges[0].summary.actual.reasons = ['Provider returned a partial interval.', 'The query covers only part of 2026-10-29.'];
     for (const placement of ['primary', 'supporting'] as const) {
-      const markup = renderToStaticMarkup(createElement(GoalChart, {
+      const markup = renderToStaticMarkup(createElement(ChartView, {
         block: { ...chart, placement }, values: [], projection: source, narrow: true, preferenceKey: `coverage-${placement}`,
       }));
       expect(markup).not.toContain('<details');
@@ -122,11 +122,11 @@ describe('category chart projection adapters', () => {
       { key: '2026-10-28', label: '2026-10-28', date: '2026-10-28', actual: reading(0) },
       { key: '2026-10-29', label: '2026-10-29', date: '2026-10-29', actual: reading(2) },
     ] }], point_summaries: [] };
-    const countMarkup = renderToStaticMarkup(createElement(GoalChart, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'count-axis' }));
+    const countMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'count-axis' }));
     expect([...countMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
     source.dataset_results[0].output.fields[0].kind = 'amount';
     expect(hasCountAxis(countChart, source)).toBe(false);
-    const fractionalMarkup = renderToStaticMarkup(createElement(GoalChart, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'amount-axis' }));
+    const fractionalMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'amount-axis' }));
     expect([...fractionalMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '0.5', '1', '1.5', '2']);
     expect([0, 0.25, 0.5, 0.75, 1].map(value => formatAxisTick(chart, value))).toEqual(['0', '0.25', '0.5', '0.75', '1']);
     expect(formatAxisTick({ ...chart, unit: '%' }, 0.025)).toBe('0.025%');
@@ -193,7 +193,7 @@ it('compares unknown scalar category values across all indicator readouts', () =
   const headline = chartHeadline(chart, chartData(chart, [], 'all', source), null, source);
   expect(headline).toMatchObject({ value: 7, target: 5, coverage_status: 'unknown' });
   for (const kind of ['progress', 'time-budget', 'gauge'] as const) {
-    const markup = renderToStaticMarkup(createElement(GoalChart, { block: { ...chart, kind }, values: [], projection: source, narrow: false, preferenceKey: `unknown-${kind}` }));
+    const markup = renderToStaticMarkup(createElement(ChartView, { block: { ...chart, kind }, values: [], projection: source, narrow: false, preferenceKey: `unknown-${kind}` }));
     expect(markup).not.toContain('Coverage unavailable');
     expect(markup).not.toContain('Observation details');
     if(kind==='progress')expect(markup).toContain('var(--accent-done)');
@@ -208,14 +208,14 @@ it('passes the resolved suffix to headline counters, supporting counters, and th
     series: [{ name: 'Current', points: [{ label: 'Today', value: 7 }] }],
   };
   for (const placement of ['primary', 'supporting'] as const) {
-    const markup = renderToStaticMarkup(createElement(GoalChart, {
+    const markup = renderToStaticMarkup(createElement(ChartView, {
       block: { ...block, placement }, values: [], narrow: true, preferenceKey: `unit-${placement}`,
     }));
     // Counter accessibility text and the separate visible suffix receive the same separator.
     expect(markup).toMatch(/<span[^>]*>7 exception events<\/span>/);
     expect(markup).toMatch(/<span[^>]*> exception events<\/span>/);
   }
-  const gauge = renderToStaticMarkup(createElement(GoalChart, {
+  const gauge = renderToStaticMarkup(createElement(ChartView, {
     block: { ...block, kind: 'gauge' }, values: [], narrow: false, preferenceKey: 'unit-gauge',
   }));
   expect(gauge).toContain('aria-valuetext="7 exception events');
@@ -268,7 +268,7 @@ describe('chart units', () => {
     const monthly = chartData(stacked, [], 'monthly', projection({ ...weekly, id: 'monthly' }, ['weekly', 'monthly']));
     expect(monthly.map(item => [item.label, item.axisLabel])).toEqual([['October 2026', 'Oct'], ['October 2026', 'Oct']]);
     for (const compact of [false, true]) {
-      const html = renderToStaticMarkup(createElement(GoalChart, { block: stacked, values: [], projection: projection(weekly, ['weekly', 'monthly']), narrow: false, preferenceKey: 'units-test', compact }));
+      const html = renderToStaticMarkup(createElement(ChartView, { block: stacked, values: [], projection: projection(weekly, ['weekly', 'monthly']), narrow: false, preferenceKey: 'units-test', compact }));
       const top = html.slice(html.indexOf('class="metric-top"'), html.indexOf('</div>', html.indexOf('aria-label="Time range"')));
       expect(top).toContain('>Weekly<');
       expect(top).toContain('>Monthly<');
@@ -283,6 +283,6 @@ it('shows the server headline label, then the inspected date and value', () => {
   const source = projection(range), data = chartData(block, [], 'all', source);
   expect(chartHeadline(block, data, null, source)).toMatchObject({ value: 0.41, figureLabel: 'Most recent week · Week of Oct 19' });
   expect(chartHeadline(block, data, '2026-10-29', source)).toMatchObject({ value: 0.55, figureLabel: 'Oct 29' });
-  const markup = renderToStaticMarkup(createElement(GoalChart, { block, values: [], projection: source, narrow: false, preferenceKey: 'headline-label' }));
+  const markup = renderToStaticMarkup(createElement(ChartView, { block, values: [], projection: source, narrow: false, preferenceKey: 'headline-label' }));
   expect(markup).toContain('Most recent week · Week of Oct 19');
 });

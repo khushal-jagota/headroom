@@ -1,8 +1,8 @@
-import type {Block,ChartProjection,GoalReadingsResponse,PageDocument} from '../goals/contracts';
+import type {Block,ChartProjection,PageReadingsResponse,PageDocument} from './contracts';
 import {shownRange} from '../charts/presentation';
 
-/** One part of a holder page's charts read. See server/goals/views.ts `PagePart`. */
-export type ChartPart=GoalReadingsResponse&{parts?:number;chart_ids?:string[]};
+/** One part of a holder page's charts read. See server/pages/views.ts `PagePart`. */
+export type ChartPart=PageReadingsResponse&{parts?:number;chart_ids?:string[]};
 
 /** The range each chart shows for this viewer this session. A chart not named opens on its default. */
 export function chosenRanges(preferencePrefix:string):Record<string,string>{
@@ -24,7 +24,7 @@ export function partPath(pagePath:string,part:number,ranges:Record<string,string
 }
 
 const ORDER=['week','month','all','daily','weekly','monthly'];
-type Merged=GoalReadingsResponse&{covered:Set<string>};
+type Merged=PageReadingsResponse&{covered:Set<string>};
 /** Each merged chart and the part answers it came from, so an unchanged chart keeps its object. */
 const made=new WeakMap<object,{inputs:object[];dataset:string|undefined;merged:ChartProjection}>();
 function mergeChart(inputs:{projection:ChartProjection;part:ChartPart}[],dataset:string|undefined):ChartProjection{
@@ -53,7 +53,7 @@ export function mergeParts(parts:ReadonlyArray<ChartPart|undefined>,datasetOf:(c
  const first=parts[0];
  if(!first)return undefined;
  const inputs=new Map<string,{projection:ChartProjection;part:ChartPart}[]>(),covered=new Set<string>();
- const values=new Map<string,GoalReadingsResponse['values'][number]>(),sources=new Map<string,GoalReadingsResponse['sources'][number]>();
+ const values=new Map<string,PageReadingsResponse['values'][number]>(),sources=new Map<string,PageReadingsResponse['sources'][number]>();
  for(const part of parts){
   if(!part)continue;
   for(const id of part.chart_ids??[])covered.add(id);

@@ -41,10 +41,6 @@ extension APIClient {
         case .chief: return try await chiefConversation().conversationId
         case .ticket(let id): return try await ticket(id).conversationId
         case .manager(let id): return try await manager(id).manager.conversationId
-        case .goal(let id):
-            struct GoalConversation: Decodable, Sendable { let conversationId: String? }
-            let goal: GoalConversation = try await get("/api/goals/\(id)")
-            return goal.conversationId
         }
     }
 }

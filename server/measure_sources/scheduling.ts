@@ -3,7 +3,6 @@ import type { OwnedAreaContext } from '../core/authority/register.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { GoalCompletionParticipant } from '../goals/scheduling.ts';
 import type { SourceRuntime } from './contracts.ts';
 import type { SlotParticipant } from './participants.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -56,15 +55,5 @@ export function build_participants(
   context: OwnedAreaContext,
   runtime: SourceRuntime,
 ): SlotParticipant[] {
-  const completion = new GoalCompletionParticipant();
-  return [
-    new SourceScheduleParticipant(context, runtime),
-    {
-      start: () => completion.start(),
-      poll: (database, clock) => completion.poll(database, clock.nowUnix()),
-      stop: (options) => completion.stop(options),
-      // Goal reconciliation is synchronous. Its stop fence leaves no async flight.
-      settled: () => Promise.resolve(),
-    },
-  ];
+  return [new SourceScheduleParticipant(context, runtime)];
 }

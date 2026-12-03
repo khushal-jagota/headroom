@@ -5,7 +5,7 @@ import {
   numeric_value,
   numeric_kind,
 } from '../../core/http/numeric_json.ts';
-/** Plain page-kit validation; chart preparation remains the goal unit's responsibility. */
+/** Plain page-kit validation; chart preparation belongs to the page reading engine. */
 import type { ManagerPageDocument as PageDocument } from '../contracts.ts';
 type ObjectValue = Record<string, unknown>;
 const fail = (message: string): never => {
@@ -198,16 +198,19 @@ export function prepare_plain_document(
       title: 'string',
       summary: 'string',
       blocks: ['block'],
+      'headline?': { block_id: 'string', 'deadline?': 'string' },
     },
     '$',
     chartValidation?.shape,
   );
   const identities = new Set<string>();
+  const block_types = new Map<string, unknown>();
   const visit = (items: ObjectValue[]): void => {
     for (const block of items) {
       const id = block.id as string;
       if (!id.trim() || identities.has(id)) fail('page: component IDs must be nonempty and unique');
       identities.add(id);
+      block_types.set(id, block.type);
       if (block.type === 'checklist')
         for (const item of block.items as ObjectValue[]) {
           const check = item.id as string;
@@ -251,5 +254,19 @@ export function prepare_plain_document(
     }
   };
   visit((document as ObjectValue).blocks as ObjectValue[]);
+  const headline = (document as ObjectValue).headline as ObjectValue | undefined;
+  if (headline) {
+    const type = block_types.get(headline.block_id as string);
+    if (type !== 'chart' && type !== 'checklist')
+      fail('headline.block_id must name a chart or checklist block on this page');
+    if (headline.deadline !== undefined) {
+      if (type !== 'checklist') fail('headline.deadline is for a checklist headline only');
+      try {
+        calendar_date(headline.deadline);
+      } catch {
+        fail('headline.deadline must be an ISO calendar date');
+      }
+    }
+  }
   return document as unknown as PageDocument;
 }

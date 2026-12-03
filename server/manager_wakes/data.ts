@@ -121,7 +121,7 @@ function notice_principal(raw: string): Principal {
   const stored = parse_numeric_json(raw) as Record<string, unknown>;
   if (!Object.hasOwn(stored, 'kind')) throw new Error('Stored principal lacks kind');
   const kind = notice_text(stored.kind);
-  if (!['owner', 'chief', 'manager', 'goal', 'ticket'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new Error(`${JSON.stringify(kind)} is not a valid PrincipalKind`);
   if (!Object.hasOwn(stored, 'id')) throw new Error('Stored principal lacks id');
   const id = notice_text(stored.id);

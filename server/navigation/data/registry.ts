@@ -224,9 +224,6 @@ export function createNavigationRegistry(): NavigationRegistry {
           if (kind === 'manager') roots.push(['totals', 'manager:' + row[column]]);
         }
       }
-      if (tx.get("SELECT 1 FROM sqlite_master WHERE name='goals'"))
-        for (const row of tx.all<{ id: string }>('SELECT id FROM goals ORDER BY id'))
-          roots.push(['goal', row.id]);
       const context = newDerivationContext();
       context.ticketOwners = ticketOwners(tx);
       for (const root of roots.sort(

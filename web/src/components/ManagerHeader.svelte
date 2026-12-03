@@ -10,9 +10,8 @@
 
   // ``recapTarget`` is the agent that can be asked for a fresh recap. Every agent with a
   // recap passes one; a header shown without a live agent behind it passes nothing.
-  let { title, heading, eyebrow, actions, recap, signal, conversationId = null, recapTarget = null, recapNote = $bindable(null) }: {
+  let { title, eyebrow, actions, recap, signal, conversationId = null, recapTarget = null, recapNote = $bindable(null) }: {
     title: Snippet;
-    heading?: Snippet;
     eyebrow?: Snippet;
     /** The page's own utilities, before the recap ask at the right end of the top band. */
     actions?: Snippet;
@@ -20,14 +19,12 @@
     signal?: Partial<ConversationSignal>;
     conversationId?: string | null;
     recapTarget?: { kind: "manager" | "chief"; id: string } | null;
-    /** What became of the last ask for a recap: shown under the recap, as staging. A heading
-     *  that carries its own ask binds it here. */
+    /** What became of the last ask for a recap: shown under the recap, as staging. */
     recapNote?: string | null;
   } = $props();
 </script>
 
 <header class="manager-workspace-head">
-  {#if heading}{@render heading()}{:else}
   <!-- The top band is the same height on every page, so titles share one line: where the
        page lives on the left (nothing is invented where there is no such place), and the
        page's own utilities on the right, quiet and always visible. -->
@@ -46,7 +43,6 @@
     <!-- The title shows the unread dot, never the working spinner: the status line says Working. -->
     <ConversationSignalMark signal={signal && {...signal, working:false}} {conversationId} class="manager-workspace-title-mark" />
   </h1>
-  {/if}
   {#if recap !== undefined}
     <RecapSlot>
     {#snippet children()}
@@ -67,8 +63,6 @@
 <style>
   .manager-workspace-head { padding-top:0; }
   .manager-workspace-recap-note { margin:var(--space-2) 0 0; color:var(--tone-tertiary); font-size:var(--type-small); line-height:18px; }
-  /* A sole goal's header (its recap last) keeps the block gap before the goal's card. */
-  .manager-workspace-head:has(:global(.goal-heading)) { margin-bottom:var(--page-block-gap); }
   .manager-workspace-title { font-family:var(--font-ui); font-size:var(--type-page-title); font-weight:var(--weight-page-title); line-height:1.25; letter-spacing:-0.02em; margin-top:var(--space-1); overflow-wrap:anywhere; }
   /* No padding on the clamped block itself: ClampedText measures its scrollHeight
      against a line count, so padding there reports an empty recap as overflowing. */

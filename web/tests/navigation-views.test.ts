@@ -330,3 +330,73 @@ describe('final review summary',()=>{
     expect(remainingReviewSummary(null,1,0)).toBeNull();
   });
 });
+
+// A silent scope can outlive a healthy socket. These cases cover the deadline and handoff,
+// which the stream-only fixture above cannot establish.
+describe('navigation scope deadlines',()=>{
+  it('uses a snapshot after a silent in-place rescope and ignores the retired stream',async()=>{
+    vi.useFakeTimers();
+    const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void;closed:boolean}[]=[];
+    const reads:ViewRequest[]=[];
+    const transport:ViewTransport={snapshot:async(request)=>{reads.push(request);return snapshot(request,'2','fallback');},
+      connect(request,callbacks){const c={request,send:callbacks.frame,closed:false};connections.push(c);return Object.assign(()=>{c.closed=true;},{update:()=>true});}};
+    const owner=createScopedNavigationOwner({transport});
+    try {
+      const started=owner.start();connections[0].send(snapshot(connections[0].request,'1'));await started;
+      owner.setDemand('review',{review_skipped_keys:[{kind:'ticket',id:'s'}],windows:[]});await flush();
+      const recovery=owner.recover();const scope=owner.getRequest();
+      expect(owner.getState().publication!.view!.scopeGeneration).not.toBe(scope.scope_generation);
+      await vi.advanceTimersByTimeAsync(15000);await recovery;
+      expect(reads).toEqual([scope]);expect(connections[0].closed).toBe(true);
+      expect(owner.getState().publication!.records[0].value).toEqual({name:'fallback'});
+      connections[0].send(snapshot(connections[0].request,'99','late'));
+      expect(owner.getState().publication!.records[0].value).toEqual({name:'fallback'});
+      expect(connections[1].request).toEqual(scope);
+    } finally {owner.dispose();vi.useRealTimers();}
+  });
+  it('rejects a stalled snapshot and permits a retry',async()=>{
+    vi.useFakeTimers();
+    const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void}[]=[];
+    const transport:ViewTransport={snapshot:()=>new Promise(()=>{}),connect(request,callbacks){connections.push({request,send:callbacks.frame});return Object.assign(()=>{},{update:()=>true});}};
+    const owner=createScopedNavigationOwner({transport,reconnectDelayMs:100000});
+    try {
+      const started=owner.start();connections[0].send(snapshot(connections[0].request));await started;
+      const recovery=owner.recover();const failed=expect(recovery).rejects.toThrow('snapshot timed out');
+      await vi.advanceTimersByTimeAsync(30000);await failed;
+      expect(owner.getState().error).not.toBeNull();
+      expect(owner.getState().publication!.records[0].value).toEqual({name:'one'});
+      const retry=owner.recover();connections.at(-1)!.send(snapshot(owner.getRequest(),'1','retry'));await retry;
+      expect(owner.getState().error).toBeNull();expect(owner.getState().publication!.records[0].value).toEqual({name:'retry'});
+    } finally {owner.dispose();vi.useRealTimers();}
+  });
+  it('rejects a late snapshot after a newer scope takes over',async()=>{
+    vi.useFakeTimers();
+    const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void}[]=[];let finish!:(value:CurrentViewSnapshot)=>void;
+    const transport:ViewTransport={snapshot:()=>new Promise(resolve=>{finish=resolve;}),connect(request,callbacks){connections.push({request,send:callbacks.frame});return Object.assign(()=>{},{update:()=>true});}};
+    const owner=createScopedNavigationOwner({transport});
+    try {
+      const started=owner.start();connections[0].send(snapshot(connections[0].request));await started;
+      owner.setDemand('selected',{selected:{kind:'ticket',id:'old'},windows:[]});await flush();
+      const oldScope=owner.getRequest();const old=owner.recover();const rejected=expect(old).rejects.toThrow('Obsolete');
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(owner.recover()).toBe(old); // A second caller shares the in-flight snapshot.
+      owner.setDemand('selected',{selected:{kind:'ticket',id:'new'},windows:[]});await flush();
+      const next=owner.recover();connections.at(-1)!.send(snapshot(owner.getRequest(),'2','new'));await next;
+      finish(snapshot(oldScope,'99','late'));await rejected;
+      expect(owner.getState().publication!.records[0].value).toEqual({name:'new'});
+    } finally {owner.dispose();vi.useRealTimers();}
+  });
+  it('bounds the initial stream and a replacement stream with no update support',async()=>{
+    vi.useFakeTimers();
+    const {owner,connections}=fixture();
+    try {
+      const started=owner.start();await vi.advanceTimersByTimeAsync(15000);await started;
+      expect(owner.getState().effective!.runtimeCurrent).toBe(true);
+      // The fixture has no in-place update, so this opens a second pending stream.
+      owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
+      const recovery=owner.recover();await vi.advanceTimersByTimeAsync(15000);await recovery;
+      expect(owner.getState().publication!.view!.scopeGeneration).toBe(owner.getRequest().scope_generation);
+      expect(connections.length).toBeGreaterThan(2);
+    } finally {owner.dispose();vi.useRealTimers();}
+  });
+});

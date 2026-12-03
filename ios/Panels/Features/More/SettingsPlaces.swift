@@ -23,7 +23,6 @@ struct SettingsPlaces: View {
             updatesRow
         }.listRowBackground(PanelsTheme.raised)
         Section {
-            place("All goals", symbol: "target", route: .goals)
             place("Usage", symbol: "chart.bar", route: .usage)
             place("Diagnostics", symbol: "server.rack", route: .vps)
         }

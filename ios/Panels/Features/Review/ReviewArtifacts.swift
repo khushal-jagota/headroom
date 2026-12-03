@@ -15,7 +15,6 @@ struct ReviewArtifactLinks: ViewModifier {
             .environment(\.openURL, OpenURLAction { url in follow(url); return .handled })
     }
     private func follow(_ url: URL) {
-        if ArtifactTarget.isRetiredGoalURL(url, baseURL: store.baseURL) { return }
         if let target = ArtifactTarget.from(url, baseURL: store.baseURL) {
             let route = AppRoute.artifact(target, dock: dock)
             if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }

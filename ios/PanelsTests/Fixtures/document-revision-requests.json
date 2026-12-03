@@ -14,11 +14,6 @@
   },
   "cases": [
     {
-      "kind": "goal",
-      "path": "/api/goals/{goal_id}",
-      "expected_revision": 5
-    },
-    {
       "kind": "chief",
       "path": "/api/chief/page",
       "expected_revision": 4

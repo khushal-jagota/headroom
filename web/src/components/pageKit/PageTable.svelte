@@ -27,7 +27,7 @@
   // lays out again and is measured again, so new columns never get zero width.
   let measured = $state<{ count: number; widths: number[]; minWidth: number } | null>(null);
   let measuredWidths = $derived(measured?.count === block.columns.length ? measured.widths : null);
-  let preferenceKey = $derived(JSON.stringify(["page-table-widths", context?.goalId ?? window.location.pathname + window.location.hash, block.id, block.columns]));
+  let preferenceKey = $derived(JSON.stringify(["page-table-widths", context?.pageId ?? window.location.pathname + window.location.hash, block.id, block.columns]));
   let resized = $state<{ key: string; widths: number[] } | null>(null);
   let pixelWidths = $derived(resized?.key === preferenceKey ? resized.widths : null);
   let widths = $derived(pixelWidths ?? block.column_widths ?? measuredWidths);

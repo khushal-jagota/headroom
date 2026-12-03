@@ -63,7 +63,7 @@ function principal_from_json(raw: string): Principal {
   const p = value as Record<string, unknown>,
     kind = String(p.kind),
     id = String(p.id);
-  if (!['owner', 'chief', 'manager', 'ticket', 'goal'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new Error('unknown principal kind');
   if (!id || id !== id.trim())
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
@@ -901,7 +901,7 @@ export function edit_ticket(
     effective = 'project_id' in e ? e.project_id! : t.project_id;
     stored = effective;
   }
-  admission.validate_title(title, o.title_max_chars);
+  if (title !== t.title) admission.validate_title(title, o.title_max_chars);
   admission.validate_deadline(deadline);
   placement(tx, effective, manager_id);
   const changes: Record<string, SqlValue> = {};

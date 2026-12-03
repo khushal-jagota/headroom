@@ -226,9 +226,16 @@ export interface LiveActivityReport {
 export interface ReviewCardSummary {
   key: string;
   title: string;
+  /** The owner's shared skip holds this card, and it shows nothing newer. */
+  skipped: boolean;
 }
+/**
+ * The activity's `content-state`. `count` is every card, so a phone build that reads only
+ * `count` still shows a true total. `skipped` is the part of it that is skipped.
+ */
 export interface ReviewActivityContent {
   count: number;
+  skipped: number;
   arrivedTitle?: string;
 }
 export type LiveActivityPhase = 'unknown' | 'clear' | 'starting' | 'active' | 'ending';

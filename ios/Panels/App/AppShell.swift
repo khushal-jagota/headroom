@@ -206,7 +206,7 @@ struct AppShell: View {
 
     // MARK: Notifications
 
-    /// A Ticket or Goal opens on top of Review; Chief and a Manager open their own destination.
+    /// A Ticket opens on top of Review; Chief and a Manager open their own destination.
     private func openNotification() {
         guard let destination = notifications.consumeOpen(for: store.baseURL) else { return }
         sidebar.reset()
@@ -216,7 +216,6 @@ struct AppShell: View {
             paths[.review] = ticketID.map { [.ticket($0)] } ?? []
             showDestination(.review)
         case .ticket(let id): paths[.review] = [.ticket(id)]; showDestination(.review)
-        case .goal(let id): paths[.review] = [.goal(id)]; showDestination(.review)
         case .orchestrator(let id): paths[.manager(id)] = []; showDestination(.manager(id))
         case .chief: paths[.chief] = []; showDestination(.chief)
         }

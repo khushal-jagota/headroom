@@ -8,7 +8,6 @@ const prefixes = [
   'chart',
   'credential',
   'dataset',
-  'goal',
   'measure',
   'source',
   'source_run',

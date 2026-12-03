@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { ticketPageArtifactItems } from "../src/lib/artifactStrip";
-import { resolveMarkdownHref, targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, goalFileHref, resolvePreview } from "../src/lib/filePreview";
+import { resolveMarkdownHref, targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, resolvePreview } from "../src/lib/filePreview";
 import type { ManagerArtifact } from "../src/lib/types";
 
 it("lists unlinked managed artifacts, folds folders and deduplicates linked targets at every depth", () => {
@@ -31,31 +31,6 @@ it("decodes retained Manager file addresses and emits the same canonical target"
   expect(previewHashHref(expected)).toBe("#/preview?source=manager&manager=si_existing&path=artifacts%2Fplan.md");
 });
 
-
-it("round trips goal files and uses ordinary managed formats", () => {
-  const target = {kind:"goal-file",goalId:"goal_existing",path:"artifacts/field guide #1?.md"} as const;
-  expect(targetFromHref(goalFileHref(target))).toEqual(target);
-  expect(targetFromPreviewHref(previewHashHref(target))).toEqual(target);
-  for (const [extension, kind] of [["md", "markdown"], ["html", "html"], ["png", "image"], ["mp4", "video"], ["mp3", "audio"], ["zip", "download"]]) {
-    expect(resolvePreview({...target,path:`artifacts/file.${extension}`}).kind).toBe(kind);
-  }
-  const items = ticketPageArtifactItems("t_owner",undefined,["plan"],{plan:
-    `[goal](${goalFileHref(target)}) [same](${previewHashHref(target)})`},null);
-  expect(items).toHaveLength(1);
-  expect(items[0].key).toBe(`goal:goal_existing:${target.path}`);
-  expect(items[0].target).toEqual(target);
-});
-
-it("refuses unsafe goal file paths and foreign origins before previewing them", () => {
-  for (const href of [
-    "/files/goals/goal_1/artifacts/../secret.md",
-    "/files/goals/goal_1/artifacts/%252e%252e/secret.md",
-    "/files/goals/goal_1/artifacts/%5csecret.md",
-    "https://other.test/files/goals/goal_1/artifacts/note.md"
-  ]) expect(targetFromHref(href).kind).toBe("external-link");
-  expect(targetFromPreviewHref("#/preview?source=goal&goal=goal_1&path=..%2Fsecret.md")).toBeNull();
-  expect(() => resolvePreview({kind:"goal-file",goalId:"goal_1",path:"../secret.md"})).toThrow("unsafe goal file target");
-});
 
 it("resolves Markdown siblings and parent links before managed preview classification", () => {
   const base = "/files/tickets/t_owner/artifacts/notes/consequences.md";

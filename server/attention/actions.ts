@@ -26,23 +26,5 @@ export function read_summary(
     throw new PlannerError('validation', error instanceof Error ? error.message : String(error));
   }
   const evidence = load_evidence(sql, previous.start_at, current.end_at);
-  const result = build_summary(request, evidence, now, zone);
-  if (request.scope.kind !== 'goal') return result;
-  const goal = evidence.destinations.find(
-    (item) => item.kind === 'goal' && item.id === request.scope.id,
-  );
-  const shared_project_context = goal?.project_id
-    ? {
-        project_id: goal.project_id,
-        totals: build_summary(
-          { ...request, scope: { kind: 'project', id: goal.project_id } },
-          evidence,
-          now,
-          zone,
-        ).totals,
-        limitation:
-          'Shared Project context overlaps across goals and is not direct goal consumption.',
-      }
-    : null;
-  return { ...result, shared_project_context };
+  return build_summary(request, evidence, now, zone);
 }

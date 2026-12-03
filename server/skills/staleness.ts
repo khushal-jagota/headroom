@@ -67,7 +67,7 @@ function validPrincipal(value: unknown, manager: boolean): boolean {
   )
     return false;
   if (
-    !['owner', 'chief', 'ticket', 'manager', 'goal'].includes(p.kind) ||
+    !['owner', 'chief', 'ticket', 'manager'].includes(p.kind) ||
     !p.id.trim() ||
     p.id !== p.id.trim()
   )

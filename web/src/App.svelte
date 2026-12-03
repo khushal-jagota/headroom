@@ -87,7 +87,6 @@
   const routeModule = $derived.by(() => {
     switch (route.name) {
       case "review": return cachedImport("./ReviewRoute.svelte", () => import("./routes/ReviewRoute.svelte"));
-      case "goals": return cachedImport("./GoalsRoute.svelte", () => import("./routes/GoalsRoute.svelte"));
       case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
       case "backends": return cachedImport("./BackendsRoute.svelte", () => import("./routes/BackendsRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
@@ -95,7 +94,7 @@
     }
   });
   let routeShape = $derived(route.name === "review" ? "block" as const
-    : ["goals", "backends"].includes(route.name) ? "rows" as const : "document" as const);
+    : route.name === "backends" ? "rows" as const : "document" as const);
 
   let moreOpen = $state(false);
   let moreMenuElement = $state<HTMLDivElement | null>(null);
@@ -215,8 +214,7 @@
     {#if moreOpen}
       <div class="destination-sheet" bind:this={moreMenuElement} id="destination-sheet" data-shell-more-menu>
         <div class="sheet-grab" aria-hidden="true"></div>
-        {#each ["Work", "System"] as group}
-          {#if group === "System"}<div class="sheet-divider"></div>{/if}
+        {#each ["System"] as group}
           <div class="sheet-group">{group}</div>
           {#each DOCK_DESTINATIONS.filter(destination => destination.group === group) as destination}
             <a class="sheet-item" href={destination.href} aria-current={selectedDestination === destination.key ? "page" : undefined}><DestinationIcon name={destination.key} />{destination.label}</a>
@@ -271,8 +269,6 @@
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
-        {:else if route.name === "goals"}
-          {#await import("./routes/GoalsRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
           {#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "backends"}

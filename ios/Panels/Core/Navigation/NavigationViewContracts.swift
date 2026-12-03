@@ -251,7 +251,7 @@ enum ViewRecord: Codable, Sendable {
     case conversation(String, ViewConversationValue)
     case address(String, ViewAddressValue)
     case project(String, ViewProjectValue)
-    /// Goals and any later kind: retained by identity, not interpreted.
+    /// Any later kind: retained by identity, not interpreted.
     case other(RecordKey)
 
     var key: RecordKey {

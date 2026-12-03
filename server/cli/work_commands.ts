@@ -474,7 +474,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       recovery: 'panels page show --manager MANAGER_ID',
     });
   const data = await send(inv, 'GET', '/api/managers', { params: { detail: 'full', id } });
-  require_current_server(inv, has(data, 'ticket_needs') && has(data, 'goals'));
+  require_current_server(inv, has(data, 'ticket_needs'));
   const header: Body = {};
   for (const key of ['id', 'title', 'project_id', 'project'])
     if (key in data) header[key] = data[key];
@@ -490,24 +490,10 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       employee_launch_reasoning_effort:
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
-  const goals: Body[] = response_field(inv, data, 'goals');
-  // Exactly one held goal supplies the page the browser shows, instead of the Manager document.
-  if (goals.length === 1) {
-    const goal = goals[0];
-    Object.assign(header, {
-      visible_page: `held goal ${scalar(goal.title)} (${scalar(goal.id)})`,
-      page_read: `panels goal show ${scalar(goal.id)}`,
-      page_edit: `panels goal edit ${scalar(goal.id)}`,
-    });
-  } else
-    Object.assign(header, {
-      visible_page: 'own document',
-      page_read: `panels page show --manager ${id}`,
-      page_edit: `panels page edit --manager ${id}`,
-    });
-  header.held_goals = goals.length
-    ? goals.map((goal) => `${scalar(goal.title)} (${scalar(goal.id)})`).join('; ')
-    : 'none';
+  Object.assign(header, {
+    page_read: `panels page show --manager ${id}`,
+    page_edit: `panels page edit --manager ${id}`,
+  });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
   const parts: RecordParts = new Map([
     ['goal', part(data.goal)],
@@ -972,10 +958,19 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const detail = await send(inv, 'GET', '/api/tickets', {
         params: { detail: 'full', id: tid },
       });
-      const cid = detail.conversation_id;
+      const cid = v.previous
+        ? (detail.conversation_history as Body[])
+            .map((entry) => entry.conversation_id)
+            .filter((id) => id !== detail.conversation_id)
+            .at(-1)
+        : detail.conversation_id;
+      if (!cid && v.previous)
+        fail_validation(inv, 'the Ticket has no previous Worker conversation', {
+          no_route: 'No earlier Worker conversation exists for this Ticket.',
+        });
       if (!cid)
         fail_validation(inv, 'the Ticket has no current Worker conversation', {
-          no_route: 'No panels history call is available until a Worker conversation exists.',
+          no_route: 'Use --previous to read an earlier Worker conversation, if one exists.',
         });
       const params =
         v.after != null
@@ -1018,7 +1013,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           ? `${scalar(v.ticket_id)} start delivery is uncertain. The Worker claim remains held.`
           : data.delivery_fate === 'refused'
             ? `${scalar(v.ticket_id)} start delivery was refused`
-            : `${scalar(v.ticket_id)} did not start: ${scalar(data.not_started_because)}`;
+            : data.start_under_way
+              ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. The new Worker is still starting.`
+              : data.not_started_because === null
+                ? `${scalar(v.ticket_id)} has not started yet. Nothing on the Ticket blocks it, and the automatic loop tries again.`
+                : `${scalar(v.ticket_id)} did not start: ${scalar(data.not_started_because)}`;
       if (data.revision_restarted_in_fresh_conversation)
         human +=
           '\nThe revision continues in a fresh conversation. The old working context is gone, and only the revision feedback carries over.';
