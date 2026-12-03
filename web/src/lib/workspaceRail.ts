@@ -105,22 +105,25 @@ export function refreshWorkspaceRailSignals(current: WorkspaceRail, next: Worksp
 }
 
 /** State the stage and approval scope using the Ticket's saved workflow. */
-export function workspaceWorkerStageSentence(ticket: WorkItemTicketFacts): string {
+export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: string; approval: string } {
   const stage = ticket.stage_label;
-  if (ticket.terminal || ticket.group === "done") return "Done";
-  if (!stage) return "";
+  if (ticket.terminal || ticket.group === "done") return { current: "Done", approval: "" };
+  if (!stage) return { current: "", approval: "" };
   const holder = ticket.ceiling_holder;
   const reviewer = holder?.kind === "owner" ? "you" : holder?.kind === "chief" ? "Chief" : ticket.ceiling_holder_name ?? "Manager";
   if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
-    return holder?.kind === "owner" ? `Waiting for your review of ${stage}` : `Waiting for ${reviewer} to review ${stage}`;
-  const limit = ticket.ceiling_label ? ` · approved until ${ticket.ceiling_label}${ticket.ceiling === "done" ? "" : ` · then ${reviewer} ${holder?.kind === "owner" ? "review" : "reviews"}`}` : "";
-  if (ticket.group === "blocked") return `Blocked at ${stage}${limit}`;
-  if (ticket.group === "errored") return `The last turn failed at ${stage}${limit}`;
-  if (ticket.group === "awaiting_answer") return `Awaiting your answer at ${stage}${limit}`;
-  if (ticket.group === "backlog") return `In backlog at ${stage}${limit}`;
-  if (ticket.group === "assigned") return `Awaiting you at ${stage}${limit}`;
-  if (ticket.conversation_signal?.working) return `${ticket.stage_ownership === "paired" ? "Working with you on" : "Working on"} ${stage}${limit}`;
-  return `At ${stage} · no Worker running${limit}`;
+    return { current: holder?.kind === "owner" ? `Waiting for your review of ${stage}` : `Waiting for ${reviewer} to review ${stage}`, approval: "" };
+  const limit = ticket.ceiling_label && ticket.ceiling === ticket.stage ? "this stage" : ticket.ceiling_label;
+  const approval = limit ? `Approved through ${limit}${ticket.ceiling === "done" ? "" : `, then ${reviewer} ${holder?.kind === "owner" ? "review" : "reviews"}`}` : "";
+  let current: string;
+  if (ticket.group === "blocked") current = `Blocked at ${stage}`;
+  else if (ticket.group === "errored") current = `Last turn failed at ${stage}`;
+  else if (ticket.group === "awaiting_answer") current = `Waiting for your answer at ${stage}`;
+  else if (ticket.group === "backlog") current = `In backlog at ${stage}`;
+  else if (ticket.group === "assigned") current = `Waiting for you at ${stage}`;
+  else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with you on" : "Working on"} ${stage}`;
+  else current = `At ${stage} · Worker idle`;
+  return { current, approval };
 }
 
 /** A popover recap operates like any other recap: the real text, or nothing. */

@@ -23,7 +23,6 @@
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import type { EffectiveNavigationView } from "../lib/navigation/knowledge";
 
-  import { workspaceWorkerStageSentence } from "../lib/workspaceRail";
 
   import type { ConversationState } from "../lib/conversation/conversationState";
   import {
