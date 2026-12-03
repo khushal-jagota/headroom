@@ -666,7 +666,7 @@
      scrolling, so it covers what is on screen however far the card is scrolled. */
   .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
-  .review-scroll:has(.review-screen--final) { container-type:size; }
+  .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
   .review-layer { position:absolute; inset:0; z-index:1; }
 </style>
