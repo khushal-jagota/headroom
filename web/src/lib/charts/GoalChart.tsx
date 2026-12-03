@@ -32,7 +32,7 @@ function Comparison({ block, data, headline, supporting = false }: { block: Char
   const { value, target, label, missingCount } = headline;
   const text = value === undefined ? supporting ? 'Current reading unavailable' : missingReadingText(data, label) : block.expectation && target === undefined ? 'Expected reading unavailable' : comparisonText(block, value, target, headline.point, headline.categorySummary, headline.coverage_status);
   const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? C.blue : colors[chartTone(block, value, target, headline.point, headline.categorySummary, headline.coverage_status)];
-  return <div className="comparison" style={{ color: tone }}>{text}
+  return <div className="comparison" style={{ color: tone }}>{headline.figureLabel && <><span>{headline.figureLabel}</span>{text && ' · '}</>}{text}
     {block.aggregate === 'sum' && !label && value !== undefined && missingCount > 0 && <span className="partial-reading"> · {missingCount} missing {missingCount === 1 ? 'reading' : 'readings'}</span>}
   </div>;
 }
@@ -125,11 +125,12 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
     const visible = preferences.expanded ? headline : summary;
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : counter(visible.value)}
-      status={<>{block.kind === 'allocation' && visible.value !== undefined ? <><span style={{ color: C.blue }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
+      status={<>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: C.blue }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
       open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && <div className="metric-top support-ranges">{range}</div>}{plot}</SupportingMetric></section>;
   }
   if (quiet) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>
     <div className="metric-top"><h2>{title}</h2>{hasRange && range}</div>
+    {block.binding?.kind === 'dataset' && <div className="headline"><div className="metric-value">{counter(value)}</div><Comparison block={block} data={data} headline={headline} /></div>}
     <p className="caption chart-empty-note">{quiet}</p>
   </article>;
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
@@ -137,7 +138,7 @@ export function GoalChart({ block, values, projection, narrow, preferenceKey, co
     {!chatSnapshot && block.kind !== 'gauge' && !indicator && <div className="headline">
       {block.kind === 'progress' && <div className="caption">Completed</div>}
       <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={value ?? 'missing'}>{counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
-      {!block.stacked && <Comparison block={block} data={data} headline={headline} />}
+      {(!block.stacked || !!block.binding) && <Comparison block={block} data={data} headline={headline} />}
     </div>}
     {plot}
     {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}</>}

@@ -53,6 +53,7 @@ const chart_schema: Schema = {
   'unit?': 'string',
   'measure_id?': 'string',
   'binding?': binding,
+  'headline?': 'total|average|most_recent',
   'target?': 'number',
   'domain?': ['pair-number'],
   'direction?': 'atleast|atmost',
@@ -194,6 +195,8 @@ export function prepare_document(value: unknown, new_identity: () => string): Pa
 export function validate_chart(chart: ChartBlock, path = '$'): void {
   validate(chart, chart_schema, path);
   if ('binding' in chart) validate_category_chart(chart);
+  if ('headline' in chart && chart.binding?.kind !== 'dataset')
+    fail('headline requires a dataset binding');
   if ('expectation' in chart) {
     if (
       !['line', 'number'].includes(chart.kind) ||

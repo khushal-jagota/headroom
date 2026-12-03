@@ -94,6 +94,10 @@ struct GoalChart: View {
                 title
                 rangeSwitch
                 if let quiet {
+                    if block["binding"]["kind"].text == "dataset" {
+                        GoalCounter(block: block, value: headline.value, size: PanelsTheme.Goal.compactReading)
+                        comparison
+                    }
                     Text(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.Goal.faint)
                 } else if !["gauge", "time-budget", "allocation"].contains(block.kind) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -102,7 +106,7 @@ struct GoalChart: View {
                             GoalCounter(block: block, value: headline.value, size: PanelsTheme.Goal.compactReading)
                             if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + GoalChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(PanelsTheme.Goal.faint) }
                         }
-                        if block["stacked"].bool != true { comparison }
+                        if block["stacked"].bool != true || !block["binding"].isNull { comparison }
                     }
                 }
             }
@@ -110,6 +114,7 @@ struct GoalChart: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if supporting { rangeSwitch }
                     if quiet == nil { plot }
+                    if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
                     if let caption = block["caption"].string { Text(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.Goal.faint) }
                 }.opacity(!supporting || bodyVisible || reduceMotion ? 1 : 0)
                     .transition(supporting && !reduceMotion ? .goalDisclosure : .opacity)
@@ -133,7 +138,7 @@ struct GoalChart: View {
     @ViewBuilder private var comparison: some View {
         let split = block.kind == "allocation" ? GoalChartPresentation.allocationSummary(block, data: data, projection: projection, range: range) : nil
         let text = split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : GoalChartPresentation.comparison(block, headline: headline))
-        let label = Text(text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? " · \(headline.missingCount) missing readings" : ""))
+        let label = Text((headline.figureLabel.map { $0 + (text.isEmpty ? "" : " · ") } ?? "") + text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? " · \(headline.missingCount) missing readings" : ""))
             .font(supporting ? .caption : .footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         if supporting { label } else { label.textSelection(.enabled) }
     }

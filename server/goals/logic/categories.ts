@@ -733,7 +733,79 @@ export function dataset_chart_projection(
       );
       summary_date = null;
     }
-    const headline = summary(chart, total, summary_date),
+    // The headline choice does not change the plotted series or point inspections.
+    let headline_value = total,
+      headline_date = summary_date;
+    if (chart.headline === 'total') {
+      headline_value = combine(
+        combined_days.map((day) => day_totals.get(day)!),
+        { ratio, scale },
+      );
+      headline_date = null;
+    } else if (chart.headline === 'average' || chart.headline === 'most_recent') {
+      const period =
+        id === 'monthly' ? 'month' : id === 'weekly' || reports_every === 'week' ? 'week' : 'day';
+      const bar_id = period === 'month' ? 'monthly' : period === 'week' ? 'weekly' : 'daily';
+      const bars = range_bars(bar_id, days, reported, reports_every);
+      const anchor = options.earliest_date ?? [...results.keys()].sort()[0];
+      const complete = bars.filter((bar) => {
+        if (reports_every === 'week' && period === 'week') {
+          // A weekly report starts on its own date, not the surrounding Monday.
+          if (!bar.days.length && anchor) {
+            const weekday = calendar_date(anchor).getUTCDay();
+            bar.date = offset_date(bar.date, (weekday + 6) % 7);
+          }
+          return (
+            bar.date >= first &&
+            offset_date(bar.date, 7) <= offset_date(last, 1) &&
+            offset_date(bar.date, 7) <= today
+          );
+        }
+        const interval = period_interval(bar.date, period);
+        return (
+          interval.start_date >= first &&
+          interval.end_date_exclusive <= offset_date(last, 1) &&
+          interval.end_date_exclusive <= today
+        );
+      });
+      const readings = complete.map((bar) => {
+        if (!bar.days.length) return missing(`No dataset result exists for ${bar.date}.`, bar.date);
+        return bar_value(bar, (day) => day_totals.get(day)!, latest, reported, { ratio, scale })[0];
+      });
+      if (chart.headline === 'most_recent') {
+        const index = readings.findLastIndex(
+          (item) =>
+            item.status === 'value' &&
+            item.value !== null &&
+            !item.partial &&
+            !item.missing_dates.length,
+        );
+        headline_value =
+          index < 0 ? missing('No complete period has a reading.') : readings[index]!;
+        headline_date = index < 0 ? null : complete[index]!.date;
+      } else {
+        const usable = readings.filter(
+          (item) =>
+            item.status === 'value' &&
+            item.value !== null &&
+            !item.partial &&
+            !item.missing_dates.length,
+        );
+        const combined = combine(
+          readings.map((item) =>
+            item.partial || item.missing_dates.length
+              ? { ...item, value: null, status: 'missing_input' as const }
+              : item,
+          ),
+        );
+        headline_value =
+          combined.value === null
+            ? combined
+            : { ...combined, value: combined.value / usable.length };
+        headline_date = null;
+      }
+    }
+    const headline = summary(chart, headline_value, headline_date),
       series: CategoryChartSeries[] = [],
       inspections: CategoryPointSummary[] = [];
     if (grouped) {
@@ -772,7 +844,19 @@ export function dataset_chart_projection(
         }),
       );
     }
-    ranges.push(range(id, first, last, series, headline, inspections, grouped));
+    const result_range = range(id, first, last, series, headline, inspections, grouped);
+    const choice = chart.headline ?? (latest ? 'latest' : 'total');
+    const unit =
+      id === 'monthly' ? 'month' : id === 'weekly' || reports_every === 'week' ? 'week' : 'day';
+    result_range.headline_label =
+      choice === 'average'
+        ? `Average a ${unit}`
+        : choice === 'most_recent'
+          ? `Most recent ${unit}`
+          : choice === 'latest'
+            ? 'Latest'
+            : 'Total';
+    ranges.push(result_range);
   }
   return {
     kind: 'category',

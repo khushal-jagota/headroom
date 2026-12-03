@@ -101,6 +101,14 @@ import UIKit
         XCTAssertEqual(headline.target, 40)
         XCTAssertEqual(GoalChartPresentation.comparison(block, headline: headline), "5.0 pp below target")
         XCTAssertEqual(GoalChartPresentation.tone(block, headline: headline), "bad")
+        let recentBlock = block.setting("headline", .string("most_recent"))
+        let recentProjection = try json(#"{"kind":"category","ranges":[{"id":"all","headline_label":"Most recent week","summary":{"actual":{"status":"value","value":35},"date":"2026-10-19"},"point_summaries":[{"key":"2026-10-26","summary":{"actual":{"status":"value","value":9}}}]}]}"#)
+        let datum = GoalChartDatum(id: "2026-10-26", label: "Week of Oct 26")
+        let recent = GoalChartPresentation.headline(recentBlock, data: [datum], projection: recentProjection)
+        XCTAssertEqual(recent.figureLabel, "Most recent week · Week of Oct 19")
+        let inspected = GoalChartPresentation.headline(recentBlock, data: [datum], active: datum.id, projection: recentProjection)
+        XCTAssertEqual(inspected.value, 9)
+        XCTAssertEqual(inspected.figureLabel, "Week of Oct 26")
     }
     /// Each chart offers what it can draw. A weekly dataset has no Daily, a chart opens on its
     /// smallest unit, and a Monthly bar is named by its month.

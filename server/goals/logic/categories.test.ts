@@ -100,10 +100,11 @@ function project(
   results: DatasetResult[],
   options: {
     definition?: Dataset;
-    first?: string;
+    first?: string | null;
     last?: string;
     labels?: DatasetReading['labels'];
     ranges?: ReadonlySet<'week' | 'month' | 'all'>;
+    now?: number;
   } = {},
 ): CategoryChartProjection {
   const reading: DatasetReading = {
@@ -119,9 +120,9 @@ function project(
     truncated: false,
   };
   return dataset_chart_projection(chart, reading, {
-    now: NOW,
+    now: options.now ?? NOW,
     earliest_date: results.map((item) => item.date).sort()[0] ?? null,
-    first_date: options.first ?? '2026-10-28',
+    first_date: options.first === null ? null : (options.first ?? '2026-10-28'),
     last_date: options.last ?? '2026-10-29',
     ranges: options.ranges,
   });
@@ -727,4 +728,158 @@ test('weekly and monthly bars combine the days of each calendar period', () => {
   const grouped = project(dataset_chart({ kind: 'bar' }), results, { first: '2026-09-28' });
   expect(grouped.range_choices).toEqual(['week', 'month', 'all']);
   expect(grouped.ranges.map((item) => item.id)).toEqual(['week', 'month', 'all']);
+});
+
+test('dataset headlines use complete daily and weekly periods without changing inspection', () => {
+  const results = Array.from({ length: 18 }, (_, i) => {
+    const date = new Date(Date.UTC(2026, 9, 12 + i)).toISOString().slice(0, 10);
+    return result(date, [row('a', i < 7 ? 1 : i < 14 ? 2 : 100)]);
+  });
+  const chart = { ...dataset_chart(), stacked: true };
+  for (const [headline, daily, weekly] of [
+    ['total', 421, 421],
+    ['average', 321 / 17, 10.5],
+    ['most_recent', 100, 14],
+  ] as const) {
+    const projection = project({ ...chart, headline }, results, {
+      first: '2026-10-12',
+      last: '2026-10-29',
+    });
+    const day = selected(projection, 'daily'),
+      week = selected(projection, 'weekly');
+    expect(day.summary.actual.value).toBeCloseTo(daily);
+    expect(week.summary.actual.value).toBeCloseTo(weekly);
+    expect(day.headline_label).toContain(
+      headline === 'most_recent'
+        ? 'Most recent day'
+        : headline === 'average'
+          ? 'Average a day'
+          : 'Total',
+    );
+    expect(week.headline_label).toContain(
+      headline === 'most_recent'
+        ? 'Most recent week'
+        : headline === 'average'
+          ? 'Average a week'
+          : 'Total',
+    );
+    expect(day.point_summaries.at(-1)?.summary.actual.value).toBe(100);
+    expect(week.point_summaries.at(-1)?.summary.actual.value).toBe(400);
+    if (headline === 'most_recent') {
+      expect(day.summary.date).toBe('2026-10-28');
+      expect(week.summary.date).toBe('2026-10-19');
+    }
+  }
+  const missing = results.filter((item) => item.date !== '2026-10-27');
+  missing[0] = result('2026-10-12');
+  const average = selected(
+    project({ ...chart, headline: 'average' }, missing, {
+      first: '2026-10-12',
+      last: '2026-10-29',
+    }),
+    'daily',
+  );
+  expect(average.summary.actual.value).toBeCloseTo(220 / 16);
+  expect(average.summary.actual.partial).toBe(true);
+  expect(average.summary.actual.missing_dates).toContain('2026-10-27');
+  const original = selected(
+    project(chart, results, { first: '2026-10-12', last: '2026-10-29' }),
+    'daily',
+  );
+  expect(original.summary.actual.value).toBe(421);
+  expect(original.headline_label).toBe('Total');
+});
+
+test('headline validation and empty complete periods preserve missing data', () => {
+  const chart = dataset_chart();
+  for (const headline of ['total', 'average', 'most_recent'] as const)
+    expect(() => validate_chart({ ...chart, headline })).not.toThrow();
+  expect(() => validate_chart({ ...chart, headline: 'latest' } as never)).toThrow();
+  expect(() =>
+    validate_chart({
+      type: 'chart',
+      id: 'x',
+      kind: 'bar',
+      placement: 'primary',
+      headline: 'average',
+    }),
+  ).toThrow(/dataset binding/);
+  for (const headline of ['average', 'most_recent'] as const) {
+    const onlyToday = selected(
+      project({ ...chart, headline }, [result('2026-10-29', [row('a', 8)])], {
+        first: '2026-10-29',
+        last: '2026-10-29',
+      }),
+    );
+    expect(onlyToday.summary.actual.value).toBeNull();
+  }
+});
+
+test('weekly dataset averages and most recent exclude unfinished and missing weeks', () => {
+  const chart = { ...dataset_chart(), stacked: true };
+  const definition = { ...dataset(), reports_every: 'week' as const };
+  const rows = [result('2026-10-12', [row('a', 7)]), result('2026-10-26', [row('a', 99)])];
+  const options = { definition, first: '2026-10-12', last: '2026-10-29' };
+  const average = selected(project({ ...chart, headline: 'average' }, rows, options), 'weekly');
+  expect(average.summary.actual.value).toBe(7);
+  expect(average.summary.actual.partial).toBe(true);
+  const recent = selected(project({ ...chart, headline: 'most_recent' }, rows, options), 'weekly');
+  expect(recent.summary.actual.value).toBe(7);
+  expect(recent.summary.date).toBe('2026-10-12');
+  expect(recent.point_summaries.at(-1)?.summary.actual.value).toBe(99);
+  const snapshots = Array.from({ length: 14 }, (_, i) =>
+    result(new Date(Date.UTC(2026, 9, 12 + i)).toISOString().slice(0, 10), [row('a', i + 1)]),
+  );
+  const latestChart = {
+    ...dataset_chart({ aggregation: 'latest' }),
+    stacked: true,
+    headline: 'average' as const,
+  };
+  const latestAverage = selected(
+    project(latestChart, snapshots, { first: '2026-10-12', last: '2026-10-29' }),
+    'weekly',
+  );
+  expect(latestAverage.summary.actual.value).toBe(10.5);
+});
+
+test('monthly headlines use the last complete calendar month', () => {
+  const chart = { ...dataset_chart(), stacked: true };
+  const rows = Array.from({ length: 59 }, (_, i) =>
+    result(new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), [
+      row('a', i < 30 ? 1 : 2),
+    ]),
+  );
+  const options = { first: '2026-09-01', last: '2026-10-29' };
+  const average = selected(project({ ...chart, headline: 'average' }, rows, options), 'monthly');
+  const recent = selected(project({ ...chart, headline: 'most_recent' }, rows, options), 'monthly');
+  expect(average.summary.actual.value).toBe(30);
+  expect(average.headline_label).toContain('Average a month');
+  expect(recent.summary.actual.value).toBe(30);
+  expect(recent.summary.date).toBe('2026-09-01');
+});
+
+test('weekly report periods start on their own Wednesday, including the first All result', () => {
+  const chart = { ...dataset_chart(), stacked: true };
+  const definition = { ...dataset(), reports_every: 'week' as const };
+  const rows = [
+    result('2026-10-07', [row('a', 14)]),
+    result('2026-10-14', [row('a', 28)]),
+    result('2026-10-21', [row('a', 3)]),
+  ];
+  for (const day of ['2026-10-26', '2026-10-27']) {
+    const options = {
+      definition,
+      first: null,
+      last: day,
+      now: Date.parse(day + 'T12:00:00Z') / 1000,
+    };
+    for (const range of ['weekly', 'all']) {
+      const average = selected(project({ ...chart, headline: 'average' }, rows, options), range);
+      const recent = selected(project({ ...chart, headline: 'most_recent' }, rows, options), range);
+      expect(average.summary.actual.value, `${day}/${range}`).toBe(21);
+      expect(average.headline_label).toBe('Average a week');
+      expect(recent.summary.actual.value).toBe(28);
+      expect(recent.summary.date).toBe('2026-10-14');
+    }
+  }
 });

@@ -405,6 +405,15 @@
             },
             "manual": {
               "$ref": "#/$defs/ManualChartControls"
+            },
+            "headline": {
+              "enum": [
+                "total",
+                "average",
+                "most_recent"
+              ],
+              "title": "Headline",
+              "type": "string"
             }
           },
           "required": [
@@ -1739,7 +1748,8 @@
       "Goals belong to a holder. Set holder_kind to chief with holder_id null, or manager with the saved Manager ID. Talk about goals through the holder conversation.",
       "A chart has type chart and a separate kind such as line. Use direction atleast or atmost (not target_direction). The example target 100 is an explicit illustrative test assumption; choose the real target from the goal's requirements.",
       "Chart id can be omitted and is generated. Primary chart placement defaults to primary; charts in page blocks default to supporting. An explicit primary_chart placement must be primary. Keep accepted IDs when you edit existing components.",
-      "measure_id must name an existing measure. Formula expectations require a measure-bound, nonstacked line or number without aggregates or manual controls. Category bindings, manual controls and other chart kinds retain their existing semantic checks."
+      "measure_id must name an existing measure. Formula expectations require a measure-bound, nonstacked line or number without aggregates or manual controls. Category bindings, manual controls and other chart kinds retain their existing semantic checks.",
+      "A dataset chart can set headline to total, average, or most_recent. Average and most_recent use complete plotted periods. Missing results stay missing; a complete empty count is zero. Without headline, the existing aggregation sets the figure."
     ]
   },
   "edit": {
@@ -2053,6 +2063,15 @@
             },
             "manual": {
               "$ref": "#/$defs/ManualChartControls"
+            },
+            "headline": {
+              "enum": [
+                "total",
+                "average",
+                "most_recent"
+              ],
+              "title": "Headline",
+              "type": "string"
             }
           },
           "required": [
@@ -3411,7 +3430,8 @@
       "Goals belong to a holder. Set holder_kind to chief with holder_id null, or manager with the saved Manager ID. Talk about goals through the holder conversation.",
       "A chart has type chart and a separate kind such as line. Use direction atleast or atmost (not target_direction). The example target 100 is an explicit illustrative test assumption; choose the real target from the goal's requirements.",
       "Chart id can be omitted and is generated. Primary chart placement defaults to primary; charts in page blocks default to supporting. An explicit primary_chart placement must be primary. Keep accepted IDs when you edit existing components.",
-      "measure_id must name an existing measure. Formula expectations require a measure-bound, nonstacked line or number without aggregates or manual controls. Category bindings, manual controls and other chart kinds retain their existing semantic checks."
+      "measure_id must name an existing measure. Formula expectations require a measure-bound, nonstacked line or number without aggregates or manual controls. Category bindings, manual controls and other chart kinds retain their existing semantic checks.",
+      "A dataset chart can set headline to total, average, or most_recent. Average and most_recent use complete plotted periods. Missing results stay missing; a complete empty count is zero. Without headline, the existing aggregation sets the figure."
     ]
   },
   "primary-chart": {
@@ -4182,6 +4202,15 @@
         },
         "manual": {
           "$ref": "#/$defs/ManualChartControls"
+        },
+        "headline": {
+          "enum": [
+            "total",
+            "average",
+            "most_recent"
+          ],
+          "title": "Headline",
+          "type": "string"
         }
       },
       "required": [
@@ -4207,7 +4236,8 @@
       "Goals belong to a holder. Set holder_kind to chief with holder_id null, or manager with the saved Manager ID. Talk about goals through the holder conversation.",
       "A chart has type chart and a separate kind such as line. Use direction atleast or atmost (not target_direction). The example target 100 is an explicit illustrative test assumption; choose the real target from the goal's requirements.",
       "Chart id can be omitted and is generated. Primary chart placement defaults to primary; charts in page blocks default to supporting. An explicit primary_chart placement must be primary. Keep accepted IDs when you edit existing components.",
-      "measure_id must name an existing measure. Formula expectations require a measure-bound, nonstacked line or number without aggregates or manual controls. Category bindings, manual controls and other chart kinds retain their existing semantic checks."
+      "measure_id must name an existing measure. Formula expectations require a measure-bound, nonstacked line or number without aggregates or manual controls. Category bindings, manual controls and other chart kinds retain their existing semantic checks.",
+      "A dataset chart can set headline to total, average, or most_recent. Average and most_recent use complete plotted periods. Missing results stay missing; a complete empty count is zero. Without headline, the existing aggregation sets the figure."
     ]
   }
 }
