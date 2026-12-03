@@ -242,9 +242,6 @@ if (spec.mode === 'machines') {
         registered: sql.all(
           'SELECT * FROM ticket_workspace_conversations ORDER BY conversation_id',
         ),
-        grants: sql.all(
-          'SELECT * FROM ticket_workspace_retirements ORDER BY ticket_id,machine_id,workspace_id',
-        ),
         lifecycle: sql.all('SELECT * FROM ticket_workspace_lifecycle ORDER BY ticket_id'),
       }));
     const refused = async (work: () => Promise<unknown>) => {
@@ -306,7 +303,6 @@ if (spec.mode === 'machines') {
       ),
     );
     const retirement = [
-      (await first.retire_workspace(current, state, physical, { replay: true })).authorized,
       (await first.retire_workspace(current, { ...state, ended_at: ended - 1 }, physical))
         .authorized,
       (await first.retire_workspace(current, state, physical)).authorized,
@@ -320,10 +316,7 @@ if (spec.mode === 'machines') {
         spec.ticket,
       ]),
     );
-    retirement.push(
-      (await first.retire_workspace(current, state, physical)).authorized,
-      (await first.retire_workspace(current, state, physical, { replay: true })).authorized,
-    );
+    retirement.push((await first.retire_workspace(current, state, physical)).authorized);
     return {
       states,
       historical: historical_states,
@@ -331,7 +324,6 @@ if (spec.mode === 'machines') {
       refused: refusals,
       registered,
       retirement,
-      grants: workspace_rows().grants,
     };
   };
   const cleanup_recheck = async () => {

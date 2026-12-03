@@ -163,52 +163,6 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// A workspace cannot detach on uncertain cleanup, or lose its fence when a caller leaves.
-test('workspace retirement keeps exact child and detach barriers until actual completion', async () => {
-  const f = setup();
-  await f.start();
-  vi.spyOn(f.store, 'workspace_conversation_ids').mockResolvedValue(['core']);
-  const inspection = vi.spyOn(f.store, 'settle_recorded_source').mockResolvedValue(null);
-  f.store.blocked_local_conversations.add('core');
-  vi.useFakeTimers();
-  f.core.defer_start_drain(f.core.conversations.get('core')!);
-  const identity = { machine_id: HOME_MACHINE_ID, workspace_id: 'private-workspace' };
-  const detach = vi.fn(async () => ({ path: '/detached' }));
-  const cleanup = { retire_local_children: f.core.retire_local_workspace };
-  expect(await cleanup.retire_local_children('ticket', identity, detach)).toEqual({
-    reason: 'Local child retirement failed',
-  });
-  expect(detach).not.toHaveBeenCalled();
-  inspection.mockRestore();
-  f.store.blocked_local_conversations.clear();
-  f.core.conversations.get('core')!.child_is_quarantined = false;
-  const drain = vi.spyOn(f.core, 'drain_held_prompts');
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(drain).not.toHaveBeenCalled();
-  drain.mockRestore();
-  vi.useRealTimers();
-  const started = new Deferred<void>();
-  const detached = new Deferred<{ path: string }>();
-  const retiring = cleanup.retire_local_children('ticket', identity, () => {
-    started.resolve();
-    return detached.promise;
-  });
-  await started.promise;
-  const observer = new AbortController();
-  const departed = observe(retiring, observer.signal);
-  const reason = abort_observer(observer);
-  await expect(departed).rejects.toBe(reason);
-  expect(f.core.write_admission.active).toBe(true);
-  await expect(f.send()).rejects.toThrow('Ticket workspace admission is closed for retirement');
-  expect(await f.core.retire_local_workspace('ticket', identity, detach)).toEqual({
-    reason: 'Ticket workspace retirement is already in progress',
-  });
-  detached.resolve({ path: '/detached' });
-  expect(await retiring).toEqual({ path: '/detached' });
-  expect(f.core.write_admission.active).toBe(false);
-  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-});
-
 // Inventory #18: kill discards its initial queue snapshot; a later admitted send is still owed a turn.
 test('a send during native kill cancellation runs after the kill', async () => {
   const f = setup();

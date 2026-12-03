@@ -26,11 +26,6 @@ export interface CleanupResult {
 }
 export type RetirementTarget = { path: string } | { reason: string };
 export type MaybePromise<T> = T | Promise<T>;
-export type WorkspaceRetirementOperation = (
-  ticket_id: string,
-  identity: WorkspaceIdentity,
-  operation: () => MaybePromise<RetirementTarget>,
-) => MaybePromise<RetirementTarget>;
 export interface ProjectRepository {
   readonly repository_url: string | null;
   readonly published_branch?: string | null;
@@ -66,20 +61,12 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
    * whether the change ran.
    */
   guard_in_place?: (ticket_id: string, change: () => Promise<void>) => MaybePromise<boolean>;
-  authorize_retirement?: (
-    state: WorkspaceState,
-    identity: WorkspaceIdentity,
-  ) => MaybePromise<boolean>;
   retire?: (
     path: string,
     state: WorkspaceState,
     identity: WorkspaceIdentity,
     checkout_only: boolean,
   ) => MaybePromise<RetirementTarget>;
-  retirement_is_committed?: (
-    state: WorkspaceState,
-    identity: WorkspaceIdentity,
-  ) => MaybePromise<boolean>;
 }
 export interface RetirementOptions extends WorkspaceOptions {
   checkout_only?: boolean;

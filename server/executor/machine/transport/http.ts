@@ -348,16 +348,13 @@ export class MachineHttpClient {
   async retire_workspace(
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
-    options: { replay?: boolean; signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal } = {},
   ): Promise<boolean> {
     const reply = await this.json({
       loop: 'reads',
       method: 'POST',
       path: '/api/executor/workspaces/retire',
-      body: encode_bounded(
-        { state, workspace, replay: options.replay ?? false },
-        'WorkspaceRetirementRequest',
-      ),
+      body: encode_bounded({ state, workspace, replay: false }, 'WorkspaceRetirementRequest'),
       timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
       signal: options.signal,
     });
