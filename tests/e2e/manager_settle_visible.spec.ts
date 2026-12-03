@@ -1,5 +1,6 @@
 /**
- * Prove the Settle button on a sidebar card and Manager page has the required visibility.
+ * Prove the Settle button on a sidebar card, and the Manager page menu that holds Settle,
+ * have the required visibility.
  *
  * A hover-only style hid it while it stayed clickable, so a phone never showed it. Only a
  * real browser computes the page's styles, so jsdom tests cannot see this. Set
@@ -24,7 +25,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     page.setDefaultTimeout(WAIT_MS);
     const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
     const railSettle = card.getByRole('button', { name: 'Settle Settle visibility' });
-    const pageSettle = page.locator('.page-settle').first();
+    const pageActions = page.locator('[data-page-actions]').first();
     const recap = page.getByRole('button', { name: 'Ask for a recap' }).first();
     // Park the pointer off the page, as on a touch screen, so nothing hovers.
     await page.mouse.move(-5, -5);
@@ -38,7 +39,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     // Let the browser settle after the pointer leaves the page.
     await page.waitForTimeout(600);
     await expect(recap).toBeVisible();
-    await expect(pageSettle).toBeVisible();
+    await expect(pageActions).toBeVisible();
     await expect(railSettle).toBeAttached();
     const restingOpacity = await railSettle.evaluate((element) => getComputedStyle(element).opacity);
     if (name === 'touch') {

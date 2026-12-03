@@ -711,7 +711,10 @@ it('removes nested Tickets blocks without changing other document data or exact 
   } finally {
     db.close();
   }
-  const before_goals = SCHEMA_STEPS.slice(0, -1);
+  const before_goals = SCHEMA_STEPS.slice(
+    0,
+    SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261203_retire_goals'),
+  );
   applySchemaSteps(path, before_goals, {
     head_revision: before_goals.at(-1)!.revision,
     expected_statements: null,

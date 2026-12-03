@@ -117,10 +117,10 @@ test('the screens reach the server through the app, and links leave it', async (
       await page.evaluate((id) => (location.hash = `#/workspace/item/${id}`), item.id);
       const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
       const railSettle = card.getByRole('button', { name: 'Settle Desktop settle visibility' });
-      const pageSettle = page.locator('.page-settle').first();
+      const pageActions = page.locator('[data-page-actions]').first();
       await page.mouse.move(-5, -5);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await expect(pageSettle).toBeVisible({ timeout: WAIT_MS });
+      await expect(pageActions).toBeVisible({ timeout: WAIT_MS });
       await expect(railSettle).toBeAttached();
       expect(await railSettle.evaluate((element) => getComputedStyle(element).opacity)).toBe('0');
       await captureSuccess(page, 'desktop-manager-settle-rest.png');

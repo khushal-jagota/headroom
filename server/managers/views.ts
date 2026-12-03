@@ -1,4 +1,5 @@
 /** Coherent Manager documents and child Ticket reads. */
+import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Manager } from './contracts.ts';
@@ -142,10 +143,12 @@ export function manager_tickets(sql: ReadSql, id: string): Record<string, unknow
     });
 }
 export function manager_workspace_document(sql: ReadSql, id: string) {
-  const row = sql.get<{ goal: string; recap: string }>(
-    'SELECT goal,recap FROM managers WHERE id=?',
-    [id],
-  );
+  const row = sql.get<{
+    goal: string;
+    recap: string;
+    recap_updated_at: number | null;
+    recap_requested_at: number | null;
+  }>('SELECT goal,recap,recap_updated_at,recap_requested_at FROM managers WHERE id=?', [id]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  return row;
+  return { ...row, machine_id: agent_machine_id(sql, { kind: 'manager', id }) };
 }

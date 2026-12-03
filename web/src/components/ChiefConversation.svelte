@@ -11,14 +11,13 @@
    * It stays separate from the Agents layout because this component owns the canonical
    * Chief conversation while the route owns roster selection and responsive navigation.
    */
-  import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
   import { onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
   import { createQuery } from "@tanstack/svelte-query";
   import HolderDocument from './pageKit/HolderDocument.svelte';
   import {holderPageQuery} from '../lib/pageKit/holderEditing';
-  import ManagerHeader from "./ManagerHeader.svelte";
+  import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
   import PageTickets from "./pageKit/PageTickets.svelte";
@@ -94,11 +93,11 @@
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <ManagerHeader signal={chief?.conversation_signal} conversationId={chief?.conversation_id}
-    recap={chiefSettings.data?.recap} recapTarget={{ kind: "chief", id: "chief" }}>
-    {#snippet actions()}<WorkMoveDialog owner={{kind:"chief"}} currentMachineId={startValues.data?.machine_id} />{/snippet}
+  <HolderPageHeader owner={{kind:"chief"}} place="All projects" signal={chief?.conversation_signal} conversationId={chief?.conversation_id}
+    machineId={chiefSettings.data?.machine_id}
+    recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
     {#snippet title()}Chief of Staff{/snippet}
-  </ManagerHeader>
+  </HolderPageHeader>
   <section class="manager-workers" aria-label="Workers">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
   </section>

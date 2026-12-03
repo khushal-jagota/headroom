@@ -3,6 +3,7 @@ import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import { validate_launch_defaults } from './logic/launch_defaults.ts';
@@ -129,8 +130,15 @@ export function update_worker_launch_defaults(
   );
 }
 export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
-  const row = sql.get<LaunchConfiguration & { label: string; recap: string }>(
-    'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap FROM chief_settings WHERE employee_id = ?',
+  const row = sql.get<
+    LaunchConfiguration & {
+      label: string;
+      recap: string;
+      recap_updated_at: number | null;
+      recap_requested_at: number | null;
+    }
+  >(
+    'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at, recap_requested_at FROM chief_settings WHERE employee_id = ?',
     [CHIEF_SETTINGS_KEY],
   );
   if (!row) fail('managed Chief settings are invalid');
@@ -138,6 +146,9 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     employee_id: CHIEF_SETTINGS_KEY,
     label: row!.label,
     recap: row!.recap,
+    recap_updated_at: row!.recap_updated_at,
+    recap_requested_at: row!.recap_requested_at,
+    machine_id: agent_machine_id(sql, { kind: 'chief' }),
     skill: read_skill(sql, CHIEF_SKILL_NAME),
     launch_defaults: {
       employee_backend: row!.employee_backend,
@@ -146,12 +157,17 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     },
   };
 }
-export function update_chief_recap(database: Database, payload: unknown): ManagedChiefSettings {
-  return database.write((tx) => update_chief_recap_in_transaction(tx, payload));
+export function update_chief_recap(
+  database: Database,
+  payload: unknown,
+  now: number,
+): ManagedChiefSettings {
+  return database.write((tx) => update_chief_recap_in_transaction(tx, payload, { now }));
 }
 export function update_chief_recap_in_transaction(
   tx: TransactionSql,
   payload: unknown,
+  options: { now: number; recap_requested?: boolean },
 ): ManagedChiefSettings {
   if (
     !payload ||
@@ -161,11 +177,17 @@ export function update_chief_recap_in_transaction(
     typeof (payload as Record<string, unknown>).recap !== 'string'
   )
     fail('Chief recap requires exactly one string recap');
-  validate_recap((payload as { recap: string }).recap);
-  tx.run('UPDATE chief_settings SET recap = ? WHERE employee_id = ?', [
-    (payload as { recap: string }).recap,
-    CHIEF_SETTINGS_KEY,
-  ]);
+  const recap = (payload as { recap: string }).recap;
+  validate_recap(recap);
+  tx.run(
+    'UPDATE chief_settings SET recap = ?, recap_updated_at = ?, recap_requested_at = ? WHERE employee_id = ?',
+    [
+      recap,
+      recap.trim() ? options.now : null,
+      options.recap_requested ? options.now : null,
+      CHIEF_SETTINGS_KEY,
+    ],
+  );
   return read_chief_settings(tx);
 }
 export function update_chief_launch_defaults(

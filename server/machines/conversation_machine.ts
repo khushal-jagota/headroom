@@ -28,6 +28,15 @@ export function conversation_machine_id(sql: ReadSql, conversation_id: string): 
   );
 }
 
+/** The machine that a move chose for the Chief or a Manager. Null until it is first moved. */
+export function chosen_agent_machine_id(sql: ReadSql, agent_key: string): string | null {
+  return (
+    sql.get<{ machine_id: string | null }>('SELECT machine_id FROM agents WHERE agent_key=?', [
+      agent_key,
+    ])?.machine_id ?? null
+  );
+}
+
 /**
  * The machine of the Chief's or a Manager's next conversation: the machine of the conversation
  * it replaces, which is its current one or else its latest. A first start runs on the home.
@@ -37,11 +46,8 @@ export function agent_machine_id(
   agent: { kind: 'chief' } | { kind: 'manager'; id: string },
 ): string {
   const agent_key = agent.kind === 'chief' ? 'chief_of_staff' : `manager_${agent.id}`;
-  const selected = sql.get<{ machine_id: string | null }>(
-    'SELECT machine_id FROM agents WHERE agent_key=?',
-    [agent_key],
-  )?.machine_id;
-  if (selected != null) return selected;
+  const chosen = chosen_agent_machine_id(sql, agent_key);
+  if (chosen !== null) return chosen;
   const current = sql.get<{ conversation_id: string | null }>(
     'SELECT conversation_id FROM agents WHERE agent_key=?',
     [agent_key],

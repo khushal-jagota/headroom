@@ -1,7 +1,5 @@
 <script lang="ts">
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
-  import Button from "./Button.svelte";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, onDestroy } from "svelte";
@@ -27,7 +25,7 @@
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
-  import ManagerHeader from "./ManagerHeader.svelte";
+  import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
@@ -40,16 +38,11 @@
 
   let {
     itemId,
-    workspaceName,
     requestedConversationId = null,
-    backHref = "#/workspace/chief-of-staff",
     workspaceResource = null
-    // A host that is already a way back can pass null so the line is not drawn.
   }: {
     itemId: string;
     requestedConversationId?: string | null;
-    workspaceName: string;
-    backHref?: string | null;
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
@@ -144,9 +137,6 @@
 
   let settleBusy = $state(false);
   let settleError = $state("");
-  let recapNote = $state<string | null>(null);
-  // A note belongs to the Manager it was asked of.
-  $effect(() => { void itemId; recapNote = null; });
   async function setSettled(settled: boolean): Promise<void> {
     settleBusy = true;
     settleError = "";
@@ -187,18 +177,13 @@
       {#if workspace.data}
         {@const item = workspace.data}
           <div bind:this={headerElement}>
-          {#snippet managerTitle()}{item.title}{/snippet}
-          {#snippet settleButton()}
-            <Button variant="ghost" class="page-settle" disabled={settleBusy} onclick={()=>void setSettled(!(item.settled??false))} aria-label={`${item.settled?'Reopen':'Settle'} ${item.title}`}><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>{item.settled?'Reopen':'Settle'}</Button>
-          {/snippet}
-          {#snippet moveAction()}{#if !item.settled}<WorkMoveDialog owner={{kind:"manager",id:itemId}} currentMachineId={startValues.data?.machine_id} />{/if}{/snippet}
-          <ManagerHeader bind:recapNote signal={item.conversation_signal} conversationId={item.conversation_id}
-            recap={item.recap} recapTarget={{kind:"manager",id:item.id}}>
-            {#snippet eyebrow()}<div class="page-eyebrow"><span>{item.project}</span>{#if backHref!==null}<a class="page-back" href={backHref} aria-label={`Back to ${workspaceName}`} title={`Back to ${workspaceName}`}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 11 5 5M5 10V5h5"/></svg></a>{/if}</div>{/snippet}
-            {#snippet actions()}{@render moveAction()}{@render settleButton()}{/snippet}
-            {#snippet title()}{@render managerTitle()}{/snippet}
-          </ManagerHeader>
-          {#if settleError}<p role="alert">{settleError}</p>{/if}
+          <HolderPageHeader owner={{kind:"manager",id:item.id}} place={item.project ?? "No project"} stateFact={item.settled ? "Settled" : null}
+            machineId={item.machine_id} movable={!item.settled}
+            actions={[{id:"settle", label:item.settled ? "Reopen" : "Settle", disabled:settleBusy, run:()=>void setSettled(!(item.settled??false))}]}
+            recap={{text:item.recap, updatedAt:item.recap_updated_at, requestedAt:item.recap_requested_at}}
+            error={settleError ? {message: settleError} : null} signal={item.conversation_signal} conversationId={item.conversation_id}>
+            {#snippet title()}{item.title}{/snippet}
+          </HolderPageHeader>
           </div>
 
           {#snippet tickets()}
@@ -247,17 +232,11 @@
 
 <WorkspaceRailHover bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hoverWorker?.title ?? ""} kicker={workspace.data?.title ?? "Manager"} worker={hoverWorker} cards={[]} rail={hoverTarget} recapTarget={hoverWorker ? { kind: "ticket", id: hoverWorker.id } : null} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
 <style>
-  /* As staging: the project, then the way back to the Workspace (an up-left arrow), at every
-     width. It is drawn as an icon button, not a glyph after a slash, so it reads as a control
-     and not as a missing crumb: 24px target, no fill until pointed at. */
-  .page-back { display:inline-grid; place-items:center; width:24px; height:24px; margin-left:var(--space-1); border-radius:var(--radius-sm); color:var(--tone-tertiary); }
-  .page-back:hover { background:var(--wash-hover); color:var(--tone-strong); }
-  .page-back svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
   .manager-goal { font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
   .goal-chevron { font-size:var(--type-body); line-height:1; }
   .goal-chevron::before { content:"\203A"; }
   .goal-band[open] > summary .goal-chevron::before { content:"\2304"; }
-  a:focus-visible, .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
+  .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>

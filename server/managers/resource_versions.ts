@@ -4,6 +4,7 @@ import type { Clock } from '../core/clock.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { manager_workspace_document } from './views.ts';
+import { chosen_agent_machine_id } from '../machines/conversation_machine.ts';
 import { read_page, page_readings_snapshot } from './pages.ts';
 import { calendar_now } from '../pages/calendar.ts';
 import { TestClock } from '../core/clock.ts';
@@ -51,7 +52,11 @@ export class ManagerDocumentResources implements ResourceProvider {
     if (!match) return null;
     const id = decodeURIComponent(match[1]);
     return {
-      revision: revision(sql, 'workspace-manager', id),
+      // A move changes the Manager's machine without a write to the Manager row.
+      revision:
+        revision(sql, 'workspace-manager', id) +
+        ':' +
+        chosen_agent_machine_id(sql, `manager_${id}`),
       read: () => manager_workspace_document(sql, id),
     };
   }

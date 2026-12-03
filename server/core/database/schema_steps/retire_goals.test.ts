@@ -23,7 +23,10 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const before = SCHEMA_STEPS.slice(0, -1);
+const before = SCHEMA_STEPS.slice(
+  0,
+  SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261203_retire_goals'),
+);
 const checklist = (id: string, states: string[]) => ({
   type: 'checklist',
   id,
@@ -205,7 +208,10 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
     refuse_pending: false,
     baseline: BASELINE_SEED,
   });
-  assert.deepEqual(outcome.applied, ['ts_20261203_retire_goals']);
+  assert.deepEqual(
+    outcome.applied,
+    SCHEMA_STEPS.slice(before.length).map((step) => step.revision),
+  );
   remove_goal_files(path);
 
   const db = new BetterSqlite3(path, { readonly: true });
