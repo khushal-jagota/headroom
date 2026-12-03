@@ -73,7 +73,7 @@ Native push for other homes is deferred. The stock app does not require the owne
 
 ## Review Live Activity
 
-The iPhone shows the number of Review cards that wait for Khushal on the Lock Screen and in the Dynamic Island. It reads `3 to review.` and `Ready to review.` A tap opens Review. Until Review skips are shared, this total includes skipped cards and does not call them new.
+The iPhone shows the number of Review cards that wait for Khushal on the Lock Screen and in the Dynamic Island. It reads `3 to review.` and `Ready to review.` A tap opens Review. This total includes skipped cards and does not call them new. Review distinguishes new and skipped work in the app.
 
 The server starts an activity only when Review has work and the phone reports that no earlier activity remains. It ends the activity when Review is empty. Before a replacement, it ends the old activity and waits for the phone to report removal. If the phone cannot report, the replacement waits. Old app builds receive no new activity until the new build reports. An unavailable Review queue causes no push.
 
