@@ -9,8 +9,17 @@ import { AnimatedCounter } from './animated-counter';
 import { motionTokens } from '../lib/motion-tokens';
 import { readingSuffix, formatReading, allocationData, seriesKey } from '../presentation';
 
+const BLUES = ['blue', 'blue-muted', 'blue-dark'];
 export const seriesColor = (series: ChartSeries, index: number, palette = 'allocation', active = false) =>
-  `var(--chart-${palette}-${series.color ?? (index === 0 ? 'blue' : index === 1 ? 'blue-muted' : 'blue-dark')}${active ? '-active' : ''})`;
+  series.color && !BLUES.includes(series.color) ? `var(--chart-series-${series.color})`
+    : `var(--chart-${palette}-${series.color ?? (index === 0 ? 'blue' : index === 1 ? 'blue-muted' : 'blue-dark')}${active ? '-active' : ''})`;
+
+/** The line palette, in order (assets/tokens.css). A line with a legend takes its named hue,
+ *  or the next hue by its place in the authored list, so hiding a line repaints no other. */
+export const LINE_PALETTE = ['blue', 'orange', 'sky', 'red', 'teal', 'plum', 'green', 'violet', 'ochre', 'magenta'] as const;
+export const lineColor = (series: ChartSeries, index: number) =>
+  series.color === 'blue-muted' || series.color === 'blue-dark' ? seriesColor(series, index)
+    : `var(--chart-series-${series.color ?? LINE_PALETTE[index % LINE_PALETTE.length]})`;
 
 function useTransition() {
   return useReducedMotion() ? { duration: 0 } : motionTokens.spring.smooth;

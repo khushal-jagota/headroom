@@ -213,6 +213,19 @@
   --chart-composition-blue: #9aadd2;
   --chart-composition-blue-muted: #d9b170;
   --chart-composition-blue-dark: #79b0b0;
+  /* A line chart with a legend: ten named hues, in this order for unnamed lines. Lightness
+   * alternates, so neighbours stay apart for colour-blind readers (validated on the chart
+   * surface: adjacent CVD ΔE 11.6, normal-vision 23.1, all above 3:1). Past ten they repeat. */
+  --chart-series-blue: #7291d7;
+  --chart-series-orange: #ac6811;
+  --chart-series-sky: #46a3cb;
+  --chart-series-red: #c15c57;
+  --chart-series-teal: #3bb1a5;
+  --chart-series-plum: #a9557f;
+  --chart-series-green: #71a453;
+  --chart-series-violet: #8e71c0;
+  --chart-series-ochre: #ac942f;
+  --chart-series-magenta: #a264a6;
   --accent-done: #7fa564;  /* the green done marks */
   --accent-error: #c97c77; /* red marks for errored ticket stages */
   /* The one pure white in the palette: the row dot for a worker waiting on a permission

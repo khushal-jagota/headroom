@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading} from '../src/lib/charts/presentation';
 import {updatePageBlock,deadlineTone,deadlineColor} from '../src/lib/pageKit/presentation';
 import type {ChartBlock,MeasureValue,Block} from '../src/lib/pageKit/contracts';
@@ -294,4 +294,18 @@ it('draws a chart with no readings or only zeros as one line and names the parts
  const filled=draw(authored([[3,0],[1,2]]));
  expect(filled).not.toMatch(/No data yet|0 in this range/);
  expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
+});
+
+it('gives a legend line chart one hue per line and restores the lines this tab turned off',()=>{
+ const lines:ChartBlock={type:'chart',id:'council',kind:'line',placement:'primary',legend:true,series:[
+  {name:'Overall',points:[{label:'R1',value:7},{label:'R2',value:8}]},
+  {key:'opus',name:'Overall Opus',dashed:true,points:[{label:'R1',value:6},{label:'R2',value:8}]},
+  {key:'gpt',name:'Overall GPT',color:'teal',points:[{label:'R1',value:8},{label:'R2',value:9}]}]};
+ vi.stubGlobal('sessionStorage',{getItem:(key:string)=>key==='council'?JSON.stringify({range:'all',hidden:['opus']}):null,setItem:()=>{}});
+ const draw=(compact=false)=>renderToStaticMarkup(createElement(ChartView,{block:lines,values:[],narrow:false,preferenceKey:'council',compact}));
+ const markup=draw();
+ const entries=[...markup.matchAll(/<button type="button" aria-pressed="(true|false)">.*?--series:([^"]+?)".*?<\/span>([^<]+)<\/button>/g)].map(([,on,color,label])=>[label,on,color]);
+ expect(entries).toEqual([['Overall','true','var(--chart-series-blue)'],['Overall Opus','false','var(--chart-series-orange)'],['Overall GPT','true','var(--chart-series-teal)']]);
+ expect(markup).toMatch(/data-dashed="true"[^>]*--series:var\(--chart-series-orange\)/);
+ expect(draw(true)).not.toContain('aria-pressed');
 });

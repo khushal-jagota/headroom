@@ -220,11 +220,13 @@ export function referenceAt(block: ChartBlock, date: string): number | undefined
   return before.value + (after.value - before.value) * (Date.parse(date) - Date.parse(before.date)) / (Date.parse(after.date) - Date.parse(before.date));
 }
 
-export function readChartPreference(key: string): { range: string; expanded: boolean } {
+/** A chart's own choices in this tab: its range, a folded chart's disclosure, and the lines its legend hides. */
+export function readChartPreference(key: string): { range: string; expanded: boolean; hidden: string[] } {
   try {
     const v = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    return { range: typeof v?.range === 'string' ? v.range : 'month', expanded: v?.expanded === true };
-  } catch { return { range: 'month', expanded: false }; }
+    return { range: typeof v?.range === 'string' ? v.range : 'month', expanded: v?.expanded === true,
+      hidden: Array.isArray(v?.hidden) ? v.hidden.filter((item: unknown): item is string => typeof item === 'string') : [] };
+  } catch { return { range: 'month', expanded: false, hidden: [] }; }
 }
 
 /** Inspection follows identity, so same-date corrections replace the displayed value. */

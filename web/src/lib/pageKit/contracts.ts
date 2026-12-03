@@ -49,9 +49,14 @@ export interface ChartPoint {
   axis?: string;
 }
 
+/** The line palette's named hues, in order (assets/tokens.css, --chart-series-*). */
+export type LinePaletteColor = "blue" | "orange" | "sky" | "red" | "teal" | "plum" | "green" | "violet" | "ochre" | "magenta";
+
 export interface ChartSeries {
   key?: string;
-  color?: "blue" | "blue-muted" | "blue-dark";
+  color?: "blue-muted" | "blue-dark" | LinePaletteColor;
+  /** Draws the line dashed, so one hue can carry several related lines. */
+  dashed?: boolean;
   name: string;
   points: Array<ChartPoint>;
 }
@@ -142,6 +147,9 @@ export interface ChartBlock {
   series?: Array<ChartSeries>;
   ranges?: Array<ChartRange>;
   stacked?: boolean;
+  /** A line chart only: each line takes its own palette hue, and a legend under the plot
+   *  turns single lines on and off. */
+  legend?: boolean;
   aggregate?: "sum";
   below_target_tone?: "attention" | "bad";
   target_label?: "target" | "floor" | "limit";

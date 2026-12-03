@@ -235,6 +235,11 @@
             "title": "Stacked",
             "type": "boolean"
           },
+          "legend": {
+            "title": "Legend",
+            "type": "boolean",
+            "description": "A line chart only. Each line takes its own hue, and a legend under the chart turns single lines on and off."
+          },
           "aggregate": {
             "const": "sum",
             "title": "Aggregate",
@@ -459,10 +464,25 @@
             "enum": [
               "blue",
               "blue-muted",
-              "blue-dark"
+              "blue-dark",
+              "orange",
+              "sky",
+              "red",
+              "teal",
+              "plum",
+              "green",
+              "violet",
+              "ochre",
+              "magenta"
             ],
             "title": "Color",
-            "type": "string"
+            "type": "string",
+            "description": "The three blues, or a line palette hue. A line chart with a legend gives an unnamed line the next hue in this order, from blue."
+          },
+          "dashed": {
+            "title": "Dashed",
+            "type": "boolean",
+            "description": "Draws the line dashed, so one hue can carry several related lines."
           },
           "name": {
             "title": "Name",
