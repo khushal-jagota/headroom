@@ -21,7 +21,7 @@ export function installScrollDiagnostic() {
           ancestors.push({tag:e.tagName, cls:e.className, top:box.top, bottom:box.bottom,
             overflow:style.overflow, overflowY:style.overflowY, visibility:style.visibility, opacity:style.opacity});
         }
-        samples.push({time, readTime:performance.now(), top:thread?.scrollTop, height:thread?.clientHeight,
+        samples.push({time, readTime:performance.now(), wallTime:performance.timeOrigin + performance.now(), children: sent ? [...sent.querySelectorAll<HTMLElement>('*')].map(e => { const r=e.getBoundingClientRect(); return {cls:e.className, tag:e.tagName, top:r.top, bottom:r.bottom, text:e.textContent?.slice(0,100)}; }) : [], top:thread?.scrollTop, height:thread?.clientHeight,
           scrollHeight:thread?.scrollHeight, ancestors});
       }, 0);
     };
