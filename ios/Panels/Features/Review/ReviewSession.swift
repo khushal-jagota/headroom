@@ -67,7 +67,7 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var notice: ReviewNotice?
     /// Cards skipped in this pass. They stay hidden until the next pass starts.
     private(set) var skipped: Set<String> = []
-    /// The phone's saved skips, which the session keeps.
+    /// The shared skips: the server's list and the skips not sent yet.
     var saved = ReviewSkipList()
     /// The cards of each entry this session read, in any window: the skipped keys come from them.
     var known: [RecordKey: [ReviewItem]] = [:]
@@ -303,10 +303,12 @@ struct ReviewQueue: Equatable, Sendable {
     /// The server's count of skipped entries, and the entries the loaded window holds.
     private(set) var serverSkipped: Int?
     private(set) var windowEntries: Set<RecordKey> = []
-    /// The skip store for a server address. Tests give their own.
-    @ObservationIgnored private let skipStores: (String) -> ReviewSkipStore
+    /// The skip store for a server. Tests give their own.
+    @ObservationIgnored private let skipStores: (AppStore) -> ReviewSkipStore
     @ObservationIgnored private var skipStore: ReviewSkipStore?
     @ObservationIgnored private var skipScope: (server: String, installation: String)?
+    /// The server's latest list, kept until the view names its installation.
+    @ObservationIgnored private var serverSkips: ReviewSkipList?
     /// One read of the end of the queue: limit, the entries put last, the skipped keys.
     typealias TailRead = @MainActor @Sendable (AppStore, Int, [RecordKey], [RecordKey]) async -> [ReviewItem]?
     @ObservationIgnored private let readTail: TailRead
@@ -328,7 +330,10 @@ struct ReviewQueue: Equatable, Sendable {
     /// Counts explicit summary selections, so one made during a pass start's read wins.
     @ObservationIgnored private var summarySelections = 0
 
-    init(skipStores: @escaping (String) -> ReviewSkipStore = { ReviewSkipStore.local(server: $0) },
+    init(skipStores: @escaping (AppStore) -> ReviewSkipStore = { store in
+             let client = store.client
+             return ReviewSkipStore.local(server: LocalStore.server(store.baseURL), send: { try await client.sendReviewSkips($0) })
+         },
          readTail: @escaping TailRead = { store, limit, cohort, skipped in
              try? await store.readReviewTail(limit: limit, cohort: cohort, skipped: skipped) },
          entryWait: Duration = .seconds(3)) {
@@ -377,25 +382,34 @@ struct ReviewQueue: Equatable, Sendable {
         // Only a window read in this run says what a card holds now: a copy saved on the
         // phone can be older than a skip.
         let fresh = freshSession != nil && store.review?.current == true
-        if fresh, let review = store.review {
-            // The whole queue, and the server counted fewer skips than it was sent: a skipped entry left.
-            let entryLeft = review.serverSkippedCount.map { $0 < (review.sentSkippedKeys?.count ?? 0) } ?? false
-            learn(window, wholeQueue: review.holdsWholeQueue && entryLeft)
-        }
+        if fresh { learn(window) }
         // A refused decision's card acts again on a fresh read of its proposal.
         for refusal in refusals { decisions.dropResolved(refusal.item.id) }
         reconcile(freshSession: freshSession)
         if fresh, entryCheck == .waiting { beginEntryCheck(store: store) }
         store.setReviewHistory(queue.history)
+        // The stream follows changes, so the server answers: send what waits.
+        if freshSession != nil { sendSkips(store: store) }
+    }
+
+    /// The server's list, read again on the change signal and at foreground: another device's
+    /// skip, or an entry the server removed, reaches the queue here. The passes stay.
+    func receiveServerSkips(_ list: ReviewSkipList?, store: AppStore) {
+        guard let list else { return }
+        serverSkips = list
+        guard let skipScope, let skipStore else { return }
+        skipStore.accept(list, for: skipScope.installation)
+        showStoredSkips(store: store)
     }
 
     /// The server's installation names the list, so one server's skips never apply to another.
     private func loadSkips(server: String, installation: String?, store: AppStore) {
         guard let installation, skipScope?.server != server || skipScope?.installation != installation else { return }
         let replacing = skipScope != nil
-        let skipStore = skipStores(server)
+        let skipStore = skipStores(store)
         self.skipStore = skipStore
         skipScope = (server, installation)
+        if let serverSkips { skipStore.accept(serverSkips, for: installation) }
         guard replacing else {
             queue.known = [:]
             queue.saved = skipStore.list(installation)
@@ -409,19 +423,35 @@ struct ReviewQueue: Equatable, Sendable {
         exits += 1
         store.setReviewWindow(nil)
     }
-    private func saveSkips(_ list: ReviewSkipList) {
-        let list = list.limited(seen: Set(queue.known.keys))
+    /// A skip waits in the store and goes to the server. The server removes the skips of
+    /// entries that left Review; the phone never does.
+    private func saveSkips(_ list: ReviewSkipList, store: AppStore) {
+        guard list != queue.saved else { return }
+        guard let skipScope, let skipStore else { queue.saved = list; return }
+        skipStore.write(list, for: skipScope.installation)
+        queue.saved = skipStore.list(skipScope.installation)
+        sendSkips(store: store)
+    }
+    private func sendSkips(store: AppStore) {
+        guard let skipScope, let skipStore else { return }
+        Task { [weak self] in
+            guard await skipStore.sendPending(skipScope.installation), let self, self.skipStore === skipStore else { return }
+            self.showStoredSkips(store: store)
+        }
+    }
+    /// The store's list changed: the server answered or sent a new list.
+    private func showStoredSkips(store: AppStore) {
+        guard let skipScope, let skipStore else { return }
+        let list = skipStore.list(skipScope.installation)
         guard list != queue.saved else { return }
         queue.saved = list
-        if let skipScope { skipStore?.write(list, for: skipScope.installation) }
+        reconcile()
+        store.setReviewHistory(queue.history)
     }
 
-    /// Cards read in this run. A read of the whole queue from the top drops the skips of
-    /// entries that left it. A read of the end never does: it is not the whole queue.
-    private func learn(_ items: [ReviewItem], wholeQueue: Bool) {
-        let entries = Dictionary(grouping: items, by: \.historyKey)
-        for (key, cards) in entries { queue.known[key] = cards }
-        if wholeQueue { saveSkips(queue.saved.keeping(Set(entries.keys))) }
+    /// Cards read in this run.
+    private func learn(_ items: [ReviewItem]) {
+        for (key, cards) in Dictionary(grouping: items, by: \.historyKey) { queue.known[key] = cards }
     }
 
     /// At the start of the run, the skipped entries the phone has not loaded sit at the end of
@@ -435,7 +465,7 @@ struct ReviewQueue: Equatable, Sendable {
         entryTask = Task { [weak self] in
             let tail = await Self.within(wait) { await read(store, min(unknown.count, Self.tailRows), unknown, skipped) }
             guard let self, self.entryCheck == .running, store.baseURL == address else { return }
-            if let tail { self.learn(tail, wholeQueue: false) }
+            if let tail { self.learn(tail) }
             self.settleEntryCheck(store: store)
         }
     }
@@ -465,7 +495,7 @@ struct ReviewQueue: Equatable, Sendable {
         guard shown?.id == item.id else { return }
         // The card as the window holds it now, not as it was first shown.
         let current = window.first { $0.id == item.id } ?? item
-        saveSkips(queue.saved.skipping(current, at: Date.now.timeIntervalSince1970, whole: queue.skipsWholeEntry(item, in: cards)))
+        saveSkips(queue.saved.skipping(current, at: Date.now.timeIntervalSince1970, whole: queue.skipsWholeEntry(item, in: cards)), store: store)
         queue.skip(item, in: cards)
         // A card offered again reads its run again, as a freshly opened card does.
         if item.isMessage { messageDecisions.drop(item.id) }
@@ -495,7 +525,7 @@ struct ReviewQueue: Equatable, Sendable {
            let tail = await Self.within(entryWait, { await read(store, min(keys.count, Self.tailRows), keys, skipped) }) {
             // A read that ends after the server changed belongs to the old one.
             guard store.baseURL == address else { return }
-            learn(tail, wholeQueue: false)
+            learn(tail)
         }
         // A Sidebar Review selection, or another server or installation, during the read keeps the summary.
         guard selection == summarySelections, store.baseURL == address else { return }

@@ -19,6 +19,8 @@ struct AppShell: View {
     @State private var sidebarWidth: CGFloat = 0
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
+    /// The shared Review skips. The change signal reads them again.
+    private var reviewSkips: ResourceHandle<ReviewSkipList> { store.resources.handle(ReviewSkipResources.list) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -73,6 +75,10 @@ struct AppShell: View {
             reviewSession.update(store: store, savedWork: savedReviewWork,
                                  freshSession: store.connection == "Following changes" ? store.connectionSession : nil)
         }
+        .resourceDemand(reviewSkips)
+        .onChange(of: reviewSkips.value, initial: true) { _, list in
+            reviewSession.receiveServerSkips(list, store: store)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
         }
@@ -81,6 +87,7 @@ struct AppShell: View {
         .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.light() } }
         .onChange(of: store.baseURL) { _, _ in
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
+            reviewSession.receiveServerSkips(reviewSkips.value, store: store)
             if destination != .review { showDestination(.review) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
