@@ -146,6 +146,9 @@ export function derive(
     );
     dep('ticket_blocks', id);
     for (const blocker of blockers) dep('tickets', blocker.id);
+    const live = blockers.some((blocker) =>
+      version <= 2 ? !['done', 'cancelled'].includes(blocker.stage) : blocker.stage !== 'done',
+    );
     if (
       version >= 7 &&
       t.integrity_error_reason !== null &&
@@ -170,6 +173,7 @@ export function derive(
       value.locale = ticket_locale_answer(String(t.locale));
       Object.assign(value, {
         ticket_status: 'errored',
+        blocked: live,
         integrity_error: { reason: safeReason(t.integrity_error_reason) },
         project_id: t.diagnostic_project,
         is_backlogged: Boolean(t.is_backlogged),
@@ -184,9 +188,6 @@ export function derive(
       records.push(record(kind, id, value));
       return result();
     }
-    const live = blockers.some((blocker) =>
-      version <= 2 ? !['done', 'cancelled'].includes(blocker.stage) : blocker.stage !== 'done',
-    );
     if (!['none', 'out', 'errored'].includes(t.worker_step_claim))
       throw new Error('invalid worker-step claim');
     let status: string = derive_ticket_status({

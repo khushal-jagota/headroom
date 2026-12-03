@@ -368,6 +368,39 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     );
     expect(blocked.pending_proposal).not.toBeNull();
     expect(blocked.ticket_status).toBe('blocked');
+    // The stored sidebar membership and count must change when the blocker finishes,
+    // while the holder's page retains the Ticket throughout.
+    const windows = ['rail_tickets', 'children'].map((section) => ({
+      section,
+      owner: { kind: 'chief', id: 'chief' },
+      group: 'all',
+      child_filter: section === 'children' ? 'active' : 'all',
+      anchor: null,
+      direction: 'after',
+      limit: 30,
+    }));
+    const memberships = async () => {
+      const request = encodeURIComponent(
+        JSON.stringify({
+          projection_version: 7,
+          scope_generation: 1,
+          locale: 'en-US',
+          selected: null,
+          selected_conversation_id: null,
+          review_conversation_ids: [],
+          review_skipped_keys: [],
+          review_priority_keys: [],
+          windows,
+        }),
+      );
+      const response = await f.app.inject(`/api/navigation/view/snapshot?view=${request}`);
+      expect(response.statusCode).toBe(200);
+      return (response.json() as CurrentViewSnapshot).content.windows;
+    };
+    const before = await memberships();
+    expect(before[0].total).toBe(1);
+    expect(before[0].members).not.toContainEqual({ kind: 'ticket', id: blocked.id });
+    expect(before[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(f.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
     const flag = () =>
       f.database.read(
@@ -379,6 +412,10 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
       );
     expect(flag()).toBe(0);
     advance(f.database, blocker);
+    const after = await memberships();
+    expect(after[0].total).toBe(1);
+    expect(after[0].members).toContainEqual({ kind: 'ticket', id: blocked.id });
+    expect(after[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(f.database.read(review_body)).toMatchObject({
       available: true,
       total: 1,
