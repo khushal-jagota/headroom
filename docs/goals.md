@@ -37,6 +37,8 @@ Charts read the shared, dated [measures](measures.md). A chart can also bind a r
 
 A bound chart with a date axis (a line, or stacked bars) offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per calendar month, over the last 30 days, 12 weeks or 12 months. The server groups the days of each bar: a sum adds them, a latest takes the last snapshot. A dataset that reports once a week offers no Daily, and its weekly bars keep its own report dates. Grouped bars and single readings total a window instead, so they keep Week, Month and All time. Hand-written points keep the ranges their author wrote. On web and iPhone the switch sits in one place, under or beside the chart's title. Older iPhone builds still ask for Week, Month and All time, and the server still answers them.
 
+A dataset chart can set `headline` to `total`, `average`, or `most_recent`. Average and most recent use complete plotted days, weeks, or months. The current period is excluded. A missing result stays missing; an empty complete count is zero. Without the setting, the chart keeps its existing figure. The headline names the figure, and inspection keeps the period's own reading.
+
 The charts of a Goal page, and of a Chief or Manager page, come in one read with a revision. The revision moves with the page, the measure and dataset data, and the day in each time zone that the charts use. The browser reads the charts again only when the revision moves. The server keeps the last charts answer of each Chief or Manager page while its revision holds.
 
 Some charts carry manual controls, so the owner can enter a day's value or a running total on the page. Those entries write to a shared manual measure, not to the goal.

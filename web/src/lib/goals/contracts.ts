@@ -146,6 +146,7 @@ export interface ChartBlock {
   unit?: string;
   measure_id?: string;
   binding?: ChartBinding;
+  headline?: "total" | "average" | "most_recent";
   target?: number;
   domain?: [number, number];
   direction?: "atleast" | "atmost";
@@ -532,6 +533,7 @@ export interface CategoryChartRange {
   axis: "category" | "date";
   series: Array<CategoryChartSeries>;
   summary: CategoryChartSummary;
+  headline_label?: string;
   point_summaries: Array<CategoryPointSummary>;
 }
 

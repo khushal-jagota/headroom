@@ -276,3 +276,13 @@ describe('chart units', () => {
     }
   });
 });
+
+it('shows the server headline label, then the inspected date and value', () => {
+  const block: ChartBlock = { ...chart, kind: 'bar', stacked: true, headline: 'most_recent' };
+  const range = { ...dateRange, headline_label: 'Most recent week', summary: summary(reading(0.41), null, null, null, '2026-10-19') };
+  const source = projection(range), data = chartData(block, [], 'all', source);
+  expect(chartHeadline(block, data, null, source)).toMatchObject({ value: 0.41, figureLabel: 'Most recent week · 2026-10-19' });
+  expect(chartHeadline(block, data, '2026-10-29', source)).toMatchObject({ value: 0.55, figureLabel: '2026-10-29' });
+  const markup = renderToStaticMarkup(createElement(GoalChart, { block, values: [], projection: source, narrow: false, preferenceKey: 'headline-label' }));
+  expect(markup).toContain('Most recent week · 2026-10-19');
+});
