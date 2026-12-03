@@ -33,3 +33,9 @@ export function load_apns_config(
     ? { key_path, key_id, team_id, bundle_ids }
     : null;
 }
+
+/** End before ActivityKit's eight-hour limit. Replacement needs a phone report. */
+export const LIVE_ACTIVITY_LIFETIME_SECONDS = 7.5 * 3600;
+export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = 'ReviewActivityAttributes';
+export const LIVE_ACTIVITY_HISTORY_SECONDS = 7 * 24 * 3600;
+export const LIVE_ACTIVITY_HISTORY_LIMIT = 10000;

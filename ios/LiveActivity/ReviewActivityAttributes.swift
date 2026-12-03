@@ -6,6 +6,9 @@ import Foundation
 struct ReviewActivityAttributes: ActivityAttributes {
     typealias ContentState = ReviewActivityContentState
 
+    /// Immutable start order. Older pushes omit this attribute.
+    var generation: Int64? = nil
+
     /// A tap on the Lock Screen card or the Island opens Review's summary.
     static let reviewURL = URL(string: "panels://review")!
 }

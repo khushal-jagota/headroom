@@ -25,7 +25,7 @@ export function register_device(
     environment: APNsDevice['environment'];
     now: number;
   },
-): void {
+): number {
   sql.run(
     `INSERT INTO notification_apns_devices
     (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
@@ -41,6 +41,10 @@ export function register_device(
       options.now,
     ],
   );
+  return sql.get<{ registration_version: number }>(
+    'SELECT registration_version FROM notification_apns_devices WHERE owner_id=? AND device_token=? AND bundle_id=? AND environment=?',
+    ['owner', options.device_token, options.bundle_id, options.environment],
+  )!.registration_version;
 }
 export function remove_device(
   sql: TransactionSql,

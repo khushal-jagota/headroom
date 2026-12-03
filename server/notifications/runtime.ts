@@ -2,15 +2,14 @@
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
-import type { APNsAdapter, WebPushAdapter } from './contracts.ts';
+import type { APNsAdapter, APNsResult, WebPushAdapter } from './contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import { canonical_server_origin } from './apns.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
-import { LIVE_ACTIVITY_RETRY_SECONDS } from './config.ts';
-import { live_activity_payload, plan_live_activity, read_review_cards } from './live_activity.ts';
+import { live_activity_payload, read_review_cards } from './live_activity.ts';
 import { task_alert_is_current } from './attention.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
 export interface NotificationLoopOptions {
@@ -29,8 +28,6 @@ export class NotificationLoop {
   private interval = 60;
   private stop_requested = false;
   private expired = false;
-  /** A refused Live Activity push waits before the next try, so a commit wake cannot repeat it. */
-  private readonly live_activity_retry_at = new Map<string, number>();
   private readonly pending = new Set<Promise<number>>();
   private closing: Promise<void> | undefined;
   private shutdown_settlement: Promise<void> | undefined;
@@ -121,41 +118,33 @@ export class NotificationLoop {
     for (const device of devices) {
       if (this.stop_requested) return sent;
       const now = clock.nowUnix();
-      if ((this.live_activity_retry_at.get(device.device_id) ?? 0) > now) continue;
-      const plan = plan_live_activity(device, cards, now);
-      if (!plan) continue;
+      const reservation = database.write((sql) => {
+        const current_cards = read_review_cards(sql);
+        return current_cards === null
+          ? null
+          : live_activity_data.reserve_live_activity(sql, device.device_id, current_cards, now);
+      });
+      if (!reservation) continue;
       sent++;
-      const result = await apns_adapter.send_live_activity(
-        {
-          token: plan.token,
-          bundle_id: device.bundle_id,
-          environment: device.environment,
-          payload: live_activity_payload(plan, now),
-        },
-        { now },
-      );
-      if (this.expired) return sent;
-      if (result.delivered) {
-        this.live_activity_retry_at.delete(device.device_id);
-        database.write((sql) =>
-          live_activity_data.record_live_activity_sent(sql, device.device_id, {
-            kind: plan.kind,
-            cards: cards.map((card) => card.key),
-            now,
-          }),
+      let result: APNsResult;
+      try {
+        result = await apns_adapter.send_live_activity(
+          {
+            token: reservation.plan.token,
+            bundle_id: device.bundle_id,
+            environment: device.environment,
+            payload: live_activity_payload(reservation.plan, now),
+          },
+          { now },
         );
-      } else {
-        this.live_activity_retry_at.set(device.device_id, now + LIVE_ACTIVITY_RETRY_SECONDS);
-        if (result.dead_token)
-          database.write((sql) =>
-            live_activity_data.record_live_activity_dead_token(
-              sql,
-              device.device_id,
-              plan.kind === 'start' ? 'push_to_start_token' : 'update_token',
-              now,
-            ),
-          );
+      } catch {
+        // Never persist provider exceptions: they can contain credentials or request tokens.
+        result = { delivered: false, failure_category: 'transport' };
       }
+      if (this.expired) return sent;
+      database.write((sql) =>
+        live_activity_data.finish_live_activity(sql, reservation, result, clock.nowUnix()),
+      );
     }
     return sent;
   }

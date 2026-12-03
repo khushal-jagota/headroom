@@ -17,8 +17,15 @@ import UserNotifications
     private var registeredServer: URL?
     private var registering = false
     private var liveActivityTokens = LiveActivityTokens()
-    private var reportedLiveActivity: LiveActivityTokens?
+    private var registrationVersion: Int?
+    private var reportScope = UUID()
+    private var reports = ReviewActivityReports()
+    private var reporting = false
+    private var observedGeneration = 0
+    var refreshInventory: ((Int) -> Void)?
     private var client: APIClient?
+    private let notificationAuthorization: () async -> UNAuthorizationStatus
+    private let bundleIdentifier: () -> String?
     private let registrationEnabled: Bool
     private let environment: String
     private let replyOutbox: Outbox
@@ -28,10 +35,16 @@ import UserNotifications
     init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsRegistrationEnabled") as? String) == "YES",
          environment: String = Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsEnvironment") as? String ?? "development",
          replyOutbox: Outbox? = nil,
+         notificationAuthorization: @escaping () async -> UNAuthorizationStatus = {
+             await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+         },
+         bundleIdentifier: @escaping () -> String? = { Bundle.main.bundleIdentifier },
          selectedServer: @escaping () -> URL? = { AppStore.configuredBaseURL },
          postLocalNotification: @escaping (UNNotificationRequest) async -> Void = { request in
              try? await UNUserNotificationCenter.current().add(request)
          }) {
+        self.notificationAuthorization = notificationAuthorization
+        self.bundleIdentifier = bundleIdentifier
         self.registrationEnabled = registrationEnabled
         self.environment = environment
         self.replyOutbox = replyOutbox ?? .shared
@@ -48,8 +61,15 @@ import UserNotifications
     }
 
     func refresh(using client: APIClient) async {
+        if self.client?.baseURL != client.baseURL {
+            reportScope = UUID()
+            registrationVersion = nil
+            reports = ReviewActivityReports()
+            observedGeneration = 0
+        }
         self.client = client
-        authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        refreshInventory?(observedGeneration)
+        authorization = await notificationAuthorization()
         if permissionAllowsDelivery {
 #if canImport(UIKit)
             UIApplication.shared.registerForRemoteNotifications()
@@ -65,6 +85,9 @@ import UserNotifications
                 try await NativePushAPI(client: APIClient(baseURL: registeredServer, session: client.session)).unregister(registeredDevice)
                 self.registeredDevice = nil
                 self.registeredServer = nil
+                self.registrationVersion = nil
+                self.reportScope = UUID()
+                self.reports = ReviewActivityReports()
                 registrationMessage = "This device is disconnected from notifications."
             } catch { registrationMessage = "Could not disconnect this device: \(error.localizedDescription)" }
         }
@@ -85,7 +108,7 @@ import UserNotifications
     func resumeWithoutScene() async {
         guard registrationEnabled, client == nil, let selected = selectedServer() else { return }
         client = APIClient(baseURL: selected)
-        authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        authorization = await notificationAuthorization()
 #if canImport(UIKit)
         if permissionAllowsDelivery { UIApplication.shared.registerForRemoteNotifications() }
 #endif
@@ -94,23 +117,45 @@ import UserNotifications
     /// The Review Live Activity's tokens changed. They reach the server once this device is registered.
     func liveActivityTokensChanged(_ tokens: LiveActivityTokens) {
         liveActivityTokens = tokens
+        observedGeneration = max(observedGeneration, max(tokens.observedGeneration, tokens.activities.compactMap(\.generation).max() ?? 0))
+        reports.append(tokens, observedGeneration: observedGeneration)
         Task { await reportLiveActivityIfPossible() }
     }
 
     private func reportLiveActivityIfPossible() async {
-        guard registrationEnabled, let client, let device = registeredDevice,
-              registeredServer == client.baseURL, liveActivityTokens != reportedLiveActivity else { return }
-        let tokens = liveActivityTokens
-        do {
-            try await NativePushAPI(client: client).reportLiveActivity(device, tokens)
-            reportedLiveActivity = tokens
-        } catch {
-            // The next foreground refresh tries again. The device itself stays registered.
+        guard !reporting else { return }
+        reporting = true
+        defer { reporting = false }
+        while registrationEnabled, let client, let device = registeredDevice,
+              registeredServer == client.baseURL, let version = registrationVersion,
+              let report = reports.next() {
+            let scope = reportScope
+            do {
+                let response = try await NativePushAPI(client: client).reportLiveActivity(device, report.snapshot,
+                    registrationVersion: version, revision: report.revision, observedGeneration: report.observedGeneration)
+                guard scope == reportScope else { continue }
+                reports.finish(success: true)
+                if response.generation > observedGeneration {
+                    observedGeneration = response.generation
+                    // This must enumerate ActivityKit again, including when its last snapshot was empty.
+                    refreshInventory?(observedGeneration)
+                }
+            } catch {
+                guard scope == reportScope else { continue }
+                reports.finish(success: false)
+                break // Explicit refresh retries. No concurrent request can overtake this one.
+            }
         }
     }
 
     func receivedDeviceToken(_ token: Data) {
-        deviceToken = token.map { String(format: "%02x", $0) }.joined()
+        let next = token.map { String(format: "%02x", $0) }.joined()
+        if next != deviceToken {
+            reportScope = UUID()
+            registrationVersion = nil
+            reports = ReviewActivityReports()
+        }
+        deviceToken = next
         Task { await registerTokenIfPossible() }
     }
 
@@ -190,23 +235,34 @@ import UserNotifications
         }
         guard let deviceToken, let client, !registering,
               permissionAllowsDelivery else { return }
-        guard ["development", "production"].contains(environment), let bundleID = Bundle.main.bundleIdentifier else {
+        guard ["development", "production"].contains(environment), let bundleID = bundleIdentifier() else {
             registrationMessage = "Push configuration is incomplete."
             return
         }
         let device = NativePushRegistration(deviceToken: deviceToken, bundleId: bundleID, environment: environment)
-        guard device != registeredDevice || client.baseURL != registeredServer else { return }
+        guard device != registeredDevice || client.baseURL != registeredServer || registrationVersion == nil else { return }
         registering = true
         registrationMessage = "Connecting this device…"
         do {
-            try await NativePushAPI(client: client).register(device)
+            let version = try await NativePushAPI(client: client).registerForLiveActivity(device)
+            guard self.deviceToken == device.deviceToken, self.client?.baseURL == client.baseURL, permissionAllowsDelivery else {
+                registering = false
+                await registerTokenIfPossible()
+                return
+            }
+            reportScope = UUID()
+            registrationVersion = version
+            reports = ReviewActivityReports()
+            reports.append(liveActivityTokens, observedGeneration: observedGeneration)
             registeredDevice = device
             registeredServer = client.baseURL
             registrationMessage = "This device is registered for notifications."
-            reportedLiveActivity = nil
+            registering = false
             await reportLiveActivityIfPossible()
-        } catch { registrationMessage = "Could not register this device: \(error.localizedDescription)" }
-        registering = false
+        } catch {
+            registering = false
+            registrationMessage = "Could not register this device: \(error.localizedDescription)"
+        }
         // A token or server may change while registration is in flight. Refresh
         // that new pair, but leave failures to the explicit retry/next foreground.
         if self.deviceToken != device.deviceToken || self.client?.baseURL != client.baseURL {
@@ -225,6 +281,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         center.setNotificationCategories([UNNotificationCategory(identifier: NotificationActions.messageCategory,
             actions: [reply], intentIdentifiers: [])])
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.
+        NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
         ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
         Task { await NotificationController.shared.resumeWithoutScene() }
         return true

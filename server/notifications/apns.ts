@@ -186,9 +186,13 @@ export class TokenAPNsAdapter implements APNsAdapter {
         delivered: false,
         retryable: true,
         error: 'Native push transport or signing failed',
+        failure_category:
+          error instanceof Error && error.message === 'APNs request timeout'
+            ? 'timeout'
+            : 'transport',
       };
     }
-    if (response.status === 200) return { delivered: true };
+    if (response.status === 200) return { delivered: true, status: 200 };
     let detail: Record<string, unknown> = {};
     try {
       const value: unknown = JSON.parse(response.body);
@@ -205,6 +209,8 @@ export class TokenAPNsAdapter implements APNsAdapter {
     return {
       delivered: false,
       dead_token: dead,
+      status: response.status,
+      failure_category: 'rejected',
       retryable: [429, 500, 503].includes(response.status),
       error: `Native push rejected delivery (HTTP ${response.status})`,
       invalidated_at_ms:
