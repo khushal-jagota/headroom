@@ -17,6 +17,7 @@ import type { CandidateDatasetResult } from '../../datasets/contracts.ts';
 import type { CredentialResolver } from '../../credentials/contracts.ts';
 import type { CandidateObservation, RunAdmission, RunResult, RunFailure } from '../contracts.ts';
 import { failure } from '../contracts.ts';
+import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
 function plain(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('protocol');
@@ -188,6 +189,7 @@ export class Runtime {
                   continue;
                 }
                 // Child diagnostics are allowlisted, never arbitrary exception messages.
+                // The child removes credential values from the failed reply text.
                 let problem: RunFailure | null = null;
                 if (raw.failure !== null) {
                   const f = plain(raw.failure);
@@ -207,6 +209,10 @@ export class Runtime {
                   const budget = f.budget === 'response_bytes' ? 'response_bytes' : null;
                   problem = failure(f.code as RunFailure['code'], {
                     budget,
+                    response_body:
+                      typeof f.response_body === 'string'
+                        ? f.response_body.slice(0, FAILED_REPLY_EXCERPT_CHARACTERS)
+                        : null,
                     source_line:
                       sourceLine !== undefined &&
                       Number.isInteger(sourceLine) &&

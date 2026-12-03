@@ -1,5 +1,5 @@
 /** Offline source-author guidance for the JavaScript contract; starts no runtime. */
-import { DEFAULT_LIMITS } from './configuration.ts';
+import { DEFAULT_LIMITS, FAILED_REPLY_EXCERPT_CHARACTERS } from './configuration.ts';
 import type { RuntimeLimits } from './contracts.ts';
 import {
   CREATE as CREATE_REFERENCE,
@@ -52,7 +52,10 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           "await request(url, {credential_ref, method = 'GET', json_body, headers} = {}) -> response",
         notes:
           'Uses a named local credential when supplied. The parent resolves the credential through a private channel. ' +
-          'The response supplies status, headers, raise_for_status(), await json(), and await text(). ' +
+          'The response supplies status, headers, raise_for_status(), await json(), await text(), and await bytes(). ' +
+          'bytes() returns the body unchanged as a Buffer. Use it for binary files, such as gzip read with node:zlib. ' +
+          'When a run fails at raise_for_status(), or fails while the latest reply is not 2xx, the run record keeps ' +
+          `failure.response_body: the first ${FAILED_REPLY_EXCERPT_CHARACTERS} characters, with credential and private header values removed. ` +
           'HTTP status does not raise automatically. Requests follow at most 20 redirects and add no automatic retries. ' +
           'With credential_ref or caller headers other than Accept and Content-Type, redirects must retain the scheme, host, and port. ' +
           'A different origin causes transport_failure before the next request. The error message names only the refused origin. ' +
