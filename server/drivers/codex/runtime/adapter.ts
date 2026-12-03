@@ -53,6 +53,7 @@ import { CodexAuthReading, read_a_failed_turn, error_summary_for } from './auth_
 import {
   CLIENT_NAME,
   CLIENT_TITLE,
+  CODEX_PERMISSION_DEFAULTS,
   CLIENT_VERSION,
   INITIALIZE_CAPABILITIES,
   CANCEL_SETTLING_TIMEOUT_SECONDS,
@@ -299,9 +300,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       const parameters = wire({
         cwd: resolved_start.workspace_folder,
         model: resolved_start.model,
-        approvalPolicy: 'never',
-        approvalsReviewer: 'user',
-        sandbox: 'danger-full-access',
+        ...CODEX_PERMISSION_DEFAULTS,
         developerInstructions: resolved_start.role_materials?.role_text,
         // Codex pins the request effort when the thread starts or resumes. An effort sent only
         // with a turn reaches the model as a later note and leaves the pinned default in force.
@@ -412,9 +411,14 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           threadId: thread_id,
           input: this.turn_input(content, invocation),
           model,
-          approvalPolicy: 'never',
-          approvalsReviewer: 'user',
-          sandboxPolicy: { type: 'dangerFullAccess' },
+          approvalPolicy: CODEX_PERMISSION_DEFAULTS.approvalPolicy,
+          approvalsReviewer: CODEX_PERMISSION_DEFAULTS.approvalsReviewer,
+          sandboxPolicy: {
+            type:
+              CODEX_PERMISSION_DEFAULTS.sandbox === 'danger-full-access'
+                ? 'dangerFullAccess'
+                : 'workspaceWrite',
+          },
         });
       }
     } catch (error) {

@@ -40,6 +40,10 @@ Antigravity reports an explicit async command as background work when that comma
 
 Machine code gives each agent a capability for its exact child and conversation. Every agent request crosses the authenticated machine relay. Before delivering a message with attachments, machine code downloads the files and verifies the server's identity. Reset revokes the old conversation's authority and preserves its notebook. Generic conversation starts cannot choose a privileged identity.
 
+Permission defaults live in each backend's code configuration and apply to Workers, Managers, and Chief. Claude uses Skip Permissions instead of Auto. Codex keeps unrestricted access without approvals, and Antigravity keeps Skip Permissions. New or resumed processes use the installed defaults. Active processes retain their policy. A change to these defaults ships with a release. Native restrictions can still require an answer through the existing permission cards.
+
+Plugins and MCP connections come from the backend's native account and workspace configuration on the execution machine. Those settings can also affect ordinary CLI sessions that share the account. Claude uses its settings files and MCP configuration, Codex uses `config.toml`, and Antigravity uses its native plugin controls and settings. Panels exposes the capabilities that the backend reports. A plugin mention directs a message to an existing capability. Panels publishes its shared role skills separately. See [Skills](skills.md).
+
 Claude and Codex run from owner-maintained CLI installations outside the app. Settings → Backends shows their installed and latest versions on the selected machine. Only the owner can update them there. Antigravity runs the host's own `agy`, version 1.5.1 or later, with its normal CLI login under `~/.gemini`; Panels never updates it. Updates change the selected user-local installation, and new agent processes use that version. A failed lookup of newer releases does not stop ordinary conversations. Before each backend starts, it checks its selected CLI. Each version verdict is remembered for the exact installed file, so a start reads the version again only after the CLI changes. It also checks the version the running CLI reports when it connects. If that CLI lacks a required feature, the backend names the required update, and a turn is refused before any launch is recorded. The adapter reads only the protocol fields it needs and ignores unrelated additions. The feature minimums and their reasons live in each driver's manifest and in `server/conversation/backends/cli_compatibility.ts`. CLI updates stay on the selected machine. Claude requires version 2.1.326 or later for MCP configuration delivery through the SDK handshake.
 
 ## One composer
@@ -165,7 +169,7 @@ A choice of backend, model and reasoning effort is always whole, and one functio
 
 Claude tool refusals appear as a system line in Full, with the reason when Claude supplies one. Focus hides these lines.
 
-Permission asks are always shown and always wait for an answer. Headroom does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, so an ask appears because the agent chose to ask. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
+Permission asks are always shown and always wait for an answer. Headroom does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
 
 ## The workspace for an agent
 
@@ -198,6 +202,7 @@ The pane reads a stored view that is built from the notebook. When the app conne
 - `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the stored views and their rebuild (`views/data/rebuild.ts`), the live tail, attachments and video uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer Antigravity runs on.
 - `server/message_delivery/`: Send Message.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
+- Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
-_Last verified: 2026-11-26._
+_Last verified: 2026-12-03._

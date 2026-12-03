@@ -1,3 +1,8 @@
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
+
+/** Shared by full-access Workers, Managers, and Chief on new and resumed children. */
+export const CLAUDE_PERMISSION_MODE: Options['permissionMode'] = 'bypassPermissions';
+
 export const CLAUDE_SDK_MAX_BUFFER_SIZE = 4 * 1024 * 1024;
 export const CLAUDE_STEER_ADMISSION_TIMEOUT_SECONDS = 5;
 export const CLAUDE_PROCESSED_TOOL_USE_ID_LIMIT = 256;

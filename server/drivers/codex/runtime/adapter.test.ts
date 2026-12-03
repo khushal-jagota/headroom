@@ -101,7 +101,7 @@ async function setup(
 
 // Risk: a thread starts on Codex's default effort, which Codex pins, so the chosen effort only
 // reaches the model as a later "Juice" note (the "Why Codex Workers report juice 2" diagnosis).
-// Gap: no test read the thread/start parameters.
+// Also prove that thread start/resume and ordinary turns keep the same configured permissions.
 test.each([
   ['a new thread', null, 'thread/start'],
   ['a resumed thread', 'thread', 'thread/resume'],
@@ -114,7 +114,21 @@ test.each([
         vendor_session_cursor: cursor,
       });
       const [, params] = state.calls.find(([called]) => called === method)!;
-      expect(params).toMatchObject({ model: 'test-model' });
+      expect(params).toMatchObject({
+        model: 'test-model',
+        approvalPolicy: 'never',
+        approvalsReviewer: 'user',
+        sandbox: 'danger-full-access',
+      });
+      const writing = state.prompt();
+      await Promise.resolve();
+      state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
+      await writing;
+      expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toMatchObject({
+        approvalPolicy: 'never',
+        approvalsReviewer: 'user',
+        sandboxPolicy: { type: 'dangerFullAccess' },
+      });
       expect((params as { config: Record<string, unknown> }).config.model_reasoning_effort).toBe(
         reasoning_effort ?? undefined,
       );

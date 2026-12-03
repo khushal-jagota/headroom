@@ -55,6 +55,7 @@ import type {
 } from './query_contracts.ts';
 import {
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
+  CLAUDE_PERMISSION_MODE,
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
 } from './configuration.ts';
 import {
@@ -246,10 +247,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ...(start.reasoning_effort === null
         ? {}
         : { effort: start.reasoning_effort as Options['effort'] }),
-      // Full access runs in auto mode: bypassPermissions cannot switch off Claude Code's
-      // dangerous-rm check (2.1.322+), which then asks a person. Auto mode lets the
-      // classifier refuse such a command itself, so the agent picks another way.
-      permissionMode: start.access === ConversationAccess.full ? 'auto' : 'default',
+      // Native restrictions can still ask through canUseTool in bypass mode.
+      permissionMode: start.access === ConversationAccess.full ? CLAUDE_PERMISSION_MODE : 'default',
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
