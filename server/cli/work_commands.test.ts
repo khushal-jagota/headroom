@@ -496,3 +496,22 @@ test('machine move-work sends an explicit owner and reports partial failures', a
     request.mockRestore();
   }
 });
+
+// Risk: a reset command posts to the wrong conversation, or to a live one other than its target.
+// No existing CLI test covers the new commands, and server tests cover only the routes.
+test('manager reset and chief reset post to the app reset routes', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue({ conversation_id: null });
+  try {
+    const manager = await run(['manager', 'reset', 'si_x'], SERVER);
+    expect(manager).toMatchObject({ exit_code: 0, stdout: 'si_x has a fresh session\n' });
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'POST',
+      '/api/managers/si_x/conversation/reset',
+    ]);
+    const chief = await run(['chief', 'reset'], SERVER);
+    expect(chief).toMatchObject({ exit_code: 0, stdout: 'Chief has a fresh session\n' });
+    expect(request.mock.lastCall?.slice(1)).toEqual(['POST', '/api/chief/conversation/reset']);
+  } finally {
+    request.mockRestore();
+  }
+});

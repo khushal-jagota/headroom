@@ -471,6 +471,10 @@ export class InMemoryConversationSystem implements ConversationSystem {
     this._observe_message(state, 'prompt_discarded', held);
     return true;
   }
+  async kill_for_agent_reset(conversation_id: string): Promise<boolean> {
+    await this.kill(conversation_id);
+    return false;
+  }
   async kill(conversation_id: string): Promise<void> {
     const state = this._conversations.get(conversation_id);
     if (!state) return;

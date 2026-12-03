@@ -12,7 +12,7 @@ Managers and standalone Tickets each store a Project. A standalone Ticket made w
 
 ## What the folder and repository do
 
-When a Project has a Git repository URL, every machine prepares new Ticket checkouts by cloning that URL (on the Project's default branch if set, or the remote's HEAD branch otherwise). A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
+When a Project has a Git repository URL, every machine prepares new Ticket checkouts by cloning that URL. A Ticket can name a starting branch. Otherwise Panels uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
 
 The optional folder on disk is a stored note. No system reads it. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
 

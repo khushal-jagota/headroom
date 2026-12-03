@@ -57,6 +57,21 @@ test('Worker run owns private disk scratch, prunes old run, sets all temporary v
     WorkerScratch.create({ PLAN_TICKET_ID: '../escape' }, { home, processes }),
   ).rejects.toThrow();
 });
+// Gap: only Workers had scratch, so a Manager's shell had no TMPDIR and wrote into its served home.
+test('Manager run gets scratch named for the Manager and prunes only its own leftovers', async () => {
+  const home = await fixture();
+  const processes = new ChildProcesses();
+  const other = await WorkerScratch.create({}, { home, processes, owner: 'mgr_other' });
+  const old = await WorkerScratch.create({}, { home, processes, owner: 'mgr_test' });
+  const fresh = await WorkerScratch.create({}, { home, processes, owner: 'mgr_test' });
+  expect(fresh.environment.TMPDIR).toBe(fresh.directory);
+  expect(fresh.directory.startsWith(join(home, '.pw', 'mgr_test-'))).toBe(true);
+  expect(fresh.directory.startsWith(home)).toBe(true);
+  expect(await readdir(join(home, '.pw'))).toHaveLength(2);
+  expect((await readdir(join(home, '.pw'))).includes(basename(old.directory))).toBe(false);
+  await fresh.close();
+  await other.close();
+});
 // Gap: every existing case deletes freely. On 22 Nov a busy folder failed a stop and every start.
 // A read-only subfolder makes every delete attempt fail; each call waits its 1.5 s limit.
 test('a scratch folder that cannot be deleted stays in place and fails no stop, start or retirement', async () => {

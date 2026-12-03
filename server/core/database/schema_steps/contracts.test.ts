@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'vitest';
-import { select_schema_steps, validate_schema_step_chain } from './contracts.ts';
+import { link_schema_steps, select_schema_steps, validate_schema_step_chain } from './contracts.ts';
 import type { SchemaStep } from './contracts.ts';
 
 const step = (revision: string, previous_revision: string): SchemaStep => ({
@@ -31,4 +31,22 @@ it('chain selects the tail; refuses unknown or broken chains', () => {
     /not unique/,
   );
   assert.throws(() => validate_schema_step_chain([step('base', 'base')], 'base'), /not unique/);
+});
+
+it('linking gives each step the one before it, whatever its name', () => {
+  // Authors no longer write the predecessor, so a wrong link would skip or repeat a step.
+  const body = (revision: string) => ({ revision, apply() {} });
+  const chain = link_schema_steps(step('ts_1', 'base'), [
+    body('ts_20261202_a'),
+    body('ts_20261203_b'),
+  ]);
+  assert.deepEqual(
+    chain.map((s) => [s.previous_revision, s.revision]),
+    [
+      ['base', 'ts_1'],
+      ['ts_1', 'ts_20261202_a'],
+      ['ts_20261202_a', 'ts_20261203_b'],
+    ],
+  );
+  validate_schema_step_chain(chain, 'base');
 });

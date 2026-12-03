@@ -69,6 +69,8 @@ export interface CodexClientStart {
   conversation_id?: string;
   /** From `worker_ticket_id(resolved_start)`. Only a Worker's child gets scratch. */
   worker_ticket_id?: string | null;
+  /** From `scratch_owner(resolved_start)`. A Worker's Ticket or a Manager. Defaults to the Ticket. */
+  scratch_owner?: string | null;
   supervision_reporter?: (path: string) => Promise<void>;
   custody_reporter?: (identity: LocalChildIdentity) => Promise<void>;
 }
@@ -194,9 +196,14 @@ export class CodexAppServerClient {
           worker_ticket_id,
         });
         this.supervisor = supervisor;
-        if (worker_ticket_id !== null) {
-          environment = { ...environment, PLAN_TICKET_ID: worker_ticket_id };
-          scratch = await WorkerScratch.create(environment, { processes: this.child_processes });
+        const owner = options.scratch_owner ?? worker_ticket_id;
+        if (owner !== null) {
+          if (worker_ticket_id !== null)
+            environment = { ...environment, PLAN_TICKET_ID: worker_ticket_id };
+          scratch = await WorkerScratch.create(environment, {
+            owner,
+            processes: this.child_processes,
+          });
           this.scratch = scratch;
           Object.assign(supervisor.environment, scratch.environment);
         }

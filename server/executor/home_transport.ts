@@ -273,10 +273,13 @@ export class HomeExecutor {
             this.machine_id,
           );
           // Each Ticket is answered on its own. A deleted Ticket reads as deleted, so its
-          // folder goes. Another machine's live Ticket is left out, and only its folder waits.
+          // folder goes. An ended Ticket of another machine is answered too, so the home's
+          // served copy of its files follows the seven-day clock. Another machine's live
+          // Ticket is left out, and only its folder waits.
           return {
             states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter(
-              (state) => state.deleted || this.owns_ticket(sql, state.ticket_id),
+              (state) =>
+                state.deleted || state.ended_at !== null || this.owns_ticket(sql, state.ticket_id),
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
           };

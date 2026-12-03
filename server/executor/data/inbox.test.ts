@@ -213,3 +213,67 @@ test('a duplicate reads its committed receipt while new work still waits for the
     await inbox.settled();
   }
 });
+
+test('a regenerated synthetic failure keeps its receipt across a new sequence', () => {
+  const database = fixture();
+  const identity: ExecutorIdentity = {
+    executor_incarnation: '11111111-1111-4111-8111-111111111111',
+    application_revision: 'test',
+    protocol_version: PROTOCOL_VERSION,
+    spool_format_version: 5,
+    connection_generation: 0,
+  };
+  database.write((tx) => {
+    tx.run(
+      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
+      [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],
+    );
+    tx.run('INSERT OR REPLACE INTO machine_presence(machine_id,executor_incarnation) VALUES(?,?)', [
+      ORIGINAL_MAC_MACHINE_ID,
+      identity.executor_incarnation,
+    ]);
+  });
+  const inbox = new InboxStore(database, { machine_id: ORIGINAL_MAC_MACHINE_ID } as FileStaging);
+  const envelope: QueuedEnvelope = {
+    sender_id: 'executor',
+    conversation_id: 'conversation',
+    sequence: 1,
+    submission_id: 'turn_failed_original',
+    kind: 'backend_event',
+    file_dependencies: [],
+    payload: {
+      child: {
+        executor_incarnation: identity.executor_incarnation,
+        child_id: 'child',
+        conversation_id: 'conversation',
+      },
+      method: 'turn_ended',
+      turn: { conversation_id: 'conversation', turn_number: 1, generation: 'turn' },
+      arguments: { ending: 'failed', synthetic_prompt_failure: 'refused' },
+    },
+  };
+  let writes = 0;
+  const write = () => {
+    writes++;
+    return { applied: true };
+  };
+  const options = { identity, check_files: false };
+  const first = inbox.accept(envelope, write, 1, options);
+  expect(inbox.accept({ ...envelope, sequence: 2 }, write, 2, options)).toEqual(first);
+  expect(writes).toBe(1);
+  expect(() =>
+    inbox.accept(
+      {
+        ...envelope,
+        sequence: 3,
+        payload: {
+          ...envelope.payload,
+          arguments: { ending: 'failed', synthetic_prompt_failure: 'uncertain' },
+        },
+      },
+      write,
+      3,
+      options,
+    ),
+  ).toThrow('conflicts with its first receipt');
+});

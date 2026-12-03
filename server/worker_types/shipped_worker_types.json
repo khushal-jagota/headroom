@@ -636,5 +636,115 @@
       }
     ],
     "worker_type": "research"
+  },
+  {
+    "fields": [
+      {
+        "id": "brief",
+        "label": "Brief"
+      },
+      {
+        "id": "prep_plan",
+        "label": "Prep Plan"
+      },
+      {
+        "id": "staging_checks",
+        "label": "Staging Checks"
+      },
+      {
+        "id": "rehearsal",
+        "label": "Rehearsal"
+      },
+      {
+        "id": "iphone",
+        "label": "iPhone"
+      },
+      {
+        "id": "published_equals_tested",
+        "label": "Published Equals Tested"
+      },
+      {
+        "id": "verdict",
+        "label": "Verdict"
+      },
+      {
+        "id": "consequences",
+        "label": "Consequences"
+      }
+    ],
+    "label": "Release Prep",
+    "profile": {
+      "default_backend": "claude",
+      "default_model": "sonnet",
+      "default_reasoning_effort": "high",
+      "specialist_skill": "panels-worker-release-prep",
+      "toolset_profile": "default"
+    },
+    "stages": [
+      {
+        "gating_field": "brief",
+        "id": "needs_brief",
+        "is_terminal": false,
+        "label": "Brief",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "prep_plan",
+        "id": "needs_prep_plan",
+        "is_terminal": false,
+        "label": "Prep Plan",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "staging_checks",
+        "id": "needs_staging_checks",
+        "is_terminal": false,
+        "label": "Staging Checks",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "rehearsal",
+        "id": "needs_rehearsal",
+        "is_terminal": false,
+        "label": "Rehearsal",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "iphone",
+        "id": "needs_iphone",
+        "is_terminal": false,
+        "label": "iPhone",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "published_equals_tested",
+        "id": "needs_published_equals_tested",
+        "is_terminal": false,
+        "label": "Published Equals Tested",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "verdict",
+        "id": "needs_verdict",
+        "is_terminal": false,
+        "label": "Verdict",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": "consequences",
+        "id": "needs_consequences",
+        "is_terminal": false,
+        "label": "Consequences",
+        "ownership_mode": "worker"
+      },
+      {
+        "gating_field": null,
+        "id": "done",
+        "is_terminal": true,
+        "label": "Done",
+        "ownership_mode": null
+      }
+    ],
+    "worker_type": "release_prep"
   }
 ]

@@ -96,6 +96,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   workflow: TicketWorkflowDefinition;
   stage: string;
   deadline: string | null;
+  starting_branch: string | null;
   project_id: string | null;
   project_name: string | null;
   manager_id: string | null;
@@ -123,6 +124,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
 export interface TicketEdit {
   title?: string;
   deadline?: string | null;
+  starting_branch?: string | null;
   project_id?: string | null;
   manager_id?: string | null;
   manager?: Principal;

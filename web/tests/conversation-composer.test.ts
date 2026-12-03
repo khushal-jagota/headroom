@@ -25,6 +25,7 @@ describe("the composer's controls row", () => {
     expect(body).toMatch(/<button[^>]*class="chat-send"[^>]*data-conversation-send/);
     expect(body).toMatch(/data-conversation-send[^>]*disabled|disabled[^>]*data-conversation-send/);
     expect(body).not.toContain("data-conversation-stop");
+    expect(body).toContain('d="M12 19V5M5 12l7-7 7 7"');
   });
 
   it("offers Stop turn while a turn runs, on the composer's one line", () => {

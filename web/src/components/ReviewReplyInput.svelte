@@ -5,13 +5,13 @@
   import type {PendingConversationFile} from '../lib/conversation/pendingFiles';
   import type {PendingConversationImage} from '../lib/conversation/pendingImages';
   import {createVoiceCapture,voiceCaptureSupported,type VoiceCapture,type VoiceCaptureState} from '../lib/conversation/voiceCapture';
-  let {uploads=$bindable([]),uploadDestination,text=$bindable(''),files=$bindable([]),images=$bindable([]),intakeBusy=$bindable(false),voiceActive=$bindable(false),draftKey,attachmentDisabled=false,sendDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,sending=false,result,sendTitle,note,onSend,onError}: {
-    uploads?:PendingAttachment[];uploadDestination:UploadDestination;text?:string;files?:PendingConversationFile[];images?:PendingConversationImage[];intakeBusy?:boolean;voiceActive?:boolean;draftKey:string;attachmentDisabled?:boolean;sendDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;sending?:boolean;result?:'sent'|'failed'|'unsure';sendTitle?:string;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
+  let {uploads=$bindable([]),uploadDestination,text=$bindable(''),files=$bindable([]),images=$bindable([]),intakeBusy=$bindable(false),voiceActive=$bindable(false),draftKey,attachmentDisabled=false,sendDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,sending=false,note,onSend,onError}: {
+    uploads?:PendingAttachment[];uploadDestination:UploadDestination;text?:string;files?:PendingConversationFile[];images?:PendingConversationImage[];intakeBusy?:boolean;voiceActive?:boolean;draftKey:string;attachmentDisabled?:boolean;sendDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;sending?:boolean;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
   }=$props();
   let sentText=$state<string | undefined>();
   let sentAttachments=$state<string[]>([]);
   let starting=$state(false);
-  let locked=$derived(starting || sending || result === 'sent');
+  let locked=$derived(starting || sending);
   $effect(()=>{if(!locked) sentText=undefined;});
   let root=$state<HTMLDivElement|null>(null);
   let input=$state<HTMLTextAreaElement|null>(null);
@@ -45,7 +45,7 @@
     sentText={locked && sentText !== undefined ? sentText : null} sentAttachmentNames={locked ? sentAttachments : []}
     inputAttributes={{'data-review-reply':''}}
     onsubmit={()=>void submit()}
-    send={{label:sendTitle??sendLabel,title:sendTitle,ready:hasReply,sending,result,allowWhileIntake:true,disabled:sendDisabled || !hasReply,onclick:()=>void submit(),attributes:{'data-review-send':''}}}
+    send={{label:sendLabel,ready:hasReply,sending,allowWhileIntake:true,disabled:sendDisabled || !hasReply,onclick:()=>void submit(),attributes:{'data-review-send':''}}}
     voice={{state:voiceState,available:voiceSupported,start:()=>void voice?.startRecording(),cancel:()=>voice?.cancel(),stop:()=>voice?.stopRecording(),retry:()=>voice?.retry()}}/>
   {#if note}<p class="review-reply-note" data-review-reply-note>{note}</p>{/if}
 </div>

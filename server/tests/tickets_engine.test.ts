@@ -28,6 +28,18 @@ import {
 afterEach(() => vi.restoreAllMocks());
 // A custom workflow can omit Brief or put it later. Neither can accept create-time
 // Brief text without losing it or settling the wrong stage.
+// Risk: the saved choice or the target instruction can be lost when a Worker step starts.
+test('starting branch survives edits and reaches the Worker step', () => {
+  const db = fixture();
+  let ticket = create(db, { starting_branch: 'feature/shared' });
+  expect(read(db, ticket.id).starting_branch).toBe('feature/shared');
+  expect(
+    compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow }).model_text,
+  ).toContain('Target it for the pull request');
+  expect(() => edit(db, ticket, { starting_branch: '-bad' })).toThrow();
+  ticket = edit(db, ticket, { starting_branch: null });
+  expect(read(db, ticket.id).starting_branch).toBeNull();
+});
 test('creation refuses Brief text unless Brief is the first gate', () => {
   const db = fixture();
   const base = create(db, { settle_kickoff: false }).workflow;
@@ -52,6 +64,24 @@ test('creation refuses Brief text unless Brief is the first gate', () => {
   expect(ticket.stage).toBe(withoutBrief.stages[0]!.id);
   expect(ticket.pending_proposal).toBeNull();
 });
+// Risk: after an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.
+test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
+  const db = fixture();
+  const t = create(db);
+  const file = (expected_stage: string | null) =>
+    db.write((tx) =>
+      data.file_proposal_with_stage(tx, t.id, {
+        body: 'Text',
+        principal: worker(t.id),
+        now,
+        expected_stage,
+      }),
+    );
+  expect(() => file('needs_consequences')).toThrow(/Ticket is at Stage .*not needs_consequences/);
+  expect(read(db, t.id).pending_proposal).toBeNull();
+  expect(file(t.stage).filed_stage).toBe(t.stage);
+});
+
 test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent', () => {
   const db = fixture();
   let t = create(db, { title: 'Proposed title', brief: 'proposed note', settle_kickoff: false });
@@ -511,4 +541,21 @@ test('a late opener outcome changes only its own claim and versions unresolved f
   const resolved = capture();
   expect(resolved.revision).not.toEqual(unresolved.revision);
   expect(resolved.body.unresolved_decision_feedback).toEqual([]);
+});
+
+// Without a Consequences gate, final approval must persist the result and finish the Ticket.
+test('a workflow without Consequences completes on final approval', () => {
+  const db = fixture();
+  const base = create(db).workflow;
+  const workflow = {
+    ...base,
+    specialist_skill: null,
+    fields: base.fields.filter((field) => field.id !== 'consequences'),
+    stages: base.stages.filter((stage) => stage.gating_field !== 'consequences'),
+  };
+  let ticket = create(db, { workflow });
+  ticket = advance(db, ticket, 'needs_implementation');
+  ticket = propose(db, ticket, 'Complete');
+  ticket = accept(db, ticket, 'implementation');
+  expect(ticket).toMatchObject({ stage: 'done', field_values: { implementation: 'Complete' } });
 });

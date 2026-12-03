@@ -6,6 +6,7 @@ import type {
 } from '../../../web/src/lib/navigation/contracts.ts';
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
 export type Row = Record<string, any>;
 export interface WorkflowStage {
   id: string;
@@ -161,13 +162,38 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
 }
 
 /**
- * The ask a conversation's running turn waits on, in the conversation route's shape, so a
- * Review card can answer it from the window alone. The newest ask is the one waiting, as
- * `latest_ask_at` reads it. Null when it is larger than the record carries, or when it is
- * no longer open: its turn ended or it was answered. A key request also awaits an answer and
- * outlives its turn, so the waiting attention alone does not say that this ask still waits.
+ * The ask a conversation waits on, in the conversation route's shape, so a Review card can
+ * answer it from the window alone. An open question or permission ask of the running turn
+ * comes first, since the turn is stopped on it. Otherwise it is the oldest pending key
+ * request, which outlives its turn. Null when the ask is larger than the record carries.
  */
 export function pendingAsk(sql: ReadSql, id: string): Row | null {
+  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
+  return ask && Buffer.byteLength(JSON.stringify(ask)) > PENDING_ASK_MAXIMUM_BYTES ? null : ask;
+}
+
+/** The key request that `pendingCredentialConversations` counts, with the body its card draws. */
+function pendingCredentialAsk(sql: ReadSql, id: string): Row | null {
+  if (
+    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
+    undefined
+  )
+    return null;
+  const row = sql.get<{ body: string }>(
+    "SELECT body FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
+    [id],
+  );
+  return row
+    ? { kind: 'credential_request', request: decode_snapshot(JSON.parse(row.body)) }
+    : null;
+}
+
+/**
+ * The newest question or permission ask, as `latest_ask_at` reads it, while it is still open:
+ * its turn has not ended and it was not answered. A key request also awaits an answer and
+ * outlives its turn, so the waiting attention alone does not say that this ask still waits.
+ */
+function openTurnAsk(sql: ReadSql, id: string): Row | null {
   const event = sql.get<{ sequence: number; kind: string; payload: string }>(
     "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
     [id],
@@ -213,5 +239,5 @@ export function pendingAsk(sql: ReadSql, id: string): Row | null {
             allow_other: question.allow_other,
           })),
         };
-  return Buffer.byteLength(JSON.stringify(ask)) > PENDING_ASK_MAXIMUM_BYTES ? null : ask;
+  return ask;
 }

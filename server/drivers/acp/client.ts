@@ -15,7 +15,7 @@ import type * as Validators from '../../node_modules/@agentclientprotocol/sdk/di
 import type { BackendEventSink } from '../../conversation/backends/contracts.ts';
 import { WorkerSupervisor } from '../../worker_supervision/index.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
-import { worker_ticket_id } from '../../worker_supervision/logic/worker_launch.ts';
+import { scratch_owner, worker_ticket_id } from '../../worker_supervision/logic/worker_launch.ts';
 import { WorkerScratch } from '../../conversation/worker_scratch.ts';
 import type { LocalChildIdentity } from '../../conversation/local_child_contracts.ts';
 import { BackendAdapterError, BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
@@ -423,7 +423,7 @@ export class AcpLauncher {
   ): Promise<AcpClient> {
     try {
       const environment = { ...launch.environment };
-      // Every launch writes its supervision record before spawn. Only a Worker gets scratch.
+      // Every launch writes its supervision record before spawn. Only a Worker or a Manager gets scratch.
       const ticket_id = worker_ticket_id(resolved_start);
       const supervisor = await WorkerSupervisor.create(
         environment,
@@ -436,8 +436,12 @@ export class AcpLauncher {
       );
       this.supervisor = supervisor;
       Object.assign(environment, supervisor.environment);
-      if (ticket_id !== null) {
-        this.scratch = await WorkerScratch.create(environment, { processes: this.child_processes });
+      const owner = scratch_owner(resolved_start);
+      if (owner !== null) {
+        this.scratch = await WorkerScratch.create(environment, {
+          owner,
+          processes: this.child_processes,
+        });
         Object.assign(environment, this.scratch.environment);
       }
       Object.assign(supervisor.environment, environment);

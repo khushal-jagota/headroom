@@ -191,6 +191,9 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
   const { database, registry, endpoint, ticket } = await machine_code_endpoint();
   const server_era = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const foreign = create(database, { machine_id: HOME_MACHINE_ID });
+  // Risk: the home's served copy of another machine's ended Ticket is never answered, so it
+  // stays forever. Another machine's live Ticket stays unanswered.
+  const foreign_ended = create(database, { machine_id: HOME_MACHINE_ID });
   const data_tree = '55555555555545558555555555555555';
   try {
     database.write((tx) => {
@@ -214,12 +217,16 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
         [identity.executor_incarnation, ticket.id],
       );
       delete_ticket_records(tx, server_era.id, { now });
+      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [
+        foreign_ended.id,
+      ]);
     });
     const reply = await endpoint.workspace_states(identity, {
-      ticket_ids: [foreign.id, server_era.id, ticket.id],
+      ticket_ids: [foreign.id, foreign_ended.id, server_era.id, ticket.id],
     });
     expect(reply.states.map(({ ticket_id, deleted }) => [ticket_id, deleted]).sort()).toEqual(
       [
+        [foreign_ended.id, false],
         [server_era.id, true],
         [ticket.id, false],
       ].sort(),

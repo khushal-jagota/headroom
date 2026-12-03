@@ -26,6 +26,17 @@ function count(haystack: string, needle: string): number {
 }
 
 describe("the permission ask", () => {
+  it("shows Claude's supplied reason and title", () => {
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Claude title", reason: "Claude reason" }, onAnswer: () => {} } });
+    expect(body).toContain("Claude title");
+    expect(body).toContain('data-conversation-ask-reason');
+    expect(body).toContain("Claude reason");
+  });
+  it("omits the session-wide allow option when Claude suppresses it", () => {
+    const restricted = { ...ask, options: ask.options.filter(option => option.option_id !== "always") };
+    const { body } = render(PermissionAskCard, { props: { ask: restricted, onAnswer: () => {} } });
+    expect(body).not.toContain('data-conversation-ask-action="always"');
+  });
   it("names what it needs and shows the command once", () => {
     const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {} } });
     expect(body).toContain("Needs your permission");

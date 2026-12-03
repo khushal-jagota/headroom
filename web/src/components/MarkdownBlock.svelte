@@ -14,12 +14,14 @@
     quiet = "(none)",
     depth = 0,
     visited = [],
+    baseHref,
     registerPresentation
   }: {
     text?: unknown;
     quiet?: string;
     depth?: number;
     visited?: string[];
+    baseHref?: string;
     registerPresentation?: RegisterMarkdownPresentation;
   } = $props();
   let host = $state<HTMLDivElement | null>(null);
@@ -94,7 +96,7 @@
       if (pendingPresentation) announce(target, 'after', pendingPresentation);
       pendingPresentation = null;
     } });
-    const input = { source: text, emptyText: quiet, depth, visited };
+    const input = { source: text, emptyText: quiet, depth, visited, baseHref };
     untrack(() => surface?.update(input));
   });
 

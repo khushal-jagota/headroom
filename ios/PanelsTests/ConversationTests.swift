@@ -163,6 +163,18 @@ import UniformTypeIdentifiers
         XCTAssertNil(try decode(unknown).activity)
     }
 
+    // Unknown body fields previously made storage warnings disappear from the phone.
+    // The existing model host proves snake-case decoding and system-line admission.
+    func testSystemNoticeKeepsItsTextAsASystemLine() throws {
+        let json = #"{"kind":"row","key":"notice","body":{"kind":"inline","value":{"kind":"system_notice","notice_text":"Claude could not save conversation history.\nResume can miss part of the conversation."}}}"#
+        let model = ConversationModel()
+        model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))]
+        let row = try XCTUnwrap(model.rows.first)
+        XCTAssertEqual(row.text, "Claude could not save conversation history.\nResume can miss part of the conversation.")
+        XCTAssertEqual(row.presentation, .system)
+        XCTAssertEqual(row.body?.kind, "system_notice")
+    }
+
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
         let expectedEvidence = [
             ("saved", "Delivery to the worker machine is pending."),

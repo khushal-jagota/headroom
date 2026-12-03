@@ -1,16 +1,13 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, futimesSync, openSync } from 'node:fs';
 import { constants as os_constants } from 'node:os';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { link, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flock } from '../../core/locks/flock.ts';
 import { MIRROR_RETENTION_SECONDS } from '../contracts.ts';
 import type { WorkspaceOptions } from '../contracts.ts';
 import { entry_stat, git, token } from './shared.ts';
-
-/** Project repository mirrors live in the cache folder, which Panels does not back up or sync. */
-export const git_mirror_root = (db_path: string) => join(dirname(db_path), 'cache', 'git-mirrors');
 
 const REFSPEC = ['+refs/heads/*:refs/heads/*', '--prune'];
 
@@ -77,6 +74,43 @@ export async function with_mirror<T>(
   } finally {
     if (descriptor !== null) closeSync(descriptor);
   }
+}
+/**
+ * Make a clone that borrowed from `mirror` stand alone by hard-linking the mirror's packs into it.
+ * A link is a second name for the same file, so the clone's history costs no disk. Each linked
+ * pack is marked kept, so Git's tidy-up in the clone leaves it alone. Git 2.48 and later copy
+ * history again on a fetch unless its pack is marked as from the promisor remote, so there each
+ * pack also gets that mark, which is true. Git before 2.52 ignores the kept mark when `gc`
+ * repacks promisor packs, so before 2.48, which needs no promisor mark, the clone gets none.
+ * Run it while the mirror lock is held. It throws when a link fails, for example across disks.
+ */
+export async function link_mirror_packs(
+  mirror: string,
+  clone: string,
+  options: WorkspaceOptions,
+): Promise<void> {
+  const version = await git(clone, ['version'], options);
+  const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(version.stdout) ?? []).slice(1).map(Number);
+  if (version.returncode || major === 0) throw new Error('Cannot read the Git version');
+  const marks = major > 2 || minor >= 48 ? ['.promisor', '.keep'] : ['.keep'];
+  // Pack the mirror's loose objects first, so every object to share sits in a pack.
+  if ((await git(mirror, ['repack', '-d', '-q'], options)).returncode)
+    throw new Error('Cannot pack the Project mirror');
+  const source = join(mirror, 'objects', 'pack'),
+    target = join(clone, '.git', 'objects', 'pack');
+  const present = new Set(await readdir(target));
+  for (const name of await readdir(source)) {
+    if (!name.startsWith('pack-') || !name.endsWith('.pack') || present.has(name)) continue;
+    const base = name.slice(0, -'.pack'.length);
+    // The index goes last, because Git finds a pack by its index. A pack or index that vanished,
+    // for example under the mirror's own background gc, throws, so the clone falls back.
+    await link(join(source, `${base}.pack`), join(target, `${base}.pack`));
+    if ((await entry_stat(join(source, `${base}.rev`)))?.isFile())
+      await link(join(source, `${base}.rev`), join(target, `${base}.rev`));
+    await link(join(source, `${base}.idx`), join(target, `${base}.idx`));
+    for (const mark of marks) await writeFile(join(target, base + mark), '');
+  }
+  await rm(join(clone, '.git', 'objects', 'info', 'alternates'), { force: true });
 }
 /** Remove mirrors unused for 30 days and orphaned partial mirrors. Skip any mirror in use. */
 export async function clean_mirrors(now: number, options: WorkspaceOptions): Promise<string[]> {

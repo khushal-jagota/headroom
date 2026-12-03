@@ -101,6 +101,7 @@ export class ConversationState {
   readonly late_steers = new Set<Promise<void>>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
   child_is_quarantined = false;
+  recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
   local_child_retirement_proven = false;

@@ -40,12 +40,6 @@ export type WorkerStepEvent =
   | { readonly kind: 'opener_not_sent'; readonly claim_revision: number }
   /** A proposal was filed or decided, or the stage moved. The step is over. */
   | { readonly kind: 'proposal_settled' }
-  /** The run went idle while the step was out and no proposal was filed. */
-  | {
-      readonly kind: 'stopped_without_proposal';
-      readonly claim_revision: number;
-      readonly stage_label: string;
-    }
   /** An explicit restart or a work move ends the old step. */
   | { readonly kind: 'released_for_restart' }
   | { readonly kind: 'released_for_move'; readonly claim_revision: number }
@@ -55,6 +49,7 @@ export type WorkerStepEvent =
       readonly expected: ExpectedClaim;
       readonly reason: string;
       readonly notify_supervisor?: boolean;
+      readonly notify_existing_error?: boolean;
     }
   /** A recovery prompt resumed a user-owned stage, whose opener needs no open step. */
   | { readonly kind: 'recovery_resumed_user_stage'; readonly claim_revision: number }
@@ -93,7 +88,11 @@ export function write_claim(
   ticket_id: string,
   claim: WorkerStepClaim,
   now: number,
-  options: { error_reason?: string; notify_supervisor?: boolean } = {},
+  options: {
+    error_reason?: string;
+    notify_supervisor?: boolean;
+    notify_existing_error?: boolean;
+  } = {},
 ): void {
   const before = claim_row(tx, ticket_id);
   if (before === undefined) return;
@@ -103,8 +102,8 @@ export function write_claim(
   );
   if (
     options.notify_supervisor !== false &&
-    before.worker_step_claim !== claim &&
-    claim === 'errored'
+    claim === 'errored' &&
+    (before.worker_step_claim !== claim || options.notify_existing_error === true)
   ) {
     const target =
       before.manager_kind === 'chief'
@@ -116,7 +115,8 @@ export function write_claim(
       create_worker_error_wake(tx, {
         target,
         ticket_id,
-        claim_revision: before.worker_step_claim_revision + 1,
+        claim_revision:
+          before.worker_step_claim_revision + (before.worker_step_claim === claim ? 0 : 1),
         ticket_title: before.title,
         error_reason: options.error_reason!,
         now,
@@ -193,11 +193,6 @@ export function apply_worker_step_event(
     }
     case 'proposal_settled':
       return row.worker_step_claim === 'none' ? null : to('none');
-    case 'stopped_without_proposal':
-      if (!holds('out', event.claim_revision)) return null;
-      return to('errored', {
-        error_reason: `stopped without a ${event.stage_label} proposal`,
-      });
     case 'released_for_restart':
       return row.worker_step_claim === 'none' ? null : to('none');
     case 'released_for_move':
@@ -207,6 +202,7 @@ export function apply_worker_step_event(
       return to('errored', {
         error_reason: event.reason,
         notify_supervisor: event.notify_supervisor,
+        notify_existing_error: event.notify_existing_error,
       });
     case 'recovery_resumed_user_stage':
       return holds('out', event.claim_revision) ? to('none') : null;

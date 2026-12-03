@@ -34,7 +34,7 @@ A proposal waits briefly for a busy database before it changes the record. If th
 
 Only the Ticket's own Worker files proposals. The owner, Chief, and Managers decide them, and never write them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
 
-Approvals name the next ceiling and holder. The Worker performs authorized follow-through in Consequences and submits a verified report. If the ceiling is Done, the report settles automatically and the Ticket reaches Done. Otherwise the ceiling holder reviews the report, and acceptance moves the Ticket to Done.
+Approvals name the next ceiling and holder. A custom workflow or Worker type can omit Consequences. Approval of its last stage completes the Ticket. When Consequences is present, the Worker performs authorized follow-through and submits a verified report. If the ceiling is Done, the report settles automatically and the Ticket reaches Done. Otherwise the ceiling holder reviews the report, and acceptance moves the Ticket to Done.
 
 By default a new Ticket's ceiling is on Brief and its holder is whoever created it. The Brief then waits for that person, and their approval sets the first real ceiling. A creator can set a later decision ceiling up front, including Consequences, but never Done.
 
@@ -90,6 +90,8 @@ Creation takes only `machine_id`. Each Ticket also stores a `locale`, derived fr
 
 ## Where it shows up
 
+Outside web links in editable text open in a new browser tab, or the default browser in the desktop app. Artifact links open in the viewer.
+
 The Ticket page is the inspector: the stage ladder, the current gate with its proposal card, blockers, artifacts, and the conversation beside them. The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
 
 ## Decisions that shape it
@@ -106,3 +108,5 @@ The Ticket page is the inspector: the stage ladder, the current gate with its pr
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 
 _Last verified: 2026-11-25._
+
+A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.

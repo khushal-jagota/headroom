@@ -199,11 +199,12 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
   // conversation can be running, so only that one is read. A Ticket's ask joins its card.
   const addAsk=(kind:'ticket'|'manager'|'chief',id:string,conversationId:string|null,title:string,live:boolean,recap:string,recap_reference:ViewContentReference|null):void=>{
     if(conversationId===null || !live || value(view.conversations.get(conversationId)?.awaiting_answer)!==true)return;
-    const at=conversationsById.get(conversationId)?.latest_ask_at;
+    const conversation=conversationsById.get(conversationId);
+    const at=conversation?.latest_ask_at;
     const addressId=kind==='ticket' ? null : [...(addressesByConversation.get(conversationId) ?? [])].sort((a,b)=>Number(b.value.current)-Number(a.value.current) || compareIdentity(a.id,b.id))[0]?.id;
     if(addressId===undefined)return;
     const ask:import('../types').ReviewAskItem={review_item_type:'ask',conversation_id:conversationId,address_id:addressId,owner_kind:kind,owner_id:id,title,
-      waiting_since:typeof at==='number' ? at : Number.MAX_SAFE_INTEGER,recap,recap_reference};
+      waiting_since:typeof at==='number' ? at : Number.MAX_SAFE_INTEGER,recap,recap_reference,pending_ask:conversation?.pending_ask ?? null};
     if(kind!=='ticket') {reviewItems.push(ask);return;}
     const card=reviewTickets.get(id) ?? {review_item_type:'ticket' as const,ticket_id:id,title,waiting_since:ask.waiting_since,proposal:null,messages:[],ask:null};
     card.ask=ask;card.waiting_since=Math.min(card.waiting_since,ask.waiting_since);

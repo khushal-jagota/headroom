@@ -6,7 +6,9 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { delivery_fate_json } from '../conversation/http.ts';
+import { conversation_message_content, delivery_fate_json } from '../conversation/http.ts';
+import type { SentPiece } from '../conversation/http.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import type { PromptDeliveryMode } from '../conversation/contracts.ts';
 import { MessageAcceptedForDelivery, MessageRecordedToOwner } from './contracts.ts';
 import type { MessageDeliveryResult } from './contracts.ts';
@@ -74,6 +76,22 @@ export function machine_waiting_fields(
       : conversation_machine_waiting_reason(sql, conversation_id, Date.now());
   return reason === null ? {} : { machine_waiting_reason: reason };
 }
+/** Files sent with a message: a plain name and base64 bytes each. */
+export function message_files(raw: unknown): { file_name: string; data: string }[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new PlannerError('validation', 'files must be a list');
+  return raw.map((item) => {
+    if (
+      item === null ||
+      typeof item !== 'object' ||
+      typeof (item as Record<string, unknown>).file_name !== 'string' ||
+      typeof (item as Record<string, unknown>).data !== 'string'
+    )
+      throw new PlannerError('validation', 'each file needs a file_name and base64 data');
+    const { file_name, data } = item as { file_name: string; data: string };
+    return { file_name, data };
+  });
+}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.post('/messages/send', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
@@ -82,6 +100,22 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const mode =
       'mode' in request.body ? message_delivery_mode(request.body.mode) : message_delivery_mode();
     if (!services.conversationSystem) throw new Error('conversation system is unavailable');
+    const files = message_files(request.body.files);
+    if (files.length && recipient.kind === 'owner')
+      throw new PlannerError('validation', 'files cannot be sent to the owner');
+    const sent_message_id =
+      typeof request.body.message_id === 'string' ? request.body.message_id : null;
+    // The server keeps each file under the recipient's conversation once that conversation is known.
+    const content = (conversation_id: string) =>
+      conversation_message_content(
+        new ConversationMessageFiles(services.config.db_path),
+        conversation_id,
+        [
+          { piece: 'text', text: message },
+          ...files.map((file): SentPiece => ({ piece: 'file', ...file, media_type: '' })),
+        ],
+        { sender_message_id: sent_message_id },
+      );
     const send = (options?: SendMessageOptions) =>
       send_message(
         services.conversationSystem!,
@@ -89,7 +123,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         services.clock,
         services.identity(request),
         recipient,
-        message,
+        files.length ? content : message,
         mode as PromptDeliveryMode,
         options,
       );

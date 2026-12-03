@@ -30,6 +30,8 @@ Each stage is named for what the ticket needs next; your step is to give it that
 
   Keep the package proportionate to the work. These are review principles, not mandatory headings or a mechanical checklist.
 
+When a Ticket names a starting branch, use it as the default pull request target. Follow explicit Ticket instructions that name another target.
+
 - **needs\_consequences** — complete the repository-defined integration route and stop your services before proposing **Consequences**. Leave the Ticket worktree and files for Panels to remove. For a branch-based route, bring the current target base into the feature branch, clean merges or things where your work wasn't affected don't require re-verification, if there is significant overlap or you believe re-verification is necessary, then advance the target only after its checks pass. Fix any issues here and record evidence. A failed attempt leaves the target unchanged and keeps its exact continuation point visible. If integration cannot finish, keep the Ticket at `needs_consequences` and request user help. Deployment remains a later user action. If a test requires deployment, request user help. A good **Consequences** is a short, verified report of success and how it was checked. Name every merge you performed and the branch it landed on. If anything you did reached production, say so in the report and say it before anything else, even if it was asked for: a release is a reportable event, and a supervisor who has to discover one from a deploy log has been left in the dark.
 
 Note: Read the repository documentation early for context, and read the relevant code before the What Changes proposal.

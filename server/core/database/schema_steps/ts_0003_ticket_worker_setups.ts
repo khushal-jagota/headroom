@@ -13,11 +13,10 @@
  * The three navigation triggers mark the Ticket dirty, like `ticket_blocks`, so the
  * Ticket's navigation record carries the setup.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const ticket_worker_setups_step: SchemaStep = {
+export const ticket_worker_setups_step: SchemaStepBody = {
   revision: 'ts_0003_ticket_worker_setups',
-  previous_revision: 'ts_0002_project_repository',
   apply(tx) {
     tx.run(
       "CREATE TABLE ticket_worker_setups (ticket_id TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,conversation_id TEXT NOT NULL,machine_id TEXT NOT NULL,step TEXT NOT NULL CHECK(step IN ('preparing_workspace','starting_worker')),began_at INTEGER NOT NULL)",

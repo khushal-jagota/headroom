@@ -26,6 +26,20 @@ test('a new home gets the initial files and folders for its role', async () => {
   }
 });
 
+// Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder. The zsh note is Mac only.
+test('a Worker home names build-cache, the worktree, and the Mac shell only on a Mac', () => {
+  const linux = agent_home_text('worker', false);
+  const mac = agent_home_text('worker', true);
+  for (const text of [linux, mac]) {
+    expect(text).toContain('This folder is not a Git checkout.');
+    expect(text).toContain('Put build output in `build-cache/` in this folder');
+  }
+  expect(linux).not.toContain('zsh');
+  expect(mac).toContain(
+    "The shell on this Mac is zsh. Quote globs and patterns, for example `--include='*.swift'`.",
+  );
+});
+
 // Distinct risk: Panels starts an agent in its home at every start. A rewrite there
 // would erase the agent's own router and its other files. No other test covers this.
 test.each(['manager', 'worker'] as const)(
@@ -54,16 +68,16 @@ test.each(['manager', 'chief'] as const)(
   'the %s file is a short router for any install that names its folders and holds no rules',
   (role) => {
     const text = agent_home_text(role);
+    for (const part of ['`rules/`', '`logs/`', 'Keep this file current'])
+      expect(text).toContain(part);
+    // Only the Chief's router carries the page section and the notes.md example.
     for (const part of [
-      '`rules/`',
-      '`logs/`',
       '`notes.md`',
       '## Your page',
       '`panels page edit',
       '`panels measure-source`',
-      'Keep this file current',
     ])
-      expect(text).toContain(part);
+      expect(text.includes(part)).toBe(role === 'chief');
     expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
     expect(text.split('\n').length).toBeLessThan(40);
   },

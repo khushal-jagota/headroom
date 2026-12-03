@@ -43,12 +43,7 @@ import * as worker_step_readiness from './worker_step_readiness.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
-  step_continue_prompt,
 } from './logic/worker_step_prompt.ts';
-import { published_attention } from '../conversation/publication/persistence.ts';
-import { recipient_outcome } from '../message_delivery/data/recipient_deliveries.ts';
-import { blocked_ticket_ids } from '../core/ticket_blocks.ts';
-import { gating_field } from '../tickets/logic/machine.ts';
 export const LOOP_SENDER_LABEL = 'loop';
 export type WorkerStepDeliveryFate =
   'started' | 'queued' | 'injected' | 'refused' | 'uncertain' | 'suppressed';
@@ -427,160 +422,6 @@ export async function tell_a_worker_it_lost_its_memory(
   });
 }
 
-/** The one prompt that asks a Worker whose run went idle mid-step to continue. */
-export function step_continue_message_id(ticket_id: string, claim_revision: number): string {
-  return `${worker_memory.worker_step_message_id_for_claim(ticket_id, claim_revision)}:continue`;
-}
-/**
- * The Worker's own run stopped: its activity is idle, and the turn that ended was started by
- * Panels (an opener, a continue prompt or a background notice), not by a person or an agent
- * talking to it, and was not interrupted. A failed turn already wakes its supervisor.
- */
-function run_stopped_on_its_own(
-  sql: import('../core/database/contracts.ts').ReadSql,
-  conversation_id: string,
-): boolean {
-  if (published_attention(sql, [conversation_id]).get(conversation_id)?.activity !== 'idle')
-    return false;
-  const ending = sql.get<{ ending: string | null }>(
-    "SELECT json_extract(payload,'$.ending') AS ending FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
-    [conversation_id],
-  );
-  if (ending === undefined || ending.ending !== 'completed') return false;
-  const prompt = sql.get<{ system_generated: number | null }>(
-    "SELECT json_extract(payload,'$.system_generated') AS system_generated FROM conversation_events WHERE conversation_id=? AND kind='prompt' ORDER BY sequence DESC LIMIT 1",
-    [conversation_id],
-  );
-  return prompt !== undefined && !!prompt.system_generated;
-}
-const IDLE_MID_STEP_SQL = `SELECT id,conversation_id FROM tickets INDEXED BY idx_tickets_stage
-    WHERE (stage<'done' OR stage>'done') AND worker_step_claim='out' AND pending_proposal IS NULL
-      AND is_backlogged=0 AND conversation_id IS NOT NULL`;
-/**
- * Tickets whose step is out while their Worker's run stopped on its own and no proposal was
- * filed. A live background task, a running turn or a blocker is not that.
- */
-export function ticket_ids_idle_mid_step(sql: import('../core/database/contracts.ts').ReadSql) {
-  const blocked = blocked_ticket_ids(sql);
-  return sql
-    .all<{ id: string; conversation_id: string }>(IDLE_MID_STEP_SQL)
-    .filter((row) => !blocked.has(row.id) && run_stopped_on_its_own(sql, row.conversation_id))
-    .map((row) => row.id);
-}
-function ticket_is_idle_mid_step(
-  sql: import('../core/database/contracts.ts').ReadSql,
-  ticket_id: string,
-): boolean {
-  const row = sql.get<{ conversation_id: string }>(`${IDLE_MID_STEP_SQL} AND id=?`, [ticket_id]);
-  return (
-    row !== undefined &&
-    !blocked_ticket_ids(sql).has(ticket_id) &&
-    run_stopped_on_its_own(sql, row.conversation_id)
-  );
-}
-/**
- * A Worker's run went idle with its step out and no proposal. The first time, ask it once to
- * continue. If that prompt has an outcome and the run is idle again, the step stopped.
- */
-export async function continue_or_stop_idle_step(
-  ticket_id: string,
-  options: WorkerStepStartOptions,
-): Promise<boolean> {
-  return options.conversation_system.write_admission.lease('save', async (admitted) => {
-    if (!admitted) return false;
-    const database = options.connect_database();
-    const system = options.conversation_system;
-    if (
-      !database.read((sql) =>
-        automatic_ticket_admitted(sql, ticket_id, options.automatic_tickets_created_after),
-      )
-    )
-      return false;
-    return conversation_start.conversation_link_lock(`ticket:${ticket_id}`).run(async () => {
-      const ticket = database.read((sql) => tickets_data.read_ticket(sql, ticket_id));
-      const conversation_id = ticket.conversation_id;
-      if (
-        conversation_id === null ||
-        ticket.worker_step_claim !== 'out' ||
-        ticket.pending_proposal !== null ||
-        !database.read((sql) => ticket_is_idle_mid_step(sql, ticket_id)) ||
-        database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
-      )
-        return false;
-      if (
-        (await observe_conversation_operation(
-          () => system.is_running(conversation_id),
-          options.signal,
-        )) ||
-        (
-          await observe_conversation_operation(
-            () => system.sender_message_ids_awaiting_outcome(conversation_id),
-            options.signal,
-          )
-        ).size > 0
-      )
-        return false;
-      const revision = ticket.worker_step_claim_revision;
-      const continue_id = step_continue_message_id(ticket_id, revision);
-      const field = gating_field(ticket.workflow, ticket.stage);
-      const label = ticket.workflow.fields.find((value) => value.id === field)?.label ?? 'Stage';
-      const stop = () =>
-        database.write((sql) =>
-          worker_step.apply_worker_step_event(
-            sql,
-            ticket_id,
-            { kind: 'stopped_without_proposal', claim_revision: revision, stage_label: label },
-            options.now(),
-          ),
-        );
-      const asked = database.read(
-        (sql) =>
-          sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
-            `${conversation_id}:${continue_id}`,
-          ]) !== undefined || recipient_outcome(sql, conversation_id, continue_id) !== null,
-      );
-      if (asked) {
-        // Still on its way: the run is not idle for this purpose yet.
-        if (database.read((sql) => recipient_outcome(sql, conversation_id, continue_id)) === null)
-          return false;
-        stop();
-        return true;
-      }
-      try {
-        const delivered = await conversation_start.send_to_ticket_conversation(
-          system,
-          database,
-          ticket_id,
-          text_message_content(step_continue_prompt(ticket, label)),
-          {
-            conversation_id,
-            sender_label: LOOP_SENDER_LABEL,
-            mode: 'queue',
-            sender_message_id: continue_id,
-            worker_type_registry: options.worker_type_registry,
-            now: options.now(),
-            signal: options.signal,
-          },
-        );
-        if (
-          delivered.fate instanceof PromptDeliveryRefused ||
-          delivered.fate instanceof PromptDeliverySuppressed
-        )
-          stop();
-        return true;
-      } catch (error) {
-        if (error instanceof ConversationStartAborted || is_shutdown_business_cancellation(error))
-          throw error;
-        console.error(
-          `continue prompt could not be sent (ticket=${ticket_id} conversation=${conversation_id})`,
-          error,
-        );
-        return false;
-      }
-    }, options.signal);
-  });
-}
-
 /** Candidate scanning, timer backstop, and per-Ticket task ownership. */
 export class WorkerStepReadinessLoop {
   private readonly controllers = new Map<string, AbortController>();
@@ -671,7 +512,7 @@ export class WorkerStepReadinessLoop {
       return ready;
     });
   }
-  private schedule(ticket_id: string, task: 'step' | 'memory' | 'idle' = 'step'): boolean {
+  private schedule(ticket_id: string, task: 'step' | 'memory' = 'step'): boolean {
     if (this.stop_requested || this.in_flight.has(ticket_id)) return false;
     const destination =
       this.ticket_destinations.get(ticket_id) ??
@@ -699,9 +540,7 @@ export class WorkerStepReadinessLoop {
     const work = Promise.resolve().then<unknown>(() =>
       task === 'memory'
         ? tell_a_worker_it_lost_its_memory(ticket_id, options)
-        : task === 'idle'
-          ? continue_or_stop_idle_step(ticket_id, options)
-          : start_ready_worker_step(ticket_id, options),
+        : start_ready_worker_step(ticket_id, options),
     );
     this.in_flight.set(ticket_id, work);
     this.last_destination = destination;
@@ -734,12 +573,6 @@ export class WorkerStepReadinessLoop {
       this.tell_every_worker_that_lost_its_memory();
     } catch (error) {
       console.error('memory-loss notices could not be scanned for', error);
-    }
-    try {
-      for (const id of this.options.connect_database().read(ticket_ids_idle_mid_step))
-        this.schedule(id, 'idle');
-    } catch (error) {
-      console.error('idle steps could not be scanned for', error);
     }
     return ids;
   }

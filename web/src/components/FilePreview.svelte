@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FileUnavailable from "./FileUnavailable.svelte";
   import EmbeddedMediaPreview from "./EmbeddedMediaPreview.svelte";
   import { openMediaViewer } from "../lib/mediaViewer.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
@@ -254,7 +255,7 @@
       onerror={onMediaError}
     ></audio>
   {:else if error}
-    <span class="quiet-line">{#if mode === "embedded"}<span class="file-preview-failed-name">{resolved.label}</span>{" — "}{/if}{error}</span>
+    <FileUnavailable name={resolved.label} />
     {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
   {:else if resolved.kind === "pdf"}
     <iframe
@@ -269,7 +270,7 @@
       </div>
       <div class="file-preview-document-body">
         <SkeletonRegion shape="document" loading={text === null} loadingText="Loading preview...">
-          {#if text !== null}<MarkdownBlock text={text} depth={expansion.nextDepth} visited={expansion.nextVisited} />{/if}
+          {#if text !== null}<MarkdownBlock baseHref={resolved.href} text={text} depth={expansion.nextDepth} visited={expansion.nextVisited} />{/if}
         </SkeletonRegion>
       </div>
     </article>

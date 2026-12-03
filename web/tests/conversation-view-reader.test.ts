@@ -982,3 +982,35 @@ it('retires an expired saved target without credit and credits only valid newest
   expect(reader.pages.flatMap(page=>page.items).map(item=>item.key)).toEqual(['row:101']);
   expect(reader.pages.flatMap(page=>page.items).length).toBeLessThanOrEqual(300);
 });
+
+// A quiet turn (a hidden prompt that says nothing to the owner) leaves the Focus timeline
+// as a membership removal with no new item. It was the newest read witness, so the reader
+// must read the newest page again instead of freezing read credit until a reload.
+function quietTurnLeaves(sequence: number, edge: number) {
+  const change = viewChanges(readSnapshot(sequence), sequence - 1);
+  change.upserts = []; change.removed_keys = [];
+  change.scope_changes = [{ scope: timeline, item_keys: [], removed_keys: [`row:${edge}`] }];
+  Source.all.at(-1)!.send('changes', change);
+}
+
+it('reads the newest page again when a live frame removes its edge only through membership', async () => {
+  const reader = await start(readSnapshot(99, 100));
+  const fetch = vi.fn(async () => Response.json(readSnapshot(99).page));
+  vi.stubGlobal('fetch', fetch);
+  quietTurnLeaves(101, 100);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(reader.safeReadThroughSequence).toBe(101);
+  sendReadChanges(102, 101, false);
+  expect(reader.safeReadThroughSequence).toBe(102);
+});
+
+it('does not keep a newest window that lost its read witness', async () => {
+  const reader = await start(readSnapshot(99, 100));
+  holdPages();
+  quietTurnLeaves(101, 100);
+  reader.close();
+  const next = new ConversationViewReader('c', 'focus', true); readers.push(next);
+  expect(next.pages).toEqual([]);
+  expect(next.entryPhase).toBe('loading');
+});

@@ -148,7 +148,7 @@
     /** Hand a message to whoever owns this conversation, and say what became of it. A
      *  sender with no conversation is making one, and the answer names it. */
     sendMessage: (body: OwnerSendBody) => Promise<DeliveredMessage>;
-    onNewConversation?: () => Promise<void>;
+    onNewConversation?: () => Promise<void | boolean>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
     /** The owner's earlier conversations, handed straight to the pane. The caller says
@@ -917,7 +917,14 @@
   async function newConversation(): Promise<void> {
     if (readOnly || onNewConversation === undefined) return;
     try {
-      await onNewConversation();
+      const retained = await onNewConversation();
+      if (retained) {
+        fateNote = 'The Manager recovered its existing conversation. Its history remains available.';
+        fateNoteIsTerminal = true;
+        fateNoteMessageId = null;
+        errorNote = null;
+        return;
+      }
     } catch (error) {
       errorNote = sentenceFor(error);
       return;

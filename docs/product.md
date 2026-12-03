@@ -30,7 +30,7 @@ Waits addressed to Chief or a Manager arrive in that agent's conversation.
 
 A possibility that is not yet work is a note the Chief keeps in its home folder. Panels does not store it. A [Ticket](tickets.md) is the committed unit: one piece of work for one Worker, with a ladder of stages that its [Worker type](worker-types.md) declares. People, Chief, and Managers create Tickets.
 
-When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The Ticket's ceiling decides whether that proposal settles on its own or waits for a person. [Review](review.md) is the queue of proposals and messages that need the owner. The last approved decision authorizes Consequences: merges, follow-up Tickets, and a verified report. The ceiling holder reviews that report before the Ticket reaches Done. The owner installs releases. Done ends the ladder.
+When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The Ticket's ceiling decides whether that proposal settles on its own or waits for a person. [Review](review.md) is the queue of proposals and messages that need the owner. When a workflow includes Consequences, the last approved decision authorizes its follow-through and the ceiling holder reviews the report. A workflow can omit Consequences. Its final approval moves the Ticket directly to Done. The owner installs releases. Done ends the ladder.
 
 ## Where it runs
 

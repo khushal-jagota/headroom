@@ -69,7 +69,7 @@
               <div class="workflow-stage-actions">
                 <button type="button" disabled={disabled || index === 0 || value.stages[index - 1]?.id === 'needs_brief'} onclick={() => move(index, -1)} aria-label={`Move ${stage.label} up`}>↑ Move up</button>
                 <button type="button" disabled={disabled || index >= value.stages.length - 2} onclick={() => move(index, 1)} aria-label={`Move ${stage.label} down`}>↓ Move down</button>
-                {#if stage.gating_field !== 'consequences'}<button type="button" class="workflow-remove" {disabled} onclick={() => remove(index)} aria-label={`Remove ${stage.label}`}>Remove</button>{/if}
+                <button type="button" class="workflow-remove" {disabled} onclick={() => remove(index)} aria-label={`Remove ${stage.label}`}>Remove</button>
               </div>
             {/if}
           </div>

@@ -1,9 +1,8 @@
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
 /** Remove old document-owned Tickets blocks, from the last array element backward. */
-export const remove_tickets_blocks_step: SchemaStep = {
+export const remove_tickets_blocks_step: SchemaStepBody = {
   revision: 'ts_0011_remove_tickets_blocks',
-  previous_revision: 'ts_0010_answer_receipt_index',
   apply(tx) {
     tx.run(`UPDATE managers SET page = (
         WITH RECURSIVE

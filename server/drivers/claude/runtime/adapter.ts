@@ -41,7 +41,10 @@ import type {
   StopOptions,
 } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
-import { worker_ticket_id } from '../../../worker_supervision/logic/worker_launch.ts';
+import {
+  scratch_owner,
+  worker_ticket_id,
+} from '../../../worker_supervision/logic/worker_launch.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import { claude_sdk_client } from './query.ts';
 import type {
@@ -63,6 +66,7 @@ import {
   is_background_result,
 } from './events.ts';
 import { ClaudeAsks } from './asks.ts';
+import { system_notice } from './notices.ts';
 import {
   CLAUDE_CAPABILITIES,
   claude_selection_transition,
@@ -233,6 +237,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       worker_supervision: this.worker_supervision,
       conversation_id: start.conversation_id,
       worker_ticket_id: worker_ticket_id(start),
+      scratch_owner: scratch_owner(start),
       custody_sink: this.sink,
       cwd: start.workspace_folder,
       pathToClaudeCodeExecutable: this.launch.claude_executable,
@@ -693,6 +698,13 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   private async take_in(message: ClaudeSdkMessage): Promise<void> {
     validate_message(message);
+    // These facts also arrive before a turn or after its final result. In particular,
+    // a write-loss frame names the current session, not necessarily the lost transcript.
+    const notice = system_notice(message);
+    if (notice !== null) {
+      await this.sink.report(null, new B.SystemNoticeReported({ notice_text: notice }));
+      return;
+    }
     const session_id = durable_session_id(message);
     if (session_id !== null) await this.note_session_id(session_id);
     if (this.wire_broken) return;
@@ -754,6 +766,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     else if (message.type === 'assistant') await this.events.assistant_message(turn, message);
     else if (message.type === 'user') await this.events.user_message(turn, message);
     else if (message.type === 'result') await this.result_message(turn, message, result_names);
+    else if (message.type === 'system' && message.subtype === 'permission_denied')
+      await this.events.safety_refusal(turn, message);
     else if (message.type === 'system' && message.subtype === 'compact_boundary')
       await this.sink.report(turn.token, new B.ContextCompacted());
   }
@@ -795,6 +809,12 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ![...named].some((uuid) => turn.sent_user_message_uuids.has(uuid))
     )
       return;
+    if (Array.isArray(message.permission_denials)) {
+      for (const denial of message.permission_denials) {
+        if (denial !== null && typeof denial === 'object' && !Array.isArray(denial))
+          await this.events.safety_refusal(turn, denial as Record<string, unknown>);
+      }
+    }
     await this.events.usage(turn, message);
     for (const uuid of named) turn.owned_steer_uuids.delete(uuid);
     this.forget_settled_steers(turn, client);

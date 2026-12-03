@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TicketDetail } from '../src/lib/types';
-import type { WorkerTypeManifest } from '../src/lib/lifecycle';
+import { finalApprovalFor, type WorkerTypeManifest } from '../src/lib/lifecycle';
 import type { TicketRecord } from '../src/lib/navigation/contracts';
 import { createNavigationCollection } from './support/navigation/collection';
 import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
@@ -24,6 +24,14 @@ const detail:TicketDetail={id:'ticket',title:'Ticket',worker_type:'coding',stage
   field_values:{},pending_proposal:{field:'plan',body:'Exact body',proposed_by:'agent',created_at:1,revision:2}};
 
 describe('Ticket section presentation',()=>{
+  it('shows final approval and completion without a Consequences stage',()=>{
+    const pending=ticketSection(detail,configuration)!;
+    expect(finalApprovalFor(pending.lifecycle, pending.record.value.stage)).toBe(true);
+    expect(pending.lifecycle.advance.needs_plan).toBe('done');
+    const completed=ticketSection({...detail,stage:'done',ceiling:'done',ticket_status:'empty',pending_proposal:null,field_values:{plan:'Exact body'}},configuration)!;
+    expect(completed.record.value).toMatchObject({stage:'done',terminal:true,gating_field:null,proposal_field:null});
+    expect(ticketSectionFieldState(completed,null,'plan')).toBe('completed');
+  });
   it('uses the loaded detail without a matching navigation or configuration tuple',()=>{
     const changed={...detail,stage:'done',pending_proposal:null};
     expect(ticketSection(changed,configuration)).toMatchObject({detail:changed,record:{value:{stage:'done',terminal:true,gating_field:null}}});

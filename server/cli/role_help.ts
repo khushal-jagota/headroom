@@ -44,6 +44,8 @@ const CHIEF_CARD: Card = [
       'manager create',
       'manager set',
       'manager request-recap',
+      'manager reset',
+      'chief reset',
       'manager delete',
     ],
   ],

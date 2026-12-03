@@ -8,7 +8,8 @@ import {
 
 const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
-  workflow: 'Custom stages for this Ticket instead of the Worker type preset.',
+  workflow:
+    'Custom workflow: label, guidance, stages and fields. Consequences is optional. A workflow from ticket show can be copied with matching derived values.',
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
@@ -16,6 +17,8 @@ const CREATE: Record<TicketCreateKey, string> = {
   title: 'Required. A short title.',
   brief: 'Required. What the Ticket is for, in Markdown.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
+  starting_branch:
+    'Remote branch for the initial checkout and default pull request target, or null.',
   project: 'Project name. Use project or project_id.',
   project_id: 'Project id.',
   manager:
@@ -28,6 +31,7 @@ const CREATE: Record<TicketCreateKey, string> = {
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null to clear it.',
+  starting_branch: 'Remote branch for new checkouts and default pull request target, or null.',
   project: 'Project name, or null.',
   project_id: 'Project id, or null.',
   manager: 'Move it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}.',
@@ -42,8 +46,41 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
     worker_type: 'coding',
     title: 'Add the export button',
     brief: 'Add an export button to the report page.',
-    project: 'Panels',
-    manager: { kind: 'manager', id: 'MANAGER_ID' },
+    manager: { kind: 'chief', id: 'chief' },
+    workflow: {
+      label: 'Export',
+      guidance: 'Keep the export simple.',
+      stages: [
+        {
+          id: 'needs_brief',
+          label: 'Brief',
+          gating_field: 'brief',
+          is_terminal: false,
+          ownership_mode: 'worker',
+          instructions: 'Describe the job.',
+        },
+        {
+          id: 'needs_work',
+          label: 'Work',
+          gating_field: 'work',
+          is_terminal: false,
+          ownership_mode: 'worker',
+          instructions: 'Do the work.',
+        },
+        {
+          id: 'done',
+          label: 'Done',
+          gating_field: null,
+          is_terminal: true,
+          ownership_mode: null,
+          instructions: '',
+        },
+      ],
+      fields: [
+        { id: 'brief', label: 'Brief' },
+        { id: 'work', label: 'Work' },
+      ],
+    },
   },
   edit: { title: 'Add the CSV export button', deadline: '2026-12-01' },
 };

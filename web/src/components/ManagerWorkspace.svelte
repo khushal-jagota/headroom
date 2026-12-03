@@ -180,10 +180,11 @@
     return postOwnerSend(`/api/managers/${encodeURIComponent(itemId)}/conversation/send`, body);
   }
 
-  async function newConversation(): Promise<void> {
-    await mutateJson(
+  async function newConversation(): Promise<boolean> {
+    const result = await mutateJson<{conversation_id: string | null}>(
       `/api/managers/${encodeURIComponent(itemId)}/conversation/reset`, {method:"POST"});
-    conversationId = null;
+    conversationId = result.conversation_id;
+    return result.conversation_id !== null;
   }
 
 </script>

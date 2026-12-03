@@ -1,8 +1,7 @@
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const agent_message_acceptances_step: SchemaStep = {
+export const agent_message_acceptances_step: SchemaStepBody = {
   revision: 'ts_0016_agent_message_acceptances',
-  previous_revision: 'ts_0015_owner_time_zone',
   apply(tx) {
     tx.run(`CREATE TABLE agent_message_acceptances (
       submission_id TEXT PRIMARY KEY,

@@ -9,6 +9,7 @@ export const TICKET_CREATE_KEYS = [
   'title',
   'brief',
   'deadline',
+  'starting_branch',
   'project',
   'project_id',
   'manager',
@@ -19,6 +20,7 @@ export const TICKET_CREATE_KEYS = [
 export const TICKET_EDIT_KEYS = [
   'title',
   'deadline',
+  'starting_branch',
   'project',
   'project_id',
   'manager',

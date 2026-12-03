@@ -10,11 +10,10 @@
  * conversation (`_latest_answering_prompt_sequence`). This partial index answers that from one
  * row, not from all the conversation's events. Its expression matches the query text exactly.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const cheap_readiness_scan_step: SchemaStep = {
+export const cheap_readiness_scan_step: SchemaStepBody = {
   revision: 'ts_0022_cheap_readiness_scan',
-  previous_revision: 'ts_0021_fast_start',
   apply(tx) {
     tx.run(
       "UPDATE ticket_decision_messages SET delivery_status='closed' WHERE delivery_status='pending' AND ticket_id IN (SELECT id FROM tickets WHERE stage='done')",

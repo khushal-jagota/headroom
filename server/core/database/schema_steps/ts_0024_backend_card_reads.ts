@@ -5,11 +5,10 @@
  * the reason of the last failed read, until a later read succeeds. Cards saved before this step
  * have no read time, so the next read asks their machine again.
  */
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const backend_card_reads_step: SchemaStep = {
+export const backend_card_reads_step: SchemaStepBody = {
   revision: 'ts_0024_backend_card_reads',
-  previous_revision: 'ts_0023_worker_step_owner',
   apply(tx) {
     tx.run('ALTER TABLE machine_backend_snapshots ADD COLUMN read_at TEXT');
     tx.run('ALTER TABLE machine_backend_snapshots ADD COLUMN refresh_failure_json TEXT');

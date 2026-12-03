@@ -21,8 +21,13 @@ The executor and console routes use the same retained launcher, with their fixed
 Missing, old, or unusable launchers retain the bare Node route with one warning per launch.
 Entry waits for explicit proxy admission before provider spawn. An unsuccessful app attempt
 must stop under the record lock before one bare Node attempt with fresh transport.
-There is no fallback after provider admission. The app attempt uses two seconds from the
-existing five-second startup budget; fallback retains the remaining budget.
+There is no fallback after provider admission.
+The app-launcher path has one start budget, `APP_LAUNCHER_START_SECONDS` (30 s) in `platform_runtime/darwin/launchd/configuration.ts`.
+Every timer on the path derives from it, so the inner process fails first. The proxy has the budget until admission.
+The app attempt has half of it, and bare Node fallback has the rest. The entry has a smaller slice after admission.
+The executor waits for the budget, the entry slice and a margin. Each process counts on its own monotonic clock.
+A failed proxy writes its reason and the step under way into the record before it revokes the launch.
+The proxy and the entry record each launch step with a wall-clock time. The executor puts the steps in the refusal and its log.
 The app is separate from runtime updates. Its owner update procedure preserves bundle and signing identity.
 Provider input and output cross a private local bridge because launchd does not return child pipes.
 Plist generation omits environment entries with XML-forbidden control characters and logs only their names.

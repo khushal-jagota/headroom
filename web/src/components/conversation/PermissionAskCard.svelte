@@ -36,6 +36,7 @@
       askId: string;
       title: string;
       detail: string | null;
+      reason?: string | null;
       options: readonly PermissionAskOption[];
     };
     busy?: boolean;
@@ -107,6 +108,9 @@
   {#if shape !== "question" && detail}
     <!-- The one place the command is shown while it waits: the answers sit right under it. -->
     <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if /^[ \n]+$/.test(piece)}{piece}{:else}<span class="c2-ask-word">{piece}</span>{/if}{/each}</pre>
+  {/if}
+  {#if shape !== "question" && ask.reason}
+    <p class="c2-ask-note" data-conversation-ask-reason>{ask.reason}</p>
   {/if}
   <div class="cv-ask-rows c2-ask-choices" class:after-detail={shape !== "question" && detail} role="group" aria-label="Answers">
     {#each tiles as row, index (row.optionId)}

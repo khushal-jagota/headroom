@@ -337,7 +337,7 @@ export type ConversationEvent =
     >
   | Row<
       "permission_asked",
-      { ask_id: string; title: string; detail: string | null; options: PermissionAskOption[] }
+      { ask_id: string; title: string; detail: string | null; reason?: string | null; options: PermissionAskOption[] }
     >
   | Row<"permission_answered", { ask_id: string; option_id: string; fate?: AnswerFate; answer_id?: string | null }>
   | Row<"answer_applied", { answer_id: string }>
@@ -370,6 +370,8 @@ export type ConversationEvent =
   /** The backend's own answer to a slash command, such as a refused or inspected goal.
    *  Nothing streams it, so this row is the only place it is shown. */
   | Row<"command_reply", { reply_text: string }>
+  | Row<"safety_check_refused", { tool_call_id: string; tool_name: string; reason: string | null }>
+  | Row<"system_notice", { notice_text: string }>
   /** The agent's plan as it stands now. Each row is the whole plan, not a change to it,
    *  so the newest one is the plan and the ones before it are history. */
   | Row<"plan_updated", { entries: PlanEntry[] }>

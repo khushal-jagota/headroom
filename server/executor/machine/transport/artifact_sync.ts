@@ -1,10 +1,11 @@
 /**
- * File sync. Each Ticket's and each Manager's `artifacts/` folder reaches the home on its own
+ * File sync. Each Ticket's `artifacts/` and `logs/` folders and each Manager's `artifacts/` folder reach the home on its own
  * path, apart from every conversation item. One pass compares the folder with the versions the
  * home confirmed, sends each new or changed file once, and removes what the folder no longer has.
  */
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -22,6 +23,11 @@ import type { MachineFileTransport } from './files.ts';
 
 /** The one folder of an owner that transfers. A worktree, notes and all other files stay local. */
 const ARTIFACTS = ARTIFACTS_DIRECTORY;
+/** A Ticket's `logs/` also transfers, so the home keeps the problems that its Worker wrote down. */
+const SYNCED_FOLDERS: Record<SyncedFileScope, readonly string[]> = {
+  ticket: [ARTIFACTS, LOGS_DIRECTORY],
+  manager: [ARTIFACTS],
+};
 
 /**
  * A Ticket's file path names its `artifacts/` folder. A Manager's is relative to that folder,
@@ -155,7 +161,7 @@ export class MachineArtifactSync {
     const root = join(this.options.owners_root, owner_id);
     const found: FoundFile[] = [];
     let whole = true;
-    const folders = [ARTIFACTS];
+    const folders = [...SYNCED_FOLDERS[this.options.scope]];
     while (folders.length) {
       const folder = folders.pop()!;
       let names: string[];
@@ -204,7 +210,9 @@ export class MachineArtifactSync {
               row,
             ] as const,
         )
-        .filter(([relative_path]) => relative_path.startsWith(`${ARTIFACTS}/`)),
+        .filter(([relative_path]) =>
+          SYNCED_FOLDERS[scope].some((folder) => relative_path.startsWith(`${folder}/`)),
+        ),
     );
     let settled = true;
     if (whole) {

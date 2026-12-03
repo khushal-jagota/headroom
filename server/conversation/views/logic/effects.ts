@@ -111,8 +111,12 @@ export function event_effect(
       return effect('token_usage', false);
     case 'context_compacted':
       return effect('context_compacted', false);
+    case 'safety_check_refused':
+      return effect('safety_check_refused', false);
     case 'command_reply':
       return effect('command_reply');
+    case 'system_notice':
+      return effect('system_notice');
     case 'turn_ended':
       return effect('turn_ended', visible, { closes_turn: true });
   }

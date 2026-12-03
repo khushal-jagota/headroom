@@ -118,3 +118,31 @@ test('CLI reports a response read timeout distinctly from an unavailable server'
   expect(refused.stderr).toContain('The Panels server is unavailable.');
   expect(refused.stderr).toContain('No panels call can work until the server is available.');
 });
+
+// The shared HTTP response path previously discarded server validation details in human output.
+test('CLI includes validation details from the server', async () => {
+  await with_server(
+    (_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: {
+            code: 'validation',
+            message: 'Bad workflow',
+            detail: { unknown: ['extra'], allowed: ['label'] },
+          },
+        }),
+      );
+    },
+    async (url) => {
+      try {
+        await send(invocation(['ticket', 'create'], url), 'POST', '/invalid', { json_body: {} });
+        throw new Error('request unexpectedly succeeded');
+      } catch (error) {
+        expect(error).toBeInstanceOf(CliFailure);
+        expect((error as CliFailure).result.stderr).toContain('"unknown":["extra"]');
+        expect((error as CliFailure).result.stderr).toContain('"allowed":["label"]');
+      }
+    },
+  );
+});

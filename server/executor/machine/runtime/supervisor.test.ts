@@ -4,12 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 import { expect, test, vi } from 'vitest';
@@ -73,7 +74,12 @@ test.each([
     timing.poll = 0.01;
     Object.defineProperty(process, 'platform', { ...original_platform, value: platform });
     try {
-      let runtime = join(root, 'candidate');
+      const releases = join(root, 'updates/releases');
+      let runtime = join(releases, `${next_revision}-${'c'.repeat(64)}`);
+      // Only the accepted runtime, the one it replaced and an extraction in progress survive.
+      for (const name of ['previous', 'older', '.install-partial'])
+        mkdirSync(join(releases, name, 'node'), { recursive: true });
+      writeFileSync(join(releases, 'stray-file'), 'stray');
       const credential = 'e'.repeat(43);
       const credential_path = join(root, 'machine-credential.json');
       writeFileSync(credential_path, JSON.stringify({ credential }), { mode: 0o600 });
@@ -137,7 +143,7 @@ ${trial_work}
         request_id: 'trial',
         application_revision: next_revision,
         runtime_path: runtime,
-        previous_runtime_path: null,
+        previous_runtime_path: join(releases, 'previous'),
         previous_revision: base_revision,
         executor_incarnation: '11111111-1111-1111-1111-111111111111',
         connection_generation: 7,
@@ -290,6 +296,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         '--panels-server-url',
         'https://home.invalid',
       ];
+      const installed = readdirSync(releases).sort();
       expect(
         await supervise(args, {
           paths: new ExecutorPaths(root),
@@ -320,6 +327,9 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         });
       }
       expect(failure).not.toHaveBeenCalled();
+      expect(readdirSync(releases).sort()).toEqual(
+        kept ? ['.install-partial', basename(runtime), 'previous'].sort() : installed,
+      );
       const observed = service_boot
         ? []
         : JSON.parse(readFileSync(join(root, 'observed.json'), 'utf8'));

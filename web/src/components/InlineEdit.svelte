@@ -152,6 +152,17 @@
     }
   }
 
+  // Chromium leaves links inside contenteditable inert on a plain click.
+  // Only outside web links belong here. Panels links still reach the pane viewer.
+  function openOutsideLink(event: MouseEvent): void {
+    if (event.defaultPrevented) return;
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[href]");
+    if (!anchor) return;
+    if (!["http:", "https:"].includes(anchor.protocol) || anchor.origin === location.origin) return;
+    event.preventDefault();
+    window.open(anchor.href, "_blank", "noopener,noreferrer");
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
@@ -243,6 +254,7 @@
     if (event.relatedTarget instanceof Node && el?.contains(event.relatedTarget)) return;
     void commit();
   }}
+  onclick={openOutsideLink}
   onkeydown={onKeydown}
   oninput={() => {
     if (markdown) markdownSurface?.refreshEmptyState();

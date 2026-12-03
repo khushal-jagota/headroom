@@ -1,7 +1,7 @@
 /** An installed service starts its selected runtime and owns its lease trial. */
 import { randomUUID } from 'node:crypto';
 import { constants as os_constants, homedir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { OwnedProcess } from '../../../lifecycle/owned_processes.ts';
 import { copy_environment } from '../../../core/environment.ts';
@@ -59,6 +59,23 @@ function status(owned: OwnedProcess): number {
     owned.child.exitCode ??
     (owned.child.signalCode ? 128 + os_constants.signals[owned.child.signalCode] : 1)
   );
+}
+/** The accepted runtime and the one it replaced stay, so a failed update can fall back. */
+async function prune_runtimes(
+  files: FilesService,
+  root: string,
+  accepted: MacRuntimeSelection,
+): Promise<void> {
+  const releases = resolve(root, 'releases');
+  const keep = [accepted.runtime_path, accepted.previous_runtime_path]
+    .filter((path): path is string => path !== null && dirname(resolve(path)) === releases)
+    .map((path) => basename(path));
+  try {
+    await files.prune_runtimes(releases, keep);
+  } catch (error) {
+    files.assert_healthy();
+    console.warn('Old executor runtimes were not removed:', failure_detail(error));
+  }
 }
 export async function supervise(
   args: string[],
@@ -240,6 +257,7 @@ export async function supervise(
         await atomic_record(files, join(root, 'selection.json'), pending);
         selected = pending;
         await files.remove_runtime_record(join(root, 'pending.json'));
+        await prune_runtimes(files, root, pending);
         continue;
       }
       if (read_failure !== null)

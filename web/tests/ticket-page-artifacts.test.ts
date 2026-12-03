@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { ticketPageArtifactItems } from "../src/lib/artifactStrip";
-import { targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, goalFileHref, resolvePreview } from "../src/lib/filePreview";
+import { resolveMarkdownHref, targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, goalFileHref, resolvePreview } from "../src/lib/filePreview";
 import type { ManagerArtifact } from "../src/lib/types";
 
 it("lists unlinked managed artifacts, folds folders and deduplicates linked targets at every depth", () => {
@@ -55,4 +55,28 @@ it("refuses unsafe goal file paths and foreign origins before previewing them", 
   ]) expect(targetFromHref(href).kind).toBe("external-link");
   expect(targetFromPreviewHref("#/preview?source=goal&goal=goal_1&path=..%2Fsecret.md")).toBeNull();
   expect(() => resolvePreview({kind:"goal-file",goalId:"goal_1",path:"../secret.md"})).toThrow("unsafe goal file target");
+});
+
+it("resolves Markdown siblings and parent links before managed preview classification", () => {
+  const base = "/files/tickets/t_owner/artifacts/notes/consequences.md";
+  for (const [href, path, kind] of [
+    ["implementation-evidence.md", "artifacts/notes/implementation-evidence.md", "markdown"],
+    ["merge-result.json", "artifacts/notes/merge-result.json", "download"],
+    ["../field%20guide.md", "artifacts/field guide.md", "markdown"]
+  ]) {
+    const target = targetFromHref(resolveMarkdownHref(href, base));
+    expect(target).toEqual({kind:"ticket-file",ticketId:"t_owner",path});
+    expect(resolvePreview(target).kind).toBe(kind);
+  }
+  expect(resolveMarkdownHref("note.md", "/files/tickets/t_other/artifacts/source.md"))
+    .toContain("/files/tickets/t_other/artifacts/note.md");
+});
+
+it("keeps existing links and anchors unchanged without a relative document destination", () => {
+  const base = "/files/tickets/t_owner/artifacts/source.md";
+  for (const href of ["#detail", "/files/tickets/t_other/note.md", "https://example.test/note.md", "//example.test/note.md", "mailto:a@example.test"]) {
+    expect(resolveMarkdownHref(href, base)).toBe(href);
+  }
+  expect(resolveMarkdownHref("note.md")).toBe("note.md");
+  expect(targetFromHref(resolveMarkdownHref("..%252fsecret.md", base)).kind).toBe("external-link");
 });

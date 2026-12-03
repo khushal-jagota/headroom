@@ -116,6 +116,7 @@ export type TranscriptRow =
       askId: string;
       title: string;
       detail: string | null;
+      reason?: string | null;
       options: readonly PermissionAskOption[];
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
@@ -156,7 +157,9 @@ export type TranscriptRow =
   /** Where the backend cut the thread. Drawn as the seam it is, so a reader knows why
    *  what came before has gone rather than thinking the agent forgot. */
   | { key: string; kind: "context_compacted"; sequence: number; createdAt: number }
+  | { key: string; kind: "safety_check_refused"; sequence: number; createdAt: number; toolCallId: string; toolName: string; reason: string | null }
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
+  | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | {
       key: string;
       kind: "turn_ended";

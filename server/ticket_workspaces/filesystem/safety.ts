@@ -12,6 +12,7 @@ import type {
   WorkspaceSafetyInspection,
 } from '../contracts.ts';
 import { remove_darwin_workspace } from './darwin_removal.ts';
+import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import {
   admit,
   checkouts,
@@ -179,45 +180,16 @@ async function workspace_safety_problem(
       const remotes = await git(checkout, ['remote'], options);
       if (remotes.returncode || !remotes.stdout.trim().split('\n').includes('origin'))
         return `no origin copy can be verified for ${checkout}`;
-      const hashes = new Set<string>();
-      {
-        const advertised = await git(
-          checkout,
-          ['ls-remote', '--heads', '--tags', 'origin'],
-          options,
-        );
-        if (advertised.returncode) return `remote verification failed for ${checkout}`;
-        const refs = new Map<string, string>();
-        advertised_refs.set(checkout, refs);
-        for (const line of advertised.stdout.trim().split('\n').filter(Boolean)) {
-          const [revision, ref] = line.split(/\s+/);
-          if (revision && ref) refs.set(ref, revision);
-        }
-        const revisions = [...new Set(refs.values())];
-        if (revisions.length) {
-          // Single-branch partial clones lack unrelated advertised commits. Fetch them together
-          // before object inspection, so cat-file does not lazily fetch each missing ref.
-          // This proof uses the current advertisement, never stale remote-tracking refs.
-          const fetched = await git(
-            checkout,
-            ['fetch', '--filter=blob:none', '--no-tags', 'origin', ...revisions],
-            options,
-          );
-          if (fetched.returncode) return `remote object verification failed for ${checkout}`;
-          // Peeling tags and excluding unavailable objects retains the same ancestry proof.
-          const checked = await git(
-            checkout,
-            ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
-            options,
-            revisions.map((revision) => `${revision}^{commit}\n`).join(''),
-          );
-          const objects = checked.stdout.trim().split('\n');
-          if (checked.returncode || objects.length !== revisions.length)
-            return `remote object verification failed for ${checkout}`;
-          for (const [index, line] of objects.entries())
-            if (/^[0-9a-f]{40,64} commit$/.test(line)) hashes.add(revisions[index]!);
-        }
+      const advertised = await git(checkout, ['ls-remote', '--heads', '--tags', 'origin'], options);
+      if (advertised.returncode) return `remote verification failed for ${checkout}`;
+      const advertisement = new Map<string, string>();
+      advertised_refs.set(checkout, advertisement);
+      for (const line of advertised.stdout.trim().split('\n').filter(Boolean)) {
+        const [revision, ref] = line.split(/\s+/);
+        if (revision && ref) advertisement.set(ref, revision);
       }
+      const hashes = await remote_commits(checkout, [...new Set(advertisement.values())], options);
+      if (typeof hashes === 'string') return hashes;
       if (!hashes.size) return `no remote copy can be verified for ${checkout}`;
       const refs = ['HEAD'];
       const marker_root = basename(root) === WORKTREE_DIRECTORY ? dirname(root) : root;
@@ -236,6 +208,139 @@ async function workspace_safety_problem(
     } catch (error) {
       return `Git inspection failed for ${checkout}: ${String(error)}`;
     }
+  return null;
+}
+
+/** Fetch advertised revisions and return those that are commits, or the reason the proof failed. */
+async function remote_commits(
+  checkout: string,
+  revisions: readonly string[],
+  options: WorkspaceOptions,
+): Promise<Set<string> | string> {
+  const hashes = new Set<string>();
+  if (!revisions.length) return hashes;
+  // Single-branch partial clones lack unrelated advertised commits. Fetch them together
+  // before object inspection, so cat-file does not lazily fetch each missing ref.
+  // This proof uses the current advertisement, never stale remote-tracking refs.
+  const fetched = await git(
+    checkout,
+    ['fetch', '--filter=blob:none', '--no-tags', 'origin', ...revisions],
+    options,
+  );
+  if (fetched.returncode) return `remote object verification failed for ${checkout}`;
+  // Peeling tags and excluding unavailable objects retains the same ancestry proof.
+  const checked = await git(
+    checkout,
+    ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
+    options,
+    revisions.map((revision) => `${revision}^{commit}\n`).join(''),
+  );
+  const objects = checked.stdout.trim().split('\n');
+  if (checked.returncode || objects.length !== revisions.length)
+    return `remote object verification failed for ${checkout}`;
+  for (const [index, line] of objects.entries())
+    if (/^[0-9a-f]{40,64} commit$/.test(line)) hashes.add(revisions[index]!);
+  return hashes;
+}
+
+/**
+ * Why an ended Ticket's checkout still holds commits that origin lacks, or null when origin
+ * has them all. A commit counts as on origin when an origin branch or tag holds it, or a pull
+ * request: GitHub keeps `refs/pull/<n>/head` after it deletes a merged branch. Any doubt is a
+ * reason too. The caller keeps only the code and its history, and only until day seven.
+ */
+export async function unpublished_work(
+  root: string,
+  options: WorkspaceOptions = {},
+): Promise<string | null> {
+  root = admit(root, options);
+  const recorded = await recorded_checkout_problem(root, options);
+  if (recorded) return recorded;
+  const checkout = ticket_worktree(root);
+  try {
+    const tracked = await git(checkout, ['ls-files', '--stage'], options);
+    if (tracked.returncode) return `Git cannot inspect tracked work in ${checkout}`;
+    if (tracked.stdout.split('\n').some((line) => line.startsWith('160000 ')))
+      return `submodules require owner review before cleanup: ${checkout}`;
+    const remotes = await git(checkout, ['remote'], options);
+    if (remotes.returncode || !remotes.stdout.trim().split('\n').includes('origin'))
+      return `no origin copy can be verified for ${checkout}`;
+    const advertised = await git(
+      checkout,
+      ['ls-remote', 'origin', 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'],
+      options,
+    );
+    if (advertised.returncode) return `remote verification failed for ${checkout}`;
+    const pull_requests = new Set<string>(),
+      branches_and_tags = new Set<string>();
+    for (const line of advertised.stdout.trim().split('\n').filter(Boolean)) {
+      const [revision, ref] = line.split(/\s+/);
+      if (!revision || !ref) continue;
+      (ref.startsWith('refs/pull/') ? pull_requests : branches_and_tags).add(revision);
+    }
+    // HEAD and every local branch. A commit on any of them that origin lacks is unpushed work.
+    const head = await git(checkout, ['rev-parse', '--verify', 'HEAD^{commit}'], options);
+    const branches = await git(
+      checkout,
+      ['for-each-ref', '--format=%(objectname)', 'refs/heads'],
+      options,
+    );
+    if (head.returncode || branches.returncode) return `Git cannot read the commits in ${checkout}`;
+    const tips = [
+      ...new Set([head.stdout.trim(), ...branches.stdout.trim().split('\n')].filter(Boolean)),
+    ];
+    // A tip that origin advertises is published with all of its history. A pull request head
+    // is checked only this way, so the check never downloads every pull request.
+    const remaining = tips.filter((tip) => !pull_requests.has(tip) && !branches_and_tags.has(tip));
+    if (!remaining.length) return null;
+    const hashes = await remote_commits(checkout, [...branches_and_tags], options);
+    if (typeof hashes === 'string') return hashes;
+    if (!hashes.size) return `no remote copy can be verified for ${checkout}`;
+    const unpublished = await git(
+      checkout,
+      ['rev-list', '-n', '1', ...remaining, '--not', ...[...hashes].sort()],
+      options,
+    );
+    if (unpublished.returncode) return `Git cannot compare remote work for ${checkout}`;
+    return unpublished.stdout.trim() ? `unpushed work in ${checkout}` : null;
+  } catch (error) {
+    return `Git inspection failed for ${checkout}: ${String(error)}`;
+  }
+}
+
+/** Delete every untracked and ignored file: build output, dependencies, caches and scratch. */
+export async function remove_throwaway_files(
+  checkout: string,
+  options: WorkspaceOptions = {},
+): Promise<void> {
+  await git(admit(checkout, options), ['clean', '-ffdxq'], options);
+}
+
+/**
+ * A folder without a workspace marker holds only files that this machine serves, such as the
+ * home's copy of another machine's Ticket artifacts. Remove everything in it except `logs/`.
+ */
+export async function clear_served_files(
+  root: string,
+  options: WorkspaceOptions = {},
+): Promise<string | null> {
+  root = admit(root, options);
+  const root_identity = await lstat(root);
+  if (!root_identity.isDirectory() || root_identity.isSymbolicLink())
+    return 'Ticket folder is not a directory';
+  if (await entry_stat(join(root, OWNERSHIP_FILE)))
+    return 'the folder gained a workspace marker before removal';
+  if ((await checkouts(root)).length)
+    return 'a folder without a workspace marker holds a Git checkout';
+  const names = await readdir(root);
+  for (const name of names) {
+    if (name === LOGS_DIRECTORY) continue;
+    const path = join(root, name);
+    await remove_anchored(path, options.signal, await lstat(path), root_identity);
+  }
+  // A folder with no logs goes too, so it is not reported again on every pass.
+  if (!names.includes(LOGS_DIRECTORY))
+    await remove_anchored(root, options.signal, root_identity, await lstat(dirname(root)));
   return null;
 }
 

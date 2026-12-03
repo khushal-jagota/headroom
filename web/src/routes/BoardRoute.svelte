@@ -39,6 +39,7 @@
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
   import WindowPageRowSlot from "../components/desktopWindow/WindowPageRowSlot.svelte";
   import { isDesktopWindow, windowSidebar } from "../lib/desktopWindow/windowState.svelte";
+  import { artifactViewerWindow } from "../lib/artifactViewer.svelte";
 
   import type { Snippet } from "svelte";
   // While Settings is open, `settingsRail` takes the rail's content. The column keeps its
@@ -184,16 +185,19 @@
   let railWidth = $state<number | null>(null);
   let measuredRailWidth = $state(272);
   let resizing = $state(false);
-  // The desktop window can hide the sidebar (its top row's button, ⌃⌘S). The grid track
-  // animates only while it hides or shows, so a resize from the grip stays immediate.
+  // The desktop window can hide the sidebar (its top row's button, ⌃⌘S), and an open
+  // artifact covers the whole window, sidebar included, in the app and the browser. The grid
+  // track animates only while it hides or shows, so a resize from the grip stays immediate.
   const desktopWindow = isDesktopWindow();
-  const railHidden = $derived(desktopWindow && windowSidebar.hidden);
+  const railHidden = $derived(desktopWindow ? windowSidebar.hidden : artifactViewerWindow.open > 0);
   let railMoving = $state(false);
   let railHiddenBefore: boolean | null = null;
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore && !matchMedia("(prefers-reduced-motion: reduce)").matches) railMoving = true;
+      // Only a wide layout moves the grid track; a phone has no transition to end the move.
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore && matchMedia("(min-width: 721px)").matches
+        && !matchMedia("(prefers-reduced-motion: reduce)").matches) railMoving = true;
       railHiddenBefore = hidden;
     });
   });
@@ -623,19 +627,23 @@
      width and slides by it as its track closes, so the cards never re-wrap. At rest it has no
      transform, which would capture its fixed goal preview. The reading column then keeps clear
      of the top row's sidebar button: these insets narrow its left side where it would come
-     closer, and keep its right edge where it was. */
-  :global(:root[data-desktop-window]) .workspace-rail { width:var(--rail-width); transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease); }
+     closer, and keep its right edge where it was.
+     In the browser the sidebar hides the same way while an artifact is open, which covers
+     the whole window. */
+  @media(min-width:721px) {
+    .workspace-rail { width:var(--rail-width); transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease); }
+    .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
+    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--motion-slow) var(--motion-ease); }
+    .board-workspace-shell--rail-hidden .workspace-rail { transform:translateX(-100%); opacity:0; visibility:hidden; pointer-events:none; transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
+    .board-workspace-shell--rail-hidden .rail-grip { display:none; }
+  }
   :global(:root[data-desktop-window]) .board-workspace-shell--rail-hidden {
-    grid-template-columns:0px minmax(0,1fr);
     --window-column-inset-end:calc(max(var(--space-5), (100% - var(--page-measure)) / 2) - var(--space-5));
     --window-column-inset-start:calc(max(var(--space-5), (100% - var(--page-measure)) / 2, var(--window-controls-clear, 0px)) - var(--space-5));
   }
-  :global(:root[data-desktop-window]) .board-workspace-shell--rail-moving { transition:grid-template-columns var(--motion-slow) var(--motion-ease); }
-  :global(:root[data-desktop-window]) .board-workspace-shell--rail-hidden .workspace-rail { transform:translateX(-100%); opacity:0; visibility:hidden; pointer-events:none; transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
-  :global(:root[data-desktop-window]) .board-workspace-shell--rail-hidden .rail-grip { display:none; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
-    :global(:root[data-desktop-window]) .workspace-rail, :global(:root[data-desktop-window]) .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }
+    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }
   }
   @media(max-width:720px) {
     /* Phone shows the card above the bottom bar instead. */

@@ -39,6 +39,7 @@ async function fixture(
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'artifact-sync-')));
   const ticket = join(root, 'owners', scope);
   mkdirSync(join(ticket, 'artifacts'), { recursive: true });
+  if (scope === 'ticket') mkdirSync(join(ticket, 'logs'));
   const store = await OutboxStore.open(join(root, 'spool'), clock, stop_options(), () => {});
   const files = new FilesService();
   const uploads: string[] = [],
@@ -84,26 +85,28 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   f.write('artifacts/a.txt', 'first');
   f.write('artifacts/deep/b.txt', 'nested');
   f.write('build/app.bin', 'a large build product');
+  f.write('logs/tools.md', '- a problem');
   writeFileSync(join(f.root, 'foreign/secret'), 'outside the Ticket');
   symlinkSync(join(f.root, 'foreign'), join(f.ticket, 'artifacts/link'), 'dir');
 
   // A restart resumes: the start pass finds the Ticket folder without any new item.
   f.sync.start();
   await f.sync.settled();
-  expect(f.uploads).toEqual([
+  expect([...f.uploads].sort()).toEqual([
     `artifacts/a.txt ${sha('first')}`,
     `artifacts/deep/b.txt ${sha('nested')}`,
+    `logs/tools.md ${sha('- a problem')}`,
   ]);
 
   f.store.note_ticket_activity('ticket');
   await f.sync.settled();
-  expect(f.uploads).toHaveLength(2);
+  expect(f.uploads).toHaveLength(3);
 
   f.write('artifacts/a.txt', 'second', 30);
   rmSync(join(f.ticket, 'artifacts/deep/b.txt'));
   f.store.note_ticket_activity('ticket');
   await f.sync.settled();
-  expect(f.uploads.slice(2)).toEqual([`artifacts/a.txt ${sha('second')}`]);
+  expect(f.uploads.slice(3)).toEqual([`artifacts/a.txt ${sha('second')}`]);
   expect(f.removals).toEqual(['artifacts/deep/b.txt']);
 
   // A missing folder is not proof that its files were deleted.
@@ -113,6 +116,7 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   expect(f.removals).toHaveLength(1);
   expect(f.store.home_files('ticket', 'ticket').map((row) => row.relative_path)).toEqual([
     'artifacts/a.txt',
+    'logs/tools.md',
   ]);
 });
 
