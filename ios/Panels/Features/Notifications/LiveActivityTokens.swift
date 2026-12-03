@@ -19,6 +19,8 @@ struct LiveActivityTokens: Equatable, Sendable, Encodable {
     var activities: [Activity] = []
     var selectedActivityID: String?
     var updateToken: String?
+    /// Local observation watermark, encoded by the versioned report envelope.
+    var observedGeneration: Int = 0
 
     enum CodingKeys: String, CodingKey {
         case pushToStart = "push_to_start_token", activities

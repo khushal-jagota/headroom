@@ -9,6 +9,7 @@ import Foundation
     private var followed = Set<String>()
     private var ending = Set<String>()
     private var watching = false
+    private var highestGeneration = 0
     private var changed: (LiveActivityTokens) -> Void = { _ in }
 
     func watch(changed: @escaping (LiveActivityTokens) -> Void) {
@@ -31,24 +32,29 @@ import Foundation
         }
     }
 
-    func refreshInventory() {
+    func refreshInventory(minimumGeneration: Int = 0) {
+        highestGeneration = max(highestGeneration, minimumGeneration)
         let activities = Activity<ReviewActivityAttributes>.activities
         for activity in activities { follow(activity) }
         let inventory = activities.map {
             LiveActivityTokens.Activity(id: $0.id, generation: $0.attributes.generation.map(Int.init), state: Self.state($0.activityState))
         }
-        let snapshot = ReviewActivityInventory.snapshot(activities: inventory, tokens: tokens, pushToStart: pushToStart)
+        let snapshot = ReviewActivityInventory.snapshot(activities: inventory, tokens: tokens, pushToStart: pushToStart,
+                                                      minimumGeneration: highestGeneration)
         changed(snapshot)
         for activity in activities where activity.id != snapshot.selectedActivityID && !ending.contains(activity.id) {
-            ending.insert(activity.id)
+            let activityID = activity.id
+            ending.insert(activityID)
             Task { [weak self] in
-                await activity.end(nil, dismissalPolicy: .immediate)
+                await Self.dismissActivity(id: activityID)
                 self?.refreshInventory()
             }
         }
     }
 
     private func follow(_ activity: Activity<ReviewActivityAttributes>) {
+        // Keep the generation even after ActivityKit removes this activity from its inventory.
+        highestGeneration = max(highestGeneration, activity.attributes.generation.map(Int.init) ?? 0)
         guard followed.insert(activity.id).inserted else { return }
         if let token = activity.pushToken { tokens[activity.id] = Self.hex(token) }
         Task { [weak self] in
@@ -62,14 +68,20 @@ import Foundation
         }
     }
 
+    /// Reacquire the non-Sendable Activity outside the main actor. Only its ID crosses actors.
+    nonisolated private static func dismissActivity(id: String) async {
+        guard let activity = Activity<ReviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
+        await activity.end(nil, dismissalPolicy: .immediate)
+    }
+
     private static func state(_ state: ActivityState) -> String {
-        switch state {
-        case .active: "active"
-        case .stale: "stale"
-        case .ended: "ended"
-        case .dismissed: "dismissed"
-        @unknown default: "stale"
-        }
+        if state == .active { return "active" }
+        if state == .stale { return "stale" }
+        if state == .ended { return "ended" }
+        if state == .dismissed { return "dismissed" }
+        if #available(iOS 26.0, *), state == .pending { return "pending" }
+        // Unknown states cannot establish absence.
+        return "stale"
     }
     private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 }

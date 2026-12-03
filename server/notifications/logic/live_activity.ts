@@ -16,7 +16,9 @@ export function newest_review_activity(
       (a, b) =>
         (b.generation ?? -1) - (a.generation ?? -1) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
     )[0] ?? null;
-  return newest?.state === 'active' || newest?.state === 'stale' ? newest : null;
+  return newest?.state === 'active' || newest?.state === 'stale' || newest?.state === 'pending'
+    ? newest
+    : null;
 }
 
 /** An unknown queue is handled by the caller. An empty known queue always ends. */

@@ -22,7 +22,7 @@ import UserNotifications
     private var reports = ReviewActivityReports()
     private var reporting = false
     private var observedGeneration = 0
-    var refreshInventory: (() -> Void)?
+    var refreshInventory: ((Int) -> Void)?
     private var client: APIClient?
     private let notificationAuthorization: () async -> UNAuthorizationStatus
     private let bundleIdentifier: () -> String?
@@ -68,7 +68,7 @@ import UserNotifications
             observedGeneration = 0
         }
         self.client = client
-        refreshInventory?()
+        refreshInventory?(observedGeneration)
         authorization = await notificationAuthorization()
         if permissionAllowsDelivery {
 #if canImport(UIKit)
@@ -117,7 +117,7 @@ import UserNotifications
     /// The Review Live Activity's tokens changed. They reach the server once this device is registered.
     func liveActivityTokensChanged(_ tokens: LiveActivityTokens) {
         liveActivityTokens = tokens
-        observedGeneration = max(observedGeneration, tokens.activities.compactMap(\.generation).max() ?? 0)
+        observedGeneration = max(observedGeneration, max(tokens.observedGeneration, tokens.activities.compactMap(\.generation).max() ?? 0))
         reports.append(tokens, observedGeneration: observedGeneration)
         Task { await reportLiveActivityIfPossible() }
     }
@@ -138,7 +138,7 @@ import UserNotifications
                 if response.generation > observedGeneration {
                     observedGeneration = response.generation
                     // This must enumerate ActivityKit again, including when its last snapshot was empty.
-                    refreshInventory?()
+                    refreshInventory?(observedGeneration)
                 }
             } catch {
                 guard scope == reportScope else { continue }
@@ -281,7 +281,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         center.setNotificationCategories([UNNotificationCategory(identifier: NotificationActions.messageCategory,
             actions: [reply], intentIdentifiers: [])])
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.
-        NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory() }
+        NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
         ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
         Task { await NotificationController.shared.resumeWithoutScene() }
         return true

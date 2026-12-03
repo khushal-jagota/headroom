@@ -237,7 +237,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
                     minimum: 0,
                     maximum: Number.MAX_SAFE_INTEGER,
                   },
-                  state: { type: 'string', enum: ['active', 'stale', 'ended', 'dismissed'] },
+                  state: {
+                    type: 'string',
+                    enum: ['active', 'stale', 'pending', 'ended', 'dismissed'],
+                  },
                 },
               },
             },

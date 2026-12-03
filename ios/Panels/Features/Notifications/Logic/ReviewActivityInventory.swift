@@ -2,19 +2,21 @@ import Foundation
 
 /// Generation is immutable server start order. Legacy IDs only provide a stable tie break.
 enum ReviewActivityInventory {
-    static func selectedID(_ activities: [LiveActivityTokens.Activity]) -> String? {
+    static func selectedID(_ activities: [LiveActivityTokens.Activity], minimumGeneration: Int = 0) -> String? {
         let newest = activities.max {
             let left = $0.generation ?? 0
             let right = $1.generation ?? 0
             return left == right ? $0.id < $1.id : left < right
         }
-        return newest?.state == "active" || newest?.state == "stale" ? newest?.id : nil
+        guard let newest, (newest.generation ?? 0) >= minimumGeneration else { return nil }
+        return newest.state == "active" || newest.state == "stale" || newest.state == "pending" ? newest.id : nil
     }
 
-    static func snapshot(activities: [LiveActivityTokens.Activity], tokens: [String: String], pushToStart: String?) -> LiveActivityTokens {
-        let selected = selectedID(activities)
+    static func snapshot(activities: [LiveActivityTokens.Activity], tokens: [String: String], pushToStart: String?, minimumGeneration: Int = 0) -> LiveActivityTokens {
+        let selected = selectedID(activities, minimumGeneration: minimumGeneration)
         return LiveActivityTokens(pushToStart: pushToStart, activities: activities.sorted { $0.id < $1.id },
-                                  selectedActivityID: selected, updateToken: selected.flatMap { tokens[$0] })
+                                  selectedActivityID: selected, updateToken: selected.flatMap { tokens[$0] },
+                                  observedGeneration: max(minimumGeneration, activities.compactMap(\.generation).max() ?? 0))
     }
 }
 

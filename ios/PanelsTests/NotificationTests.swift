@@ -30,7 +30,7 @@ final class NotificationTests: XCTestCase {
     }
 
     /// Reversed callbacks previously selected and retained the older activity.
-    func testInventorySelectsStartGenerationBeforeTokensAndKeepsLegacyOrderStable() {
+    func testInventorySelectsStartGenerationBeforeTokensAndKeepsLegacyOrderStable() throws {
         let older = LiveActivityTokens.Activity(id: "z-old", generation: 1, state: "active")
         let newer = LiveActivityTokens.Activity(id: "a-new", generation: 2, state: "active")
         let retained = LiveActivityTokens.Activity(id: "retained", generation: 0, state: "ended")
@@ -48,6 +48,16 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ReviewActivityInventory.selectedID([older, newestRetained]), "retained-new")
         let newestEnded = LiveActivityTokens.Activity(id: "ended-new", generation: 4, state: "ended")
         XCTAssertNil(ReviewActivityInventory.selectedID([older, newestEnded]))
+        // ActivityKit removes the newer activity. Its generation must survive the removal.
+        let watermark = try XCTUnwrap(beforeTokens.activities.compactMap(\.generation).max())
+        let lateOldCallback = ReviewActivityInventory.snapshot(activities: [older], tokens: [older.id: "late-old-token"],
+            pushToStart: nil, minimumGeneration: watermark)
+        XCTAssertNil(lateOldCallback.selectedActivityID)
+        XCTAssertNil(lateOldCallback.updateToken)
+        XCTAssertEqual(lateOldCallback.observedGeneration, watermark)
+        XCTAssertNil(ReviewActivityInventory.selectedID(legacy, minimumGeneration: watermark))
+        XCTAssertEqual(ReviewActivityInventory.selectedID([newer], minimumGeneration: watermark), newer.id)
+        XCTAssertEqual(ReviewActivityInventory.selectedID([newestRetained], minimumGeneration: 3), newestRetained.id)
     }
 
     /// Empty inventory and an unavailable token must remain explicit wire facts.
@@ -98,7 +108,11 @@ final class NotificationTests: XCTestCase {
                                                 bundleIdentifier: { "app.panels.test" })
         let api = APIClient(baseURL: URL(string: "https://serial-push.invalid")!, session: session)
         var empty = LiveActivityTokens()
-        controller.refreshInventory = { controller.liveActivityTokensChanged(empty) }
+        var enumerationGenerations: [Int] = []
+        controller.refreshInventory = { generation in
+            enumerationGenerations.append(generation)
+            controller.liveActivityTokensChanged(empty)
+        }
         defer { controller.refreshInventory = nil }
         controller.receivedDeviceToken(Data([1]))
         let refresh = Task { await controller.refresh(using: api) }
@@ -128,6 +142,7 @@ final class NotificationTests: XCTestCase {
         replacement.transport.complete(generation: 3)
         try await waitFor { SerialLiveActivityURLProtocol.reports.count == 4 }
         let reenumerated = SerialLiveActivityURLProtocol.reports[3]
+        XCTAssertEqual(enumerationGenerations.last, 3, "The fresh ActivityKit enumeration receives the acknowledged watermark")
         XCTAssertEqual(reenumerated.fields["observed_generation"] as? Int, 3)
         XCTAssertEqual(reenumerated.fields["revision"] as? Int, 2)
         reenumerated.transport.complete(generation: 3)

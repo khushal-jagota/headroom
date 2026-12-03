@@ -490,6 +490,22 @@ test('HTTP reports require the new inventory contract and diagnostics require au
     });
     expect(report.statusCode).toBe(200);
     expect(report.json()).toMatchObject({ applied: true, generation: 0 });
+    const pending = await app.inject({
+      method: 'PUT',
+      url: '/notifications/apns/live-activity',
+      headers: { 'x-test-owner': 'yes' },
+      payload: {
+        ...device,
+        registration_version: 2,
+        revision: 2,
+        observed_generation: 0,
+        activities: [{ id: 'pending', generation: 0, state: 'pending' }],
+        selected_activity_id: 'pending',
+        update_token: null,
+      },
+    });
+    expect(pending.statusCode).toBe(200);
+    expect(f.row().can_start).toBe(false);
     const incomplete = await app.inject({
       method: 'PUT',
       url: '/notifications/apns/live-activity',
@@ -505,7 +521,7 @@ test('HTTP reports require the new inventory contract and diagnostics require au
       headers: { 'x-test-owner': 'yes' },
     });
     expect(history.statusCode).toBe(200);
-    expect(history.json().events[0]).toMatchObject({ kind: 'report', count: 0 });
+    expect(history.json().events[0]).toMatchObject({ kind: 'report', count: 1 });
     expect(history.body).not.toContain('ab12');
   } finally {
     await app.close();

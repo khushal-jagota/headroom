@@ -212,7 +212,7 @@ export interface APNsAdapter {
 export interface PhoneReviewActivity {
   id: string;
   generation: number | null;
-  state: 'active' | 'stale' | 'ended' | 'dismissed';
+  state: 'active' | 'stale' | 'pending' | 'ended' | 'dismissed';
 }
 export interface LiveActivityReport {
   push_to_start_token?: string | null;
