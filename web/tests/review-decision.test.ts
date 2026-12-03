@@ -38,7 +38,7 @@ const identity = decisionIdentity("ticket", 2);
 function decision(message = "  Keep the scope.\n\nRetain Unicode: café.  "): ReviewDecision {
   return { action: "approve", body: {
     expected_proposal_revision: 2, message, next_ceiling: "needs_implementation",
-    next_holder: { kind: "owner", id: "owner" }, edited_body: "An edited proposal"
+    next_holder: { kind: "owner", id: "owner" }
   } };
 }
 const absent = { receipt_contract: 1, receipt: null };

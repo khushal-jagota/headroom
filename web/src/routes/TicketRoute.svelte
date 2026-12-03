@@ -186,9 +186,8 @@
    *  the note and decisions under it, in place of the conversation. */
   let pageProposal = $derived(section && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
-  // The card and the bar under its artifact are one decision: one note and one edited text.
+  // The card and the bar under its artifact are one decision: one note.
   let proposalNote = $state("");
-  let proposalEditedBody = $state<string | undefined>(undefined);
   let notedProposalKey: string | null = null;
   let proposalBarDetached = $state(false);
   $effect(() => {
@@ -199,7 +198,6 @@
       notedProposalKey = key;
       if (!replaced) return;
       proposalNote = "";
-      proposalEditedBody = undefined;
       // A decided or replaced proposal detaches its bar while keeping the artifact open.
       if (artifact.origin === "proposal") proposalBarDetached = true;
     });
@@ -437,8 +435,7 @@
                       onAccept={async () => {}}
                       onScope={updateScope}
                       onReturn={async () => {}}
-                      bind:revisionText={proposalNote} initialEditedBody={proposalEditedBody}
-                      onEditedBodyChange={(text) => { proposalEditedBody = text; }}
+                      bind:revisionText={proposalNote}
                       briefDetail={detail} />
                   {/key}
                 {:else}
@@ -504,7 +501,7 @@
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
-              bind:revisionText={proposalNote} initialEditedBody={proposalEditedBody}
+              bind:revisionText={proposalNote}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
               onScope={updateScope}
               onReturn={async () => { if (routeMounted) artifact.close(); }} />

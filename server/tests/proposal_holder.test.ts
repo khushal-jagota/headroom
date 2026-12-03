@@ -90,7 +90,7 @@ test('ticket_cannot_hold_or_decide_its_own_ceiling', () => {
   const db = fixture(),
     t = park(db, OWNER),
     self = worker(t.id);
-  expect(() => accept(db, t, 'what_changes', 'needs_implementation', null, self)).toThrow(
+  expect(() => accept(db, t, 'what_changes', 'needs_implementation', self)).toThrow(
     "ceiling holder must be the user or the Ticket's direct manager",
   );
   expect(() =>
@@ -255,7 +255,7 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
     const repaired =
       repair === 'edit'
         ? edit(db, t, { ceiling_holder: OWNER }, OWNER, 23)
-        : accept(db, t, 'what_changes', 'needs_implementation', null, OWNER, 23);
+        : accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23);
     if (repair === 'edit') expect(repaired.pending_proposal).toEqual(t.pending_proposal);
     else {
       expect(repaired.field_values.what_changes).toBe('Success proposal');
@@ -290,7 +290,7 @@ test('declared_ticket_authority_never_admits_a_review_holder', () => {
           settle_kickoff: false,
         });
       else if (operation === 'edit') edit(db, target, { ceiling_holder: holder }, OWNER, 30);
-      else accept(db, target, 'what_changes', 'needs_implementation', null, holder, 30);
+      else accept(db, target, 'what_changes', 'needs_implementation', holder, 30);
     }).toThrow('must be the user or');
     expect(dump(db)).toEqual(before);
   }

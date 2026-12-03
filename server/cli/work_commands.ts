@@ -309,13 +309,8 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, 'the visible proposal changed; read it again before approving');
   const final_approval = detail.workflow.advance?.[stage] === 'done';
   if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
-  if (v.edit_file != null && v.kickoff_note_file != null)
-    fail_validation(inv, 'approval accepts only one edited body option');
-  if ((v.kickoff_title != null || v.kickoff_note_file != null) && field !== 'brief')
-    fail_validation(
-      inv,
-      '--kickoff-title and --kickoff-note-file only apply while approving the brief',
-    );
+  if (v.kickoff_title != null && field !== 'brief')
+    fail_validation(inv, '--kickoff-title only applies while approving the brief');
   const payload: Body = {
     expected_proposal_revision: revision,
     decision_id: `${tid}:${scalar(revision)}:accept`,
@@ -323,8 +318,6 @@ async function approve(inv: Invocation): Promise<CommandResult> {
       ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
       : {}),
   };
-  const edited = v.edit_file ?? v.kickoff_note_file;
-  if (edited != null) payload.edited_body = await read_named_file(inv, edited);
   if (v.kickoff_title != null)
     await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
   const data = await send(inv, 'POST', `/api/tickets/${tid}/accept/${field}`, {

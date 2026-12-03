@@ -77,7 +77,7 @@ import UniformTypeIdentifiers
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(request.httpBody))
         XCTAssertEqual(command.decision, "approve")
         XCTAssertEqual(command.field, "wireframe")
-        XCTAssertNil(command.editedBody, "Read-only proposals never submit a legacy edit")
+        XCTAssertNil(body["edited_body"], "Read-only proposals never submit edited_body")
         XCTAssertEqual(command.nextCeiling, "done")
         XCTAssertEqual(command.nextHolder?.kind, "owner")
         XCTAssertEqual(command.nextHolder?.id, "owner")
@@ -354,7 +354,7 @@ import UniformTypeIdentifiers
     func testProtectedDecisionsReuseFrozenBytesAndLookupWithoutCache() async throws {
         let api = protectedAPI()
         let command = DecisionCommand(decision: "approve", field: "wireframe", expectedProposalRevision: 15,
-            editedBody: "Edited proposal\n\nWith context.", nextCeiling: "needs_implementation",
+            nextCeiling: "needs_implementation",
             nextHolder: DecisionHolder(kind: "owner", id: "owner"))
         let encoded = try APIClient.encodeReviewDecision(command)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
@@ -365,7 +365,7 @@ import UniformTypeIdentifiers
         // A persisted payload can retain insignificant JSON whitespace. Never re-encode it.
         let frozen = Data(" \n".utf8) + encoded + Data("\n".utf8)
         let differentHolder = DecisionCommand(decision: "approve", field: "wireframe", expectedProposalRevision: 15,
-            editedBody: command.editedBody, nextCeiling: command.nextCeiling,
+            nextCeiling: command.nextCeiling,
             nextHolder: DecisionHolder(kind: "chief", id: "chief"))
         do {
             _ = try await api.submitReviewDecision(ticketID: "protected-ticket", operationID: "protected-operation",

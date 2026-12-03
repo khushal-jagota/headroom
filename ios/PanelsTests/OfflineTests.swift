@@ -766,7 +766,7 @@ import XCTest
         let detail = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
         let proposal = try XCTUnwrap(detail.pendingProposal)
         return PendingWork(id: id, created: .now, kind: kind, ticketID: detail.id, proposal: proposal,
-            approval: kind == .approval ? ReviewApproval(expectedProposalRevision: proposal.revision, editedBody: nil, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
+            approval: kind == .approval ? ReviewApproval(expectedProposalRevision: proposal.revision, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
             guidance: guidance ?? (kind == .sendBack ? "Keep these exact words" : nil))
     }
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {

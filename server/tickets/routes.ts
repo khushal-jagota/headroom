@@ -627,8 +627,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         throw new PlannerError('validation', 'a decision note requires expected_proposal_revision');
       const message = body_opt_str(raw, 'message'),
         decision_id = body_opt_str(raw, 'decision_id');
-      const edited_body = body_opt_str(raw, 'edited_body'),
-        next = body_opt_str(raw, 'next_ceiling'),
+      const next = body_opt_str(raw, 'next_ceiling'),
         id = request.params.ticket_id,
         field = request.params.field;
       const definition = services.database.read((sql) => data.read_ticket(sql, id).workflow);
@@ -642,7 +641,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           data.accept_proposal(tx, id, field, {
             principal: services.identity(request).principal,
             now,
-            edited_body,
             next_ceiling,
             next_holder,
             expected_proposal_revision: revision as number | null,

@@ -23,7 +23,6 @@
     ariaLabel = "",
     className = "",
     dataAttr = "",
-    dataEdit = false,
     draft,
     onStart,
     onCancel,
@@ -36,7 +35,6 @@
     ariaLabel?: string;
     className?: string;
     dataAttr?: "day-focus" | "day-take-body" | "day-watch-body" | "day-lands-body" | "day-midday-body" | "";
-    dataEdit?: boolean;
     draft?: InlineEditDraft;
     onStart?: () => void;
     onCancel?: () => unknown;
@@ -238,7 +236,6 @@
   aria-multiline={multiline}
   tabindex="0"
   data-ph={placeholder || undefined}
-  data-edit={dataEdit ? "" : undefined}
   data-markdown-inline-edit={markdown ? "" : undefined}
   data-day-focus={dataAttr === "day-focus" ? "" : undefined}
   data-day-take-body={dataAttr === "day-take-body" ? "" : undefined}
