@@ -27,8 +27,7 @@ extension APIClient: ConversationServing {
         try Self.validate(response, data: data)
     }
     func conversationConfiguration(_ owner: ConversationOwner, id: String?) async throws -> ConversationConfiguration {
-        guard let path = owner.path else { throw APIError(status: 410, message: "Goal conversations are retired. Open the goal to talk to its holder.") }
-        return try await get(id.map { "/api/conversation/conversations/\($0)" } ?? path + "/start-values")
+        try await get(id.map { "/api/conversation/conversations/\($0)" } ?? owner.path + "/start-values")
     }
     func conversationSnapshot(_ id: String, lens: ConversationLens, transcript: Bool) async throws -> ConversationSnapshot {
         let (data, _) = try await responseData("/api/conversation/conversations/\(id)/view", query: [.init(name: "lens", value: lens.rawValue), .init(name: "transcript", value: String(transcript))])
@@ -77,8 +76,7 @@ extension APIClient: ConversationServing {
         return text
     }
     func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery {
-        guard let path = owner.path else { throw APIError(status: 410, message: "Goal conversations are retired. Open the goal to talk to its holder.") }
-        var request = try self.request(try url(path + "/send"))
+        var request = try self.request(try url(owner.path + "/send"))
         request.httpMethod = "POST"
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

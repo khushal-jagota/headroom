@@ -86,7 +86,7 @@ export function server_files_folder(data_folder: string): string {
 export function served_files_root(data_folder: string, kind: OwnerKind): string {
   return join(
     server_files_folder(data_folder),
-    { ticket: 'tickets', manager: 'sprint-items', goal: 'goals' }[kind],
+    { ticket: 'tickets', manager: 'sprint-items' }[kind],
   );
 }
 export function filesRoot(db: string, kind: OwnerKind): string {

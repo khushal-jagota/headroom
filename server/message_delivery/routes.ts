@@ -22,7 +22,7 @@ export function principal(raw: unknown): Principal {
   }
   const value = raw as Record<string, unknown>;
   const kind = value.kind;
-  if (typeof kind !== 'string' || !['owner', 'chief', 'manager', 'goal', 'ticket'].includes(kind)) {
+  if (typeof kind !== 'string' || !['owner', 'chief', 'manager', 'ticket'].includes(kind)) {
     throw new PlannerError(
       'validation',
       'recipient kind must be owner, chief, manager, or ticket',
@@ -30,9 +30,6 @@ export function principal(raw: unknown): Principal {
         kind: kind ?? null,
       },
     );
-  }
-  if (kind === 'goal') {
-    throw new PlannerError('validation', 'unknown message recipient kind', { kind });
   }
   const id = value.id;
   if (typeof id !== 'string' || !id.trim()) {

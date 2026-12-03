@@ -22,7 +22,6 @@ test('publication accepts the committed reviewer and refuses a job-edited review
       'server/package-lock.json',
       'server/core/database/application_schema.json',
       'server/environments/release/migration_graph.json',
-      'server/goals/cli/guidance.json',
       'server/managers/page_cli/guidance.json',
       'server/executor/wire.schema.json',
     ]) {

@@ -37,7 +37,7 @@ struct ConversationCredentialCard: View {
             quietLine(CredentialRequestEntry.settledLine(current))
             if let note = CredentialRequestEntry.deliveryNote(current) {
                 Text(note.text).font(ConversationTypography.metadata)
-                    .foregroundStyle(note.caution ? PanelsTheme.Goal.attention : PanelsTheme.faint)
+                    .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
             }
             if let error = draft.error { errorText(error) }
         }
@@ -146,7 +146,7 @@ struct ConversationCredentialCard: View {
     @ViewBuilder private func keyNote(_ note: (text: String, removes: Bool)?) -> some View {
         if let note {
             Text(note.text).font(ConversationTypography.metadata)
-                .foregroundStyle(note.removes ? PanelsTheme.Goal.attention : PanelsTheme.faint)
+                .foregroundStyle(note.removes ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
         }
     }
 

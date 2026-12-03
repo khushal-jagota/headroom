@@ -99,7 +99,7 @@ export type MessageContent = MessagePiece[];
 export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
 export type Principal = {
-  kind: "owner" | "chief" | "manager" | "ticket" | "goal" | "unidentified";
+  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
   id: string;
 };
 

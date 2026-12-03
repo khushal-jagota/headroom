@@ -474,7 +474,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       recovery: 'panels page show --manager MANAGER_ID',
     });
   const data = await send(inv, 'GET', '/api/managers', { params: { detail: 'full', id } });
-  require_current_server(inv, has(data, 'ticket_needs') && has(data, 'goals'));
+  require_current_server(inv, has(data, 'ticket_needs'));
   const header: Body = {};
   for (const key of ['id', 'title', 'project_id', 'project'])
     if (key in data) header[key] = data[key];
@@ -490,24 +490,10 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       employee_launch_reasoning_effort:
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
-  const goals: Body[] = response_field(inv, data, 'goals');
-  // Exactly one held goal supplies the page the browser shows, instead of the Manager document.
-  if (goals.length === 1) {
-    const goal = goals[0];
-    Object.assign(header, {
-      visible_page: `held goal ${scalar(goal.title)} (${scalar(goal.id)})`,
-      page_read: `panels goal show ${scalar(goal.id)}`,
-      page_edit: `panels goal edit ${scalar(goal.id)}`,
-    });
-  } else
-    Object.assign(header, {
-      visible_page: 'own document',
-      page_read: `panels page show --manager ${id}`,
-      page_edit: `panels page edit --manager ${id}`,
-    });
-  header.held_goals = goals.length
-    ? goals.map((goal) => `${scalar(goal.title)} (${scalar(goal.id)})`).join('; ')
-    : 'none';
+  Object.assign(header, {
+    page_read: `panels page show --manager ${id}`,
+    page_edit: `panels page edit --manager ${id}`,
+  });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
   const parts: RecordParts = new Map([
     ['goal', part(data.goal)],

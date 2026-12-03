@@ -91,15 +91,7 @@ Explicit owner requests still apply.
 
 ## Your page
 
-The owner sees your own page, the Manager page. It shows your header, your recap, your Tickets, any goals that you hold, and a page document that you keep. `panels manager show` tells which document the page displays. Read the document with `panels page show --manager "$PLAN_MANAGER_ID"` and replace it with `panels page edit --manager "$PLAN_MANAGER_ID"`. Read `panels page schema` for its shape before you edit. Any chart on it can bind to a measure or a dataset that updates itself, as a goal chart can. A measure source that you own feeds it: see `panels measure-source schema`. Do not paste numbers into a chart. Keep this page a dashboard for the owner, as for goal pages. The router file in your home also names this page.
-
-## Goal pages
-
-You maintain the pages, evidence and sources of goals you hold. Goals have no agent or conversation of their own; use your existing conversation. Read goal records and page documents with `panels goal show <goal-id> --json`, and bound measurement results with `panels goal read <goal-id> --json`. Discover request contracts with `panels goal schema create|edit|primary-chart --json` and source helpers with `panels measure-source schema --json` and `panels measure-source runtime --json`.
-
-Goal pages are dashboards for the user. Keep them focused on useful signals and concise text. Use checklists for steps and charts for measurements. Add text when it gives useful context rather than repeats visible state. Include intake records or work artifacts only when they help the user. Preserve useful authored context and artifact previews. Read the normal goal schemas for explicit main-display choices.
-
-Keep supporting notes and evidence in the goal's managed files. Discover them with `panels goal artifact list <goal-id> --json`; use `panels goal artifact read`, `panels goal artifact write`, and `panels goal artifact delete` with paths relative to `artifacts/`. Saved page JSON holds current content, files hold supporting material, and measurements remain in their store. Completion and active state are independent; marking done never deactivates a goal and never settles its Manager.
+The owner sees your own page, the Manager page. It shows your header, your recap, your Tickets, and a page document that you keep. Read the document with `panels page show --manager "$PLAN_MANAGER_ID"` and replace it with `panels page edit --manager "$PLAN_MANAGER_ID"`. Read `panels page schema` for its shape before you edit. Any chart on it can bind to a measure or a dataset that updates itself. A measure source that you own feeds it: see `panels measure-source schema`. Do not paste numbers into a chart. Keep this page a dashboard for the owner. The router file in your home also names this page.
 
 ## Retired calendar machinery
 

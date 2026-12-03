@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PlannerFetchError } from '../src/lib/api';
-import type { ManualMeasureState, ManualWriteBody, ManualWriteResult, Observation } from '../src/lib/goals/contracts';
-import { manualAcceptedValue, manualConflictState, manualStateCanReplace, parseManualDraft, submitManualWrite } from '../src/lib/goals/manualMeasurements';
-import { createGoalRequestSessions, type ManualWriteCommand } from '../src/lib/goals/requestSessions';
+import type { ManualMeasureState, ManualWriteBody, ManualWriteResult, Observation } from '../src/lib/pageKit/contracts';
+import { manualAcceptedValue, manualConflictState, manualStateCanReplace, parseManualDraft, submitManualWrite } from '../src/lib/pageKit/manualMeasurements';
+import { createPageRequestSessions, type ManualWriteCommand } from '../src/lib/pageKit/requestSessions';
 
 const observation = (date: string, value: number): Observation => ({
   measure_id: 'manual', date, value, run_id: null, manual_write_id: 'accepted-request',
@@ -16,7 +16,7 @@ const state: ManualMeasureState = {
 
 describe('manual measurement editing boundary', () => {
   it('retains cumulative drafts during preflight and freezes the submitted body before HTTP retries', async () => {
-    const sessions = createGoalRequestSessions(), session = sessions.manual('goal', 'manual');
+    const sessions = createPageRequestSessions(), session = sessions.manual('page', 'manual');
     let rejectRead!: (error: Error) => void;
     const preflight = new Promise<ManualMeasureState>((_resolve, reject) => { rejectRead = reject; });
     const read = vi.fn().mockReturnValueOnce(preflight).mockResolvedValue({ ...state, current_date: '2026-10-29' });
@@ -25,7 +25,7 @@ describe('manual measurement editing boundary', () => {
     const adapter = { read, write };
     const intent: ManualWriteCommand = { request_id: 'original', operation: 'replace', basis: 'latest', preflight: true, date: state.date, value: 19, expected_definition_revision: 1, expected_write_revision: 4 };
     const pending = submitManualWrite(session, intent, adapter);
-    const reopened = sessions.manual('goal', 'manual');
+    const reopened = sessions.manual('page', 'manual');
     expect(reopened.current).toEqual({ status: 'pending', command: intent });
     expect(write).not.toHaveBeenCalled();
     const failed = expect(pending).rejects.toThrow('Read rejected');

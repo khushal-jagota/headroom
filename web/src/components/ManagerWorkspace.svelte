@@ -9,14 +9,7 @@
   import { queries } from "../lib/queryCatalogue";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import HolderDocument from "./pageKit/HolderDocument.svelte";
-  import GoalHeader from "./goals/GoalHeader.svelte";
-  import GoalContent from "./goals/GoalContent.svelte";
-  import GoalsOverview from "./goals/GoalsOverview.svelte";
-  import {goalsForHolder} from "../lib/goals/holders";
   import {holderPageQuery} from "../lib/pageKit/holderEditing";
-  import {refreshAtBoundary} from "../lib/goals/presentation";
-  import {queryClient} from "../lib/queryClient";
-  import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import { createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
   import WorkspaceRailHover from "./WorkspaceRailHover.svelte";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
@@ -35,10 +28,8 @@
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import ManagerHeader from "./ManagerHeader.svelte";
-  import RequestRecapAction from "./RequestRecapAction.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
-  import type {ManagedFileTarget} from "../lib/filePreview";
   import type { ManagerWorkspaceContent } from "../lib/types";
 
   export type ManagerWorkspaceResource = {
@@ -51,16 +42,12 @@
     itemId,
     workspaceName,
     requestedConversationId = null,
-    openedFile = null,
-    onOpenFile,
     backHref = "#/workspace/chief-of-staff",
     workspaceResource = null
     // A host that is already a way back can pass null so the line is not drawn.
   }: {
     itemId: string;
     requestedConversationId?: string | null;
-    openedFile?:ManagedFileTarget|null;
-    onOpenFile?:(file:ManagedFileTarget|null)=>void;
     workspaceName: string;
     backHref?: string | null;
     workspaceResource?: ManagerWorkspaceResource | null;
@@ -84,9 +71,6 @@
   const fullRecap=selectedRecap(()=>rawPublicItem?.recap_reference,()=>true);
   let publicItem=$derived(rawPublicItem?.recap_reference && fullRecap.body===undefined?undefined:rawPublicItem?{...rawPublicItem,recap:fullRecap.body ?? rawPublicItem.recap}:undefined);
   let content=$derived(workspaceResource ?? ownWorkspace);
-  let held=$derived(goalsForHolder(content.data?.goals??[],{kind:'manager',id:itemId}));
-  let soleGoal=$derived(held.sole);
-  $effect(()=>{if(content.data?.goals.length)return refreshAtBoundary(Math.min(...content.data.goals.map(goal=>goal.next_refresh_at)),()=>void queryClient.invalidateQueries({queryKey:queries.managerWorkspaceContent(itemId).queryKey}));});
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
     error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
@@ -190,7 +174,6 @@
 
 <ManagerFrame
   class="manager-resource-workspace"
-  {openedFile} {onOpenFile}
   bind:conversationState
   data-manager-workspace={itemId}
   data-manager-view={itemId}
@@ -209,13 +192,7 @@
             <Button variant="ghost" class="page-settle" disabled={settleBusy} onclick={()=>void setSettled(!(item.settled??false))} aria-label={`${item.settled?'Reopen':'Settle'} ${item.title}`}><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>{item.settled?'Reopen':'Settle'}</Button>
           {/snippet}
           {#snippet moveAction()}{#if !item.settled}<WorkMoveDialog owner={{kind:"manager",id:itemId}} currentMachineId={startValues.data?.machine_id} />{/if}{/snippet}
-          {#snippet goalHeading()}
-            {#if soleGoal}<GoalHeader goal={soleGoal} textEditable={false}>
-              {#snippet title()}{@render managerTitle()}<ConversationSignalMark signal={item.conversation_signal && {...item.conversation_signal, working:false}} conversationId={item.conversation_id}/>{/snippet}
-              {#snippet mark()}<span class="goal-head-actions">{@render moveAction()}{@render settleButton()}<RequestRecapAction kind="manager" id={item.id} bind:note={recapNote} noteInline={false} /></span>{/snippet}
-            </GoalHeader>{/if}
-          {/snippet}
-          <ManagerHeader bind:recapNote heading={soleGoal?goalHeading:undefined} signal={item.conversation_signal} conversationId={item.conversation_id}
+          <ManagerHeader bind:recapNote signal={item.conversation_signal} conversationId={item.conversation_id}
             recap={item.recap} recapTarget={{kind:"manager",id:item.id}}>
             {#snippet eyebrow()}<div class="page-eyebrow"><span>{item.project}</span>{#if backHref!==null}<a class="page-back" href={backHref} aria-label={`Back to ${workspaceName}`} title={`Back to ${workspaceName}`}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 11 5 5M5 10V5h5"/></svg></a>{/if}</div>{/snippet}
             {#snippet actions()}{@render moveAction()}{@render settleButton()}{/snippet}
@@ -234,11 +211,7 @@
             </section>
           {/snippet}
           {@render tickets()}
-          {#if soleGoal}<div class="manager-content"><GoalContent goal={soleGoal} textEditable={false}/></div>
-          {:else}
-            {#if held.held.length>1}<GoalsOverview goals={item.goals} holderKind="manager" holderId={itemId}/>{/if}
-            {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
-          {/if}
+          {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
           <div class="manager-bands disclosure-bands">
             <details class="disclosure-band goal-band" data-goal-band>
               <summary>Goal<span class="disclosure-band-trailing goal-chevron" aria-hidden="true"></span></summary>
@@ -274,9 +247,6 @@
 
 <WorkspaceRailHover bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hoverWorker?.title ?? ""} kicker={workspace.data?.title ?? "Manager"} worker={hoverWorker} cards={[]} rail={hoverTarget} recapTarget={hoverWorker ? { kind: "ticket", id: hoverWorker.id } : null} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
 <style>
-  /* A sole goal's header keeps the page's utilities at the right end of its line, as every
-     other page does: Settle (shown on hover), then Ask for a recap at the edge. */
-  .goal-head-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
   /* As staging: the project, then the way back to the Workspace (an up-left arrow), at every
      width. It is drawn as an icon button, not a glyph after a slash, so it reads as a control
      and not as a missing crumb: 24px target, no fill until pointed at. */

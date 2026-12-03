@@ -47,21 +47,11 @@ const OWNER_SHELL_READS = new Set(['/api/updates', '/api/work-moves/operations']
 const MAX_HEIGHT = 12_000;
 
 function target_hash(values: Invocation['values']): { hash: string; label: string } {
-  const chosen = [
-    values.chief ? 1 : 0,
-    values.manager_id != null ? 1 : 0,
-    values.goal_id != null ? 1 : 0,
-  ];
-  if (chosen.reduce((a, b) => a + b, 0) !== 1) return { hash: '', label: '' };
+  if (Boolean(values.chief) === (values.manager_id != null)) return { hash: '', label: '' };
   if (values.chief) return { hash: '#/workspace/chief-of-staff', label: 'chief' };
-  if (values.manager_id != null)
-    return {
-      hash: `#/workspace/manager/${encodeURIComponent(values.manager_id)}`,
-      label: `manager-${values.manager_id}`,
-    };
   return {
-    hash: `#/workspace/goal/${encodeURIComponent(values.goal_id)}`,
-    label: `goal-${values.goal_id}`,
+    hash: `#/workspace/manager/${encodeURIComponent(values.manager_id)}`,
+    label: `manager-${values.manager_id}`,
   };
 }
 
@@ -232,7 +222,7 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
   const values = invocation.values;
   const { hash, label } = target_hash(values);
   if (!hash)
-    fail_validation(invocation, 'Use exactly one of --manager ID, --chief, or --goal ID.', {
+    fail_validation(invocation, 'Use exactly one of --manager ID or --chief.', {
       recovery: 'panels page preview --help',
     });
   const root =

@@ -9,8 +9,8 @@ const properties = ['left', 'top', 'width', 'height'] as const;
 /* Each row is one element. The wash draws that element's box, and the same element owns
  * the row's hover, click and preview, so the washed area and the area that responds are
  * one area. Selection and keyboard focus are marked on a control inside some rows. */
-const rows = '.identity, .worker-row, .goal, .settled-row, .utility';
-const marks = '.item-head, .worker-row, .goal, .settled-title, .utility';
+const rows = '.identity, .worker-row, .settled-row, .utility';
+const marks = '.item-head, .worker-row, .settled-title, .utility';
 const rowOf = (mark: HTMLElement | null) => mark?.closest<HTMLElement>(rows) ?? null;
 
 export function workspaceRailWash(root: HTMLElement) {
@@ -52,7 +52,7 @@ export function workspaceRailWash(root: HTMLElement) {
     for (const node of root.querySelectorAll<HTMLElement>('.manager-card, .active-work-scroll, .settled-body, .rail-utilities')) {
       if (!hosts.has(node)) { hosts.set(node, {node, origin: originOf(node), item:layer(node,'item'), hover:layer(node,'hover'), focus:layer(node,'focus')}); resize.observe(node); }
     }
-    for (const node of root.querySelectorAll('.manager-card, .identity, .worker-row, .goal, .settled-row')) { if (!observed.has(node)) {observed.add(node);resize.observe(node);} }
+    for (const node of root.querySelectorAll('.manager-card, .identity, .worker-row, .settled-row')) { if (!observed.has(node)) {observed.add(node);resize.observe(node);} }
     for (const node of observed) if (!root.contains(node)) {resize.unobserve(node);observed.delete(node);}
     for (const [node,host] of hosts) if (!root.contains(node)) {
       resize.unobserve(node);
@@ -83,7 +83,7 @@ export function workspaceRailWash(root: HTMLElement) {
     const group = node.closest<HTMLElement>('.manager-card');
     // Every fill is its row's own box with the row's own radius. The node is the row itself,
     // the same element that owns its hover, click and preview: a Manager's header is its
-    // project eyebrow, its name and a sole goal's line together, as one block.
+    // project eyebrow, its name and its headline tag together, as one block.
     const itemBox: Box = {...local(visibleRect(node)), radius:getComputedStyle(node).borderRadius};
     return {node,host,group,itemBox};
   }
@@ -123,7 +123,7 @@ export function workspaceRailWash(root: HTMLElement) {
     }
     hide(part);
   }
-  const identity = (node: HTMLElement) => node.dataset.railMotion ?? node.dataset.goalId ?? node.getAttribute('href') ?? node.closest<HTMLElement>('[data-settled-item]')?.dataset.settledItem ?? (node.matches('.identity') ? node.closest<HTMLElement>('[data-rail-motion]')?.dataset.railMotion : undefined);
+  const identity = (node: HTMLElement) => node.dataset.railMotion ?? node.getAttribute('href') ?? node.closest<HTMLElement>('[data-settled-item]')?.dataset.settledItem ?? (node.matches('.identity') ? node.closest<HTMLElement>('[data-rail-motion]')?.dataset.railMotion : undefined);
   function select(next: Target | null) {
     // A bucket move recreates a keyed row in a different bucket. It is still the same selection.
     if (current && next && current.host===next.host && identity(current.node) && identity(current.node)===identity(next.node)) {

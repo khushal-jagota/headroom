@@ -23,7 +23,6 @@ function destination(sql: TransactionSql, id: string): unknown {
         url: `/#/workspace/${id}`,
         project_id: row.project_id,
         manager_id: row.manager_id,
-        goal_id: null,
         attribution_basis: 'recorded',
       }
     : null;

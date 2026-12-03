@@ -95,7 +95,7 @@ struct TicketView: View {
         }
         .environment(\.openURL, OpenURLAction { url in
             if let route = TicketArtifactRoute.linkedDestination(url, baseURL: store.baseURL, title: url.lastPathComponent, conversationOwner: .ticket(ticketID)) { textEntry.endEditingBeforeNavigation { openRoute(route) }; return .handled }
-            return ArtifactTarget.isRetiredGoalURL(url, baseURL: store.baseURL) ? .discarded : .systemAction
+            return .systemAction
         })
     }
 

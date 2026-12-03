@@ -18,11 +18,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import HolderDocument from './pageKit/HolderDocument.svelte';
   import {holderPageQuery} from '../lib/pageKit/holderEditing';
-  import {goalQueries} from "../lib/goals/queries";
-  import {refreshAtBoundary} from "../lib/goals/presentation";
-  import ErrorLine from "./ErrorLine.svelte";
-  import GoalsOverview from "./goals/GoalsOverview.svelte";
-  import {goalsForHolder} from "../lib/goals/holders";
   import ManagerHeader from "./ManagerHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
@@ -70,10 +65,6 @@
   const startValues = createQuery(() => queries.chiefConversationStartValues());
   const chiefPage=createQuery(()=>holderPageQuery({kind:'chief',id:'chief'}));
   const chiefSettings = createQuery(() => queries.chiefSettings());
-  const goals=createQuery(()=>goalQueries.list());
-  // Like a Manager's page, but always cards: one held goal never turns this page into that goal.
-  let chiefHoldsGoals=$derived(goalsForHolder(goals.data?.goals??[],{kind:'chief',id:null}).held.length>0);
-  $effect(()=>{if(goals.data)return refreshAtBoundary(goals.data.next_refresh_at,()=>void goals.refetch());});
 
   $effect(() => {
     if (!chief) return;
@@ -103,7 +94,6 @@
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  {#if goals.error}<ErrorLine error={goals.error}/>{/if}
   <ManagerHeader signal={chief?.conversation_signal} conversationId={chief?.conversation_id}
     recap={chiefSettings.data?.recap} recapTarget={{ kind: "chief", id: "chief" }}>
     {#snippet actions()}<WorkMoveDialog owner={{kind:"chief"}} currentMachineId={startValues.data?.machine_id} />{/snippet}
@@ -112,7 +102,6 @@
   <section class="manager-workers" aria-label="Workers">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
   </section>
-  {#if chiefHoldsGoals}<GoalsOverview goals={goals.data?.goals??[]}/>{/if}
   {#if chiefPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"chief",id:"chief"}}/></div>{/if}
   {#snippet conversation()}
   <LiveConversation

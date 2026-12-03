@@ -1,4 +1,4 @@
-import type * as Wire from '../../web/src/lib/goals/contracts.ts';
+import type * as Wire from '../../web/src/lib/pageKit/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 export type CountPeriod = Wire.SumDailyExpression['period'];
 export type MeasureKind = 'reading' | 'running_total' | 'period_count';

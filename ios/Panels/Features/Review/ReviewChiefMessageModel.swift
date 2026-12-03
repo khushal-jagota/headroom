@@ -4,7 +4,7 @@ import Observation
 /// The final Review page uses Chief's ordinary draft and the existing durable outbox.
 @MainActor @Observable final class ReviewChiefMessageModel {
     static let attemptDraftID = "review-chief-attempt"
-    static let chiefDraftID = "conversation:" + ConversationOwner.chief.path!
+    static let chiefDraftID = "conversation:" + ConversationOwner.chief.path
     let composer = ConversationModel()
     private(set) var attempt: PendingWork?
     private(set) var busy = false

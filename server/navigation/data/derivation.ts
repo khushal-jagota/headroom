@@ -9,7 +9,6 @@ import { derive_ticket_status } from '../../tickets/logic/status_presentation.ts
 import { ticket_locale_answer } from '../../tickets/logic/locale.ts';
 import {
   currentAttention,
-  effectiveCompletion,
   hasColumn,
   lifecycleSummary,
   newDerivationContext,
@@ -61,8 +60,7 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       ['manager_' + id],
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
-  } else if (table === 'goals') add('goal', id);
-  else if (table === 'projects') add('project', id);
+  } else if (table === 'projects') add('project', id);
   else if (table === 'worker_types')
     for (const ticket of sql.all<{ id: string }>(
       'SELECT id FROM tickets WHERE worker_type=? ORDER BY id',
@@ -308,21 +306,6 @@ export function derive(
         [key],
       )?.conversation_id ?? null;
     records.push(record(kind, id, value));
-  } else if (kind === 'goal') {
-    dep('goals', id);
-    const goal = sql.get<Row>('SELECT * FROM goals WHERE id=?', [id]);
-    if (goal && 'holder_kind' in goal)
-      records.push(
-        record(kind, id, {
-          holder_kind: goal.holder_kind,
-          holder_id: goal.holder_id,
-          title: goal.title,
-          active: Boolean(goal.active),
-          completed: effectiveCompletion(goal),
-          created_at: goal.created_at,
-          updated_at: goal.updated_at,
-        }),
-      );
   } else if (kind === 'project') {
     dep('projects', id);
     const project = sql.get<Row>('SELECT * FROM projects WHERE id=?', [id]);

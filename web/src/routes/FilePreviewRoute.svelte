@@ -2,14 +2,12 @@
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
   /** A managed file outside an existing conversation pane belongs beside its owner's
    * current conversation. Opening the file leaves that conversation at rest. */
-  import { PlannerFetchError } from "../lib/api";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
   import ManagerFrame from "../components/ManagerFrame.svelte";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import { queries } from "../lib/queryCatalogue";
-  import { goalQueries } from "../lib/goals/queries";
   import type { ManagedFileTarget } from "../lib/filePreview";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
 
@@ -26,22 +24,17 @@
   }
   let target = $derived(suppliedTarget ?? parseTarget());
   let ticketId = $derived(target?.kind === "ticket-file" ? target.ticketId : "");
-  let goalId = $derived(target?.kind === "goal-file" ? target.goalId : "");
-  const goal = createQuery(() => ({ ...goalQueries.detail(goalId), enabled: Boolean(goalId), retry: false }));
-  let managerId = $derived(target?.kind === "manager-file" ? target.managerId : goal.data?.holder_kind==='manager'?goal.data.holder_id!:"");
-  const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: goal.data?.holder_kind==='chief' }));
+  let managerId = $derived(target?.kind === "manager-file" ? target.managerId : "");
   const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
   const ticketStart = createQuery(() => ({ ...queries.ticketConversationStartValues(ticketId), enabled: Boolean(ticketId) }));
   const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(managerId), enabled: Boolean(managerId) }));
-  const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: goal.data?.holder_kind==='chief' }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
     : managerId && manager.data?.id === managerId ? { kind: "manager" as const, id: managerId, title: manager.data.title, conversationId: manager.data.manager.conversation_id }
-    : goalId && goal.data?.id === goalId && goal.data.holder_kind==='chief' && chief.data ? { kind: "chief" as const, id: "chief", title: "Chief of Staff", conversationId: chief.data.conversation_id }
     : null);
-  let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : goal.error ?? chief.error);
-  let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : goal.isSuccess && chief.isSuccess);
-  let startValues = $derived(ticketId ? ticketStart.data : managerId ? managerStart.data : chiefStart.data);
+  let ownerError = $derived(ticketId ? ticket.error : manager.error);
+  let ownerLoaded = $derived(ticketId ? ticket.isSuccess : manager.isSuccess);
+  let startValues = $derived(ticketId ? ticketStart.data : managerStart.data);
   let shownFile = $state<ManagedFileTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
   let backends = $state<readonly BackendSnapshot[]>([]);
@@ -73,9 +66,7 @@
 </script>
 
 <section class="file-preview-route" data-file-preview-route>
-  {#if goalId && goal.error instanceof PlannerFetchError && goal.error.status === 404}
-    <p>Goal not found.</p>
-  {:else if target}
+  {#if target}
     <ManagerFrame openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{owner?.title ?? "Artifact"}</p>
       {#snippet conversation()}

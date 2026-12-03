@@ -26,13 +26,13 @@ Tests therefore never probe the machine.
 
 Projection rebuild uses TEMP tables on the single writer connection in batches of 500 events. The Manager accepted 373.7 seconds for 200,000 events. Speed it up before the first projection-version change ([measured profile](lifecycle/REBUILD_PROFILE.md)). Sustained-load latency is not measured.
 
-## Fixed measure and Goal depth budgets
+## Fixed measure and chart depth budgets
 
 The migration Manager accepted this policy on November 12, 2026, for Unit 12.
 
 TypeScript uses fixed named depth limits and weights in `server/measures/configuration.ts`:
 
-- Evaluation budget: 991. Each reference costs four units. Each expression edge costs one. Goal actuals start with two units.
+- Evaluation budget: 991. Each reference costs four units. Each expression edge costs one. Chart actuals start with two units.
 - Formula parser budget: 990. Reference leaves add zero, date checks add one, and number/period checks add two. Graph traversal contributes its depth.
 - Graph and demand limits: 991.
 

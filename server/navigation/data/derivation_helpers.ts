@@ -87,28 +87,6 @@ const SAFE_REASONS = new Set([
 ]);
 export const safeReason = (reason: string): string =>
   SAFE_REASONS.has(reason) ? reason : 'TicketIntegrityError: structural fault reason unavailable';
-export function effectiveCompletion(goal: Row): boolean {
-  if (
-    goal.kind === 'quantitative' &&
-    goal.completion_rule !== null &&
-    goal.completion_rule !== undefined
-  )
-    return Boolean(goal.completion_date);
-  if (!('primary_checklist_block_id' in goal) || goal.primary_checklist_block_id === null)
-    return Boolean(goal.completed);
-  const page = JSON.parse(goal.page);
-  function* blocks(items: Row[]): Generator<Row> {
-    for (const item of items) {
-      yield item;
-      yield* blocks(item.blocks ?? []);
-      for (const view of item.views ?? []) yield* blocks(view.blocks);
-    }
-  }
-  for (const block of blocks(page.blocks))
-    if (block.id === goal.primary_checklist_block_id && block.type === 'checklist')
-      return !!block.items.length && block.items.every((item: Row) => item.state === 'done');
-  return false;
-}
 export function lifecycleSummary(sql: ReadSql, id: string): LifecycleSummary {
   const latest = sql.get<{ identity: string; turn_number: number; status: string }>(
     "SELECT identity,turn_number,status FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_latest_turn WHERE conversation_id=? AND kind='turn' ORDER BY turn_number DESC,identity DESC LIMIT 1",
