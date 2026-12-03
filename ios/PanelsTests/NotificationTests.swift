@@ -373,7 +373,8 @@ private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Senda
             }
             complete(body: #"{"registered":true,"registration_version":\#(version)}"#)
         } else {
-            Self.state.withLock { $0.reports.append(Report(transport: self, body: body)) }
+            let report = Report(transport: self, body: body)
+            Self.state.withLock { $0.reports.append(report) }
         }
     }
 
