@@ -11,6 +11,11 @@
  */
 import type { SchemaStepBody } from './contracts.ts';
 
+// The IDs of a page's blocks and checklist items, which must be unique across the page.
+const page_ids = (page: string) =>
+  `SELECT json_extract(t.value,'$.id') FROM json_tree(${page},'$.blocks') t WHERE t.type='object' AND json_extract(t.value,'$.id') IS NOT NULL AND (json_extract(t.value,'$.type') IS NOT NULL OR t.path LIKE '%.items')`;
+// IDs of a Manager goal's page that its holder's page or another of its goals already uses.
+const taken_ids = `(SELECT * FROM (${page_ids('(SELECT m.page FROM managers m WHERE m.id=goals.holder_id)')}) UNION ALL SELECT json_extract(t.value,'$.id') FROM goals o, json_tree(o.page,'$.blocks') t WHERE o.holder_kind='manager' AND o.holder_id=goals.holder_id AND o.id<>goals.id AND t.type='object' AND json_extract(t.value,'$.id') IS NOT NULL AND (json_extract(t.value,'$.type') IS NOT NULL OR t.path LIKE '%.items'))`;
 const goal_sections =
   "SELECT json_object('type','section','id',g.id,'title',g.title,'blocks',json(json_extract(g.page,'$.blocks'))) AS value, 1 AS part, g.created_at AS position, g.id AS tie FROM goals g WHERE g.holder_kind='manager' AND g.holder_id=managers.id";
 const holder_blocks =
@@ -21,6 +26,13 @@ const headline_goal =
 export const retire_goals_step: SchemaStepBody = {
   revision: 'ts_20261203_retire_goals',
   apply(tx) {
+    // An ID that would clash in the merged page gains the goal's ID as a prefix.
+    tx.run(
+      `UPDATE goals SET primary_checklist_block_id=id||'.'||primary_checklist_block_id WHERE holder_kind='manager' AND primary_checklist_block_id IN ${taken_ids}`,
+    );
+    tx.run(
+      `UPDATE goals SET page=(WITH RECURSIVE clash(n,v) AS (SELECT row_number() OVER (ORDER BY v), v FROM (SELECT DISTINCT v FROM (${page_ids('goals.page').replace("SELECT json_extract(t.value,'$.id')", "SELECT json_extract(t.value,'$.id') AS v")}) WHERE v IN ${taken_ids})), done(n,text) AS (SELECT 0, json(goals.page) UNION ALL SELECT done.n+1, replace(done.text,'"id":'||json_quote(clash.v),'"id":'||json_quote(goals.id||'.'||clash.v)) FROM done JOIN clash ON clash.n=done.n+1) SELECT text FROM done ORDER BY n DESC LIMIT 1) WHERE holder_kind='manager'`,
+    );
     tx.run(
       "UPDATE managers SET page_revision=page_revision+1, page=json_set(coalesce(page,json_object('kind','headroom.page','version',1,'title',title,'summary','','blocks',json('[]'))),'$.blocks',json((SELECT json_group_array(json(value) ORDER BY part,position,tie) FROM (" +
         holder_blocks +
@@ -40,6 +52,11 @@ export const retire_goals_step: SchemaStepBody = {
     tx.run("DELETE FROM notification_attention_state WHERE subject_kind='goal'");
     tx.run("DELETE FROM notification_attention_edges WHERE subject_kind='goal'");
     tx.run("DELETE FROM notification_preferences WHERE subject_key='goals'");
+    // Foreign keys are off here, so the batch members do not cascade.
+    tx.run(
+      "DELETE FROM manager_wake_batch_members WHERE batch_id IN (SELECT id FROM manager_wake_batches WHERE target_kind='goal') OR wake_id IN (SELECT id FROM manager_wakes WHERE target_kind='goal')",
+    );
+    tx.run("DELETE FROM manager_wake_suppressions WHERE target_kind='goal'");
     tx.run("DELETE FROM manager_wakes WHERE target_kind='goal'");
     tx.run("DELETE FROM manager_wake_batches WHERE target_kind='goal'");
     tx.run("DELETE FROM navigation_dirty WHERE kind IN ('goal','goals')");

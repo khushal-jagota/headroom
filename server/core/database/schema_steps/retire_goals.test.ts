@@ -12,6 +12,7 @@ import { applySchemaSteps, createDatabaseFromSeed } from '../index.ts';
 import { application_schema_seed } from '../admission.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
 import { BASELINE_SEED } from './testing/steps.ts';
+import { prepare_document } from '../../../pages/logic/documents.ts';
 import {
   export_goal_files,
   remove_goal_files,
@@ -48,7 +49,12 @@ function seed(path: string): void {
     'Ship Wren',
     now,
     now,
-    page('Wren', [{ type: 'text', id: 'w1', text: 'Hi' }]),
+    // `wl` and `wl_1` clash with the goal's checklist and one of its items.
+    page('Wren', [
+      { type: 'text', id: 'w1', text: 'Hi' },
+      { type: 'text', id: 'wl', text: 'Same id' },
+      checklist('wren_list', ['open']),
+    ]),
     3,
   );
   manager.run('si_ui', 'Core UI', now, now, null, 0);
@@ -139,6 +145,17 @@ function seed(path: string): void {
     'si_conversation',
   );
   db.prepare("INSERT INTO agents (agent_key,conversation_id) VALUES ('goal_goal_wren',NULL)").run();
+  db.prepare(
+    "UPDATE managers SET page=replace(page,'wren_list_0','wl_1') WHERE id='si_wren'",
+  ).run();
+  // A batched goal wake: its member row must go with it.
+  db.prepare(
+    "INSERT INTO manager_wakes (id,source_kind,source_revision,summary,created_at,target_kind,target_id) VALUES (1,'proposal',1,'s',?,'goal','goal_wren')",
+  ).run(now);
+  db.prepare(
+    "INSERT INTO manager_wake_batches (id,sender_message_id,message,status,created_at,updated_at,target_kind,target_id) VALUES (1,'m','x','delivered',?,?,'goal','goal_wren')",
+  ).run(now, now);
+  db.prepare('INSERT INTO manager_wake_batch_members (batch_id,wake_id) VALUES (1,1)').run();
   db.close();
 }
 
@@ -179,11 +196,18 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   const wren = JSON.parse(holder('si_wren').page);
   assert.deepEqual(
     wren.blocks.map((block: { id: string }) => block.id),
-    ['w1', 'goal_wren'],
+    ['w1', 'wl', 'wren_list', 'goal_wren'],
   );
-  assert.equal(wren.blocks[1].title, 'Ship Wren');
-  assert.deepEqual(wren.blocks[1].blocks[0].id, 'wl');
-  assert.deepEqual(wren.headline, { block_id: 'wl', deadline: '2026-11-12' });
+  assert.equal(wren.blocks[3].title, 'Ship Wren');
+  // Clashing IDs gain the goal's ID; the others stay; the page still saves.
+  const list = wren.blocks[3].blocks[0];
+  assert.equal(list.id, 'goal_wren.wl');
+  assert.deepEqual(
+    list.items.map((item: { id: string }) => item.id),
+    ['wl_0', 'goal_wren.wl_1'],
+  );
+  assert.deepEqual(wren.headline, { block_id: 'goal_wren.wl', deadline: '2026-11-12' });
+  assert.doesNotThrow(() => prepare_document(wren, () => 'new'));
   assert.equal(holder('si_wren').page_revision, 5);
   // A Manager with no page gets one, titled after the Manager.
   const ui = JSON.parse(holder('si_ui').page);
@@ -201,6 +225,7 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   // No goal table, no goal agent, and the database still checks out.
   assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='goals'").get(), undefined);
   assert.equal(db.prepare("SELECT 1 FROM agents WHERE agent_key LIKE 'goal%'").get(), undefined);
+  assert.equal(db.prepare('SELECT 1 FROM manager_wake_batch_members').get(), undefined);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   db.close();
 
@@ -211,7 +236,7 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   assert.equal(pace.title, 'Shipping pace');
   assert.equal(pace.page.blocks[0].type, 'segmented');
   assert.equal(
-    readFileSync(join(root, 'files/chief/artifacts/goals/goal_pace/report.html'), 'utf8'),
+    readFileSync(join(root, 'files/chief/artifacts/goals/goal_pace/artifacts/report.html'), 'utf8'),
     'goal_pace',
   );
   const backend = record('files/sprint-items/si_backend/artifacts/goals/goal_backend');
@@ -222,7 +247,9 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   assert.equal(wren_record.outcome, 'miss');
   assert.equal(wren_record.why, 'why');
   assert(
-    existsSync(join(root, 'files/sprint-items/si_wren/artifacts/goals/goal_wren/report.html')),
+    existsSync(
+      join(root, 'files/sprint-items/si_wren/artifacts/goals/goal_wren/artifacts/report.html'),
+    ),
   );
   assert(!existsSync(join(root, 'files/goals')));
 });

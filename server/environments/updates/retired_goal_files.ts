@@ -1,7 +1,7 @@
 /**
  * Before the `ts_20261203_retire_goals` schema step drops the goals table, keep every goal
  * as files in its holder's folder: `artifacts/goals/<goal id>/goal.json` holds the goal's
- * whole row, and the goal's own files sit beside it. A Manager's folder is
+ * whole row, and the goal's own folder (`artifacts/`) sits beside it. A Manager's folder is
  * `files/sprint-items/<manager id>`, the Chief's is `files/chief`.
  *
  * Both halves can repeat. The export copies and overwrites, so a failed step leaves the
@@ -9,7 +9,7 @@
  * delete the old `files/goals` folder.
  */
 import BetterSqlite3 from 'better-sqlite3';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parse_numeric_json, stringify_numeric_json } from '../../core/http/numeric_json.ts';
 
@@ -100,13 +100,8 @@ export function export_goal_files(database: string, today: string): string[] {
     const target = goal_holder_folder(data_folder, goal);
     mkdirSync(target, { recursive: true });
     const source = join(data_folder, 'files', 'goals', goal.id);
-    if (existsSync(source))
-      for (const entry of readdirSync(source, { withFileTypes: true })) {
-        // A goal's artifacts land directly beside its record.
-        if (entry.isDirectory() && entry.name === 'artifacts')
-          cpSync(join(source, entry.name), target, { recursive: true, force: true });
-        else cpSync(join(source, entry.name), join(target, entry.name), { recursive: true });
-      }
+    // The goal's folder is copied as it is, so no file can replace another.
+    if (existsSync(source)) cpSync(source, target, { recursive: true, force: true });
     const page = parse_numeric_json(goal.page);
     const record = {
       ...goal,
