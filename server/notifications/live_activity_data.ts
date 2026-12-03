@@ -8,7 +8,7 @@ import type {
   LiveActivityReservation,
   ReviewCardSummary,
 } from './contracts.ts';
-import { newest_review_activity, plan_live_activity } from './logic/live_activity.ts';
+import { newest_review_activity, plan_live_activity, shown_card } from './logic/live_activity.ts';
 import { LIVE_ACTIVITY_HISTORY_LIMIT, LIVE_ACTIVITY_HISTORY_SECONDS } from './config.ts';
 
 const DEVICE_SELECT = `SELECT a.*,d.bundle_id,d.environment,d.registration_version
@@ -211,7 +211,7 @@ export function reserve_live_activity(
     registration_version: row.registration_version,
     attempt_id,
     plan,
-    cards: cards.map((c) => c.key),
+    cards: cards.map(shown_card),
   };
 }
 

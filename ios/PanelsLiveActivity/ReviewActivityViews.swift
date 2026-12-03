@@ -30,13 +30,13 @@ struct ReviewHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
-                if state.isClear {
-                    Text("All clear.")
-                } else {
+                if let lead = state.lead {
                     HStack(spacing: 0) {
-                        RollingCount(count: state.count)
-                        Text(state.countSuffix)
+                        RollingCount(count: lead.count)
+                        Text(lead.suffix)
                     }
+                } else {
+                    Text("All clear.")
                 }
             }
             .font(.system(size: size, weight: .bold))
@@ -62,7 +62,8 @@ struct ReviewLockScreenView: View {
     }
 }
 
-/// What sits at the trailing edge of the compact Island, and alone in the minimal one.
+/// What sits at the trailing edge of the compact Island, and alone in the minimal one: the
+/// new cards in the accent, or, when only skipped cards wait, those in the quiet tone.
 struct ReviewIslandCount: View {
     let state: ReviewActivityAttributes.ContentState
     var body: some View {
@@ -71,10 +72,10 @@ struct ReviewIslandCount: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ReviewActivityTone.tertiary)
         } else {
-            RollingCount(count: state.count)
+            RollingCount(count: state.onlySkipped ? state.wording!.skippedCount : state.wording?.newCount ?? state.count)
                 .font(.system(size: 17, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(ReviewActivityTone.accentBright)
+                .foregroundStyle(state.onlySkipped ? ReviewActivityTone.tertiary : ReviewActivityTone.accentBright)
         }
     }
 }

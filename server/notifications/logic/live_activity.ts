@@ -21,6 +21,14 @@ export function newest_review_activity(
     : null;
 }
 
+/**
+ * What the activity last showed of a card: its key, marked when it was skipped. A skip or a
+ * newer part changes it, so the activity updates though the same cards wait.
+ */
+export function shown_card(card: ReviewCardSummary): string {
+  return card.skipped ? `${card.key}:skipped` : card.key;
+}
+
 /** An unknown queue is handled by the caller. An empty known queue always ends. */
 export function plan_live_activity(
   device: ActivityDeviceState,
@@ -30,7 +38,10 @@ export function plan_live_activity(
   if (device.pending_attempt_id !== null) return null;
   if (device.last_attempt_at !== null && now - device.last_attempt_at < LIVE_ACTIVITY_RETRY_SECONDS)
     return null;
-  const content: ReviewActivityContent = { count: cards.length };
+  const content: ReviewActivityContent = {
+    count: cards.length,
+    skipped: cards.filter((card) => card.skipped).length,
+  };
   if (device.update_token !== null) {
     if (
       !cards.length ||
@@ -39,13 +50,16 @@ export function plan_live_activity(
     )
       return { kind: 'end', token: device.update_token, content, generation: device.generation };
     const known = device.last_cards;
+    const shown = cards.map(shown_card);
     if (
       known !== null &&
-      known.length === cards.length &&
-      cards.every((card) => known.includes(card.key))
+      known.length === shown.length &&
+      shown.every((key) => known.includes(key))
     )
       return null;
-    const added = known === null ? [] : cards.filter((card) => !known.includes(card.key));
+    // A card that turned new again shows something that just arrived. A skipped one never does.
+    const added =
+      known === null ? [] : cards.filter((card) => !card.skipped && !known.includes(card.key));
     const arrived = added.at(-1);
     if (arrived) content.arrivedTitle = arrived.title;
     return { kind: 'update', token: device.update_token, content, generation: device.generation };
