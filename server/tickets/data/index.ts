@@ -901,7 +901,7 @@ export function edit_ticket(
     effective = 'project_id' in e ? e.project_id! : t.project_id;
     stored = effective;
   }
-  admission.validate_title(title, o.title_max_chars);
+  if (title !== t.title) admission.validate_title(title, o.title_max_chars);
   admission.validate_deadline(deadline);
   placement(tx, effective, manager_id);
   const changes: Record<string, SqlValue> = {};

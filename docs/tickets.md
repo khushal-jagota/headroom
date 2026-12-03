@@ -2,6 +2,8 @@
 
 A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Headroom can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
 
+A new or changed Ticket title can have at most six words, split on spaces. Existing longer titles stay in place and do not prevent other edits.
+
 ## What a Ticket is made of
 
 - **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.

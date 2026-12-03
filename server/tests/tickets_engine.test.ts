@@ -26,6 +26,23 @@ import {
   worker,
 } from './ticket_fixture.ts';
 afterEach(() => vi.restoreAllMocks());
+// Risk: create or rename accepts a long title, or an older title blocks unrelated edits.
+// The shared SQLite writer tests did not cover the title word limit or legacy titles.
+test('Ticket titles allow at most six space-separated words without blocking legacy edits', () => {
+  const db = fixture();
+  const six = 'One  two three four five six';
+  const seven = 'One two three four five six seven';
+  const error = 'A Ticket title must have at most 6 words.';
+  expect(() => create(db, { title: seven })).toThrow(error);
+  let ticket = create(db, { title: six });
+  expect(() => edit(db, ticket, { title: seven })).toThrow(error);
+  db.write((tx) => tx.run('UPDATE tickets SET title=? WHERE id=?', [seven, ticket.id]));
+  ticket = read(db, ticket.id);
+  ticket = edit(db, ticket, { recap: 'A new recap.' });
+  expect(ticket.title).toBe(seven);
+  expect(edit(db, ticket, { title: seven, recap: 'Another recap.' }).title).toBe(seven);
+  expect(edit(db, ticket, { title: six }).title).toBe(six);
+});
 // A custom workflow can omit Brief or put it later. Neither can accept create-time
 // Brief text without losing it or settling the wrong stage.
 // Risk: the saved choice or the target instruction can be lost when a Worker step starts.
