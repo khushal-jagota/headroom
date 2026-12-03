@@ -2,7 +2,7 @@
   import { onMount, setContext } from 'svelte';
   import PageChart from '../../../components/pageKit/PageChart.svelte';
   import { PAGE_CONTEXT } from '../../pageKit/context';
-  import type { ChartBlock } from '../../goals/contracts';
+  import type { ChartBlock } from '../../pageKit/contracts';
 
   const CHART_DRAWING_WAIT_MS = 1_000;
   let { block, identity }: { block: ChartBlock; identity: string } = $props();
@@ -11,7 +11,7 @@
   // React draws the chart after this mounts. Until its first drawing is in place the chart
   // is busy, so an opening conversation waits for its height instead of jumping after it.
   let drawn = $state(false);
-  // Chat snapshots never inherit a surrounding goal's values or projection.
+  // Chat snapshots never inherit a surrounding page's values or projection.
   setContext(PAGE_CONTEXT, undefined);
   onMount(() => {
     const observer = new ResizeObserver(entries => {
@@ -25,7 +25,7 @@
     const settle = (): void => {
       frame = 0;
       // Nothing is drawn yet: the drawing's own mutation starts the wait again.
-      if (host.querySelector('.goal-chart-host > *') === null) { height = -1; return; }
+      if (host.querySelector('.chart-host > *') === null) { height = -1; return; }
       const next = host.getBoundingClientRect().height;
       if (next === height) {
         drawn = true;
@@ -49,7 +49,7 @@
 </script>
 
 <div class="chat-chart" bind:this={host} aria-busy={drawn ? undefined : "true"}>
-  <PageChart {block} {narrow} values={[]} completed={false} status="neutral" goalId={identity} wide chatSnapshot />
+  <PageChart {block} {narrow} values={[]} completed={false} status="neutral" pageId={identity} wide chatSnapshot />
 </div>
 
 <style>

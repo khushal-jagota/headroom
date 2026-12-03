@@ -57,8 +57,8 @@ export function periods(
   } else if (!request.scope.id) throw new TypeError('this scope requires an id');
   try {
     if (
-      !['project', 'manager', 'ticket', 'goal'].includes(request.group_by) ||
-      !['all', 'project', 'manager', 'ticket', 'goal', 'chief'].includes(request.scope.kind)
+      !['project', 'manager', 'ticket'].includes(request.group_by) ||
+      !['all', 'project', 'manager', 'ticket', 'chief'].includes(request.scope.kind)
     )
       throw new Error();
     const width = (calendar_date(last).getTime() - calendar_date(first).getTime()) / 86400000 + 1;
@@ -93,7 +93,6 @@ function group(item: Destination, by: GroupBy): [string, string] {
     project: item.project_id,
     manager: item.manager_id || (item.kind === 'manager' ? item.id : null),
     ticket: item.kind === 'ticket' ? item.id : null,
-    goal: item.kind === 'goal' ? item.id : null,
   }[by];
   if (relation !== null) return [by, relation];
   if (by === 'ticket' && item.kind !== 'ticket') return [item.kind, item.id];
@@ -274,7 +273,7 @@ export function build_summary(
       figures(group_events, group_gates, current_period, evidence),
       figures(group_events, group_gates, previous_period, evidence),
     );
-    const relation = (name: 'project_id' | 'manager_id' | 'goal_id'): string | null => {
+    const relation = (name: 'project_id' | 'manager_id'): string | null => {
       const values = new Set(destinations.map((item) => item[name]));
       return values.size === 1 ? [...values][0]! : null;
     };
@@ -296,7 +295,6 @@ export function build_summary(
       approval_share: share('owner_approvals'),
       project_id: relation('project_id'),
       manager_id: relation('manager_id'),
-      goal_id: relation('goal_id'),
     });
   }
   rows.sort(
@@ -308,10 +306,6 @@ export function build_summary(
   );
   const selected = rows.slice(request.offset, request.offset + request.limit);
   const limitations = [...evidence.limitations];
-  if (request.group_by === 'goal' || request.scope.kind === 'goal')
-    limitations.push(
-      'Goal figures cover direct goal conversations only. Ticket-to-goal membership is unavailable.',
-    );
   return {
     period: current_period,
     previous_period,

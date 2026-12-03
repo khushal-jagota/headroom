@@ -8,6 +8,7 @@ import {
 } from '../../core/database/schema_steps/contracts.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';
+import { export_goal_files, remove_goal_files } from './retired_goal_files.ts';
 const args = process.argv.slice(2);
 if (args.length !== 2 || (args[1] !== 'backup' && args[1] !== 'no-backup')) {
   process.stderr.write('expected database and backup|no-backup\n');
@@ -23,11 +24,18 @@ if (args.length !== 2 || (args[1] !== 'backup' && args[1] !== 'no-backup')) {
     throw new Error(
       `The schema step chain ends at ${head_revision}, but this release's seed is at ${application_schema_seed.alembicRevision}`,
     );
+  // The goals step drops a table whose rows and files are kept as files first.
+  const now = new Date();
+  export_goal_files(
+    database,
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+  );
   const outcome = applySchemaSteps(database, SCHEMA_STEPS, {
     head_revision,
     expected_statements: application_schema_seed.statements,
     refuse_pending: args[1] === 'no-backup',
     baseline: PYTHON_BASELINE_SEED,
   });
+  remove_goal_files(database);
   process.stdout.write(JSON.stringify(outcome) + '\n');
 }

@@ -112,8 +112,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const group = q.group_by ?? 'project',
       scope = q.scope_kind ?? 'all';
     for (const [name, value, choices] of [
-      ['group_by', group, ['project', 'manager', 'ticket', 'goal']],
-      ['scope_kind', scope, ['all', 'project', 'manager', 'ticket', 'goal', 'chief']],
+      ['group_by', group, ['project', 'manager', 'ticket']],
+      ['scope_kind', scope, ['all', 'project', 'manager', 'ticket', 'chief']],
     ] as const)
       if (!(choices as readonly string[]).includes(value)) {
         const quoted = choices.map((item) => `'${item}'`);

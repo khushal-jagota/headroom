@@ -321,19 +321,18 @@ export function createManagedMarkdownSurface(
       const target = targetFromHref(resolvedHref, label);
       // Inside an artifact, an unknown format opens the viewer's download view. The
       // original anchor keeps its written label instead of becoming a direct download.
-      if (baseHref && !isImage && (target.kind === "ticket-file" || target.kind === "manager-file" || target.kind === "goal-file")
+      if (baseHref && !isImage && (target.kind === "ticket-file" || target.kind === "manager-file")
         && resolvePreview(target).kind === "download") {
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // Links are claimed when they name a managed ticket, Manager or goal file. Other
+      // Links are claimed when they name a managed ticket or Manager file. Other
       // links stay the anchor Markdown rendered. Images are claimed wherever the preview
       // renders one, except inside a link that was left standing.
       const claimed = isImage
         ? !withinLink(renderedTarget, root) && resolvePreview(target).kind === "image"
         : target.kind === "ticket-file" ||
-          target.kind === "manager-file" ||
-          target.kind === "goal-file";
+          target.kind === "manager-file";
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;

@@ -188,7 +188,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(NotificationRouting.reply(payload), "A legacy alert cannot borrow the recipient's current conversation")
         payload["reply"] = ["conversation_id": "../other", "message_id": "source", "recipient_kind": "manager", "recipient_id": "m_original"]
         XCTAssertNil(NotificationRouting.reply(payload))
-        payload["reply"] = ["conversation_id": "c_original", "message_id": "source", "recipient_kind": "goal", "recipient_id": "g_retired"]
+        payload["reply"] = ["conversation_id": "c_original", "message_id": "source", "recipient_kind": "retired", "recipient_id": "r_retired"]
         XCTAssertNil(NotificationRouting.reply(payload))
     }
 

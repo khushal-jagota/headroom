@@ -252,7 +252,7 @@
   /* The card before #1444, with two refinements: closed headings stack with no gap, and a row's
      mark sits on the title's first line. */
   .manager-children { box-sizing:border-box; padding:0 var(--space-2) var(--space-2); border-radius:var(--rail-bubble-radius); background:var(--surface-rail); }
-  /* The card's own title, set and placed as a goal card's: 15/600, 20px from the card's top and
+  /* The card's own title, set as a page card's: 15/600, 20px from the card's top and
      left (the card's 8px plus a row's 12px). */
   .manager-children-title { margin:0; padding:var(--page-card-pad) var(--space-3) var(--space-2); font-size:var(--type-page-section); font-weight:var(--weight-page-section); line-height:20px; letter-spacing:0; color:var(--tone-primary); }
   .group-heading { margin:0; font:inherit; }

@@ -166,40 +166,6 @@ async function populate(
   await request('PATCH', `/api/tickets/${a2}`, {
     recap: 'The populated smoke Ticket awaits its next authorized step.',
   });
-  const goal = (title: string, extra: Json) =>
-    request('POST', '/api/goals', { title, project_id: p1, kind: 'binary', ...extra });
-  const binary = { primary_checklist_block_id: null, completed: false, active: true };
-  const held = { holder_kind: 'manager', holder_id: ma };
-  await goal('Chief goal', binary);
-  await goal('Manager goal', { ...binary, ...held });
-  await goal('Completed goal', { ...binary, ...held, completed: true });
-  await goal('Inactive goal', { ...binary, active: false });
-  const checklist = (state: string) => ({
-    type: 'checklist',
-    id: 'steps',
-    title: 'Steps',
-    items: [{ id: 'one', label: 'One', state }],
-  });
-  const page = (block: Json) => ({
-    kind: 'headroom.page',
-    version: 1,
-    title: 'Checklist',
-    summary: '',
-    blocks: [block],
-  });
-  await goal('Nested checklist done', {
-    primary_checklist_block_id: 'steps',
-    page: page({
-      type: 'section',
-      id: 'section',
-      title: 'Section',
-      blocks: [checklist('done')],
-    }),
-  });
-  await goal('Open checklist', {
-    primary_checklist_block_id: 'steps',
-    page: page(checklist('open')),
-  });
   const agent = await create({
     ...ticket('Agent claim', p1, managed),
     ceiling: 'needs_implementation',

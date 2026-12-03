@@ -4,7 +4,7 @@ export interface ArtifactEntry {
   modified_at: number;
   children: ArtifactEntry[];
 }
-export type OwnerKind = 'ticket' | 'manager' | 'goal';
+export type OwnerKind = 'ticket' | 'manager';
 export interface CatalogEntry {
   key: string;
   path: string;

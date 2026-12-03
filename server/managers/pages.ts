@@ -1,7 +1,8 @@
-/** Canonical holder page storage. Rich dependencies enter through the goal-unit seam. */
+/** Canonical holder page storage. Rich dependencies enter through the page-engine seam. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { document_edit } from '../goals/logic/revisions.ts';
+import { document_edit } from '../pages/logic/revisions.ts';
+import { checklist_headline_status } from '../pages/logic/status.ts';
 import { parse_numeric_json, stringify_numeric_json } from '../core/http/numeric_json.ts';
 import { newId } from '../core/ids.ts';
 import type { ManagerPageDocument as PageDocument } from './contracts.ts';
@@ -79,7 +80,7 @@ export function page_readings_snapshot(
 ): { revision: string; read(): Record<string, unknown> } {
   const saved = read_page(sql, manager_id);
   if (!saved.page || !has_chart(saved.page)) {
-    const body = plain_readings(manager_id, saved.page_revision, now, calendar_iso);
+    const body = plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
     return {
       revision: JSON.stringify([saved.page_revision, body.status_date, body.next_refresh_at]),
       read: () => body,
@@ -126,10 +127,12 @@ export function page_readings(
       now,
       calendar_iso,
     );
-  return plain_readings(manager_id, saved.page_revision, now, calendar_iso);
+  return plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
 }
+/** A page without charts: only a checklist headline can give it a status. */
 function plain_readings(
   manager_id: string | null,
+  page: PageDocument | null,
   revision: number,
   now: Date,
   calendar_iso?: string,
@@ -151,9 +154,9 @@ function plain_readings(
     midnight.setHours(0, 0, 0, 0);
   }
   return {
-    goal_id: manager_id ?? 'chief',
+    page_id: manager_id ?? 'chief',
     revision,
-    status: 'neutral',
+    status: page === null ? 'neutral' : checklist_headline_status(page, today),
     status_date: today,
     next_refresh_at: Math.floor(midnight.getTime() / 1000),
     values: [],

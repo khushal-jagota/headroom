@@ -6,13 +6,12 @@ Use `parse_numeric_json` before document validation and `JSON.stringify` for sto
 
 Stored documents use native compact JSON and number spelling. Page schemas reject arbitrary numeric-looking dictionary keys. Valid plain numeric fields must remain finite.
 
-`configure_manager_documents` accepts four dependencies for the goals unit:
+`configure_manager_documents` accepts three dependencies from the page reading engine:
 
-- `manager_goals(sql, manager_id, now)` reads held goals and returns their populated JSON within the supplied snapshot.
 - `prepare_rich_document(document)` prepares chart/category/formula shapes while it preserves numeric markers.
 - `validate_page_bindings(sql, document)` validates measure references, formula graphs, dataset/category references, and manual-control origins.
 - `document_readings(sql, subject, now)` produces rich readings for the supplied holder identity, document, and revision.
 
-Plain documents work without these dependencies. A held goal or chart requires its dependency explicitly. Empty goal or readings arrays are not evidence of rich behavior. `goals/manager_documents.ts` composes these dependencies.
+Plain documents work without these dependencies. A chart requires its dependency explicitly. Empty readings are not evidence of rich behavior. `pages/manager_documents.ts` composes these dependencies.
 
 The wake loop remains behind `AreaLoopOptions.managerWakes` in `areas.ts` (passed through `ServerOptions.areaLoops`), which defaults to off. Production composition in `lifecycle/production.ts` turns it on. Its test-only pass route is one owned factory entry in `test_host.ts`. That factory runs only after the server acquires database ownership.

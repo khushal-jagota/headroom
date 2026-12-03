@@ -90,7 +90,7 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
 }
 
 export interface Principal {
-  kind: "owner" | "chief" | "manager" | "goal" | "ticket" | "unidentified";
+  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
   id: string;
 }
 

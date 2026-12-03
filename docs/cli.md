@@ -14,12 +14,12 @@ If an operation has no dedicated command, `panels api METHOD PATH --input-json F
 
 ## What it is made of
 
-A command is `panels <thing> <action>`. The things are the things in the product: Ticket, Manager, Review, page, goal. No group is named for a role. Each job has one command.
+A command is `panels <thing> <action>`. The things are the things in the product: Ticket, Manager, Review, page. No group is named for a role. Each job has one command.
 
 - **For everyone.** `send-message` addresses the owner, the Chief, a Ticket's Worker, or a Manager through the [conversation](conversations.md) door. It needs exactly one recipient, and it prints the message's ID with the answer: accepted for delivery, or recorded for the owner. An accepted message that waits for an absent machine also names it, for example `accepted for delivery · <id> · Waiting for Build host`. `recap` writes the recap of whoever calls it: a Worker's Ticket, a Manager, or the Chief.
 - **For a Worker, on its own Ticket.** `ticket show` reads the Ticket and its workflow guide. `ticket propose` files the proposal for the current Stage.
 - **For the Chief and Managers, on what is below them.** `review` reads the queue that waits on the owner. `ticket list`, `ticket show`, and `ticket history` read Tickets and what was said. `ticket approve` and `ticket send-back` decide a parked proposal. `ticket create`, `edit`, and `schema` make and correct Tickets. `ticket backlog`, `resume`, `delete`, `block`, `unblock`, `assign`, and `complete` steer them. `ticket restart-worker` and `recheck-worker-cleanup` repair a stalled Worker. `ticket request-recap` and `manager request-recap` ask for a fresh recap. `manager reset` and `chief reset` start a fresh session and keep files and notes. `manager list`, `show`, `create`, `set`, `delete`, `settle`, and `artifact` keep the Managers. Only the Chief runs `preview`, which publishes a Ticket's running app; see [previews](previews.md).
-- **Pages and data.** `page` reads and edits Manager and Chief documents. `goal` edits [goal](goals.md) pages. `measure`, `dataset`, and `measure-source` maintain [project measures](measures.md). `credential` lists and requests [credentials](credentials.md). `attention` reads [historical attention](attention.md). `connection records` lists why live streams closed, by time and device (see [live updates](live-updates.md)). `project` and `machine` read and edit the catalog and the named destinations.
+- **Pages and data.** `page` reads and edits Manager and Chief documents. `measure`, `dataset`, and `measure-source` maintain [project measures](measures.md). `credential` lists and requests [credentials](credentials.md). `attention` reads [historical attention](attention.md). `connection records` lists why live streams closed, by time and device (see [live updates](live-updates.md)). `project` and `machine` read and edit the catalog and the named destinations.
 - **Owner configuration.** `skill` and `worker-type` reach the owner-only [skill](skills.md) and [Worker type](worker-types.md) writers.
 - **The host.** `serve`, `restart`, `environment`, `executor`, and `stalls` run the server, the [machine executor](executor.md), and [environments](environments.md). Services and installers call them by name. `restart` asks the supervisor, over its local control socket, to replace the application.
 
@@ -33,7 +33,7 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Review is one read.** `review` returns the cards that wait on the owner, oldest first, from the same source as the browser and iPhone [Review](review.md). Each card says why it waits: a proposal, a message, or a question. If the source is not yet trustworthy, the command says Review is unavailable rather than showing an empty queue.
 
-**A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `ticket history` prints the conversation's messages as text, oldest first, and counts other events. `manager show` gives the purpose, the recap, the held goals, the count of Tickets by need, and which document the browser displays with its read and edit commands.
+**A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `ticket history` prints the conversation's messages as text, oldest first, and counts other events. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
 
 **Decisions pin what was read.** `ticket approve` needs the new ceiling, and `--holder` names who supervises next: `owner`, `chief`, or a Manager. Without it, the holder is the caller. `ticket send-back` carries the guidance into the Worker's prompt. A separate message does not replace that guidance. Both pin the proposal revision from their own read, or from `--expected-proposal-revision` for a proposal the caller inspected earlier.
 
@@ -71,7 +71,7 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 - `server/cli/main.ts`: the entry. `server/cli/commands.ts`: the command tree, with each command's audience. `server/cli/http.ts`: the HTTP client and launch credential.
 - `server/navigation/views/logic.ts`: the need word, beside the browser's grouping.
 - `server/lifecycle/control.ts`: the control socket and its messages.
-- Each domain's `cli/` folder holds its own group, such as `server/credentials/cli/` and `server/goals/cli/`. The routes they call are in each domain's `routes.ts`.
+- Each domain's `cli/` folder holds its own group, such as `server/credentials/cli/` and `server/measures/cli/`. The routes they call are in each domain's `routes.ts`.
 - `server/skills/staleness.ts`: the skill check, which reads `create_commands`.
 
 _Last verified: 2026-11-27._

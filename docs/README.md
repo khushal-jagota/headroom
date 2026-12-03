@@ -22,7 +22,6 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 
 - [Managers and Chief](managers.md) — shared direction, child Tickets, and the conversations that supervise them.
 - [Review](review.md) — the pass through everything waiting on the owner.
-- [Goals](goals.md) — outcomes with a deadline, their pages, and whether they were hit.
 - [Measures](measures.md) — dated numbers, the sources that collect them, and datasets.
 - [Historical attention](attention.md) — where the owner's recorded involvement went between two dates.
 - [Projects](projects.md) — the catalog that classifies work and points at a folder.

@@ -15,11 +15,11 @@ import {
 import { routes as datasets } from './datasets/routes.ts';
 import { admission as measure_admission } from './measures/routes.ts';
 import { configure_measure_resources } from './measures/resource_versions.ts';
-import { routes as goals } from './goals/routes.ts';
+import { routes as headlines } from './pages/routes.ts';
 import { routes as attention } from './attention/routes.ts';
 import { routes as conversationHistory } from './conversation/history/routes.ts';
-import { configure_goal_resources } from './goals/resource_versions.ts';
-import { configure_goal_manager_documents } from './goals/manager_documents.ts';
+import { configure_headline_resources } from './pages/resource_versions.ts';
+import { configure_page_documents } from './pages/manager_documents.ts';
 import { routes as credentials } from './credentials/routes.ts';
 import {
   observe_events as observe_credential_requests,
@@ -195,8 +195,8 @@ export function createAreasRuntime(
       configure_chief_resources(config);
       configure_manager_resources(clock);
       configure_measure_resources(clock);
-      configure_goal_resources(clock);
-      configure_goal_manager_documents();
+      configure_headline_resources(clock);
+      configure_page_documents();
       beforeRuntime();
       // The record owns the sole store, tail, reconciliation, and epoch rotation.
       conversation.initialize(database, config, recordOptions(config, clock), open_runs);
@@ -216,7 +216,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: measures, admission: measure_admission },
         { prefix: '/api', routes: measureSources, admission: source_admission },
         { prefix: '/api', routes: datasets, admission: measure_admission },
-        { prefix: '/api', routes: goals },
+        { prefix: '/api', routes: headlines },
         { prefix: '/api', routes: attention },
         { prefix: '/api', routes: conversationHistory },
         { prefix: '', routes: files },
