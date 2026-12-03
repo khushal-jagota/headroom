@@ -32,11 +32,12 @@ export type ThreadGeometry = {
   newestLineIsBelowTheView(cachedNewestLineBottomPixels: number): boolean;
   newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean;
   newestLineScrollTop(cachedNewestLineBottomPixels: number): number;
-  /** The last element that takes up room: where the newest line ends. */
-  newestLine(): Element | null;
   sentMessage(messageId: string): Element | null;
   /** Where the thread must be for this element to sit at the top, clear of the fade. */
   elementAtTheTopScrollTop(element: Element): number;
+  /** Where the thread must be for this message to end the view, with the usual space under it.
+   *  A thread too short for both starts at the message's top instead. */
+  messageAtTheEndScrollTop(message: Element): number;
   answerRoomMessage(): Element | null;
   answerRoomPixels(message: Element): number;
   /** The first row drawn after this message: the answer's words, a tool call, an ask, a turn's end. */
@@ -174,10 +175,6 @@ export function threadGeometry(
     newestLineIsFarBelow,
     newestLineScrollTop,
 
-    newestLine(): Element | null {
-      return contentElements().at(-1) ?? null;
-    },
-
     sentMessage(messageId: string): Element | null {
       const drawn = Array.from(
         thread.querySelectorAll<HTMLElement>("[data-conversation-outgoing]")
@@ -218,6 +215,10 @@ export function threadGeometry(
     },
 
     elementAtTheTopScrollTop,
+
+    messageAtTheEndScrollTop(message: Element): number {
+      return Math.min(topWithin(message), newestLineScrollTop(topWithin(message) + message.getBoundingClientRect().height));
+    },
 
     sentMessageScrollTop: elementAtTheTopScrollTop
   };

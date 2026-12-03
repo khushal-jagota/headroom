@@ -367,7 +367,7 @@
    * where it was. Without one, it puts a placed thread at its declared target on the layout as it
    * is now. Every layout change calls it that way: dock frames, composer resizes, content that
    * grows, a body that finishes presenting. The declared target is, in order: the saved line, the
-   * sent message at the top, the pin while the dock opens, or the newest line. A reader who
+   * sent message at the top, a send's pin while the dock opens, or the newest line. A reader who
    * scrolled away (free) is not moved. A running move reads its own target every frame, so it is
    * left alone.
    */
@@ -403,11 +403,13 @@
   /**
    * Where the thread belongs, said as what is there rather than as a pixel offset.
    * - newest: the newest line at the bottom. `clearOfTheRoom` keeps it within the content, below no answer room.
+   *   While the dock opens for a send, the thread never starts below that message's top.
    * - sent: the sent message at the top, clear of the fade.
    * - kept: something now at page y `nowAt` stays at page y `wantedAt` (a pin, a saved line, the
    *   line a reader was reading when the room under them went). Resolved once, never per frame.
-   * - stood: where the reader already stood, which a browser correction (native anchoring of a
-   *   stream write, a clamp) moved. Only the stream undo and the retirement fallback use it.
+   * - stood: a scroll position already worked out. The stream undo and the retirement fallback
+   *   put back one a browser correction (native anchoring of a stream write, a clamp) moved, and
+   *   the dock's pin works out its own.
    */
   type ThreadTarget =
     | { kind: 'newest'; clearOfTheRoom?: boolean }
@@ -420,7 +422,11 @@
     if (target.kind === 'kept') return thread.scrollTop + target.nowAt - target.wantedAt;
     if (target.kind === 'stood') return target.scrollTop;
     const end = geometry.newestLineScrollTop(geometry.read(reservedSpacePixels).newestLineBottomPixels);
-    return target.clearOfTheRoom ? Math.max(0, Math.min(end, Math.round(geometry.baseHeight()) - thread.clientHeight)) : end;
+    if (target.clearOfTheRoom) return Math.max(0, Math.min(end, Math.round(geometry.baseHeight()) - thread.clientHeight));
+    // A dock that has just started to open can leave the thread too short for a sent message
+    // and the space under it. The message then starts at the thread's top, so its words show.
+    const waiting = dockIsOpening(thread) ? sendWaitingForPlacement(thread) : undefined;
+    return waiting === undefined ? end : Math.min(end, geometry.messageAtTheEndScrollTop(waiting));
   }
 
   /** Was the reader with the newest line? Read before the write, while it is still true. */
@@ -524,20 +530,21 @@
   }
 
   /**
-   * While the dock opens, one element keeps its place on the page: the send that waits for the
-   * dock, or else the newest line. A send's pin lasts until its slide starts from it. The pin is
-   * read only from a placed thread, because an unplaced thread has no place to keep.
+   * While the dock opens, a send that waits for it keeps its place on the page. Its pin lasts
+   * until its slide starts from it. The pin is read only from a placed thread, because an
+   * unplaced thread has no place to keep. Without a send there is no pin: the thread stays at
+   * its newest line, wherever the opening dock puts the thread's bottom edge.
    */
-  let pin: { messageId: string | null; element: Element; top: number } | null = null;
+  let pin: { messageId: string; element: Element; top: number } | null = null;
   function sendWaitingForPlacement(thread: HTMLDivElement): HTMLElement | undefined {
     return [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
       .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
   }
-  /** Which element the pin holds now, or undefined when nothing is pinned. */
-  function pinnedMessageId(thread: HTMLDivElement): string | null | undefined {
-    const waiting = sendWaitingForPlacement(thread)?.dataset.conversationOutgoing ?? null;
+  /** Which send the pin holds now, or undefined when nothing is pinned. */
+  function pinnedMessageId(thread: HTMLDivElement): string | undefined {
+    const waiting = sendWaitingForPlacement(thread)?.dataset.conversationOutgoing;
     if (dockIsOpening(thread)) return waiting;
-    return pin?.messageId != null && pin.messageId === waiting ? waiting : undefined;
+    return pin !== null && pin.messageId === waiting ? waiting : undefined;
   }
   function pinOwnsThePosition(thread: HTMLDivElement): boolean {
     const id = pinnedMessageId(thread);
@@ -548,15 +555,19 @@
     const id = pinnedMessageId(thread);
     if (id === undefined) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
-    const element = id === null ? geometry.newestLine() : geometry.sentMessage(id);
+    const element = geometry.sentMessage(id);
     if (element === null) return;
-    // A new newest row is a new element to keep, measured where it first stands.
+    // A send drawn again is a new element to keep, measured where it first stands.
     if (pin?.messageId !== id || pin.element !== element) {
       pin = { messageId: id, element, top: element.getBoundingClientRect().top };
       return;
     }
-    const kept: ThreadTarget = { kind: 'kept', nowAt: element.getBoundingClientRect().top, wantedAt: pin.top };
-    const wanted = resolveTarget(thread, kept);
+    const held = resolveTarget(thread, { kind: 'kept', nowAt: element.getBoundingClientRect().top, wantedAt: pin.top });
+    // The pin never holds the send lower than its own place at the end of the thread, which is
+    // the thread's top while the thread is too short for it. So a send goes up with an opening
+    // dock until it has that room, and never goes under the composer. It never comes back down.
+    const wanted = Math.max(held, geometry.messageAtTheEndScrollTop(element));
+    pin.top -= wanted - held;
     if (Math.abs(wanted - thread.scrollTop) < .5) return;
     // A thread that ends too soon gets room under the message, so it can stay where it is.
     const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);
@@ -564,7 +575,7 @@
       reservedSpacePixels += Math.ceil(shortBy);
       flushSync();
     }
-    place(thread, kept);
+    place(thread, { kind: 'stood', scrollTop: wanted });
   }
 
   /**
@@ -664,7 +675,9 @@
       manualReader = false;
       retirementOwner = null;
       withTheNewestLineBeforeTheWrite = true;
-    } else if (!manualReader) {
+    } else if (!manualReader && !pinOwnsThePosition(thread)) {
+      // A scroll the pin made says nothing about the reader. A gesture marks them as scrolled
+      // away before it scrolls, so it never comes here.
       // A scroll the layout made (native anchoring, a clamp as the thread shrank) keeps a
       // reader who was with the newest line there; the next layout pass puts it back in view.
       const keptByLayout = newestLineOutOfSight && withTheNewestLineBeforeTheWrite && layoutMovedTheNewestLine(thread);
@@ -922,7 +935,7 @@
         }
         const accepted = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
           .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
-        if (accepted === undefined) { if (pin?.messageId != null) pin = null; }
+        if (accepted === undefined) pin = null;
         else supersedeRestorationWithAcceptedSend();
         const waitingForTheDock = accepted !== undefined && dockIsOpening(thread);
         if (accepted !== undefined && presentationReady(accepted) && !waitingForTheDock) {
@@ -1341,8 +1354,6 @@
     // mounts. The event bubbles, so the thread hears the host that holds it, whenever it was marked.
     const onDockTransitionEnd = (event: Event): void => {
       if (!(event.target instanceof Node) || !event.target.contains(thread)) return;
-      // The newest line's pin ends with the dock's move. A send's pin waits for its slide.
-      if (pin?.messageId === null) pin = null;
       requestReconciliation();
     };
     window.addEventListener(DOCK_TRANSITION_END, onDockTransitionEnd);
@@ -1492,7 +1503,9 @@
      --cv-scrollbar-gutter). */
   .chat-thread {
     margin-inline-end: calc(-1 * var(--cv-scrollbar-gutter, 0px));
-    --c2-top-fade: transparent 0, rgb(0 0 0 / 0.35) 16px, #000 40px;
+    /* A thread that a dock has just started to open is only a few lines high, and the whole
+       fade would hide the words in it. The fade grows from nothing at 60px to whole at 160px. */
+    --c2-top-fade: transparent 0, rgb(0 0 0 / 0.35) min(16px, 16% - 9.6px), #000 min(40px, 40% - 24px);
     --c2-bottom-fade: #000 calc(100% - 16px), transparent 100%;
     -webkit-mask-image: linear-gradient(to bottom, var(--c2-top-fade));
             mask-image: linear-gradient(to bottom, var(--c2-top-fade));

@@ -13,7 +13,7 @@ export function currentPlacement(operation: ThreadPlacement | null, reader: obje
 }
 /**
  * Where a placed thread belongs, in order: the saved line it is being restored to, a sent
- * message held at the top, the pin while the dock opens, or the newest line. `free` is a reader
+ * message held at the top, a send's pin while the dock opens, or the newest line. `free` is a reader
  * who scrolled away, and nothing moves them. `none` is a newest line that a running stream or an
  * arriving message is still moving toward, which that motion owns.
  */

@@ -73,7 +73,7 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
   });
 }
 
-type DockedFrame = { time: number; visible: boolean; shown: boolean; top: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
+type DockedFrame = { time: number; visible: boolean; shown: boolean; top: number; textTop: number; textBottom: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
 
 /**
  * Reads the newest sent message on every frame from now on. `visible` says whether the thread
@@ -102,11 +102,14 @@ async function startReadingFrames(page: Page): Promise<void> {
       const sent = [...(thread?.querySelectorAll('[data-conversation-outgoing]') ?? [])].filter((element) => !earlier.has(element.getAttribute('data-conversation-outgoing'))).at(-1);
       const box = sent?.getBoundingClientRect();
       const threadTop = thread?.getBoundingClientRect().top ?? 0;
+      const text = sent?.querySelector('.c2-bubble p')?.getBoundingClientRect();
       frames.push({
         time,
         visible: !!thread && !!region && getComputedStyle(region).visibility !== 'hidden' && thread.getClientRects().length > 0 && thread.clientHeight > 0,
         shown: !!box && !!thread && box.top >= thread.getBoundingClientRect().top && box.top < thread.getBoundingClientRect().bottom,
         top: box ? box.top : NaN,
+        textTop: text ? text.top : NaN,
+        textBottom: text ? text.bottom : NaN,
         fromThreadTop: box ? box.top - threadTop : NaN,
         paneHeight: pane?.getBoundingClientRect().height ?? NaN,
         threadTop, threadBottom: thread?.getBoundingClientRect().bottom ?? NaN, scrollTop: thread?.scrollTop ?? NaN,
@@ -253,7 +256,10 @@ test('a send from a dock that was never opened starts at the newest line', async
   const all = await readFrames(page, testInfo);
   const firstVisible = all.findIndex((frame) => frame.visible);
   expect(firstVisible, 'the thread shows').toBeGreaterThanOrEqual(0);
-  expect(all[firstVisible].shown, 'the first frame of the thread shows the sent message').toBe(true);
+  // The opening thread can be shorter than the message, and then the message's top says nothing
+  // about its words. The words must be inside the thread, which clips them, from the first frame on.
+  const clipped = all.slice(firstVisible).filter((frame) => !(frame.textTop >= frame.threadTop - 0.5 && frame.textBottom <= frame.threadBottom + 0.5));
+  expect(clipped, 'frames that clip the sent words').toEqual([]);
   expectOneSlideUp(all.slice(firstVisible));
 });
 

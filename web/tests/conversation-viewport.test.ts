@@ -7,7 +7,7 @@ describe("where a placed thread belongs", () => {
   it("keeps a reader who scrolled away where they are, even while the dock opens", () => {
     expect(scrollTarget({ ...nothing, free: true, pinned: true, newest: true })).toBe("free");
   });
-  it("holds the pin over the newest line while the dock opens", () => {
+  it("holds a send's pin over the newest line while the dock opens", () => {
     expect(scrollTarget({ ...nothing, pinned: true, newest: true })).toBe("pinned");
   });
   it("puts a sent message at the top over the pin and the newest line", () => {
