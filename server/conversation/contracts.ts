@@ -345,6 +345,13 @@ export interface RecordMessageToOwnerOptions {
 }
 
 export interface ConversationSystem {
+  /** Runs a domain write and saves the events it returns to one chat, in one transaction. */
+  record_events_transaction?<T>(
+    conversation_id: string,
+    operation: (
+      tx: import('../core/database/contracts.ts').TransactionSql,
+    ) => import('./record/contracts.ts').EventMutation<T>,
+  ): Promise<T>;
   configure_worker_cleanup_recheck?(
     callback: (
       source: import('./backends/contracts.ts').ChildReference,

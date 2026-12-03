@@ -46,7 +46,10 @@
       shown = null;
       return;
     }
-    const description = describeLink(link.url, window.location, desktop, names);
+    const description = describeLink(link.url, window.location, desktop, {
+      ...names,
+      ticket: (id) => names.ticket(id) ?? link.ticketName ?? null
+    });
     if (!description) {
       shown = null;
       return;
