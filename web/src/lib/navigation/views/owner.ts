@@ -9,6 +9,8 @@ import {createViewTransport,type ViewConnection,type ViewTransport} from './tran
 import {NavigationRequestError} from '../transport';
 import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 
+const SCOPE_RESPONSE_TIMEOUT_MS=15_000;
+
 export type ViewDemand={review_skipped_keys?:readonly import("../contracts").ReviewHistoryKey[];review_priority_keys?:readonly import("../contracts").ReviewHistoryKey[];selected?:ViewOwner|null;selected_conversation_id?:string|null;review_conversation_ids?:readonly string[];windows:readonly ViewWindowRequest[]};
 export function viewWindow(section:ViewWindowRequest['section'],owner:ViewOwner|null=null,options:Partial<Omit<ViewWindowRequest,'section'|'owner'>>={}):ViewWindowRequest {
   return {section,owner,group:'all',child_filter:'all',anchor:null,direction:'after',limit:30,...options};
@@ -45,6 +47,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   let sentScopes:{scope:ViewRequest;resolve:()=>void;reject:(error:Error)=>void}[]=[];
   let reconnect:ReturnType<typeof setTimeout>|undefined;
   let demandScheduled=false;
+  let scopeOperation:{scope:number;promise:Promise<void>}|undefined;
   let priorityWindow:string|undefined;
   const retiredSessions=new Set<string>();
   let lastAuthority:CurrentAuthority|undefined;
@@ -95,12 +98,14 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const answered=sentScopes.splice(0,index+1);
     activeRequest=answered[answered.length-1].scope;
     const result=admit(frame,generation,activeRequest);
+    if(scopeOperation?.scope===activeRequest.scope_generation)scopeOperation=undefined;
     for(const entry of answered)entry.resolve();
     return result;
   }
   function dropSentScopes(){const dropped=sentScopes;sentScopes=[];for(const entry of dropped)entry.reject(new Error('Obsolete navigation scope'));}
   function cancelPending(){scopeToken++;pendingScope?.controller.abort();pendingScope?.close();pendingScope=undefined;}
-  function lose(connection:ScopedNavigationOwnerState['connection']) {
+  function lose(connection:ScopedNavigationOwnerState['connection'],preserveOperation=false) {
+    if(!preserveOperation)scopeOperation=undefined;
     cancelPending();dropSentScopes();controller.abort();closeStream?.();closeStream=undefined;clearTimeout(reconnect);
     controller=new AbortController();
     const generation=state.generation+1;
@@ -124,12 +129,12 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const signal=controller.signal;
     closeStream=transport.connect(activeRequest,{frame(frame){
       if(disposed||signal.aborted||generation!==state.generation)return;
-      try{const result=admitActive(frame,generation);if(frame.event==='snapshot'&&result){onSnapshot?.(result);}}
+      try{const result=admitActive(frame,generation);if(frame.event==='snapshot'&&result&&onSnapshot){if(scopeOperation?.scope===activeRequest.scope_generation)scopeOperation=undefined;onSnapshot(result);}}
       catch(error){onError?.(error instanceof Error?error:new Error('Invalid navigation view'));failure(generation);}
     },error(){if(disposed||signal.aborted||generation!==state.generation)return;onError?.(new Error('Navigation stream unavailable'));failure(generation);},
     dropped(){if(disposed||signal.aborted||generation!==state.generation)return;dropped(generation);}},signal);
   }
-  async function startStream():Promise<void> {
+  async function startStreamRaw():Promise<void> {
     if(disposed)return;
     const generation=lose('snapshot');
     activeRequest=request;
@@ -140,8 +145,8 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       connect(generation,()=>{signal.removeEventListener('abort',abort);resolve();},error=>{signal.removeEventListener('abort',abort);reject(error);});
     });
   }
-  function replaceScope():Promise<void> {
-    if(!state.effective?.runtimeCurrent || state.connection!=='subscribed')return startStream();
+  function replaceScopeRaw():Promise<void> {
+    if(!state.effective?.runtimeCurrent || state.connection!=='subscribed')return startStreamRaw();
     cancelPending();clearTimeout(reconnect);
     // The active stream takes the new scope in place, and the server sends only the rows this page lacks.
     const next=request;
@@ -181,13 +186,50 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
           pendingScope=undefined;activeRequest=scope;activeGeneration=state.generation+(sameContent?0:1);
           const hadError=state.error!==null,previousHealth=state.health;state={...state,generation:activeGeneration,error:null};
           nextController.signal.removeEventListener('abort',abort);
-          admit(buffered,activeGeneration,scope);buffered=undefined;if(sameContent&&hadError&&previousHealth===state.health)emit();resolve();
+          admit(buffered,activeGeneration,scope);buffered=undefined;if(scopeOperation?.scope===scope.scope_generation)scopeOperation=undefined;if(sameContent&&hadError&&previousHealth===state.health)emit();resolve();
         }catch(error){failed(error instanceof Error?error:new Error('Invalid navigation scope'));}
       },error(){failed(new Error('Navigation scope unavailable'));},
       // The active stream dropped with the same socket, and its restart takes the latest scope.
       dropped(){if(disposed||nextController.signal.aborted)return;if(activeGeneration!==undefined){reject(new Error('Navigation scope dropped'));dropped(activeGeneration);}}},nextController.signal);
     });
   }
+  // Bound the response for this scope independently of the shared socket's heartbeat.
+  function scopeRead(start:()=>Promise<void>):Promise<void> {
+    const scope=request;
+    if(scopeOperation?.scope===scope.scope_generation)return scopeOperation.promise;
+    let timer:ReturnType<typeof setTimeout>;
+    const response=start();
+    const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Navigation scope timed out')),SCOPE_RESPONSE_TIMEOUT_MS);});
+    const promise=Promise.race([response,deadline]).catch(async error=>{
+      if(error.message!=='Navigation scope timed out')throw error;
+      if(disposed || request.scope_generation!==scope.scope_generation)throw new Error('Obsolete navigation scope');
+      // Retire only the navigation subscription. Other feeds retain their socket.
+      const generation=lose('snapshot',true);
+      const signal=controller.signal;
+      let snapshotTimer:ReturnType<typeof setTimeout>;
+      let abortSnapshot:()=>void;
+      const timeout=new Promise<never>((_,reject)=>{
+        abortSnapshot=()=>reject(new Error('Obsolete navigation scope'));
+        signal.addEventListener('abort',abortSnapshot,{once:true});
+        snapshotTimer=setTimeout(()=>reject(new Error('Navigation snapshot timed out')),SCOPE_RESPONSE_TIMEOUT_MS);
+      });
+      try {
+        const value=await Promise.race([transport.snapshot(scope,signal),timeout]);
+        if(disposed || signal.aborted || generation!==state.generation || request.scope_generation!==scope.scope_generation)throw new Error('Obsolete navigation scope');
+        activeRequest=scope;
+        admit(value,generation,scope);
+        connect(generation);
+      } catch(snapshotError) {
+        if(!disposed && !signal.aborted && generation===state.generation && request.scope_generation===scope.scope_generation)
+          failure(generation,new NavigationRequestError('Navigation view unavailable','unavailable'));
+        throw snapshotError;
+      } finally {clearTimeout(snapshotTimer!);signal.removeEventListener('abort',abortSnapshot!);}
+    }).finally(()=>{clearTimeout(timer!);if(scopeOperation?.promise===promise)scopeOperation=undefined;});
+    scopeOperation={scope:scope.scope_generation,promise};
+    return promise;
+  }
+  function startStream():Promise<void> {return scopeRead(startStreamRaw);}
+  function replaceScope():Promise<void> {return scopeRead(replaceScopeRaw);}
   function setDemand(name:string,demand:ViewDemand|undefined) {
     const previous=demands.get(name);
     if(demand)demands.set(name,demand);else demands.delete(name);
@@ -253,6 +295,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     getState:()=>state,
     subscribe(listener:(state:ScopedNavigationOwnerState)=>void){listeners.add(listener);listener(state);return()=>{listeners.delete(listener);};},
     invalidateDurableFact(conversationId:string,fact:DurableFact,boundary:number){const effective=knowledge.invalidateDurableFact(conversationId,fact,boundary);state={...state,effective};emit();},
-    dispose(){if(disposed)return;disposed=true;cancelPending();controller.abort();closeStream?.();clearTimeout(reconnect);knowledge.clear();state={...state,effective:undefined,publication:undefined,connection:'disposed',health:null};emit();listeners.clear();demands.clear();retiredSessions.clear();current=undefined;},
+    dispose(){if(disposed)return;disposed=true;scopeOperation=undefined;cancelPending();dropSentScopes();controller.abort();closeStream?.();clearTimeout(reconnect);knowledge.clear();state={...state,effective:undefined,publication:undefined,connection:'disposed',health:null};emit();listeners.clear();demands.clear();retiredSessions.clear();current=undefined;},
   };
 }
