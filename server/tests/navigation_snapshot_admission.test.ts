@@ -29,6 +29,7 @@ async function setup(
   asking = false,
   events: Array<[number, string, object]> = [],
   ticketEvents: Array<[number, string, object]> | null = null,
+  keyRequest: object | null = null,
 ) {
   let producer: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
@@ -53,6 +54,11 @@ async function setup(
         "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',?,?,?,0)",
         [sequence, kind, JSON.stringify(payload)],
       );
+    if (keyRequest)
+      tx.run("INSERT INTO credential_requests VALUES(?,'actual','chief','chief','{}',?,7,7)", [
+        (keyRequest as { request_id: string }).request_id,
+        JSON.stringify(keyRequest),
+      ]);
   });
   // A Ticket whose own conversation waits on an ask, for the Review member keyed by the Ticket.
   let ticketId: string | null = null;
@@ -199,11 +205,34 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   const answered = await setup(false, events('ls'));
   const oversized = await setup(true, events('x'.repeat(4096)));
   // A key request keeps the conversation waiting after its permission ask was answered.
-  const superseded = await setup(true, [
+  const superseded_events = (): Array<[number, string, object]> => [
     ...events('ls'),
     [4, 'permission_answered', { ask_id: 'ask', option_id: 'allow' }],
-  ]);
+  ];
+  const superseded = await setup(true, superseded_events());
+  const keyRequest = {
+    kind: 'credential_request',
+    request_id: 'key',
+    name: 'PROVIDER_KEY',
+    provider: 'Provider',
+    use: 'Read the measurement',
+    auth_kind: 'bearer',
+    header_name: null,
+    help: null,
+    help_url: null,
+    replacement: null,
+    state: 'pending',
+    credential: null,
+    delivery: null,
+  };
+  const keyed = await setup(false, superseded_events(), null, keyRequest);
   try {
+    // Distinct risk: a key request waits with no turn, so the record alone must name it for its
+    // Review card, and its own time orders the card, not the answered ask's.
+    expect(await conversation(keyed)).toMatchObject({
+      latest_ask_at: 7,
+      pending_ask: { kind: 'credential_request', request: keyRequest },
+    });
     // Distinct risk: an unloaded Review card offline has only the window. Its conversation record
     // must carry the read bound (the newest owner message, not the newest event) and the waiting
     // ask in the conversation route's shape, only while it waits, and never an ask over the cap.
@@ -246,7 +275,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     asking.navigation.close();
     await quiet.app.close();
     quiet.navigation.close();
-    for (const f of [answerable, answered, oversized, superseded]) {
+    for (const f of [answerable, answered, oversized, superseded, keyed]) {
       await f.app.close();
       f.navigation.close();
     }

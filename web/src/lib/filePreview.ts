@@ -183,6 +183,17 @@ export function markdownExpansionFor(
   return { expandable: true, nextDepth: depth + 1, nextVisited: [...visited, resolved.href] };
 }
 
+/** Relative links in a Markdown file belong to that file's folder, not the app route. */
+export function resolveMarkdownHref(href: string, baseHref?: string): string {
+  if (!baseHref || /^(?:[/#]|[a-z][a-z0-9+.-]*:)/i.test(href)) return href;
+  const origin = typeof window === "undefined" ? "http://planner.local" : window.location.origin;
+  try {
+    return new URL(href, new URL(baseHref, origin)).href;
+  } catch {
+    return href;
+  }
+}
+
 export function targetFromHref(href: string, label = ""): FilePreviewTarget {
   const ticketTarget = ticketFileTargetFromHref(href);
   if (ticketTarget) return htmlLocation(ticketTarget, href);

@@ -72,6 +72,7 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
   ceiling_holder: Principal;
   manager: Principal;
   deadline: string | null;
+  starting_branch: string | null;
   project_id: string | null;
   project: string | null;
   manager_id: string | null;

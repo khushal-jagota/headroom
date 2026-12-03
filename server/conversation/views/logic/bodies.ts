@@ -83,6 +83,7 @@ export function in_focus(payload: ConversationEventPayload, owner_label = 'owner
     // that asked for it. effects.ts and the browser's lens read this same rule.
     case 'agent_turn_started':
     case 'command_reply':
+    case 'system_notice':
     case 'credential_request':
     case 'permission_asked':
     case 'permission_answered':
@@ -197,6 +198,7 @@ export function row_body(
         ask_id: source.ask_id,
         title: source.title,
         detail: source.detail,
+        reason: source.reason,
         options: source.options.map((option) => ({ ...option })),
         state: answer !== null ? 'answered' : dead_reason !== null ? 'dead' : 'live',
         dead_reason: answer !== null ? null : dead_reason,
@@ -278,8 +280,17 @@ export function row_body(
       };
     case 'context_compacted':
       return { kind: 'context_compacted' };
+    case 'safety_check_refused':
+      return {
+        kind: 'safety_check_refused',
+        tool_call_id: source.tool_call_id,
+        tool_name: source.tool_name,
+        reason: source.reason,
+      };
     case 'command_reply':
       return { kind: 'command_reply', reply_text: source.reply_text };
+    case 'system_notice':
+      return { kind: 'system_notice', notice_text: source.notice_text };
     case 'turn_ended':
       return {
         kind: 'turn_ended',

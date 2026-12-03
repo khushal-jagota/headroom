@@ -25,20 +25,44 @@ import { worker_step_owner_step } from './ts_0023_worker_step_owner.ts';
 import { backend_card_reads_step } from './ts_0024_backend_card_reads.ts';
 import { machine_names_step } from './ts_0025_machine_names.ts';
 import { ticket_saved_choice_step } from './ts_0026_ticket_saved_choice.ts';
+import { ticket_starting_branch_step } from './ts_20261202_ticket_starting_branch.ts';
 import { dataset_reports_every_step } from './ts_0027_dataset_reports_every.ts';
+import { agent_reset_ownership_step } from './ts_20261202_agent_reset_ownership.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
   run(sql: string): void;
 }
 
-export interface SchemaStep {
-  /** The new alembic_version value, e.g. 'ts_0001_open_backend_keys'. */
+/** What an author writes. The chain adds the link to the step before it. */
+export interface SchemaStepBody {
+  /** The new alembic_version value, unique and unnumbered, e.g. 'ts_20261202_dataset_reports_every'. */
   readonly revision: string;
-  /** Must equal the database's alembic_version when this step starts. */
-  readonly previous_revision: string;
   /** Literal DDL only. Never derived at run time. */
   apply(transaction: SchemaTransaction): void;
+}
+
+export interface SchemaStep extends SchemaStepBody {
+  /** Must equal the database's alembic_version when this step starts. Set by `link_schema_steps`. */
+  readonly previous_revision: string;
+}
+
+/**
+ * Link each step to the one before it. Order is list order, so two branches that add a step
+ * never write the same predecessor. The first step names the baseline itself.
+ */
+export function link_schema_steps(
+  first: SchemaStep,
+  rest: readonly SchemaStepBody[],
+): readonly SchemaStep[] {
+  const steps: SchemaStep[] = [first];
+  for (const body of rest)
+    steps.push({
+      revision: body.revision,
+      previous_revision: steps.at(-1)!.revision,
+      apply: body.apply,
+    });
+  return steps;
 }
 
 export interface SchemaStepOutcome {
@@ -47,9 +71,11 @@ export interface SchemaStepOutcome {
   readonly applied: readonly string[];
 }
 
-/** The release's chain, oldest first. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [
-  open_backend_keys_step,
+/**
+ * The release's chain, oldest first. To add a step, append it at the end. Do not number it and
+ * do not write its predecessor.
+ */
+export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backend_keys_step, [
   project_repository_step,
   ticket_worker_setups_step,
   drop_ideas_step,
@@ -76,7 +102,9 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = [
   machine_names_step,
   ticket_saved_choice_step,
   dataset_reports_every_step,
-];
+  ticket_starting_branch_step,
+  agent_reset_ownership_step,
+]);
 
 /** The steps a database at `current` still needs to reach `head`. */
 export function select_schema_steps(

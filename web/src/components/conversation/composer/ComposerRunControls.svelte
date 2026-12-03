@@ -14,7 +14,6 @@
     beforeSubmit,
     asking = false,
     askCommitReady = false,
-    result,
     onRetry
   }: {
     /** While an ask is the composer: no mode chip and no Stop here. v11 (3): the composer
@@ -23,8 +22,6 @@
     asking?: boolean;
     /** A several-answer question with something chosen and nothing written: send goes on. */
     askCommitReady?: boolean;
-    /** How the last send ended, shown on the send round for a moment. */
-    result?: "sent" | "failed" | "unsure";
     onRetry?: () => Promise<void>;
     view: ComposerRunControlsView;
     intents: ComposerRunControlIntents;
@@ -79,13 +76,12 @@
       onclick={intents.stop}
     ><span class="chat-send-fill" aria-hidden="true"></span></button>
   {/if}
-  {#if asking || view.submit.active || view.submit.sending || result !== undefined || !view.showStop}
+  {#if asking || view.submit.active || view.submit.sending || !view.showStop}
     <ComposerSend
       label={view.submit.ariaLabel}
       title={view.submit.title}
       ready={view.submit.active || askCommitReady}
       sending={view.submit.sending}
-      {result}
       {asking}
       disabled={view.submit.disabled && !askCommitReady}
       attributes={{ "data-conversation-send": true, "data-conversation-sending": view.submit.sending ? true : undefined }}

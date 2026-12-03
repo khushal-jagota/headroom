@@ -1101,6 +1101,7 @@ export function take_wire_backend_event(
     conversation_id?: string;
     retry_later_at?: number;
     expected_sink?: BackendEventSink;
+    refused_prompt_child?: ChildReference;
   } = {},
 ): Promise<AcceptedRecordEvent<WireValue<'JsonObject'>>> {
   host.require_runtime_ownership();

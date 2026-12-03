@@ -46,7 +46,12 @@ export interface MachineInboxConversations {
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
     arguments_: DecodedBackendEvent,
-    options: { in_commit: Participant; conversation_id: string; retry_later_at: number },
+    options: {
+      in_commit: Participant;
+      conversation_id: string;
+      retry_later_at: number;
+      refused_prompt_child?: WireValue<'ChildReference'>;
+    },
   ): Promise<AcceptedRecordEvent<Json>>;
   fence_replaced_remote_child(
     reference: WireValue<'ChildReference'>,
@@ -537,6 +542,9 @@ export class MachineInbox {
         }),
       conversation_id: event.child.conversation_id,
       retry_later_at: deadline,
+      ...(event.method === 'turn_ended' && event.arguments.synthetic_prompt_failure === 'refused'
+        ? { refused_prompt_child: event.child }
+        : {}),
     });
     return decode_value(accepted.result, 'AcceptanceReceipt');
   }

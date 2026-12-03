@@ -1,10 +1,38 @@
 import SwiftUI
 import WebKit
 
+/// The page's own history, so the viewer's Back, Forward and edge swipe step through it.
+@MainActor @Observable final class ArtifactBrowser {
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    @ObservationIgnored private weak var webView: WKWebView?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+
+    /// A rebuilt web view starts a new history.
+    func attach(_ view: WKWebView) {
+        webView = view
+        canGoBack = view.canGoBack; canGoForward = view.canGoForward
+        observations = [
+            view.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor [weak self, weak view] in if let view, view === self?.webView { self?.canGoBack = view.canGoBack } }
+            },
+            view.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor [weak self, weak view] in if let view, view === self?.webView { self?.canGoForward = view.canGoForward } }
+            },
+        ]
+    }
+    func goBack() { webView?.goBack() }
+    func goForward() { webView?.goForward() }
+}
+
 /// Loads managed HTML from its Panels URL with ordinary browser navigation. A page opened
-/// offline from its saved copy loads through its page source instead.
+/// offline from its saved copy loads through its page source instead. Pages on the Panels
+/// server load here with Back; every other link leaves through `openExternal`.
 struct ArtifactWebView: UIViewRepresentable {
+    /// The artifact that was opened. Refresh returns to it, not to a page it moved to.
     let url: URL
+    let baseURL: URL
+    let browser: ArtifactBrowser
     /// Serves the saved copy when the page opened from it offline.
     var source: ArtifactPageSource? = nil
     var desktopPreview = false
@@ -14,13 +42,16 @@ struct ArtifactWebView: UIViewRepresentable {
     let reload: () -> Void
     let navigated: (URL) -> Void
     let openExternal: (URL) -> Void
+    /// A swipe from the leading edge does what Back does. Hiding the system Back turns off the
+    /// system swipe, so the page carries its own.
+    let edgeSwipe: () -> Void
     /// The load of the artifact's own page failed; true when it could not reach the server.
     /// Other navigations, such as a followed link, never report here.
     var pageFailed: (Bool) -> Void = { _ in }
     /// A page finished: its address and the files it loaded (images, styles, scripts).
     var loaded: (URL, [URL]) -> Void = { _, _ in }
 
-    func makeCoordinator() -> Coordinator { Coordinator(failed: failed, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, pageFailed: pageFailed, loaded: loaded) }
+    func makeCoordinator() -> Coordinator { Coordinator(baseURL: baseURL, failed: failed, ready: ready, reload: reload, navigated: navigated, openExternal: openExternal, edgeSwipe: edgeSwipe, pageFailed: pageFailed, loaded: loaded) }
     func makeUIView(context: Context) -> ArtifactWebContainer {
         let configuration = WKWebViewConfiguration()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -33,10 +64,16 @@ struct ArtifactWebView: UIViewRepresentable {
         context.coordinator.observeNavigation(in: view)
         view.uiDelegate = context.coordinator
         view.scrollView.alwaysBounceVertical = true
+        browser.attach(view)
         let refresh = UIRefreshControl()
         refresh.addTarget(context.coordinator, action: #selector(Coordinator.refresh(_:)), for: .valueChanged)
         view.scrollView.refreshControl = refresh
-        return ArtifactWebContainer(webView: view)
+        let container = ArtifactWebContainer(webView: view)
+        let edge = UIScreenEdgePanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipedFromEdge(_:)))
+        edge.edges = .left
+        edge.delegate = context.coordinator
+        container.addGestureRecognizer(edge)
+        return container
     }
     func updateUIView(_ container: ArtifactWebContainer, context: Context) {
         container.desktopPreview = desktopPreview
@@ -46,12 +83,15 @@ struct ArtifactWebView: UIViewRepresentable {
             context.coordinator.pageNavigation = container.webView.load(URLRequest(url: url))
         } else if context.coordinator.reloadSignal != reloadSignal {
             context.coordinator.reloadSignal = reloadSignal
-            context.coordinator.pageNavigation = container.webView.reload()
+            // Refresh reloads the artifact that was opened, in the same view, so Back still works.
+            let view = container.webView
+            context.coordinator.pageNavigation = view.url == url ? view.reload() : view.load(URLRequest(url: url))
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, UIGestureRecognizerDelegate {
         var url: URL?
+        let baseURL: URL
         var reloadSignal = 0
         /// The navigation that loads the artifact's own page.
         weak var pageNavigation: WKNavigation?
@@ -71,19 +111,40 @@ struct ArtifactWebView: UIViewRepresentable {
         let reload: () -> Void
         let navigated: (URL) -> Void
         let openExternal: (URL) -> Void
+        let edgeSwipe: () -> Void
         let pageFailed: (Bool) -> Void
         let loaded: (URL, [URL]) -> Void
         @objc func refresh(_ control: UIRefreshControl) { reload(); control.endRefreshing() }
-        init(failed: @escaping (String) -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void,
+        @objc func swipedFromEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            guard gesture.state == .ended, let view = gesture.view else { return }
+            let moved = gesture.translation(in: view), speed = gesture.velocity(in: view)
+            guard moved.x > abs(moved.y) else { return }
+            if moved.x > 60 || speed.x > 500 { edgeSwipe() }
+        }
+        /// The edge swipe starts only on a mostly sideways drag, and only while the page is
+        /// scrolled to its left edge. A wide or zoomed page scrolls sideways first.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let edge = gestureRecognizer as? UIScreenEdgePanGestureRecognizer, let view = edge.view else { return true }
+            let speed = edge.velocity(in: view)
+            guard speed.x > abs(speed.y) else { return false }
+            guard let scroll = mainView?.scrollView else { return true }
+            return scroll.contentOffset.x <= -scroll.adjustedContentInset.left + 1
+        }
+        /// The page keeps its own scrolling and taps while the edge swipe watches.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        init(baseURL: URL, failed: @escaping (String) -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
              pageFailed: @escaping (Bool) -> Void, loaded: @escaping (URL, [URL]) -> Void) {
-            self.failed = failed; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal
+            self.baseURL = baseURL; self.failed = failed; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal; self.edgeSwipe = edgeSwipe
             self.pageFailed = pageFailed; self.loaded = loaded
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-            if let url = navigationAction.request.url,
-               ["mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
-                openExternal(url)
+            let route = navigationAction.request.url.map {
+                ArtifactLink.route($0, baseURL: baseURL, inPage: navigationAction.targetFrame?.isMainFrame ?? true,
+                                   tapped: navigationAction.navigationType == .linkActivated)
+            } ?? .stay
+            if route != .stay {
+                if route == .outside, let url = navigationAction.request.url { openExternal(url) }
                 decisionHandler(.cancel)
             } else {
                 decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
@@ -125,21 +186,20 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            guard navigationAction.targetFrame == nil, let presenter = presenter(for: webView) else { return nil }
-            let popup = WKWebView(frame: .zero, configuration: configuration)
-            popup.navigationDelegate = self
-            popup.uiDelegate = self
-            let controller = ArtifactPopupController(webView: popup)
-            presenter.present(UINavigationController(rootViewController: controller), animated: true)
-            return popup
+            // A new window follows the same rule as a link: a Panels page loads here, with Back.
+            // A blank, data or blob window has no page to load, so the artifact stays.
+            guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+            switch ArtifactLink.route(url, baseURL: baseURL, inPage: true, tapped: navigationAction.navigationType == .linkActivated) {
+            case .outside: openExternal(url)
+            case .stay where ArtifactLink.isWeb(url): webView.load(navigationAction.request)
+            case .stay, .blocked: break
+            }
+            return nil
         }
         private func presenter(for webView: WKWebView) -> UIViewController? {
             var current = webView.window?.rootViewController
             while let presented = current?.presentedViewController { current = presented }
             return current
-        }
-        func webViewDidClose(_ webView: WKWebView) {
-            presenter(for: webView)?.dismiss(animated: true)
         }
         func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                      initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) {
@@ -192,19 +252,6 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed("The preview stopped. Try loading it again.") }
     }
-}
-
-
-final class ArtifactPopupController: UIViewController {
-    private let webView: WKWebView
-    init(webView: WKWebView) { self.webView = webView; super.init(nibName: nil, bundle: nil) }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func loadView() { view = webView }
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
-    }
-    @objc private func close() { dismiss(animated: true) }
 }
 
 final class ArtifactWebContainer: UIView {

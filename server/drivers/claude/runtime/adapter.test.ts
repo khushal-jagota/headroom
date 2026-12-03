@@ -1,3 +1,6 @@
+import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
+import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
+import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
 import { readFileSync } from 'node:fs';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 /** A terminal reader failure must not prevent cleanup of its exact injected client. */
@@ -15,6 +18,7 @@ import {
   SessionLoadFailed,
   TokenUsageReported,
   TurnEnded,
+  SystemNoticeReported,
   ToolCallStarted,
 } from '../../../conversation/backends/contracts.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
@@ -1039,3 +1043,96 @@ it.each(['owned-first', 'background-first'] as const)(
     }
   },
 );
+
+it('takes live and result-only safety refusals once each through the existing wire event', async () => {
+  const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
+    await child_with_named_results('safety-refusals');
+  await prompt(1, 'low');
+  deliver({
+    done: false,
+    value: {
+      type: 'system',
+      subtype: 'permission_denied',
+      tool_use_id: 'a',
+      tool_name: 'Bash',
+      decision_reason: 'Classifier refused',
+      session_id: null,
+    },
+  });
+  result('result', [prompt_uuids[0]!], {
+    permission_denials: [
+      { tool_use_id: 'a', tool_name: 'Bash' },
+      { tool_use_id: 'b', tool_name: 'Read' },
+    ],
+  });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
+  const replies = reported.filter(
+    (event): event is CommandReplyReported => event instanceof CommandReplyReported,
+  );
+  expect(replies.map((event) => parse_safety_refusal(event.reply_text))).toEqual([
+    { tool_call_id: 'a', tool_name: 'Bash', reason: 'Classifier refused' },
+    { tool_call_id: 'b', tool_name: 'Read', reason: null },
+  ]);
+  const [method, args] = encode_backend_event(replies[0]!);
+  expect(method).toBe('command_reply_reported');
+  expect(decode_event_arguments({ method, arguments: args })).toEqual(replies[0]);
+  await child.stop();
+});
+
+// Existing completion tests do not cover a persistence failure after the result,
+// or a startup/settings notice when there is no active turn.
+it('preserves system notices before and after a turn without a second ending', async () => {
+  const state = await child_with_named_results('system-notices');
+  const send = async (value: ClaudeSdkMessage) => {
+    const count = state.reported.filter((event) => event instanceof SystemNoticeReported).length;
+    state.deliver({ value, done: false });
+    await vi.waitFor(() =>
+      expect(state.reported.filter((event) => event instanceof SystemNoticeReported)).toHaveLength(
+        count + 1,
+      ),
+    );
+  };
+  try {
+    await send({
+      type: 'system',
+      subtype: 'informational',
+      content: 'Settings file was skipped.',
+      session_id: 'session',
+    });
+    await state.prompt(1, 'low');
+    state.result('notice-result', state.prompt_uuids);
+    await vi.waitFor(() => expect(state.turn_endings).toHaveLength(1));
+    await send({
+      type: 'system',
+      subtype: 'session_writes_lost',
+      lost: ['transcript'],
+      transcript_session_ids: ['earlier-session'],
+      error_code: 'ENOSPC',
+      session_id: 'session',
+    });
+    await send({
+      type: 'system',
+      subtype: 'session_writes_lost',
+      lost: ['global_config'],
+      error_code: 'EDQUOT',
+      session_id: 'session',
+    });
+    await send({
+      type: 'system',
+      subtype: 'notification',
+      text: 'Permission settings could not be saved.',
+    });
+    const notices = state.reported.filter(
+      (event): event is SystemNoticeReported => event instanceof SystemNoticeReported,
+    );
+    expect(notices[0]!.notice_text).toContain('Settings file was skipped.');
+    expect(notices[1]!.notice_text).toContain('history for sessions earlier-session');
+    expect(notices[1]!.notice_text).toContain('ENOSPC');
+    expect(notices[2]!.notice_text).toContain('global configuration');
+    expect(notices[2]!.notice_text).not.toContain('history');
+    expect(state.turn_endings).toHaveLength(1);
+    expect(state.turn_endings[0]!.ending).toBe('completed');
+  } finally {
+    await state.child.stop();
+  }
+});

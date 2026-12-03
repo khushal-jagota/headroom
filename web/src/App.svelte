@@ -16,6 +16,7 @@
   import BoardRoute from "./routes/BoardRoute.svelte";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
+  import LinkHover from "./components/LinkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
@@ -233,6 +234,7 @@
 </div>
 
 <UpdatePause />
+<LinkHover />
 
 {#snippet foot()}
   <div class="rail-foot" bind:this={desktopFoot}>

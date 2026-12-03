@@ -441,8 +441,10 @@ export async function deliver_prompt(
     if (reservation.automatic_compaction)
       return result({ suppression_reason: 'automatic_compaction_child_requires_rebind' });
     // A failed child is a backend failure even when a fresh child takes the prompt.
-    if (error.failed_child_recovery)
+    if (error.failed_child_recovery) {
+      state.recovered_failed_child = true;
       log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+    }
     reservation.prompt_write_attempted = false;
     host.start_admission.bind_source(reservation.token, null);
     rebound = true;
@@ -466,7 +468,16 @@ export async function deliver_prompt(
         refusal_detail: recorded_failure_detail(error.message),
       });
     try {
-      child = await ensure_child(host, state, reservation, first);
+      // The refused write advanced recipient attempts. The replacement start must
+      // bind to those current attempts, not the pre-write async context.
+      child = await with_recipient_attempts(
+        recipient_attempts_for(
+          host.options.store.start_admission_database,
+          state.record.conversation_id,
+          batch,
+        ),
+        () => ensure_child(host, state, reservation, first),
+      );
       owned(host, state, reservation);
       // Preparation can outlive an owner decision. Recheck the original envelopes.
       const repeated = await decide();

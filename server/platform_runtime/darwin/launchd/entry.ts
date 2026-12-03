@@ -4,10 +4,11 @@ import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { copy_environment } from '../../../core/environment.ts';
 import { monotonic_seconds } from '../../../lifecycle/configuration.ts';
-import { START_SECONDS } from '../../../worker_supervision/config.ts';
 import * as records from '../../../worker_supervision/records.ts';
 import { with_worker_file_mask } from '../../../worker_supervision/file_mask.ts';
 import { channels, connect_channel, await_worker_admission } from './transport.ts';
+import { app_launcher_start_budget } from './configuration.ts';
+import { add_launch_step } from './steps.ts';
 
 async function main(): Promise<void> {
   const [record_path, directory, token, executable, ...args] = process.argv.slice(2);
@@ -32,7 +33,8 @@ async function main(): Promise<void> {
   control!.on('end', () => failure(new Error('Mac Worker proxy disconnected')));
   control!.on('close', () => failure(new Error('Mac Worker proxy disconnected')));
   await await_worker_admission(control!);
-  await records.locked(record_path, monotonic_seconds() + START_SECONDS, async () => {
+  const deadline = monotonic_seconds() + app_launcher_start_budget().entry;
+  await records.locked(record_path, deadline, async () => {
     const record = await records.read(record_path);
     if (!record.launchd || record.launch_revoked || record.state === 'complete')
       throw new Error('Mac Worker launch authorization was revoked');
@@ -67,7 +69,9 @@ async function main(): Promise<void> {
       child.once('spawn', resolve);
       child.once('error', reject);
     });
+    add_launch_step(record, 'cli_spawned');
     if (failed) throw new Error('Mac Worker transport failed before registration');
+    add_launch_step(record, 'running');
     record.state = 'running';
     record.launch_phase = 'running';
     record.reason = 'Mac Worker job started';

@@ -171,6 +171,12 @@
     "ts_0027_dataset_reports_every": [
       "ts_0026_ticket_saved_choice"
     ],
+    "ts_20261202_agent_reset_ownership": [
+      "ts_20261202_ticket_starting_branch"
+    ],
+    "ts_20261202_ticket_starting_branch": [
+      "ts_0027_dataset_reports_every"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

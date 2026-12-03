@@ -64,6 +64,8 @@ export function compose_worker_step_prompt(
           `take the next step and propose the '${field}' field for approval. ` +
           `Stage owner: ${ownership_wire}.`;
   instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
+  if (ticket.starting_branch)
+    instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
   return new WorkerStepPrompt({
     inputs: [
       {
@@ -94,7 +96,10 @@ export function worker_step_memory_loss_prompt(ticket: Ticket): string {
     MEMORY_LOSS_NOTICE +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
-    '\n[/Ticket workflow guidance]'
+    '\n[/Ticket workflow guidance]' +
+    (ticket.starting_branch
+      ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
+      : '')
   );
 }
 
@@ -102,16 +107,5 @@ export function mid_step_memory_loss_prompt(ticket: Ticket): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
     worker_step_memory_loss_prompt(ticket)
-  );
-}
-/**
- * Sent once when a Worker's run goes idle with its step out and no proposal filed. If the next
- * idle also has no proposal, the step stops and the Ticket's supervisor hears of it.
- */
-export function step_continue_prompt(ticket: Ticket, field_label: string): string {
-  return (
-    `Your turn ended without a ${field_label} proposal on ticket ${ticket.id} — ${ticket.title}, ` +
-    `at Stage '${ticket.stage}'. Continue the Stage and file the proposal. ` +
-    'If something blocks you, tell the holder of your ceiling with panels send-message, then stop.'
   );
 }

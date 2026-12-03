@@ -24,7 +24,7 @@
     stageLabelFor
   } from "../lib/lifecycle";
   import { holderLabelFor } from "../lib/ceilingHolder";
-  import type { EmployeeConfigurationSnapshot, TicketDetail } from "../lib/types";
+  import type { TicketDetail } from "../lib/types";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -35,7 +35,7 @@
     type DeliveredMessage,
     type OwnerSendBody
   } from "../lib/conversation/wire";
-  import WorkerConfigurationSetup from "../components/WorkerConfigurationSetup.svelte";
+  import BriefConfiguration from "../components/BriefConfiguration.svelte";
   import CeilingPicker from "../components/CeilingPicker.svelte";
   import ClampedText from "../components/ClampedText.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
@@ -274,13 +274,6 @@
       method: "POST", body: { body }});
   }
 
-  function saveEmployeeConfiguration(
-    configuration: EmployeeConfigurationSnapshot
-  ): Promise<TicketDetail> {
-    return mutateJson<TicketDetail>(`/api/tickets/${stableId}/employee-configuration`, {
-      method: "PUT", body: configuration});
-  }
-
   function conversationWorkerTypeLabel(detail: TicketDetail): string {
     return conversationLifecycle?.workerTypeLabel ?? (detail.worker_type ? labelize(detail.worker_type) : 'Custom workflow');
   }
@@ -290,14 +283,6 @@
     return /worker$/i.test(workerTypeLabel) ? workerTypeLabel : `${workerTypeLabel} worker`;
   }
 
-  // The Kickoff approval card still carries Worker configuration while that
-  // choice is editable. Direct blockers belong to the Ticket itself, so they
-  // always stay in the masthead instead of moving into a stage card.
-  let kickoffCardShowsContextRow = $derived(
-    section?.record.value.gating_field === "brief" &&
-      section.detail.pending_proposal?.field === "brief" &&
-      Boolean(section.detail.employee_configuration_editable)
-  );
   async function removeBlocker(blockerTicketId: string): Promise<void> {
     headerError = null;
     try {
@@ -411,6 +396,7 @@
             <!-- What became of an ask for a recap reads under the recap, as staging. -->
             {#if recapNote}<p class="ticket-recap-note" role="status" data-request-recap-note>{recapNote}</p>{/if}
           </div>
+          <div class="ticket-starting-branch">Starting branch: <InlineEdit value={detail.starting_branch ?? ""} placeholder="Project default" onSave={(raw) => patch({ starting_branch: raw.trim() || null })} /></div>
           {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if detail.blocker_summary?.blocked_by.length}
             <div class="ticket-blockers" data-blocker-summary>
@@ -437,16 +423,6 @@
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
         <div bind:this={sectionElement} class="ticket-col" data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
-          {#snippet kickoffContextRow()}
-            {#if detail.employee_configuration_editable}
-              {#key JSON.stringify([stableId, detail.locale, conversationStartValues.data?.workspace_folder, conversationStartValues.data?.workspace_path_policy])}
-              <WorkerConfigurationSetup destination={detail.locale} machineId={masthead.machine_id} ticketId={stableId} employeeBackend={detail.employee_backend}
-                employeeLaunchModel={detail.employee_launch_model} employeeLaunchReasoningEffort={detail.employee_launch_reasoning_effort}
-                workspace={conversationStartValues.data}
-                onSave={saveEmployeeConfiguration} />
-              {/key}
-            {/if}
-          {/snippet}
           {#if section}
             {@const currentField = section.record.value.gating_field}
             {@const history = workerPageHistory(lc, detail)}
@@ -463,7 +439,7 @@
                       onReturn={async () => {}}
                       bind:revisionText={proposalNote} initialEditedBody={proposalEditedBody}
                       onEditedBodyChange={(text) => { proposalEditedBody = text; }}
-                      contextRow={currentField === "brief" && kickoffCardShowsContextRow ? kickoffContextRow : undefined} />
+                      briefDetail={detail} />
                   {/key}
                 {:else}
                   <h2>{ticketSectionHeading(section,currentView)}{ticketSectionHeading(section,currentView)==="Setting up" ? "" : ` ${fieldLabelFor(lc, currentField)}`}</h2>
@@ -481,7 +457,7 @@
                       variant="review" editableCurrentValue={true}
                       onCompleteGate={(raw) => completeGate(currentField, raw)} />
                   {/if}
-                  {#if detail.employee_configuration_editable}{@render kickoffContextRow()}{/if}
+                  {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
                 {/if}
               </section>
             {/if}
@@ -517,6 +493,7 @@
           target={artifact.shown}
           reloadSignal={artifact.reloadSignal}
           bind:element={artifact.element}
+          history={artifact.history}
           onRefresh={artifact.refresh}
           onClose={artifact.close}
           bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached ? proposalBar : undefined}

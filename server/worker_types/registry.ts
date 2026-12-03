@@ -87,11 +87,6 @@ export function validate_workflow(definition: WorkflowDefinition): void {
   for (const field of definition.fields)
     if (!counts.get(field.id))
       fail('declared field is never gated', { worker_type, field: field.id });
-  if (!seenFields.has('consequences'))
-    fail('every worker type must declare a consequences field', {
-      worker_type,
-      field: 'consequences',
-    });
 }
 export function validate_definition(
   definition: WorkerTypeDefinition,
@@ -131,7 +126,10 @@ export function validate_definition(
 }
 export function validate_completion_stage(definition: WorkflowDefinition): void {
   const completion = definition.stages.find((stage) => stage.gating_field === 'consequences');
-  if (completion !== definition.stages.at(-2) || completion?.ownership_mode !== 'worker')
+  if (
+    completion &&
+    (completion !== definition.stages.at(-2) || completion.ownership_mode !== 'worker')
+  )
     throw new PlannerError(
       'validation',
       'Consequences must be the final worker-owned stage before Done',

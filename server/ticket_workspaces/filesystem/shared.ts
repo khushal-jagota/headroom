@@ -76,7 +76,7 @@ export async function git(
   input?: string,
 ) {
   const timeout = AbortSignal.timeout(
-    (args[0] === 'worktree' && args[1] === 'add') || args[0] === 'clone' || args[0] === 'fetch'
+    (args[0] === 'worktree' && args[1] === 'add') || ['clone', 'fetch', 'clean'].includes(args[0]!)
       ? 30 * 60 * 1000
       : 60 * 1000,
   );
@@ -158,8 +158,11 @@ export function workspace_identity(
 }
 // Build caches hold copies of other repositories, not work. Xcode's DerivedData and SwiftPM's
 // .build keep package clones whose objects and origin are absolute paths to a sibling copy, so
-// Git cannot read them once their folder moves.
-const BUILD_CACHE_DIRECTORIES = ['.venv', 'node_modules', 'DerivedData', '.build'];
+// Git cannot read them once their folder moves. A build can name its own DerivedData folder,
+// such as DerivedData-optimised.
+const BUILD_CACHE_DIRECTORIES = ['.venv', 'node_modules', '.build'];
+const build_cache = (name: string) =>
+  BUILD_CACHE_DIRECTORIES.includes(name) || name.startsWith('DerivedData');
 export async function checkouts(root: string): Promise<string[]> {
   const found: string[] = [];
   async function visit(path: string): Promise<void> {
@@ -167,11 +170,7 @@ export async function checkouts(root: string): Promise<string[]> {
     const entries = await readdir(path, { withFileTypes: true });
     if (entries.some((entry) => entry.name === '.git')) found.push(path);
     for (const entry of entries)
-      if (
-        entry.isDirectory() &&
-        entry.name !== '.git' &&
-        !BUILD_CACHE_DIRECTORIES.includes(entry.name)
-      )
+      if (entry.isDirectory() && entry.name !== '.git' && !build_cache(entry.name))
         await visit(join(path, entry.name));
   }
   await visit(root);

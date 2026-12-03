@@ -605,8 +605,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         await owner.prepare_once(release);
         owner.signal.throwIfAborted();
         owner.retain_applied(owner.attempt());
-        await owner.prune_linux_archives(release);
-        owner.signal.throwIfAborted();
         owner.ready_archives.add(digest);
         owner.emit();
       } finally {
@@ -617,8 +615,12 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       console.warn('Linux executor archive preparation failed', error);
     });
   }
-  private async prune_linux_archives(release: PublishedUpdate): Promise<void> {
-    const digest = release.linux_executor!.archive_sha256;
+  /**
+   * The prepared archive, the one in use and the one an update in progress installs stay, so a
+   * failed update can fall back.
+   */
+  private async prune_archives(release: PublishedUpdate): Promise<void> {
+    const digest = this.artifact(release)!.archive_sha256;
     const retained_path = join(this.root, 'retained-archives.json');
     let previous: string[];
     try {
@@ -630,7 +632,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     const active = this.read_applied();
     const active_digest =
       active?.to_sha === this.current_app_sha
-        ? active?.release.linux_executor?.archive_sha256
+        ? this.artifact(active.release)?.archive_sha256
         : undefined;
     const other =
       (active_digest !== digest ? active_digest : undefined) ??
@@ -638,6 +640,11 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     const keep = other === undefined ? [digest] : [digest, other];
     this.signal.throwIfAborted();
     atomic_write_json(retained_path, { archives: keep });
+    const installing = this.selected_attempt();
+    const installing_digest =
+      installing === null ? undefined : this.artifact(installing.release)?.archive_sha256;
+    if (installing_digest !== undefined && !keep.includes(installing_digest))
+      keep.push(installing_digest);
     for (const value of this.ready_archives)
       if (!keep.includes(value)) this.ready_archives.delete(value);
     for (const name of await readdir(join(this.archive_root, 'archives'))) {
@@ -646,15 +653,26 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         await unlink(join(this.archive_root, 'archives', name));
     }
   }
+  /** Every preparation path for either platform comes through here. */
   private async prepare_once(release: PublishedUpdate): Promise<void> {
+    if (!(await this.prepare_archive(release))) return;
+    this.signal.throwIfAborted();
+    try {
+      await this.prune_archives(release);
+    } catch (error) {
+      this.signal.throwIfAborted();
+      console.warn('Old machine update archives were not removed', error);
+    }
+  }
+  private async prepare_archive(release: PublishedUpdate): Promise<boolean> {
     try {
       this.retain_applied(this.attempt());
       const mac = this.artifact(release);
-      if (mac === null) return;
+      if (mac === null) return false;
       const destination = this.archive_path(release);
       if (file(destination)) {
         await this.validate_archive(destination, release);
-        return;
+        return true;
       }
       if (this.provider === null)
         throw new UpdateConflict('The Mac runtime provider is unavailable.');
@@ -746,6 +764,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         } finally {
           closeSync(directory);
         }
+        return true;
       } finally {
         await rm(temporary, { recursive: true, force: true });
       }

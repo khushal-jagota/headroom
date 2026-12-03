@@ -295,8 +295,8 @@ export class ScriptedChild implements BackendChild {
   }
 
   /** Simulate process loss and clean up only this adapter's exact child process. */
-  async terminate(): Promise<void> {
-    this.#child.kill();
+  async terminate(signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
+    this.#child.kill(signal);
     await this.#exit;
   }
 }

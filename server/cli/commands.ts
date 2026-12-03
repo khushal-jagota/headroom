@@ -464,6 +464,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'host' },
   );
 
+  group('chief', 'Change the Chief.', 'supervisor');
+  command(
+    'chief reset',
+    'Start a fresh session for the Chief. It keeps its files and notes but loses its chat context.',
+    [json_output()],
+  );
   group('manager', 'Read and change Managers.', 'supervisor');
   group('manager artifact', "Read and write a Manager's own artifacts.", 'supervisor');
   command('manager artifact delete', 'Delete one Manager artifact.', [
@@ -527,6 +533,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     MANAGER_ID(),
     json_output(),
   ]);
+  command(
+    'manager reset',
+    'Start a fresh session for a Manager. It keeps its files and notes but loses its chat context.',
+    [MANAGER_ID(), json_output()],
+  );
   command('manager set', 'Change one Manager field. The goal field is its purpose.', [
     MANAGER_ID(),
     argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
@@ -803,6 +814,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         default: 'steer',
         description: 'Steer into the running turn, queue behind it, or interrupt it.',
       }),
+      option('files', '--file <PATH>', text, {
+        description:
+          'Attach a file to the message. Repeat for each file. The recipient reads the path in its prompt.',
+        repeat: true,
+      }),
       ...text_input(),
       json_output(),
     ],
@@ -992,8 +1008,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'ticket propose',
-    'File the proposal for the current Stage of your own Ticket.',
-    text_input().concat([json_output()]),
+    'File the proposal for the current Stage of your own Ticket. Prints the Stage it was filed at.',
+    text_input().concat([
+      option('stage', '--stage <STAGE>', text, {
+        description:
+          'Refuse to file unless the Ticket is at this Stage, for example needs_implementation.',
+      }),
+      json_output(),
+    ]),
     { audience: 'worker' },
   );
   command(

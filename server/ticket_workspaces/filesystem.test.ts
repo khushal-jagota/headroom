@@ -35,6 +35,7 @@ import {
   cleanup_ticket_folder,
   cleanup_local_workspaces,
   prepare_workspace_retirement,
+  retire_workspace,
   read_workspace_identity,
   reason_to_keep,
   workspace_identity,
@@ -129,6 +130,38 @@ async function published_project(files: Record<string, string>) {
   await command(project, ['push', 'origin', 'main']);
   return { remote, project };
 }
+
+// Risk: the selected branch differs from the Project default, and later edits must not move existing work.
+test('new checkout starts from the selected branch and an existing checkout stays put', async () => {
+  const { remote, project } = await published_project({ 'tracked.txt': 'main' });
+  await command(project, ['switch', '-c', 'feature/shared']);
+  writeFileSync(join(project, 'tracked.txt'), 'feature');
+  await command(project, ['commit', '-am', 'feature']);
+  await command(project, ['push', 'origin', 'feature/shared']);
+  const path = folder();
+  const checkout = await prepare_workspace(
+    path,
+    ticket,
+    { repository_url: remote, default_branch: 'main', starting_branch: 'feature/shared' },
+    options,
+  );
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('feature');
+  await prepare_workspace(
+    path,
+    ticket,
+    { repository_url: remote, default_branch: 'main' },
+    options,
+  );
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('feature');
+  await expect(
+    prepare_workspace(
+      folder('t_missing'),
+      't_missing',
+      { repository_url: remote, default_branch: 'missing' },
+      options,
+    ),
+  ).rejects.toThrow(/Cannot clone/);
+});
 
 test('the synthetic guard rejects outside paths and symlink escapes before product dispatch', () => {
   expect(() => admit('/home/vps/Deployments/Panels')).toThrow('outside synthetic root');
@@ -321,6 +354,10 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       );
     expect(lstatSync(join(checkout, '.git')).isDirectory()).toBe(true);
     expect(await command(checkout, ['remote', 'get-url', 'origin'])).toBe(remote);
+    // Risk: a single-branch clone left origin/main and feature branches out of the checkout.
+    expect(await command(checkout, ['config', '--get-all', 'remote.origin.fetch'])).toBe(
+      '+refs/heads/*:refs/remotes/origin/*',
+    );
     expect(
       await prepare_workspace(
         path,
@@ -351,12 +388,13 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   },
 );
 
-// Risk: Xcode (DerivedData) and SwiftPM (.build) keep package clones that borrow objects and
-// origin from a sibling copy by absolute path, so after the checkout moves Git cannot read them
-// and the retired checkout is kept forever. Gap: no fixture nests a shared clone in a checkout.
-// Reuses the real-Git clone fixture of the test above.
+// Risk: Xcode (DerivedData, or a named variant such as DerivedData-optimised) and SwiftPM
+// (.build) keep package clones that borrow objects and origin from a sibling copy by absolute
+// path. After the checkout moves into the retired folder Git cannot read them, and the retired
+// copy stayed forever (13.5 GB on Mac 1). Gap: no fixture nests a shared clone in a retired
+// checkout. Reuses the real-Git clone fixture of the test above.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'package clones in DerivedData and .build do not hold back the retired checkout',
+  'package clones in DerivedData folders and .build do not hold back a retired checkout',
   async () => {
     const { remote, project } = await published_project({
       '.gitignore': '.artifacts/\n.build/\n',
@@ -369,7 +407,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       );
     for (const packages of [
-      join(checkout, '.artifacts', 'DerivedData', 'SourcePackages'),
+      join(checkout, '.artifacts', 'DerivedData-optimised', 'SourcePackages'),
       join(checkout, 'Packages', 'Library', '.build'),
     ]) {
       mkdirSync(join(packages, 'checkouts'), { recursive: true });
@@ -386,15 +424,141 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         join(packages, 'checkouts', 'Package'),
       ]);
     }
+    const retired = join(dirname(dirname(path)), '.ticket-retired');
+    const state = { ticket_id: ticket, ended_at: 0, deleted: false };
+    const target = await retire_workspace(path, state, {
+      ...options,
+      retired_root: retired,
+      checkout_only: true,
+    });
+    if ('reason' in target) throw new Error(target.reason);
+    expect(await retry_retired_workspaces(retired, options)).toEqual({
+      removed: [target.path],
+      skipped: [],
+    });
+    expect(readdirSync(retired)).toEqual([]);
+  },
+);
+
+// Risk: a done Ticket's checkout stays forever when its branch was squash-merged and deleted,
+// or when it holds scratch. Unpushed commits may keep only the code, and only until day seven.
+// Gap: the tests above prove only a clean checkout whose commit is on an origin branch.
+// Reuses the real-Git clone fixture.
+test.skipIf(!['linux', 'darwin'].includes(process.platform))(
+  'at done throwaway files go, unpushed code waits for day seven, and a pull request counts as origin',
+  async () => {
+    const { remote, project } = await published_project({
+      '.gitignore': 'node_modules/\n',
+      'tracked.txt': 'published',
+    });
+    const path = folder(),
+      checkout = await prepare_workspace(
+        path,
+        ticket,
+        { repository_url: remote, default_branch: 'main' },
+        options,
+      );
+    writeFileSync(join(checkout, 'tracked.txt'), 'squash-merged');
+    await command(checkout, [
+      '-c',
+      'user.email=proof@example.test',
+      '-c',
+      'user.name=Synthetic proof',
+      'commit',
+      '-am',
+      'work',
+    ]);
+    const scratch = () => {
+      mkdirSync(join(checkout, 'node_modules', 'package'), { recursive: true });
+      writeFileSync(join(checkout, 'node_modules', 'package', 'index.js'), '');
+      mkdirSync(join(checkout, 'scratch-review'));
+      writeFileSync(join(checkout, 'scratch-review', 'notes.md'), 'scratch');
+    };
+    scratch();
+    // A scratch clone of the project is not the Ticket's work.
+    await command(root, ['clone', project, join(checkout, '.ticket-replay', 'project')]);
+    writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
-    const retired = await cleanup_local_workspaces(dirname(path), states, 1, options);
-    expect(retired.skipped).toEqual([]);
-    expect(retired.removed).toContain(checkout);
+    const kept = await cleanup_local_workspaces(dirname(path), states, 1, options);
+    expect(kept.removed).toEqual([]);
+    expect(kept.skipped).toEqual([
+      { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
+    ]);
+    expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('squash-merged');
+    for (const name of ['node_modules', 'scratch-review', '.ticket-replay'])
+      expect(existsSync(join(checkout, name))).toBe(false);
+    // GitHub merged the pull request as a squash and deleted its branch. Only the pull request
+    // ref holds the commit.
+    await command(checkout, ['push', 'origin', 'HEAD:refs/pull/1/head']);
+    // A commit on another local branch is unpushed work too.
+    const work_branch = await command(checkout, ['symbolic-ref', '--short', 'HEAD']);
+    await command(checkout, ['switch', '-c', 'side']);
+    writeFileSync(join(checkout, 'tracked.txt'), 'side');
+    await command(checkout, [
+      '-c',
+      'user.email=proof@example.test',
+      '-c',
+      'user.name=Synthetic proof',
+      'commit',
+      '-am',
+      'side',
+    ]);
+    await command(checkout, ['switch', work_branch]);
+    expect((await cleanup_local_workspaces(dirname(path), states, 1, options)).skipped).toEqual([
+      { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
+    ]);
+    await command(checkout, ['branch', '-D', 'side']);
+    scratch();
+    const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
+    expect(done).toEqual({ removed: [checkout], skipped: [] });
+    // Unpushed work also goes at day seven, with everything else except logs.
+    const again = await prepare_workspace(
+      path,
+      ticket,
+      { repository_url: remote, default_branch: 'main' },
+      options,
+    );
+    writeFileSync(join(again, 'tracked.txt'), 'unpushed');
+    await command(again, [
+      '-c',
+      'user.email=proof@example.test',
+      '-c',
+      'user.name=Synthetic proof',
+      'commit',
+      '-am',
+      'unpushed',
+    ]);
+    const expired = await cleanup_local_workspaces(
+      dirname(path),
+      states,
+      RETENTION_SECONDS,
+      options,
+    );
+    expect(expired).toEqual({ removed: [path], skipped: [] });
+    expect(readdirSync(path)).toEqual(['logs']);
+  },
+);
+
+// Risk: the home's copies of another machine's Ticket files have no workspace marker, so they
+// stayed forever (244 folders on VPS 1). Gap: every test above uses a marked folder.
+test.skipIf(!['linux', 'darwin'].includes(process.platform))(
+  "a served copy of another machine's Ticket files goes seven days after the end, except logs",
+  async () => {
+    const path = folder();
+    mkdirSync(join(path, 'artifacts'));
+    writeFileSync(join(path, 'artifacts', 'evidence.txt'), 'review evidence');
+    mkdirSync(join(path, 'logs'));
+    writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
+    const states = new Map([[ticket, { ticket_id: ticket, ended_at: 0, deleted: false }]]);
+    expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
+      removed: [],
+      skipped: [{ path, reason: 'Ticket artifacts remain for seven days' }],
+    });
     expect(
-      readdirSync(join(dirname(dirname(path)), '.ticket-retired')).filter(
-        (name) => !name.endsWith('.json'),
-      ),
-    ).toEqual([]);
+      await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options),
+    ).toEqual({ removed: [path], skipped: [] });
+    expect(readdirSync(path)).toEqual(['logs']);
+    expect(readFileSync(join(path, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
   },
 );
 
@@ -439,9 +603,10 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   },
 );
 
-// Gap: no test proves a second Ticket clone reads the local mirror yet stays an independent, current checkout.
+// Gap: no test proves a second Ticket clone reads the local mirror yet stays an independent, current
+// checkout whose history is the mirror's own files, linked rather than copied.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'a second Ticket clone reuses the Project mirror, sees new commits and shares no objects',
+  'a second Ticket clone links the Project mirror packs, sees new commits and outlives the mirror',
   async () => {
     const remote = join(root, 'origin.git'),
       project = join(root, 'project');
@@ -495,9 +660,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     try {
       two = await prepare_workspace(folder(other), other, repository, mirrored);
       const clone = reused.mock.calls.find((call) => call[1].includes('clone'));
-      expect(clone?.[1]).toEqual(
-        expect.arrayContaining(['--reference', retained_mirror, '--dissociate']),
-      );
+      expect(clone?.[1]).toEqual(expect.arrayContaining(['--reference', retained_mirror]));
+      expect(clone?.[1]).not.toContain('--dissociate');
       expect(
         reused.mock.calls.some((call) => call[0] === retained_mirror && call[1].includes('fetch')),
       ).toBe(true);
@@ -507,6 +671,14 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     expect(readFileSync(join(one, 'tracked.txt'), 'utf8')).toBe('first');
     expect(readFileSync(join(two, 'tracked.txt'), 'utf8')).toBe('second');
     expect(existsSync(join(two, '.git', 'objects', 'info', 'alternates'))).toBe(false);
+    const mirror_packs = join(retained_mirror, 'objects', 'pack'),
+      copy_packs = join(two, '.git', 'objects', 'pack');
+    const shared = readdirSync(mirror_packs).filter((name) => name.endsWith('.pack'));
+    expect(shared.length).toBeGreaterThan(0);
+    for (const name of shared) {
+      expect(lstatSync(join(copy_packs, name)).ino).toBe(lstatSync(join(mirror_packs, name)).ino);
+      expect(existsSync(join(copy_packs, `${name.slice(0, -'.pack'.length)}.keep`))).toBe(true);
+    }
     expect(await command(two, ['remote', 'get-url', 'origin'])).toBe(remote);
     await command(two, ['fsck', '--no-dangling']);
     // Gap: mirror failure must not prevent a clone from the still-accessible origin.
@@ -528,6 +700,11 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       expect(readFileSync(join(fallback, 'tracked.txt'), 'utf8')).toBe('second');
       expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toEqual([]);
       expect(readdirSync(mirror_root).some((name) => name.endsWith('.tmp'))).toBe(false);
+      // The failed refresh removed the mirror. The linked copy still holds every object of its
+      // history locally: `--missing=print` lists an absent object instead of fetching it.
+      await command(two, ['fsck', '--no-dangling']);
+      const objects = await command(two, ['rev-list', '--objects', '--missing=print', '--all']);
+      expect(objects.split('\n').filter((line) => line.startsWith('?'))).toEqual([]);
     } finally {
       failed.mockRestore();
     }
@@ -916,7 +1093,12 @@ test('a move recovers untouched and published work but refuses unpublished work'
   await command(project, ['commit', '-m', 'advance origin after source proof']);
   await command(project, ['push', 'origin', 'main']);
   const target = join(root, 'other-machine', ticket);
-  const moved = await prepare_workspace(target, ticket, { ...repository, ...untouched }, options);
+  const moved = await prepare_workspace(
+    target,
+    ticket,
+    { ...repository, starting_branch: 'deleted-feature', ...untouched },
+    options,
+  );
   expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(untouched.published_revision);
   expect(await command(moved, ['symbolic-ref', '--short', 'HEAD'])).toBe(current_branch);
   expect(existsSync(join(moved, 'later.txt'))).toBe(false);

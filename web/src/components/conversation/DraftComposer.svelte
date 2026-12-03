@@ -79,7 +79,6 @@
       title?: string;
       ready: boolean;
       sending?: boolean;
-      result?: "sent" | "failed" | "unsure";
       disabled?: boolean;
       /** The send goes even while files are still being read; it waits for them itself. */
       allowWhileIntake?: boolean;

@@ -26,7 +26,7 @@ export interface ActivityDeviceState {
   last_cards: string[] | null;
 }
 export type LiveActivityPlan =
-  | { kind: 'update'; token: string; content: ReviewActivityContent; alert: boolean }
+  | { kind: 'update'; token: string; content: ReviewActivityContent }
   | { kind: 'start'; token: string; content: ReviewActivityContent };
 
 /**
@@ -72,10 +72,10 @@ export function plan_live_activity(
       known.length === cards.length &&
       cards.every((card) => known.includes(card.key));
     if (unchanged) return null;
-    // The newest card that was not in the last push gives the alert its title.
+    // The newest card that was not in the last push shows its title in the expanded Island.
     const arrived = added.at(-1);
     if (arrived) content.arrivedTitle = arrived.title;
-    return { kind: 'update', token: device.update_token!, content, alert: arrived !== undefined };
+    return { kind: 'update', token: device.update_token!, content };
   }
   if (device.push_to_start_token === null) return null;
   const waiting =
@@ -86,10 +86,11 @@ export function plan_live_activity(
   return { kind: 'start', token: device.push_to_start_token, content };
 }
 
-/** The APNs body. `content-state` must decode into the widget's `ContentState` by key. */
+/**
+ * The APNs body. `content-state` must decode into the widget's `ContentState` by key.
+ * No push carries an `alert`: the activity changes in place, with no sound, haptic or banner.
+ */
 export function live_activity_payload(plan: LiveActivityPlan, now: number): Buffer {
-  const alert_body =
-    plan.content.arrivedTitle ?? (plan.content.count ? `${plan.content.count} new.` : 'All clear.');
   const aps: Record<string, unknown> = {
     timestamp: now,
     event: plan.kind,
@@ -98,9 +99,6 @@ export function live_activity_payload(plan: LiveActivityPlan, now: number): Buff
   if (plan.kind === 'start') {
     aps['attributes-type'] = LIVE_ACTIVITY_ATTRIBUTES_TYPE;
     aps.attributes = {};
-    aps.alert = { title: 'Review', body: alert_body };
-  } else if (plan.alert) {
-    aps.alert = { title: 'Review', body: alert_body };
   }
   return Buffer.from(JSON.stringify({ aps }));
 }

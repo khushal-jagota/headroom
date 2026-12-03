@@ -27,7 +27,9 @@ import live_socket_stub
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
-DEVICE = os.environ.get("PANELS_CONVERSATION_DEVICE", "5BEBCEA8-BDF2-4F47-9CAA-0E25C1D147B6")
+DEVICE = os.environ.get("PANELS_CONVERSATION_DEVICE")
+if not DEVICE:
+    sys.exit("Set PANELS_CONVERSATION_DEVICE to your simulator UDID (xcrun simctl list devices available).")
 LANE = os.environ.get("PANELS_CONVERSATION_LANE", "PanelsLaneA")
 BUNDLE = os.environ.get("PANELS_CONVERSATION_BUNDLE", "app.panels.ios.pios-convo-build")
 

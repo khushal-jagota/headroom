@@ -446,8 +446,19 @@ test('a synced Ticket file is served once its bytes match, and leaves on removal
     send({ ...manifest, relative_path: 'build/app.bin' }, content),
   ).rejects.toMatchObject({
     code: 'validation',
-    message: 'Only files in the artifacts folder transfer',
+    message: 'Only files in the artifacts and logs folders transfer',
   });
+  // A Ticket's logs transfer beside its artifacts.
+  const logs = { ...manifest, relative_path: 'logs/tools.md' };
+  await send(logs, content);
+  expect(readFileSync(join(dirname(path), 'files/tickets/ticket-1/logs/tools.md'))).toEqual(
+    Buffer.from(content),
+  );
+  await service.remove_ticket_file(logs, authorize);
+  expect(readdirSync(join(dirname(path), 'files/tickets/ticket-1')).sort()).toEqual([
+    'artifacts',
+    'logs',
+  ]);
   authorize.mockImplementationOnce(() => {
     throw new PlannerError('agent_forbidden', 'Ticket belongs to another machine');
   });

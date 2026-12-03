@@ -262,7 +262,8 @@ export class ConversationViewReader {
     private keep(): void {
         const timelinePage = this.pages.find(page => page.scope.kind === 'timeline');
         if (!this.transcript || !this.receivedSnapshot || this.wholeHistoryIsSuspect || this.restoring || this.status === null
-            || this.tailTrouble || this.resuming || this.keptWindowRefused || this.coverage === 0 || !timelinePage || timelinePage.newer !== null) return;
+            || this.tailTrouble || this.resuming || this.keptWindowRefused || this.coverage === 0 || !timelinePage || timelinePage.newer !== null
+            || this.newestReadWitness === undefined) return;
         keepConversation(this.id, this.lens, { timeline: timelinePage, status: this.status, coverage: this.coverage,
             safeReadThroughSequence: this.safeReadThroughSequence, newestReadWitness: this.newestReadWitness });
     }
@@ -562,6 +563,7 @@ export class ConversationViewReader {
                         return;
                     }
                     this.resumed(value.status, value.coverage.through_sequence);
+                    const hadReadWitness = this.newestReadWitness !== undefined;
                     const stoppedChanged = this.status?.stopped_without_ending !== value.status.stopped_without_ending;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
@@ -616,6 +618,10 @@ export class ConversationViewReader {
                     if (value.invalidated_scopes.some(scope => scope.kind === 'timeline')) this.newestReadWitness = undefined;
                     if (this.transcript && this.newestReadWitness !== undefined)
                         this.safeReadThroughSequence = Math.max(this.safeReadThroughSequence, value.coverage.through_sequence);
+                    // A live change that cost the newest window its proof reads that window again.
+                    if (this.transcript && hadReadWitness && this.newestReadWitness === undefined
+                        && this.pages.find(page => page.scope.kind === 'timeline')?.newer === null)
+                        void this.load(timeline, null, 'older', true);
                     this.revision++;
                     ready();
                 }

@@ -64,7 +64,15 @@ export function outcome(
   disposition: CommandDisposition,
   result: JsonObject,
 ): CommandOutcome {
-  return { command_id: command.command_id, child: command.child, disposition, result };
+  return {
+    command_id: command.command_id,
+    child: command.child,
+    disposition,
+    result:
+      command.operation === 'write_prompt' && disposition !== 'succeeded'
+        ? { ...result, synthetic_prompt_failure_version: 1 }
+        : result,
+  };
 }
 export function error_outcome(command: ChildCommand, error: unknown): CommandOutcome {
   const refusal = refusals.find(([kind]) => error instanceof kind);
@@ -77,6 +85,7 @@ export function error_outcome(command: ChildCommand, error: unknown): CommandOut
   return outcome(command, refusal ? 'refused' : 'uncertain', {
     error_type: refusal?.[1] ?? name,
     error_message: bounded_detail(error_message(error)),
+    ...(error instanceof NeedsRebind ? { failed_child_recovery: error.failed_child_recovery } : {}),
   });
 }
 export function outcome_detail(value: CommandOutcome, fallback: string): string {
@@ -130,7 +139,15 @@ export function owed_outputs(command: ChildCommand, value: CommandOutcome): read
       conversation_id: command.child.conversation_id,
       kind: 'backend_event',
       payload: as_object(
-        { child: command.child, method, turn: command.turn, arguments: arguments_ },
+        {
+          child: command.child,
+          method,
+          turn: command.turn,
+          arguments:
+            value.result.synthetic_prompt_failure_version === 1
+              ? { ...arguments_, synthetic_prompt_failure: value.disposition }
+              : arguments_,
+        },
         'BackendEvent',
       ),
       submission_id: 'turn_failed_' + digest(command.command_id),

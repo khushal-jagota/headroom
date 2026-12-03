@@ -39,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xvfb libicu-dev pkg-config build-essential
+          sudo apt-get install -y xvfb libicu-dev pkg-config build-essential ffmpeg
           npm ci --prefix server
           npm ci --prefix web
           npm ci --prefix tests/e2e
@@ -52,6 +52,7 @@ jobs:
           npm --prefix desktop run test:updates
           npm --prefix desktop run test:screens
           npm --prefix desktop run test:installation
+          npm --prefix desktop run test:links
           npm --prefix tests/e2e run check
       - name: Build the screens and the app
         run: |

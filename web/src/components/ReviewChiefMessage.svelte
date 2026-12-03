@@ -4,7 +4,7 @@
   import ReviewSentLine from './ReviewSentLine.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { ReviewSendOutcome } from '../lib/review/sendOutcome.svelte';
+  import { ReviewReplyRecovery } from '../lib/review/replyRecovery.svelte';
   import { chiefDraftKey, chiefAttachmentDraftId, chiefAttemptKey, chiefAttemptMetadataKey, readChiefPointer } from '../lib/review/chiefMessage';
 
   let { onBusy }: { onBusy?: (busy: boolean) => void } = $props();
@@ -18,8 +18,8 @@
   });
   let voiceActive = $state(false);
   let reply = $state<ReviewReplyInput>();
-  // The send button shows how a send ended; see ReviewSendOutcome.
-  const outcome = new ReviewSendOutcome(composer);
+  // Refused or uncertain replies return to the field with their warning.
+  const recovery = new ReviewReplyRecovery(composer);
   $effect(() => {
     const active = composer.submitting || composer.intakeBusy || voiceActive;
     untrack(() => onBusy?.(active));
@@ -35,7 +35,7 @@
   <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
     bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.canAttach}
-    sendDisabled={!composer.ready} preserveHeight sending={outcome.sending} result={outcome.result} sendTitle={outcome.note} note={composer.heldNote}
+    sendDisabled={!composer.ready} preserveHeight sending={composer.sending} note={recovery.note ?? composer.heldNote}
     placeholder="Message Chief…" label="Message Chief" sendLabel="Send message to Chief"
     onSend={() => composer.send(0)} onError={problem => composer.error = problem} />
   {#if composer.error}<div class="review-chief-error"><ErrorLine error={composer.error} /></div>{/if}

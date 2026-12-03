@@ -30,6 +30,35 @@ describe("command reply", () => {
   });
 });
 
+// A system notice is stored separately from backend command output. Prove that its
+// notice_text reaches its own transcript row without conversion into an agent message.
+it("draws a system notice with the existing quiet line appearance and its own identity", () => {
+  const row = rowForBody(
+    { key: "e3", source_sequence: 3, created_at: 3 },
+    {
+      kind: "system_notice",
+      notice_text: "Automatic compaction did not finish.\nRun /compact before you continue.",
+    },
+  );
+  expect(row).toMatchObject({
+    kind: "system_notice",
+    noticeText: "Automatic compaction did not finish.\nRun /compact before you continue.",
+  });
+  const html = render(ConversationTranscript, {
+    props: {
+      rows: [],
+      visibleRows: [],
+      lens: "focus",
+      conversationId: "c",
+      projectedItems: [
+        { kind: "row", key: row.key, row, behindTheFoldOf: null },
+      ],
+    },
+  }).body;
+  expect(html).toContain('class="acp-command-reply" data-conversation-row="system_notice"');
+  expect(html).toContain("Automatic compaction did not finish.\nRun /compact before you continue.");
+});
+
 // The live task list disappears when a task ends. These rows must survive as history.
 it("keeps both background task lifecycle facts in the full transcript", () => {
   const rows = [
@@ -126,4 +155,17 @@ describe("structured answer attachment", () => {
     );
     expect(html).toContain("data-conversation-user-input-answers");
   });
+});
+
+it("draws safety refusals as system lines, with a reason only when available", () => {
+  const rows = [
+    rowForBody({ key: "a", source_sequence: 1, created_at: 1 }, { kind: "safety_check_refused", tool_call_id: "a", tool_name: "Bash", reason: "Blocked by classifier" }),
+    rowForBody({ key: "b", source_sequence: 2, created_at: 2 }, { kind: "safety_check_refused", tool_call_id: "b", tool_name: "Read", reason: null }),
+  ];
+  const html = render(ConversationTranscript, { props: {
+    rows: [], visibleRows: [], lens: "full", conversationId: "c",
+    projectedItems: rows.map(row => ({ kind: "row" as const, key: row.key, row, behindTheFoldOf: null })),
+  } }).body;
+  expect(html).toContain("The safety check blocked Bash. Blocked by classifier");
+  expect(html).toContain("The safety check blocked Read.");
 });

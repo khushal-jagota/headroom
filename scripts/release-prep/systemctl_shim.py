@@ -9,7 +9,7 @@ H = cfg["harness"]
 LOG = f"{R}/shim.log"
 args = sys.argv[1:]
 REAL_ENV = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": "/run/user/1000",
-            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "HOME": "/home/vps", "LANG": "C.UTF-8", "MACH_REV": cfg.get("mach_rev", "")}
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "HOME": "/home/vps", "LANG": "C.UTF-8", "MACH_REV": cfg.get("mach_rev", ""), "LIVE_SHA": cfg["live_sha"]}
 
 def log(msg):
     with open(LOG, "a") as f:

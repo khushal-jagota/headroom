@@ -7,11 +7,13 @@ const ROLE_DIRECTIVE_PREFIX =
 export const WORKER_ROLE_TEXT =
   'Use your skill tool to load the `panels` skill, then `panels-worker`, then your specialist Worker skill. ' +
   'Follow these skills to learn the system and your identity. You are a ticket worker.';
-function home_folder_text(shared_workspace_folder: string, extra = ''): string {
+function repositories_text(shared_workspace_folder: string): string {
+  return shared_workspace_folder ? ` The repositories are under ${shared_workspace_folder}.` : '';
+}
+function home_folder_text(shared_workspace_folder: string): string {
   return (
     " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Panels." +
-    extra +
-    (shared_workspace_folder ? ` The repositories are under ${shared_workspace_folder}.` : '')
+    repositories_text(shared_workspace_folder)
   );
 }
 export function chief_role_text(shared_workspace_folder: string): string {
@@ -20,13 +22,7 @@ export function chief_role_text(shared_workspace_folder: string): string {
   );
 }
 export function manager_role_text(shared_workspace_folder: string): string {
-  return (
-    `${ROLE_DIRECTIVE_PREFIX} You are a Manager.` +
-    home_folder_text(
-      shared_workspace_folder,
-      ' Keep private notes out of artifacts/. The owner sees those files. Read `panels manager show` to identify your visible page and its edit command.',
-    )
-  );
+  return `${ROLE_DIRECTIVE_PREFIX} You are a Manager.${repositories_text(shared_workspace_folder)}`;
 }
 export interface ConversationStartValues extends RunChoice {
   role_materials: ConversationRoleMaterials;

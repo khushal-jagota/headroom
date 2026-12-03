@@ -19,6 +19,7 @@ export const wire_classes = {
   ModelThinkingHappened: Backend.ModelThinkingHappened,
   AgentMessageCompleted: Backend.AgentMessageCompleted,
   CommandReplyReported: Backend.CommandReplyReported,
+  SystemNoticeReported: Backend.SystemNoticeReported,
   ToolCallStarted: Backend.ToolCallStarted,
   ToolCallProgress: Backend.ToolCallProgress,
   ToolCallFinished: Backend.ToolCallFinished,

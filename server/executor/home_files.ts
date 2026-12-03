@@ -6,6 +6,7 @@ import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { resolve_path_sync } from '../core/path_resolution.ts';
 import { PRIVATE_TICKET_NAMES, served_files_root } from '../files/logic/paths.ts';
+import { LOGS_DIRECTORY } from '../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
@@ -283,11 +284,14 @@ export class HomeFiles {
       install: (source, signal) => this.inbox.store_upload(upload, source, { signal }),
     });
   }
-  /** File sync sends only a Ticket's or a Manager's `artifacts/` folder. */
+  /** File sync sends a Ticket's `artifacts/` and `logs/` folders and a Manager's `artifacts/` folder. */
   private async synced_file_target(manifest: WireValue<'FileManifest'>): Promise<string> {
     const parts = manifest.relative_path.split('/');
-    if (manifest.scope === 'ticket' && (parts[0] !== ARTIFACTS_DIRECTORY || parts.length < 2))
-      throw new ExecutorValidationError('Only files in the artifacts folder transfer');
+    if (
+      manifest.scope === 'ticket' &&
+      (![ARTIFACTS_DIRECTORY, LOGS_DIRECTORY].includes(parts[0]!) || parts.length < 2)
+    )
+      throw new ExecutorValidationError('Only files in the artifacts and logs folders transfer');
     if (manifest.scope !== 'ticket' && manifest.scope !== 'manager')
       throw new ExecutorValidationError('Only Ticket and Manager files transfer');
     return this.inbox.ticket_file_target(manifest);
@@ -371,7 +375,8 @@ export class HomeFiles {
         const artifacts =
           manifest.scope === 'manager'
             ? target.slice(0, -manifest.relative_path.length - 1)
-            : target.slice(0, -manifest.relative_path.length) + ARTIFACTS_DIRECTORY;
+            : target.slice(0, -manifest.relative_path.length) +
+              manifest.relative_path.split('/')[0];
         for (let folder = dirname(target); folder !== artifacts; folder = dirname(folder)) {
           const above = await directory_descriptor(dirname(folder));
           try {

@@ -1,5 +1,9 @@
+import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { validate_recap } from '../logic/recap.ts';
-import { require_usable_model } from '../../conversation/backend_state.ts';
+import {
+  require_backend_below_limit,
+  require_usable_model,
+} from '../../conversation/backend_state.ts';
 import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
 import { createHash } from 'node:crypto';
@@ -123,6 +127,7 @@ export const TICKET_STORED_COLUMNS = [
   'employee_launch_reasoning_effort',
   'stage',
   'deadline',
+  'starting_branch',
   'project_id',
   'manager_id',
   'recap',
@@ -189,6 +194,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     employee_launch_reasoning_effort: r.employee_launch_reasoning_effort as string | null,
     stage: r.stage,
     deadline: r.deadline as string | null,
+    starting_branch: r.starting_branch as string | null,
     project_id: r.effective_project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: r.manager_id as string | null,
@@ -278,6 +284,7 @@ export interface CreationOptions {
   worker_type: string | null;
   workflow?: TicketWorkflowDefinition | null;
   brief?: string | null;
+  starting_branch?: string | null;
   project_id?: string | null;
   deadline?: string | null;
   manager_id?: string | null;
@@ -360,6 +367,11 @@ export function resolve_ticket_draft_context(
     sql,
     require_conversation_backend_key(launch_configuration.employee_backend),
     launch_configuration.employee_launch_model!,
+    machine_id,
+  );
+  require_backend_below_limit(
+    sql,
+    require_conversation_backend_key(launch_configuration.employee_backend),
     machine_id,
   );
   let p = o.project_id ?? null;
@@ -472,6 +484,11 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       context.machine_id,
     ],
   );
+  if (o.starting_branch != null)
+    tx.run('UPDATE tickets SET starting_branch=? WHERE id=?', [
+      normalizeDefaultBranch(o.starting_branch),
+      id,
+    ]);
   proposal_wake(tx, read_ticket(tx, id), o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   capture_ticket_attention(tx, id, o.now);
@@ -547,6 +564,8 @@ export function file_current_proposal(
     body: string;
     principal: Principal;
     now: number;
+    /** Refuse the proposal when the Ticket is not at this Stage. */
+    expected_stage?: string | null;
   },
 ): Ticket {
   if (o.principal.kind !== 'ticket' || o.principal.id !== id)
@@ -555,15 +574,21 @@ export function file_current_proposal(
       "only the Ticket's own Worker can file its proposal",
       { ticket_id: id },
     );
-  const t = load_ticket_for_write(tx, id),
-    parked = routing.parked_destination(
-      routing.route_proposal({
-        stage: t.stage,
-        ceiling: t.ceiling,
-        holder: t.ceiling_holder,
-        worker_type_definition: t.workflow,
-      }),
+  const t = load_ticket_for_write(tx, id);
+  if (o.expected_stage != null && o.expected_stage !== t.stage)
+    throw new PlannerError(
+      'validation',
+      `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
+      { stage: t.stage, expected_stage: o.expected_stage },
     );
+  const parked = routing.parked_destination(
+    routing.route_proposal({
+      stage: t.stage,
+      ceiling: t.ceiling,
+      holder: t.ceiling_holder,
+      worker_type_definition: t.workflow,
+    }),
+  );
   const d = resolution.decide_file_proposal(t, {
     body: o.body,
     principal: o.principal,
@@ -575,6 +600,15 @@ export function file_current_proposal(
   proposal_wake(tx, updated, o.now);
   give_back(tx, updated, o.now);
   return load_ticket_for_write(tx, id);
+}
+/** Files the proposal and names the Stage it was filed at, which an auto-accept can move past. */
+export function file_proposal_with_stage(
+  tx: TransactionSql,
+  id: string,
+  o: Parameters<typeof file_current_proposal>[2],
+): { ticket: Ticket; filed_stage: string } {
+  const filed_stage = load_ticket_for_write(tx, id).stage;
+  return { ticket: file_current_proposal(tx, id, o), filed_stage };
 }
 function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
   let name =
@@ -882,6 +916,11 @@ export function edit_ticket(
   for (const [key, before, after] of [
     ['title', t.title, title],
     ['deadline', t.deadline, deadline],
+    [
+      'starting_branch',
+      t.starting_branch,
+      'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
+    ],
     ['project_id', old, stored],
     ['manager_id', t.manager_id, manager_id],
     ['manager_kind', t.manager_kind, manager_kind],
@@ -1026,6 +1065,7 @@ export function write_employee_configuration(
   const backend = require_conversation_backend_key(o.employee_backend);
   const t = load_ticket_for_write(tx, id);
   require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id);
+  require_backend_below_limit(tx, backend, t.machine_id);
   const current = employee_launch_configuration(t),
     d = employee.normalize_employee_launch_configuration(current, o);
   if (equal(current, d)) return t;

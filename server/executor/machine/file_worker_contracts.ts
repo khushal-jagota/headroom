@@ -18,6 +18,7 @@ export interface FileOperationArguments {
     revision: string,
     expected_target?: RuntimeTarget,
   ];
+  prune_runtimes: [releases: string, keep: readonly string[]];
   read_runtime_record: [path: string];
   atomic_runtime_record: [path: string, text: string];
   remove_runtime_record: [path: string];
@@ -53,6 +54,7 @@ export interface FileOperationResults {
   read_runtime_revision: string;
   unlink_at: void;
   extract_runtime: string;
+  prune_runtimes: void;
   read_runtime_record: string | null;
   atomic_runtime_record: void;
   remove_runtime_record: void;

@@ -5,6 +5,7 @@ import {
   BackgroundTaskEnded,
   BackgroundTaskStarted,
   ComposerCatalogReported,
+  SystemNoticeReported,
   PermissionAskRaised,
   TurnEnded,
   UserInputRequested,
@@ -55,6 +56,8 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import type { ConversationLiveTailFrame } from '../events.ts';
 import { AgentMessageDeltaFrame, ToolCallProgressFrame, ModelThinkingFrame } from '../events.ts';
+import { same_reference } from '../../executor/child_reference.ts';
+import type { ChildReference } from '../backends/contracts.ts';
 
 export function standard_error_tail(value: string | null): string | null {
   return value === null
@@ -84,8 +87,35 @@ export async function take_backend_event_with_receipt(
     in_commit?: RecordCommitParticipant<JsonObject>;
     retry_later_at?: number;
     signal?: AbortSignal;
+    refused_prompt_child?: ChildReference;
   } = {},
 ): Promise<AcceptedRecordEvent<JsonObject>> {
+  // The reserved delivery owns a definite refusal. Receipt of its synthetic ending
+  // must not wait for the delivery, which can itself wait for child stop proof.
+  if (
+    options.refused_prompt_child &&
+    options.in_commit &&
+    event instanceof TurnEnded &&
+    event.ending === 'failed'
+  ) {
+    const lease = await acquire_after_steers(state, options.retry_later_at);
+    try {
+      if (
+        state.reserved_turn !== null &&
+        same_turn(state.reserved_turn.token, token) &&
+        same_reference(state.retained_child_reference, options.refused_prompt_child)
+      ) {
+        return await host.persist(state, () =>
+          host.options.store.commit_backend_event<JsonObject>(
+            () => ({ result: { applied: false }, written: [] }),
+            options.in_commit!,
+          ),
+        );
+      }
+    } finally {
+      lease.release();
+    }
+  }
   await host.wait_for_reservation(state, token, options.retry_later_at);
   const lease = await acquire_after_steers(state, options.retry_later_at);
   let accepted: AcceptedRecordEvent<JsonObject> = {
@@ -169,7 +199,8 @@ export async function take_backend_event_with_receipt(
       token === null &&
       (background_task_news ||
         event instanceof VendorSessionCursorRebound ||
-        event instanceof ComposerCatalogReported);
+        event instanceof ComposerCatalogReported ||
+        event instanceof SystemNoticeReported);
     let live =
       session ||
       (running !== null &&

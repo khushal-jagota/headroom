@@ -1,4 +1,5 @@
 import type { TicketPresentation } from "../../../../server/tickets/logic/status_presentation.ts";
+import type { CredentialRequestRowBody } from "../conversation/view/contracts.ts";
 import type { ConversationActivity } from "../../../../server/conversation/activity.ts";
 // Maintained by hand. It mirrors server/navigation/views/contracts.ts and server/navigation/contracts.ts.
 export const WIRE_VERSION = 2;
@@ -193,15 +194,21 @@ export type PendingAsk =
         multi_select: boolean;
         allow_other: boolean;
       }>;
+    }
+  | {
+      /** A key request the owner has not answered. It waits after its turn ends. */
+      kind: "credential_request";
+      request: CredentialRequestRowBody;
     };
 
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;
-  /** When the newest ask was raised. A stored record from before the field has none. */
+  /** When the waiting ask was raised: the newest question or permission ask, or the key request
+   *  that waits. A stored record from before the field has none. */
   latest_ask_at?: number | null;
   /** The newest message to the owner. A stored record from before the field has none. */
   latest_owner_message_sequence?: number | null;
-  /** The ask the running turn waits on, while it waits and fits the record. */
+  /** The ask that waits on the owner, while it waits and fits the record. */
   pending_ask?: PendingAsk | null;
   latest_sequence: number;
   owner_read_through_sequence: number;
@@ -680,7 +687,7 @@ export interface ReviewTicketItem {
   messages: Array<ReviewMessageItem>;
 }
 
-/** A running turn is stopped on a question or permission ask that only the owner can answer. */
+/** A question, permission ask or key request waits on an answer only the owner can give. */
 export interface ReviewAskItem {
   review_item_type: "ask";
   conversation_id: string;
@@ -692,6 +699,8 @@ export interface ReviewAskItem {
   waiting_since: number;
   recap: string;
   recap_reference: ViewContentReference | null;
+  /** The ask as the conversation's record names it. Null when the record does not carry it. */
+  pending_ask: PendingAsk | null;
 }
 
 export interface NavigationReviewTicketItem {

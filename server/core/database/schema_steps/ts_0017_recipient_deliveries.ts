@@ -1,8 +1,7 @@
-import type { SchemaStep } from './contracts.ts';
+import type { SchemaStepBody } from './contracts.ts';
 
-export const recipient_deliveries_step: SchemaStep = {
+export const recipient_deliveries_step: SchemaStepBody = {
   revision: 'ts_0017_recipient_deliveries',
-  previous_revision: 'ts_0016_agent_message_acceptances',
   apply(tx) {
     tx.run(`CREATE TABLE recipient_lifecycles (
       recipient_kind TEXT NOT NULL,

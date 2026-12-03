@@ -3,7 +3,7 @@ import { mount, unmount } from "svelte";
 import ChatChart from "./markdown/charts/ChatChart.svelte";
 import FilePreview from "../components/FilePreview.svelte";
 import ManagedMarkdownRegion from "../components/ManagedMarkdownRegion.svelte";
-import { resolvePreview, targetFromHref } from "./filePreview";
+import { resolvePreview, targetFromHref, resolveMarkdownHref, previewHashHref } from "./filePreview";
 import { renderMarkdownToElement, renderParsedMarkdown, markdownChartForElement, serializeMarkdownDomToSource } from "./markdownPipeline";
 import { parseMarkdownInWorker } from "./markdown/workerClient";
 import { MARKDOWN_GROUP_WEIGHT, MARKDOWN_WORKER_THRESHOLD } from "./markdown/config";
@@ -17,6 +17,7 @@ export type ReadOnlyManagedMarkdownInput = Readonly<{
   emptyText: string;
   depth: number;
   visited: readonly string[];
+  baseHref?: string;
 }>;
 
 export interface ReadOnlyManagedMarkdownSurface {
@@ -46,6 +47,7 @@ type ReadOnlyRenderInput = {
   emptyText: string;
   depth: number;
   visited: string[];
+  baseHref?: string;
 };
 
 type ManagedMarkdownMode = "read-only" | "editable";
@@ -124,7 +126,7 @@ export function createManagedMarkdownSurface(
         group.mounted = visible;
         if (visible) {
           const rendered = renderParsedMarkdown({ children: nodes, definitions: document.definitions }, options.presentation?.mapText, group.start, { fileReferences: presentsCodeBlocks(host) });
-          mountRenderedPreviews(rendered, presentation.depth, presentation.visited);
+          mountRenderedPreviews(rendered, presentation.depth, presentation.visited, presentation.baseHref);
           if (!element.hasAttribute("data-visible-content-restoring")) element.style.minHeight = "";
           element.replaceChildren(rendered);
           options.presentation?.prune();
@@ -276,7 +278,8 @@ export function createManagedMarkdownSurface(
   function mountRenderedPreviews(
     root: HTMLElement,
     depth: number,
-    visited: readonly string[]
+    visited: readonly string[],
+    baseHref?: string
   ): void {
     if (mode === "read-only") {
       for (const code of root.querySelectorAll<HTMLElement>("pre")) {
@@ -313,7 +316,16 @@ export function createManagedMarkdownSurface(
       const label = isImage
         ? renderedTarget.getAttribute("alt") || href
         : renderedTarget.textContent || href;
-      const target = targetFromHref(href, label);
+      const resolvedHref = isImage ? href : resolveMarkdownHref(href, baseHref);
+      if (!isImage && resolvedHref !== href) renderedTarget.setAttribute("href", resolvedHref);
+      const target = targetFromHref(resolvedHref, label);
+      // Inside an artifact, an unknown format opens the viewer's download view. The
+      // original anchor keeps its written label instead of becoming a direct download.
+      if (baseHref && !isImage && (target.kind === "ticket-file" || target.kind === "manager-file" || target.kind === "goal-file")
+        && resolvePreview(target).kind === "download") {
+        renderedTarget.setAttribute("href", previewHashHref(target));
+        continue;
+      }
       // Links are claimed when they name a managed ticket, Manager or goal file. Other
       // links stay the anchor Markdown rendered. Images are claimed wherever the preview
       // renders one, except inside a link that was left standing.
@@ -370,6 +382,7 @@ export function createManagedMarkdownSurface(
       emptyText: string;
       depth: number;
       visited: readonly string[];
+      baseHref?: string;
     } | null
   ): void {
     disconnectObserver();
@@ -393,7 +406,8 @@ export function createManagedMarkdownSurface(
     mountRenderedPreviews(
       rendered,
       presentation?.depth || 0,
-      presentation?.visited || []
+      presentation?.visited || [],
+      presentation?.baseHref
     );
     host.appendChild(rendered);
     options.presentation?.setGroups([{ element: host, start: 0, end: rendered.childNodes.length }]);
@@ -428,6 +442,7 @@ export function createManagedMarkdownSurface(
           source: normalizeSource(input.source),
           emptyText: input.emptyText,
           depth: input.depth,
+          baseHref: input.baseHref,
           visited: [...input.visited]
         };
         if (sameReadOnlyInput(lastReadOnlyInput, next)) { if (!rendering) rendered(); return; }
@@ -476,6 +491,7 @@ function sameReadOnlyInput(
     previous.source === next.source &&
     previous.emptyText === next.emptyText &&
     previous.depth === next.depth &&
+    previous.baseHref === next.baseHref &&
     previous.visited.length === next.visited.length &&
     previous.visited.every((value, index) => value === next.visited[index])
   );

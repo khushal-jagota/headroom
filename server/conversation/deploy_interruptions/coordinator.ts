@@ -15,7 +15,7 @@ import {
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import { text_message_content } from '../message_content.ts';
 import { PromptDeliveryUncertainEventPayload } from '../events.ts';
-import { select_recoveries } from './data.ts';
+import { select_recoveries, report_recovery_failure } from './data.ts';
 import { recovery_message_identity } from './identity.ts';
 import { configured_conversation_execution_refusal } from '../../runtime/conversation_start.ts';
 // A conversation whose machine is away waits. Its machine's return runs the recovery again.
@@ -55,7 +55,11 @@ export async function recover_conversations(
     const starts = system.start_admission;
     const references = selected.get(conversation_id)!;
     const identity = recovery_message_identity(references.map((ref) => ref.interruption_id));
-    if (execution_refusal(database, conversation_id) !== null) {
+    const refusal = execution_refusal(database, conversation_id);
+    if (refusal !== null) {
+      database.write((tx) =>
+        report_recovery_failure(tx, references, refusal.message, Math.floor(Date.now() / 1000)),
+      );
       starts?.finish_unbound(identity);
       return true;
     }
@@ -79,6 +83,17 @@ export async function recover_conversations(
         recovery_references: references,
       });
       offered = true;
+      if (fate instanceof PromptDeliveryRefused || fate instanceof PromptDeliveryUncertain)
+        database.write((tx) =>
+          report_recovery_failure(
+            tx,
+            references,
+            fate instanceof PromptDeliveryRefused
+              ? `recovery was refused (${fate.refusal_reason})`
+              : 'recovery delivery is uncertain',
+            Math.floor(Date.now() / 1000),
+          ),
+        );
       if (fate instanceof PromptDeliveryRefused || fate instanceof PromptDeliverySuppressed)
         starts?.finish(identity);
       else if (fate instanceof PromptDeliveryUncertain) starts?.uncertain(identity);
@@ -86,6 +101,14 @@ export async function recover_conversations(
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       if (options.startup && !system.write_admission.writes_admitted) return false;
       console.error(`Automatic recovery failed for conversation ${conversation_id}`, error);
+      database.write((tx) =>
+        report_recovery_failure(
+          tx,
+          references,
+          'recovery failed before delivery',
+          Math.floor(Date.now() / 1000),
+        ),
+      );
     } finally {
       if (!offered) starts?.finish_unbound(identity);
     }
@@ -114,11 +137,24 @@ export async function recover_conversations(
                   await system.automatic_start_request!(
                     recovery_message_identity(selected.get(id)!.map((ref) => ref.interruption_id)),
                     id,
-                  ),
+                  ).catch((error: unknown) => {
+                    if (options.signal?.aborted) throw error;
+                    console.error(`Automatic recovery failed for conversation ${id}`, error);
+                    database.write((tx) =>
+                      report_recovery_failure(
+                        tx,
+                        selected.get(id)!,
+                        'recovery failed before delivery',
+                        Math.floor(Date.now() / 1000),
+                      ),
+                    );
+                    return null;
+                  }),
                 ] as const,
             ),
           ),
         );
+        pending = pending.filter((id) => requests.get(id) !== null);
         pending.sort(
           (left, right) =>
             Number(requests.get(left)!.work_class !== 'supervisor') -
@@ -131,6 +167,21 @@ export async function recover_conversations(
         const [result] = await Promise.allSettled([resume(conversation_id)]);
         if (result.status === 'fulfilled' && result.value === false)
           remaining.push(conversation_id);
+        else if (result.status === 'rejected') {
+          if (options.signal?.aborted) throw result.reason;
+          console.error(
+            `Automatic recovery failed for conversation ${conversation_id}`,
+            result.reason,
+          );
+          database.write((tx) =>
+            report_recovery_failure(
+              tx,
+              selected.get(conversation_id)!,
+              'recovery failed before delivery',
+              Math.floor(Date.now() / 1000),
+            ),
+          );
+        }
       }
       pending = remaining;
     } finally {

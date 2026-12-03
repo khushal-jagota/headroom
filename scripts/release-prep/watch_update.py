@@ -15,6 +15,9 @@ def get(path):
     except Exception as e:
         return None, type(e).__name__
 tl, last, settled, t0 = [], None, None, time.time()
+# An attempt that already ended before the watch started (an earlier refusal) must not end the watch.
+try: initial = json.load(open(f"{R}/data/update-attempt.json")).get("attempt_id")
+except Exception: initial = None
 while time.time() - t0 < limit:
     hc, hb = get(f"/api/health?expected_sha={target}")
     uc, ub = get("/api/updates")
@@ -32,7 +35,7 @@ while time.time() - t0 < limit:
     k = json.dumps(s, sort_keys=True)
     if k != last:
         tl.append({"t": time.time(), **s}); last = k
-    if rec and rec.get("attempt_id") != "none" and rec.get("state") in ("done", "failed") and not s["marker"] and s["writes_admitted"] is True:
+    if rec and rec.get("attempt_id") not in ("none", initial) and rec.get("state") in ("done", "failed") and not s["marker"] and s["writes_admitted"] is True:
         settled = settled or time.time()
         if time.time() - settled > 20: break
     time.sleep(0.25)

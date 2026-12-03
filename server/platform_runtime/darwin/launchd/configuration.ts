@@ -10,5 +10,26 @@ export const WORKER_LAUNCHER_MODE = '--panels-worker-spawn-v2';
 export const WORKER_LAUNCHER_FALLBACK_NOTICE =
   'Mac Worker app launcher is unavailable or unusable. Starting through bare Node.';
 
-/** Reserve the rest of the existing start budget for bare Node fallback. */
-export const WORKER_APP_START_SECONDS = 2;
+/**
+ * The one start budget for the macOS app-launcher path. Every nested timer derives from it, so
+ * the inner process always fails first and records its own reason. Each process counts on its
+ * own monotonic clock, so the nesting is by size, not by a shared deadline.
+ */
+export const APP_LAUNCHER_START_SECONDS = 30;
+export interface AppLauncherStartBudget {
+  /** The proxy, from its own start until provider admission. */
+  readonly proxy: number;
+  /** The signed app attempt. Bare Node fallback gets what is left of the proxy budget. */
+  readonly app_attempt: number;
+  /** The launch entry, from admission until the provider is spawned and recorded. */
+  readonly entry: number;
+  /** The executor waits for the proxy, the entry, the proxy's Node start and its record write. */
+  readonly executor: number;
+}
+export function app_launcher_start_budget(
+  seconds: number = APP_LAUNCHER_START_SECONDS,
+): AppLauncherStartBudget {
+  const entry = seconds / 6;
+  const margin = seconds / 6;
+  return { proxy: seconds, app_attempt: seconds / 2, entry, executor: seconds + entry + margin };
+}

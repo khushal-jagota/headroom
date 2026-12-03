@@ -259,6 +259,7 @@ async function kill_owned(
   state: ConversationState,
 ): Promise<void> {
   if (await kill_initial_delivery(host, state, () => discard_all(host, state))) {
+    await state.retirement_task;
     return;
   }
   const lease = await host.acquire_settled(state);

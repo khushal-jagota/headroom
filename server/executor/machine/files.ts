@@ -132,6 +132,9 @@ export class FilesService {
       expected_target,
     ]);
   }
+  prune_runtimes(releases: string, keep: readonly string[]): Promise<void> {
+    return this.request('prune_runtimes', [releases, keep]);
+  }
   read_runtime_record(path: string): Promise<string | null> {
     return this.request('read_runtime_record', [path]);
   }

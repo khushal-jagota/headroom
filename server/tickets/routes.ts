@@ -179,7 +179,16 @@ export function write_create_ticket(
     project_id = body_opt_str(raw, 'project_id'),
     blocked_by_ticket_ids = body_str_list(raw, 'blocked_by_ticket_ids'),
     stated_ceiling = body_opt_str(raw, 'ceiling');
-  const workflow = 'workflow' in raw ? custom_workflow_from_dict(raw.workflow) : undefined;
+  const workflow =
+    'workflow' in raw
+      ? custom_workflow_from_dict(
+          raw.workflow,
+          worker_type,
+          worker_type
+            ? configured_worker_type_registry().require(worker_type).worker_profile.specialist_skill
+            : null,
+        )
+      : undefined;
   const employee_backend =
       'employee_backend' in raw ? body_str(raw, 'employee_backend') : undefined,
     employee_launch_model =
@@ -199,6 +208,7 @@ export function write_create_ticket(
     brief,
     project_id: project?.id ?? null,
     deadline,
+    starting_branch: body_opt_str(raw, 'starting_branch'),
     manager_id: manager.kind === 'manager' ? manager.id : null,
     manager_kind: manager.kind,
     worker_type,
@@ -228,6 +238,7 @@ export function write_patch_ticket(
   const edit: TicketEdit = {};
   if ('title' in body) edit.title = body_str(body, 'title');
   if ('deadline' in body) edit.deadline = body_opt_str(body, 'deadline');
+  if ('starting_branch' in body) edit.starting_branch = body_opt_str(body, 'starting_branch');
   if ('project' in body || 'project_id' in body)
     edit.project_id =
       resolveProject(sql, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??
@@ -569,10 +580,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           { ticket_id: id },
         );
       const body = body_str(request.body, 'body'),
+        expected_stage = request.body.expected_stage ?? null,
         now = services.clock.nowUnix();
-      return services.database.write((tx) =>
-        ticket_json(data.file_current_proposal(tx, id, { body, principal, now }), now),
-      );
+      if (expected_stage !== null && typeof expected_stage !== 'string')
+        throw new PlannerError('validation', 'expected_stage must be text');
+      return services.database.write((tx) => {
+        const { ticket, filed_stage } = data.file_proposal_with_stage(tx, id, {
+          body,
+          principal,
+          now,
+          expected_stage,
+        });
+        return { ...ticket_json(ticket, now), filed_stage };
+      });
     },
   );
   app.post<{ Params: { ticket_id: string; field: string } }>(

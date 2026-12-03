@@ -39,7 +39,7 @@
  $effect(()=>{if(goal)navigation?.owner.setDemand('goal',{selected:holder,selected_conversation_id:selectedPastConversationId,windows:[]});return()=>navigation?.owner.setDemand('goal',undefined);});
  $effect(()=>{void readBackends().then(value=>backends=value).catch(()=>undefined);});
  async function send(body:OwnerSendBody):Promise<DeliveredMessage>{const delivered=await mutateJson<DeliveredMessage>(`${conversationPath}/send`,{method:'POST',body,limitMs:sendRequestLimitMs(body.content)});currentConversationId=delivered.conversation_id;return delivered;}
- async function reset(){await mutateJson(`${conversationPath}/reset`,{method:'POST'});selectedPastConversationId=null;currentConversationId=null;}
+ async function reset(){const result=await mutateJson<{conversation_id:string|null}>(`${conversationPath}/reset`,{method:'POST'});selectedPastConversationId=null;currentConversationId=result.conversation_id;return result.conversation_id!==null;}
  $effect(()=>{if(missing){conversationState='rest';if(openedFile)onOpenFile?.(null);}});
  let promoting=$state(false);
  async function makeManager(){

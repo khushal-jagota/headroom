@@ -69,13 +69,13 @@ Every Ticket receives its complete workflow guide at kickoff, from its own copy,
 
 ## Where it shows up
 
-The working mark comes from the conversation's one activity value, not the claim. See [Conversations](conversations.md#what-comes-back-out). When a Worker's run stops on its own with its step out and no proposal, Panels sends it one prompt to continue the Stage or say what blocks it. A live background task, a waiting message, a blocker, an interrupted or failed turn, or a turn that a person or another agent started does not count. If the run goes idle again without a proposal, the claim becomes errored with "stopped without a proposal". An errored claim shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)" or "delivery uncertain". A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself.
+The working mark comes from the conversation's one activity value, not the claim. See [Conversations](conversations.md#what-comes-back-out). An idle Ticket with its claim out can look quiet while it waits for a proposal. A Worker can have good reasons to stop, so Panels does not prompt or error it. An errored claim shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)" or "delivery uncertain". A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself. A restart interruption uses the separate conversation recovery path. If recovery fails or delivery is uncertain, the supervisor receives a notice to inspect the conversation before a restart.
 
 ## Decisions that shape it
 
 Database work runs on worker threads, so a database wait does not stop the server. Related start facts share a transaction when no file or process operation separates them. Custody, dispatch, and acceptance retain their separate recovery boundaries. Restart preserves ownership if the old Worker cannot stop. After a proven stop, a configuration failure clears the old link and leaves an errored claim until explicit restart. Automatic work cannot resume with the old settings.
 
-- Start work, then watch only the run's activity. An idle run with an open step is noticed once, then reported.
+- Start work, then stop watching. Nothing listens for a turn to end.
 - Readiness is computed from the record, never stored as its own state.
 - A send that may have reached the Worker is never repeated automatically.
 - The loop wakes on the [change signal](live-updates.md) and on a timer. The database is the answer, so a missed signal only delays a check.

@@ -91,7 +91,9 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
       : error.code === 'http_error'
         ? 'No panels call can recover from this server response.'
         : undefined;
-  throw new CliFailure(human_error(inv.command, String(error.message), 1, { no_route }));
+  const detail =
+    error.detail && Object.keys(error.detail).length ? `\nDetails: ${json(error.detail)}` : '';
+  throw new CliFailure(human_error(inv.command, String(error.message) + detail, 1, { no_route }));
 }
 /** Keep the native cause so a connection failure describes the actual runtime. */
 export async function connection_message(error: unknown): Promise<string> {

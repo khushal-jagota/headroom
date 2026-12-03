@@ -6,8 +6,10 @@
   import AskShell from './AskShell.svelte';
   import SystemLine from './SystemLine.svelte';
 
-  let { request, framed = true, onStop }: {
+  let { request, framed = true, onStop, requester }: {
     request: CredentialRequestRowBody;
+    /** Who asked, on the eyebrow's right, where the card stands outside its conversation. */
+    requester?: string;
     /** Whether the ask draws its own raised plane (the composer gives up its own for it). */
     framed?: boolean;
     /** Ends the turn that waits on this key, as the ask's last row. */
@@ -159,6 +161,8 @@
   {#if note}<p class="state-note" class:is-caution={note.removes} data-credential-key-note>{note.text}</p>{/if}
 {/snippet}
 
+{#snippet requesterLine()}<span data-credential-requester>{requester}</span>{/snippet}
+
 {#snippet answers()}
   <button type="button" class="cv-button cv-button--outline reject" data-credential-decline disabled={draft.busy} onclick={() => void action('reject')}>Decline</button>
   {#if !draft.stale}<button type="button" class="cv-button cv-button--primary" data-credential-save disabled={draft.busy || !canSave} onclick={() => void submit()}>{draft.busy ? 'Saving…' : draft.saveFailed ? 'Retry' : replacement ? 'Replace key' : 'Save key'}</button>{/if}
@@ -191,6 +195,7 @@
       description={current.use}
       {framed}
       {onStop}
+      context={requester ? requesterLine : undefined}
       footerEnd={answers}
     >
     <form autocomplete="off" aria-labelledby={`${uid}-title`} aria-describedby={draft.error && !draft.invalid ? `${uid}-error` : undefined}

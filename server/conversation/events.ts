@@ -34,6 +34,8 @@ export const ConversationEventKind = {
   token_usage: 'token_usage',
   context_compacted: 'context_compacted',
   command_reply: 'command_reply',
+  safety_check_refused: 'safety_check_refused',
+  system_notice: 'system_notice',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -401,16 +403,19 @@ export class PermissionAskedEventPayload {
   readonly ask_id: string;
   readonly title: string;
   readonly detail: string | null;
+  readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
+    reason?: string | null;
     options: readonly PermissionAskOption[];
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
+    this.reason = values.reason ?? null;
     this.options = values.options;
   }
 }
@@ -534,11 +539,30 @@ export class ContextCompactedEventPayload {
   readonly kind = ConversationEventKind.context_compacted;
 }
 
+export class SafetyCheckRefusedEventPayload {
+  readonly kind = ConversationEventKind.safety_check_refused;
+  readonly tool_call_id: string;
+  readonly tool_name: string;
+  readonly reason: string | null;
+  constructor(values: { tool_call_id: string; tool_name: string; reason: string | null }) {
+    this.tool_call_id = values.tool_call_id;
+    this.tool_name = values.tool_name;
+    this.reason = values.reason;
+  }
+}
 export class CommandReplyEventPayload {
   readonly kind = ConversationEventKind.command_reply;
   readonly reply_text: string;
   constructor(values: { reply_text: string }) {
     this.reply_text = values.reply_text;
+  }
+}
+
+export class SystemNoticeEventPayload {
+  readonly kind = ConversationEventKind.system_notice;
+  readonly notice_text: string;
+  constructor(values: { notice_text: string }) {
+    this.notice_text = values.notice_text;
   }
 }
 
@@ -611,7 +635,9 @@ export type ConversationEventPayload =
   | ModelChangedEventPayload
   | TokenUsageEventPayload
   | ContextCompactedEventPayload
+  | SystemNoticeEventPayload
   | CommandReplyEventPayload
+  | SafetyCheckRefusedEventPayload
   | TurnEndedEventPayload;
 
 export type ConversationLiveTailFrame =
@@ -625,6 +651,8 @@ const conversationOnlyKinds: ReadonlySet<ConversationEventKind> = new Set([
   'token_usage',
   'context_compacted',
   'command_reply',
+  'safety_check_refused',
+  'system_notice',
 ]);
 export function conversation_event_kinds_need_the_change_signal(
   kinds: Iterable<ConversationEventKind>,

@@ -71,8 +71,8 @@ export function reconcile(
   )) {
     fail_recovery_claims(tx, delivery.conversation_id, delivery.turn_number, {
       now,
-      error_reason: 'recovery after a deploy has an unknown outcome',
-      notify_supervisor: false,
+      error_reason:
+        'Panels restart interrupted this Worker; recovery delivery is uncertain. Inspect its conversation before restarting it',
     });
   }
   tx.run(
@@ -339,6 +339,7 @@ export function fail_recovery_claims(
         },
         reason: options.error_reason,
         notify_supervisor: options.notify_supervisor,
+        notify_existing_error: true,
       },
       options.now,
     );
@@ -355,7 +356,7 @@ export function settle_delivery(
     if (['suppressed', 'refused', 'unknown'].includes(fact.status))
       fail_recovery_claims(tx, conversation_id, fact.turn_number, {
         now: options.now,
-        error_reason: `recovery after a deploy was ${fact.status}`,
+        error_reason: `Panels restart interrupted this Worker; recovery was ${fact.status}. Inspect its conversation before restarting it`,
         notify_supervisor: fact.status !== 'suppressed',
       });
     if (fact.status === 'suppressed') {
@@ -389,7 +390,7 @@ export function settle_delivery(
     } else
       fail_recovery_claims(tx, conversation_id, fact.turn_number, {
         now: options.now,
-        error_reason: `recovery after a deploy could not resume (${status})`,
+        error_reason: `Panels restart interrupted this Worker; recovery could not resume (${status}). Inspect its conversation before restarting it`,
       });
     const detail =
       state === 'resumed'
@@ -512,6 +513,74 @@ export function recovery_blocker(
   )
     return 'the captured Ticket claim changed';
   return null;
+}
+/** Report a recovery that cannot proceed, only while the captured step still owns the claim. */
+export function report_recovery_failure(
+  tx: TransactionSql,
+  references: readonly DeploymentRecoveryReference[],
+  reason: string,
+  now: number,
+): void {
+  for (const reference of references) {
+    const row = tx.get<InterruptionRow>(
+      'SELECT * FROM deploy_interruptions WHERE interruption_id=?',
+      [reference.interruption_id],
+    );
+    if (
+      !row ||
+      row.owner_kind !== 'ticket' ||
+      row.owner_id === null ||
+      row.claim_revision === null ||
+      !row.exact_match ||
+      row.recovery_state !== 'awaiting_action'
+    )
+      continue;
+    const delivery = tx.get<{ conversation_id: string; turn_number: number }>(
+      "SELECT conversation_id,turn_number FROM deploy_interruption_deliveries WHERE interruption_id=? AND status='intent'",
+      [row.interruption_id],
+    );
+    if (delivery) {
+      fail_recovery_claims(tx, delivery.conversation_id, delivery.turn_number, {
+        now,
+        error_reason:
+          'Panels restart interrupted this Worker; recovery delivery is uncertain. Inspect its conversation before restarting it',
+      });
+      tx.run(
+        "UPDATE deploy_interruption_deliveries SET status='unknown' WHERE interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent'",
+        [row.interruption_id, delivery.conversation_id, delivery.turn_number],
+      );
+      tx.run(
+        "UPDATE deploy_interruptions SET recovery_state='unable_to_resume',detail=detail || ' Recovery delivery outcome is unknown.' WHERE interruption_id=?",
+        [row.interruption_id],
+      );
+      continue;
+    }
+    if (recovery_blocker(tx, row.source_conversation_id, reference) !== null) continue;
+    const ticket = tickets.read_ticket(tx, row.owner_id);
+    if (
+      ticket.conversation_id !== row.source_conversation_id ||
+      ticket.stage !== reference.expected_stage ||
+      ticket.pending_proposal !== null ||
+      ticket.worker_step_claim !== 'errored' ||
+      ticket.worker_step_claim_revision !== row.claim_revision + 1
+    )
+      continue;
+    apply_worker_step_event(
+      tx,
+      row.owner_id,
+      {
+        kind: 'failed',
+        expected: { claim: 'errored', revision: ticket.worker_step_claim_revision },
+        notify_existing_error: true,
+        reason: `Panels restart interrupted this Worker; ${reason}. Inspect its conversation before restarting it`,
+      },
+      now,
+    );
+    tx.run(
+      "UPDATE deploy_interruptions SET recovery_state='unable_to_resume',detail=detail || ? WHERE interruption_id=?",
+      [` Recovery could not proceed: ${reason}.`, row.interruption_id],
+    );
+  }
 }
 export function select_recoveries(
   sql: ReadSql,

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ -d web/node_modules ] || (cd web && npm ci)
 build=$(mktemp -d "${TMPDIR:-/tmp}/panels-offline-tests.XXXXXX")
-trap 'rm -rf "$build"' EXIT
+trap 'status=$?; rm -rf "$build" || true; exit $status' EXIT
 touch "$build/.metadata_never_index"
 mkdir -p "$build/Sources/Panels" "$build/Tests/PanelsTests"
 cp ios/Panels/Core/Networking/APIClient.swift ios/Panels/Core/Networking/ServerConnection.swift ios/Panels/Core/Networking/ResourceVersions.swift ios/Panels/Core/Networking/ResourceOwner.swift ios/Panels/Core/Networking/ResourceRead.swift ios/Panels/Core/Networking/LiveSocket.swift ios/Panels/Core/State/AppStore.swift ios/Panels/Core/Navigation/*.swift ios/Panels/Core/Persistence/*.swift ios/Panels/Models/*.swift \
