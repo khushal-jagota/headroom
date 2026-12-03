@@ -41,7 +41,7 @@ LANE_LOCK = (
 BUNDLE = os.environ.get("PANELS_OFFLINE_BUNDLE", "app.panels.ios.pios-offline")
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 TABLE_SCROLL_SMOKE = os.environ.get("PANELS_TABLE_SCROLL_SMOKE") == "1"
-GOALS_SMOKE = os.environ.get("PANELS_GOALS_SMOKE") == "1" or TABLE_SCROLL_SMOKE
+PAGES_SMOKE = os.environ.get("PANELS_PAGES_SMOKE") == "1" or TABLE_SCROLL_SMOKE
 REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
 # Review's other card kinds beside the message fixture: a worker question, a permission
 # ask, a refused decision and a reviewer move, for the one-off Review screen walk.
@@ -54,7 +54,7 @@ REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 ARTIFACT_DOCK_SMOKE = os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
 FADE_REVIEW = os.environ.get("PANELS_FADE_REVIEW") == "1"
 REVIEW_MESSAGES = (
-    os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or GOALS_SMOKE or REPLACEMENT_SMOKE or REVIEW_QUEUE
+    os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or PAGES_SMOKE or REPLACEMENT_SMOKE or REVIEW_QUEUE
     or ARTIFACT_DOCK_SMOKE or REVIEW_LONG
 )
 DOCK_MARKDOWN = (
@@ -224,17 +224,17 @@ def main() -> int:
                 ),
             )
 
-    # Goals reuse this host and the exact authored chart catalogue from the web.
-    catalogue_source = (ROOT / "ios/scripts/goal-component-examples.ts").read_text()
+    # Holder pages reuse this host and the exact authored chart catalogue from the web.
+    catalogue_source = (ROOT / "ios/scripts/page-component-examples.ts").read_text()
     catalogue = (
         json.loads(
             catalogue_source.split(
-                "export const goalComponentExamples: GoalComponentExample[] = ", 1
+                "export const pageComponentExamples: PageComponentExample[] = ", 1
             )[1]
             .strip()
             .removesuffix(";")
         )
-        if GOALS_SMOKE
+        if PAGES_SMOKE
         else []
     )
     words_chart = dict(
@@ -270,45 +270,20 @@ def main() -> int:
         ],
     )
 
-    def goal_record(
-        key: str,
-        title: str,
-        kind: str,
-        primary: object = None,
-        blocks: object = None,
-        selected: object = None,
+    def holder_page(
+        blocks: list[Any], headline: str | None, status: str, revision: int = 1
     ) -> dict[str, Any]:
-        return dict(
-            id=key,
-            project_id="project_personal",
-            title=title,
-            why="Keep the next step clear.",
-            kind=kind,
-            active=True,
-            completed=False,
-            primary_chart=primary,
-            primary_checklist_block_id=selected,
-            deadline="2026-11-04",
-            page=dict(
-                kind="headroom.page", version=1, title=title, summary="", blocks=blocks or []
-            ),
-            revision=1,
-            created_at=1,
-            updated_at=1,
-            employee_backend="codex",
-            employee_launch_model="sol",
-            employee_launch_reasoning_effort=None,
-            holder_kind="chief",
-            holder_id=None,
-            status="attention",
-            status_date="2026-11-04",
-            next_refresh_at=time.time() + 3600,
+        page: dict[str, Any] = dict(
+            kind="headroom.page", version=1, title="", summary="", blocks=blocks
         )
+        if headline:
+            page["headline"] = dict(block_id=headline)
+        return dict(page=page, page_revision=revision, status=status)
 
     kit_blocks = [copy.deepcopy(item["samples"][0]["block"]) for item in catalogue]
     kit_blocks += [
         dict(
-            type="text", id="prose", text="Read the [release evidence](/files/goals/kit/proof.md)."
+            type="text", id="prose", text="Read the [release evidence](/files/tickets/offline-1/kit-proof.md)."
         ),
         dict(
             type="grid",
@@ -379,16 +354,12 @@ def main() -> int:
             series=[dict(name="Current", points=[dict(label="Today", value=8)])],
         ),
     ]
-    goals = {
-        g["id"]: g
-        for g in [
-            goal_record("words", "Write 1,000 words", "quantitative", words_chart),
-            goal_record(
-                "release", "Release the app", "binary", blocks=[checklist], selected=checklist["id"]
-            ),
-            goal_record("kit", "Explore the page kit", "binary", blocks=kit_blocks),
-        ]
-    }
+    # Holder pages by holder: "chief" or a Manager id. Each carries its headline's status.
+    pages: dict[str, dict[str, Any]] = (
+        {"chief": holder_page([copy.deepcopy(words_chart)] + kit_blocks, "words", "attention")}
+        if PAGES_SMOKE
+        else {}
+    )
     if TABLE_SCROLL_SMOKE:
         tickets["offline-1"]["pending_proposal"]["body"] = (
             "[Open table evidence](/files/tickets/offline-1/table-proof.md)"
@@ -426,7 +397,7 @@ def main() -> int:
         # The Origin header of each write from the proof page.
         "page_posts": [],
         "slow": (
-            not REVIEW_COMPLETION and not GOALS_SMOKE
+            not REVIEW_COMPLETION and not PAGES_SMOKE
             and not REACHABILITY_SMOKE and not DESIGN_REVIEW and not MACHINE_NAMES_SMOKE
             and not USAGE_CARDS_SMOKE
         ),
@@ -678,9 +649,7 @@ def main() -> int:
     def select_workspace_fixture() -> None:
         # Explicit selection leaves all other DESIGN_REVIEW journeys unchanged.
         if not state.get("workspace_fixture"):
-            state["workspace_baseline"] = (copy.deepcopy(tickets), copy.deepcopy(goals))
-        state.pop("holder_pages_case", None)
-        state.pop("holder_pages_goals", None)
+            state["workspace_baseline"] = (copy.deepcopy(tickets), copy.deepcopy(pages))
         state.update(
             workspace_fixture=True,
             workspace_moved=False,
@@ -714,54 +683,39 @@ def main() -> int:
                 proof_status=status,
             )
             tickets[identity] = ticket
-        goals["release"].update(
-            holder_kind="manager",
-            holder_id="wren",
-            status="bad",
-            title="Ship Wren",
-            deadline=None,
-            completed=False,
-            page=dict(
-                kind="headroom.page",
-                version=1,
-                title="Ship Wren",
-                summary="",
-                blocks=[copy.deepcopy(checklist)],
-            ),
-        )
-        goals["words"].update(
-            holder_kind="manager",
-            holder_id="science",
-            status="good",
-            title="Publish Science",
-            deadline=None,
+        pages.update(
+            wren=holder_page([copy.deepcopy(checklist)], checklist["id"], "bad"),
+            science=holder_page([copy.deepcopy(words_chart)], "words", "good"),
         )
 
-    def workspace_goals() -> list[dict[str, Any]]:
-        if "holder_pages_case" in state:
-            return [goals[key] for key in state["holder_pages_goals"]]
-        return [goals["release"], goals["words"]]
+    def headlines() -> list[dict[str, Any]]:
+        def find(blocks: list[Any], identity: str) -> dict[str, Any] | None:
+            for item in blocks:
+                if item.get("id") == identity:
+                    return item
+                nested = item.get("blocks", []) + [
+                    block for view in item.get("views", []) for block in view.get("blocks", [])
+                ]
+                found = find(nested, identity)
+                if found:
+                    return found
+            return None
 
-    def select_holder_pages_case(case: str) -> None:
-        # One-off page order proof reuses the Workspace host, routes and goal writers.
-        select_workspace_fixture()
-        state["holder_pages_case"] = case
-        goals["release"]["active"] = True
-        binary = goal_record("holder-binary", "Confirm the plan", "binary")
-        binary.update(deadline=None, holder_kind="chief", holder_id=None)
-        extra = goal_record("holder-extra", "Check the follow-up", "binary")
-        extra.update(deadline=None, holder_kind="manager", holder_id="wren")
-        goals.update({binary["id"]: binary, extra["id"]: extra})
-        selected = ["holder-binary", "release"]
-        if case == "none" or case == "empty":
-            selected = []
-        elif case == "multiple":
-            selected.append("holder-extra")
-        elif case == "inactive":
-            selected.append("holder-extra")
-            for key in selected:
-                goals[key]["active"] = False
-        state["holder_pages_goals"] = selected
+        rows = []
+        for holder, saved in pages.items():
+            headline = saved["page"].get("headline")
+            block = find(saved["page"]["blocks"], headline["block_id"]) if headline else None
+            if not block:
+                continue
+            items = block.get("items", [])
+            rows.append(dict(
+                holder_kind="chief" if holder == "chief" else "manager",
+                holder_id=None if holder == "chief" else holder,
+                block=block, deadline=headline.get("deadline"), status=saved["status"],
+                completed=bool(items) and all(item["state"] == "done" for item in items),
+                page_revision=saved["page_revision"],
+            ))
+        return rows
 
     def workspace_records() -> dict[tuple[str, str], dict[str, Any]]:
         records = {
@@ -943,9 +897,9 @@ def main() -> int:
             message_owner = owner == "ticket" and ticket["id"] == "offline-1"
             proposal = None if message_owner else ticket["pending_proposal"]
             records[("ticket", ticket["id"])] = ticket_record(ticket, proposal)
-            # The Goals smoke reaches Review for its message card only. A proposal that
+            # The pages smoke reaches Review for its message card only. A proposal that
             # moved to another reviewer leaves the window.
-            if (proposal and (not GOALS_SMOKE or TABLE_SCROLL_SMOKE)
+            if (proposal and (not PAGES_SMOKE or TABLE_SCROLL_SMOKE)
                     and ticket.get("ceiling_holder", {}).get("kind", "owner") == "owner"):
                 cards[("ticket", ticket["id"])] = proposal["created_at"]
         conversations = [("stub", state["read_through"], None)]
@@ -1124,12 +1078,6 @@ def main() -> int:
                         else:
                             next_anchor = "workspace-next"
                     members = [("ticket", key) for key in ids]
-                elif section == "goals":
-                    members = [
-                        ("goal", goal["id"])
-                        for goal in workspace_goals()
-                        if (goal["holder_id"] or "chief") == owner_id
-                    ]
                 elif section == "settled":
                     members = [
                         ("manager", key)
@@ -1415,15 +1363,6 @@ def main() -> int:
                     self.respond(dict(phase=state["update_phase"], reads=state["update_reads"],
                                       retry_count=state["update_retry_count"], writes=state["writes"]))
                     return
-                if DESIGN_REVIEW and name.startswith("holder-pages/"):
-                    case = name.removeprefix("holder-pages/")
-                    if case not in ("goals", "none", "empty", "multiple", "inactive"):
-                        self.respond({"error": "Unknown holder page case"}, 400)
-                        return
-                    with lock:
-                        select_holder_pages_case(case)
-                    self.respond({"case": case})
-                    return
                 if DESIGN_REVIEW and name == "workspace-fixture":
                     with lock:
                         select_workspace_fixture()
@@ -1440,11 +1379,11 @@ def main() -> int:
                         elif name == "workspace-restore":
                             state["workspace_moved"] = False
                         elif name == "workspace-reset":
-                            baseline_tickets, baseline_goals = state.pop("workspace_baseline")
+                            baseline_tickets, baseline_pages = state.pop("workspace_baseline")
                             tickets.clear()
                             tickets.update(baseline_tickets)
-                            goals.clear()
-                            goals.update(baseline_goals)
+                            pages.clear()
+                            pages.update(baseline_pages)
                             state["workspace_fixture"] = False
                         elif name == "workspace-pages":
                             state["workspace_pages"] = True
@@ -1741,22 +1680,23 @@ def main() -> int:
             page = dict(
                 match_count=0, return_count=0, limit=30, offset=0, complete=True, next_offset=None
             )
-            if DESIGN_REVIEW and not state.get("workspace_fixture") and path == "/api/goals":
-                design_goals = []
+            if DESIGN_REVIEW and not state.get("workspace_fixture") and path == "/api/headlines":
+                design = []
                 for key, status in [("design-panels", "good"), ("design-wren", "bad")]:
-                    goal = goal_record(key, "Reach the next milestone", "binary")
-                    goal.update(holder_kind="manager", holder_id=key, status=status, deadline=None)
-                    design_goals.append(goal)
+                    design.append(dict(
+                        holder_kind="manager", holder_id=key, block=copy.deepcopy(checklist),
+                        deadline=None, status=status, completed=False, page_revision=1,
+                    ))
                 self.respond(
                     dict(
-                        goals=design_goals, status_date="2026-11-15",
+                        headlines=design, status_date="2026-11-15",
                         next_refresh_at=time.time()+3600,
                     )
                 )
                 return
-            if TABLE_SCROLL_SMOKE and not state.get("workspace_fixture") and path == "/api/goals":
+            if TABLE_SCROLL_SMOKE and not state.get("workspace_fixture") and path == "/api/headlines":
                 self.respond(dict(
-                    goals=[], status_date="2026-11-04", next_refresh_at=time.time() + 3600
+                    headlines=[], status_date="2026-11-04", next_refresh_at=time.time() + 3600
                 ))
                 return
             if TABLE_SCROLL_SMOKE and path == "/api/chief/page":
@@ -1767,7 +1707,7 @@ def main() -> int:
                 return
             if TABLE_SCROLL_SMOKE and path == "/api/chief/page/readings":
                 self.respond(dict(
-                    goal_id="chief", revision=1, status="good", status_date="2026-11-04",
+                    page_id="chief", revision=1, status="good", status_date="2026-11-04",
                     next_refresh_at=time.time() + 3600, values=[], sources=[], charts={},
                 ))
                 return
@@ -1813,61 +1753,64 @@ def main() -> int:
                 self.end_headers()
                 self.wfile.write(content)
                 return
-            if (GOALS_SMOKE or state.get("workspace_fixture")) and path == "/api/goals":
+            if (PAGES_SMOKE or state.get("workspace_fixture")) and path == "/api/headlines":
                 self.respond(
                     dict(
-                        goals=workspace_goals()
-                        if state.get("workspace_fixture")
-                        else list(goals.values()),
+                        headlines=headlines(),
                         status_date="2026-11-04",
                         next_refresh_at=time.time() + 3600,
                     )
                 )
                 return
-            if (GOALS_SMOKE or state.get("workspace_fixture")) and path.startswith("/api/goals/"):
-                key = path.split("/")[3]
-                if path.endswith("/readings"):
-                    values = (
-                        [
-                            dict(
-                                measure_id="words",
-                                date=f"2026-11-{day:02d}",
-                                status="value",
-                                value=manual["observation"]["value"] if day == 4 else day * 100,
-                            )
-                            for day in range(1, 5)
-                        ]
-                        if key == "words"
-                        else []
-                    )
-                    self.respond(
+            holder = (
+                "chief" if path.startswith("/api/chief/") else
+                path.split("/")[3] if path.startswith("/api/managers/") else None
+            )
+            if (PAGES_SMOKE or state.get("workspace_fixture")) and holder in pages and (
+                path.endswith("/page") or path.endswith("/page/readings")
+            ):
+                saved = pages[holder]
+                if path.endswith("/page"):
+                    self.respond(dict(page=saved["page"], page_revision=saved["page_revision"]))
+                    return
+                measured = any(
+                    block.get("measure_id") == "words" for block in saved["page"]["blocks"]
+                )
+                values = (
+                    [
                         dict(
-                            goal_id=key,
-                            revision=goals[key]["revision"],
-                            status=goals[key]["status"],
-                            status_date="2026-11-04",
-                            next_refresh_at=time.time() + 3600,
-                            values=values,
-                            sources=[],
-                            charts={},
+                            measure_id="words",
+                            date=f"2026-11-{day:02d}",
+                            status="value",
+                            value=manual["observation"]["value"] if day == 4 else day * 100,
                         )
+                        for day in range(1, 5)
+                    ]
+                    if measured
+                    else []
+                )
+                self.respond(
+                    dict(
+                        page_id=holder,
+                        revision=saved["page_revision"],
+                        status=saved["status"],
+                        status_date="2026-11-04",
+                        next_refresh_at=time.time() + 3600,
+                        values=values,
+                        sources=[],
+                        charts={},
                     )
-                    return
-                if key in goals and len(path.split("/")) == 4:
-                    self.respond(goals[key])
-                    return
+                )
+                return
             if (
-                GOALS_SMOKE or state.get("workspace_fixture")
+                PAGES_SMOKE or state.get("workspace_fixture")
             ) and path == "/api/measures/words/manual-state":
                 response = copy.deepcopy(manual)
                 response["date"] = query.get("date", [manual["date"]])[0]
                 self.respond(response)
                 return
-            if (GOALS_SMOKE or state.get("workspace_fixture")) and path == "/api/projects":
-                self.respond(dict(projects=[dict(id="project_personal", name="Personal")]))
-                return
-            if GOALS_SMOKE and path == "/files/goals/kit/proof.md":
-                content = b"# Release evidence\nNative goal artifact."
+            if PAGES_SMOKE and path == "/files/tickets/offline-1/kit-proof.md":
+                content = b"# Release evidence\nNative page artifact."
                 self.send_response(200)
                 self.send_header("Content-Type", "text/markdown")
                 self.send_header("Content-Length", str(len(content)))
@@ -1983,40 +1926,19 @@ def main() -> int:
                 self.end_headers()
                 self.wfile.write(content)
                 return
-            if REPLACEMENT_SMOKE and path == "/api/goals":
+            if REPLACEMENT_SMOKE and path == "/api/headlines":
                 value = {
-                    "goals": [],
+                    "headlines": [],
                     "status_date": "2026-11-14",
                     "next_refresh_at": time.time() + 3600,
                 }
-            elif state.get("holder_pages_case") and path.endswith("/page"):
-                # Include a retired Tickets block to prove it cannot duplicate the fixed list.
-                blocks = [] if state["holder_pages_case"] == "empty" else [
-                    dict(type="text", id="holder-notes", text=("Chief notes: " if "/chief/" in path else "Manager notes: ") + state["holder_pages_case"]),
-                    dict(type="tickets", id="retired-tickets"),
-                ]
-                value = {"page": {"kind": "headroom.page", "version": 1, "blocks": blocks}, "page_revision": 1}
-            elif state.get("holder_pages_case") and path == "/api/tickets" and "id" not in query:
-                rows = []
-                if query.get("is_backlogged") == ["false"] and "stage" not in query:
-                    manager = query.get("manager_id", [None])[0]
-                    identity = "weekly" if manager is None else "build"
-                    ticket = tickets[identity]
-                    rows = [dict(id=identity, title=ticket["title"], worker_type="coding",
-                                 stage="needs_what_changes", ticket_status="agent_owned", group="agent", is_backlogged=False,
-                                 blocked=False, recap_preview="", activity_at=1, project_id="wren",
-                                 project="Wren", manager_id=manager, awaiting_reply=False,
-                                 awaiting_answer=False, awaiting_approval=False, awaiting_agent_approval=False,
-                                 assigned=False, agent_state="idle", locale="vps",
-                                 conversation_signal=dict(working=False, message_for_owner=False))]
-                value = {"tickets": rows, "page": dict(page, match_count=len(rows), return_count=len(rows))}
             elif (REPLACEMENT_SMOKE or state.get("workspace_fixture")) and path.endswith("/page"):
                 value = {"page": {"blocks": []}, "page_revision": 1}
             elif (REPLACEMENT_SMOKE or state.get("workspace_fixture")) and path.endswith(
                 "/page/readings"
             ):
                 value = dict(
-                    goal_id="chief" if "/chief/" in path else path.split("/")[3],
+                    page_id="chief" if "/chief/" in path else path.split("/")[3],
                     revision=1, status="neutral", status_date="2026-11-04",
                     next_refresh_at=time.time() + 3600, values=[], sources=[], charts={},
                 )
@@ -2206,29 +2128,27 @@ def main() -> int:
                     state.setdefault("scope_writes", []).append(dict(path=path, body=body))
                     self.respond(ticket)
                 return
-            if not (GOALS_SMOKE or state.get("workspace_fixture")) or not path.startswith(
-                "/api/goals/"
-            ):
+            holder = (
+                "chief" if path == "/api/chief/page" else
+                path.split("/")[3]
+                if path.startswith("/api/managers/") and path.endswith("/page") else None
+            )
+            if not (PAGES_SMOKE or state.get("workspace_fixture")) or holder not in pages:
                 self.respond({}, 404)
                 return
             with lock:
-                goal = goals[path.split("/")[3]]
+                saved = pages[holder]
                 wire_body = copy.deepcopy(body)
-                if body.pop("expected_revision") != goal["revision"]:
-                    self.respond(dict(error=dict(message="This goal changed.")), 409)
+                if body.pop("expected_revision") != saved["page_revision"]:
+                    self.respond(dict(error=dict(message="This page changed.")), 409)
                     return
-                goal.update(body)
-                goal["revision"] += 1
-                if goal["primary_checklist_block_id"]:
-                    items = goal["page"]["blocks"][0]["items"]
-                    goal["completed"] = bool(items) and all(
-                        item["state"] == "done" for item in items
-                    )
+                saved["page"] = body["page"]
+                saved["page_revision"] += 1
                 state["writes"].append(
                     dict(path=path, body=wire_body if state.get("workspace_fixture") else body)
                 )
                 (output / "operations.json").write_text(json.dumps(state["writes"]))
-                self.respond(goal)
+                self.respond(dict(page=saved["page"], page_revision=saved["page_revision"]))
 
         def do_POST(self) -> None:
             value: dict[str, Any]
@@ -2324,7 +2244,7 @@ def main() -> int:
                     else:
                         self.respond(dict(error=dict(message="Unexpected update target")), 409)
                         return
-                elif GOALS_SMOKE and path == "/api/measures/words/manual-writes":
+                elif PAGES_SMOKE and path == "/api/measures/words/manual-writes":
                     identity = body["request_id"]
                     if identity in manual_receipts:
                         self.respond(manual_receipts[identity])

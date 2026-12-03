@@ -1,5 +1,5 @@
 /**
- * The backend, model and effort that start a Worker's conversation. Tickets, Managers, Goals and
+ * The backend, model and effort that start a Worker's conversation. Tickets, Managers and
  * the Worker launch defaults store it, and web imports it. A Ticket's model can be null, which
  * means the backend's default.
  */

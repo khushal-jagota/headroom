@@ -3,7 +3,7 @@ import type { Principal } from '../contracts.ts';
 /** The authority service needs reads only. It never acquires the writer. */
 export type { ReadSql as AuthoritySql } from '../database/index.ts';
 import type { ReadSql as AuthoritySql } from '../database/index.ts';
-export type TargetKind = 'ticket' | 'manager' | 'goal' | 'plan' | 'owner_only';
+export type TargetKind = 'ticket' | 'manager' | 'plan' | 'owner_only';
 export interface Target {
   kind: TargetKind;
   id: string;
@@ -22,15 +22,7 @@ export function chainFacts(sql: AuthoritySql, caller: Principal, target: Target)
       [id],
     )?.id ?? null;
   return {
-    targetParentManagerId:
-      target.kind === 'ticket'
-        ? parent(target.id)
-        : target.kind === 'goal'
-          ? (sql.get<{
-              holder_id: string;
-            }>("SELECT holder_id FROM goals WHERE id=? AND holder_kind='manager'", [target.id])
-              ?.holder_id ?? null)
-          : null,
+    targetParentManagerId: target.kind === 'ticket' ? parent(target.id) : null,
     callerParentManagerId: caller.kind === 'ticket' ? parent(caller.id) : null,
     targetExists:
       target.kind === 'ticket' || target.kind === 'manager'

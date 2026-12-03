@@ -1,4 +1,4 @@
-/** One polling clock for source scheduling and Goal reconciliation. */
+/** One polling clock for source scheduling. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';

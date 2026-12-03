@@ -3,15 +3,7 @@ import type { ViewRequest, ViewWindowRequest } from '../../../web/src/lib/naviga
 import { compact, digest } from './json.ts';
 import { VIEW_CONFIG } from '../views/configuration.ts';
 import { binaryCompare } from '../views/ordering.ts';
-const sections = [
-  'rail_parents',
-  'rail_tickets',
-  'children',
-  'settled',
-  'unread',
-  'review',
-  'goals',
-];
+const sections = ['rail_parents', 'rail_tickets', 'children', 'settled', 'unread', 'review'];
 const groups = [
   'all',
   'awaiting_approval',
@@ -37,7 +29,7 @@ function owner(value: unknown): boolean {
     value === null ||
     (fields(value, ['kind', 'id']) &&
       typeof value.kind === 'string' &&
-      ['chief', 'manager', 'ticket', 'goal'].includes(value.kind) &&
+      ['chief', 'manager', 'ticket'].includes(value.kind) &&
       text(value.id) &&
       (value.kind !== 'chief' || value.id === 'chief'))
   );

@@ -20,7 +20,7 @@ export function ownerRoot(
 ): string | null {
   const family = filesRoot(db, kind),
     root = join(family, owner),
-    label = kind === 'manager' ? 'Manager' : 'goal';
+    label = kind === 'manager' ? 'Manager' : 'ticket';
   const invalid = () => new PlannerError('validation', `unsafe ${label} file path`, {});
   if (symlink(family)) throw invalid();
   if (create) {

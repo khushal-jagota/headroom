@@ -1,6 +1,5 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { queries } from "../queryCatalogue";
-import { goalSidebarRows } from "../goals/sidebarRows.svelte";
 import { launchModelText } from "./launchModel";
 import { backendLabel } from "../drivers/presentation";
 import { buildSettingsSearchEntries, type SettingsSearchEntry } from "./searchIndex";
@@ -47,7 +46,6 @@ export function useSettingsSearchEntries(active: () => boolean): { readonly curr
     const checks = (driverList ?? []).filter(driver => driver.checks_for_updates).map(driver => driver.driver_kind);
     for (const snapshot of backendList) if (snapshot.can_sign_in && !checks.includes(snapshot.backend_key)) checks.push(snapshot.backend_key);
     return buildSettingsSearchEntries({
-      goalSidebarRows: goalSidebarRows.on,
       notificationSubjects: notifications.data?.subjects,
       agents: workers.data || skills.data ? agents : undefined,
       workers: workers.data?.workers.map(item => ({

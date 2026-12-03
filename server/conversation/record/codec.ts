@@ -72,7 +72,7 @@ function principal(stored: ObjectValue, key: string): Principal | null {
   const kind = fields.kind === 'sprint_item' ? 'manager' : fields.kind;
   // An external sender may message the Chief. It reads back as no sender; its label names it.
   if (key === 'sender' && kind === 'unidentified') return null;
-  if (!['owner', 'chief', 'manager', 'goal', 'ticket'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new Error(`'${kind}' is not a valid PrincipalKind`);
   if (!fields.id || fields.id.trim() !== fields.id)
     throw new Error('principal id must be non-empty and must not contain outer whitespace');

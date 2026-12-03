@@ -376,10 +376,6 @@ import Observation
 
     private func processMessage(_ work: PendingWork, api: APIClient, server: String) async {
         guard var message = work.message, let owner = work.owner else { return }
-        if case .goal = owner {
-            try? store.outgoing.settle(server: server, id: work.id, state: .failed, note: "Goal conversations are retired. Open the goal to talk to its holder.")
-            return
-        }
         do {
             if message.content.contains(where: { $0.localVideo != nil }) {
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
@@ -450,7 +446,6 @@ import Observation
         case .chief: kind = "chief"; destinationID = "chief"
         case .manager(let id): kind = "manager"; destinationID = id
         case .ticket(let id): kind = "ticket"; destinationID = id
-        case .goal: throw APIError(status: 0, message: "Goal conversations are retired.")
         }
         let destination = VideoUploadDestination(kind: kind, id: destinationID, expectedConversationId: conversationID)
         var resolved: [ConversationSend.Piece] = []

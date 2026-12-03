@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import { AnimatePresence, animate, motion, useInView, useMotionValue, useMotionValueEvent, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import { motionTokens } from "../lib/chart-motion";
 import { segmentedCurve, valueAt, morphShape, comparisonAt, type Point } from "../lib/line-geometry";
-import type { MeasureValue } from "../../goals/contracts";
+import type { MeasureValue } from "../../pageKit/contracts";
 import styles from "./line-chart.module.css";
 import { ChartInspectionContent } from "./chart-inspection-content";
 

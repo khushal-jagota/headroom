@@ -7,7 +7,7 @@ export async function run_attention_command(inv: Invocation): Promise<CommandRes
   const v = inv.values;
   if (inv.command.path[1] === 'setup-collection') return emit(await setup_collection(inv), inv);
   const selections: [string, string][] = [];
-  for (const kind of ['project', 'manager', 'ticket', 'goal'])
+  for (const kind of ['project', 'manager', 'ticket'])
     if (v[kind + '_id'] !== null) selections.push([kind, v[kind + '_id']]);
   if (v.chief) selections.push(['chief', 'chief']);
   if (selections.length > 1) fail_validation(inv, 'Select only one attention scope.');

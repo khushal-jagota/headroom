@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChartBlock } from '../../goals/contracts';
+import type { ChartBlock } from '../../pageKit/contracts';
 import type { ChatChartSpec } from './contracts';
 
 // Bound authored readings so chart spans and stacked totals cannot overflow.

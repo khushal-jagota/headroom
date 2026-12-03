@@ -1,24 +1,24 @@
 # Measures
 
-A measure is a dated number that belongs to a Project: monthly revenue, events per day, hours logged. Measures exist so that goal charts and completion rules read one shared, retained set of numbers instead of each asking a provider or an agent. [Goals](goals.md) owns what a goal does with them: charts, finish lines, and manual controls on a page.
+A measure is a dated number that belongs to a Project: monthly revenue, events per day, hours logged. Measures exist so that page charts read one shared, retained set of numbers instead of each asking a provider or an agent. [Managers and Chief](managers.md) describes what a page does with them: charts, headlines, and manual controls.
 
 ## What it is made of
 
 - **Measures.** A name, unit, Project, and timezone. Kind (reading, running total, period count) and period are descriptive. They do not restrict arithmetic.
-- **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source has a responsible Chief, Manager, or goal. That owner, and Workers it authorizes, edit and run it. Goals have no agent of their own.
-- **Datasets.** A retained table owned by a source: rows by date, with category dimensions and numeric fields. A measure is one number per date. A dataset is a breakdown, such as events by team. A dataset reports every day or every week, which sets the smallest bar its charts offer. Goal charts read both.
+- **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source has a responsible Chief or Manager. That owner, and Workers it authorizes, edit and run it.
+- **Datasets.** A retained table owned by a source: rows by date, with category dimensions and numeric fields. A measure is one number per date. A dataset is a breakdown, such as events by team. A dataset reports every day or every week, which sets the smallest bar its charts offer. Page charts read both.
 - **Credentials.** Named API keys that scripts look up by name. [Credentials](credentials.md) owns how they are stored and requested.
 
 ## Three kinds of measure
 
 ```
  source script ───────────────► taken ─────┐
- formula over other measures ─► assembled ─┼─► retained dated values ─► goal charts and rules
+ formula over other measures ─► assembled ─┼─► retained dated values ─► page charts
  owner or agent entry ────────► manual ────┘
 ```
 
 - **Taken.** Collected by a source script. Each value points to the run that wrote it.
-- **Assembled.** Calculated from other measures: constants, references with day offsets, arithmetic, minimums and maximums, elapsed days, date-based phases, and daily sums over a day, week, or month. It reads retained values only, never a provider, and cycles are refused. Goal expectation lines use the same evaluator.
+- **Assembled.** Calculated from other measures: constants, references with day offsets, arithmetic, minimums and maximums, elapsed days, date-based phases, and daily sums over a day, week, or month. It reads retained values only, never a provider, and cycles are refused. Chart expectation lines use the same evaluator.
 - **Manual.** Typed in by the owner or Chief.
 
 ## How collection works
@@ -39,15 +39,15 @@ A missing value stays missing. A script can say a provider has no history, and H
 
 ## Where it shows up
 
-There is no measures screen. Values appear on goal pages, and manual controls sit on goal charts. Agents use `panels measure`, `panels dataset`, `panels measure-source`, and `panels credential`. Each `schema` subcommand prints accepted request shapes, so agents read it before a write. [Attention](attention.md) retains its daily figures through this runtime. See [CLI](cli.md).
+There is no measures screen. Values appear on Chief and Manager pages, and manual controls sit on page charts. Agents use `panels measure`, `panels dataset`, `panels measure-source`, and `panels credential`. Each `schema` subcommand prints accepted request shapes, so agents read it before a write. [Attention](attention.md) retains its daily figures through this runtime. See [CLI](cli.md).
 
 ## Decisions that shape it
 
 - Another provider needs a script and configuration, not a deployment.
 - Trusted scripts, not a sandbox.
-- Retained values are the one thing charts and rules read. Reads never reach providers.
+- Retained values are the one thing charts read. Reads never reach providers.
 - Missing is never zero.
-- A source's authority follows its responsible Chief, Manager, or goal.
+- A source's authority follows its responsible Chief or Manager.
 
 ## Code
 
@@ -55,4 +55,4 @@ There is no measures screen. Values appear on goal pages, and manual controls si
 - `server/measure_sources/`: sources, the script runtime, scheduling, failure notices.
 - `server/datasets/` and `server/credentials/`.
 
-_Last verified: 2026-11-30._
+_Last verified: 2026-12-03._

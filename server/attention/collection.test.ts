@@ -55,7 +55,6 @@ test('generated collector runs in a real child with an explicit temporary read-o
           url: '/tickets/' + ticket.id,
           project_id: 'project_vylo',
           manager_id: null,
-          goal_id: null,
           attribution_basis: 'recorded',
         }),
       ],

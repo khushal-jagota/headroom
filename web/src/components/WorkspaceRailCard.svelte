@@ -4,7 +4,6 @@
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
   import type { ViewWindow } from "../lib/navigation/contracts";
   import type { ScrollWindowCoordinator } from "../lib/navigation/views/scrollWindowRestoration";
-  import type { Snippet } from "svelte";
   import { onDestroy } from "svelte";
   import { createRailPreviewInput } from "../lib/workspaceRailInteraction";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
@@ -12,12 +11,13 @@
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import type { ConversationSignal } from "../lib/conversationSignal";
   import TicketGroups from "./TicketGroups.svelte";
-  import type {GoalResponse} from "../lib/goals/contracts";
-  import {worstGoal} from "../lib/goals/railPresentation";
+  import type {HolderHeadline} from "../lib/pageKit/contracts";
+  import {headlineTag} from "../lib/pageKit/headlines";
+  import {requestBlockScroll} from "../lib/pageKit/blockScroll.svelte";
   import {workspaceAddress} from "../lib/workspaceAddress";
   import ManagerEyebrow from "./ManagerEyebrow.svelte";
-  let { goals = [], showChiefEyebrow = true, onGoalNavigate, beforeGroups, suppressBackgroundPreview=false, scrollCoordinator=undefined, scrollPublicationId=null, navigationWindow=undefined, onWindow=()=>undefined, id, title, project = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, busy = false, onSelect, onTicket, onSettle, onHover, onWorkerHover, onLeave }: {
-    beforeGroups?: Snippet; goals?: GoalResponse[]; showChiefEyebrow?: boolean; onGoalNavigate?: () => void;
+  let { headline = null, onHeadlineNavigate, suppressBackgroundPreview=false, scrollCoordinator=undefined, scrollPublicationId=null, navigationWindow=undefined, onWindow=()=>undefined, id, title, project = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, busy = false, onSelect, onTicket, onSettle, onHover, onWorkerHover, onLeave }: {
+    headline?: HolderHeadline | null; onHeadlineNavigate?: () => void;
     suppressBackgroundPreview?: boolean;
     scrollCoordinator?:ScrollWindowCoordinator;scrollPublicationId?:number|null;
     navigationWindow?:ViewWindow;onWindow?:(anchor:string,direction:'before'|'after')=>void;
@@ -26,23 +26,29 @@
     onSelect: () => void; onTicket: (id: string) => void; onSettle: () => void;
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
-  let tagGoal = $derived(worstGoal(goals));
+  let tag = $derived(headlineTag(headline));
+  // The tag opens the holder's own page at its headline block.
+  function openHeadline(): void {
+    if (!headline) return;
+    onHeadlineNavigate?.();
+    requestBlockScroll(`holder:${chief ? "chief" : "manager"}:${chief ? "chief" : id}`, headline.block.id);
+    window.location.hash = workspaceAddress(chief ? {kind:"chief"} : {kind:"manager",id});
+  }
   // The header's preview input. Each Ticket row's input lives in TicketGroups.
   const head = createRailPreviewInput((target, immediate) => onHover(target, immediate), () => onLeave());
   const input = () => head;
   onDestroy(() => head.dispose());
 </script>
 <div class="manager-card-slot">
-<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-goal-status={tagGoal?.status} class:chief class:selected class:has-tickets={groups.length > 0} data-manager={chief ? undefined : id}>
+<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-headline-status={tag?.status} class:chief class:selected class:has-tickets={groups.length > 0} data-manager={chief ? undefined : id}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="identity" onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLButtonElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
-    {#if !chief || showChiefEyebrow}<ManagerEyebrow {project} {title} {chief} rail {busy} {onSettle} goal={tagGoal} onGoalFocus={(event)=>onHover((event.currentTarget as HTMLElement).closest('.identity') as HTMLElement,true,event.currentTarget as HTMLElement)} onGoalBlur={(event)=>{if(!(event.relatedTarget instanceof Node)||!(event.currentTarget as HTMLElement).closest('.identity')?.contains(event.relatedTarget))onLeave();}} onGoal={()=>{if(tagGoal){onGoalNavigate?.();window.location.hash=workspaceAddress({kind:'goal',id:tagGoal.id});}}}/>{/if}
+    <ManagerEyebrow {project} {title} {chief} rail {busy} {onSettle} {headline} onHeadlineFocus={(event)=>onHover((event.currentTarget as HTMLElement).closest('.identity') as HTMLElement,true,event.currentTarget as HTMLElement)} onHeadlineBlur={(event)=>{if(!(event.relatedTarget instanceof Node)||!(event.currentTarget as HTMLElement).closest('.identity')?.contains(event.relatedTarget))onLeave();}} onHeadline={openHeadline}/>
     <button type="button" class="item-head" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (input().click(event)) onSelect(); }} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => input().focus(event)} onblur={(event) => input().leave(event)}>
       <span class="item-title">{title}</span>
       <ConversationSignalMark {signal} {conversationId} />
     </button>
   </div>
-  {#if beforeGroups}{@render beforeGroups()}{/if}
   <TicketGroups {id} {groups} {selectedTicketId} {onTicket} {onWorkerHover} {onLeave} />
 </section>
 </div>
@@ -54,14 +60,14 @@
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
   /* Only the status haze leaves during header interaction or selection. The bubble stays
      below it, and the rail's existing fills stay above it. */
-  .manager-card[data-goal-status]::after { content:""; position:absolute; inset:0; z-index:-1; border-radius:var(--rail-bubble-radius); pointer-events:none; opacity:1; transition:opacity var(--motion-base) var(--motion-ease); }
-  .manager-card[data-goal-status=bad]::after { background:linear-gradient(color-mix(in srgb,var(--accent-error) 9%,transparent),transparent 70px); }
-  .manager-card[data-goal-status=attention]::after { background:linear-gradient(color-mix(in srgb,var(--accent-attention) 9%,transparent),transparent 70px); }
-  .manager-card[data-goal-status=good]::after { background:linear-gradient(color-mix(in srgb,var(--accent-done) 7%,transparent),transparent 70px); }
+  .manager-card[data-headline-status]::after { content:""; position:absolute; inset:0; z-index:-1; border-radius:var(--rail-bubble-radius); pointer-events:none; opacity:1; transition:opacity var(--motion-base) var(--motion-ease); }
+  .manager-card[data-headline-status=bad]::after { background:linear-gradient(color-mix(in srgb,var(--accent-error) 9%,transparent),transparent 70px); }
+  .manager-card[data-headline-status=attention]::after { background:linear-gradient(color-mix(in srgb,var(--accent-attention) 9%,transparent),transparent 70px); }
+  .manager-card[data-headline-status=good]::after { background:linear-gradient(color-mix(in srgb,var(--accent-done) 7%,transparent),transparent 70px); }
   .manager-card:is(:has(.identity:hover, .identity:focus-within), .selected)::after { opacity:0; }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
   /* Every Manager, the Chief included, is one block with the same parts in the same order:
-     its header (the project eyebrow directly over the name, as one fill), its goals, then its
+     its header (the project eyebrow directly over the name, as one fill), then its
      Tickets in headed groups. Every fill spans the block, which spans the column less
      --rail-edge on each side; every text stands --rail-pad inside its fill. */
   /* The bubble holds its words the same distance from all four edges (about 14px of clear space,
@@ -69,10 +75,9 @@
      keeps 6px more than the fills' 4px inset, and a header with a project eyebrow 3px more on
      top, where the eyebrow's small line sits higher than the Chief's name. */
   .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:var(--rail-bubble-pad) var(--rail-bubble-pad) calc(var(--rail-bubble-pad) + 6px); border:0; isolation:isolate; z-index:1; }
-  /* A header with nothing under it (the Chief with no goals or Tickets) ends at the same 4px as it begins. */
-  .manager-card:not(.has-tickets):not(:has(:global(.goals-rail))) { padding-bottom:var(--rail-bubble-pad); }
-  .identity, :global(.manager-card > .goals-rail) { position:relative; z-index:1; }
-  .identity { box-sizing:border-box; display:flex; flex-direction:column; padding:var(--rail-head-pad) var(--rail-pad); border-radius:var(--radius-md); cursor:pointer; }
+  /* A header with nothing under it (the Chief with no Tickets) ends at the same 4px as it begins. */
+  .manager-card:not(.has-tickets) { padding-bottom:var(--rail-bubble-pad); }
+  .identity { position:relative; z-index:1; box-sizing:border-box; display:flex; flex-direction:column; padding:var(--rail-head-pad) var(--rail-pad); border-radius:var(--radius-md); cursor:pointer; }
   /* The eyebrow's small line sits higher than a name, so its 3px of room is inside the fill: the fill keeps 4px from the card's top and the words stay where they were. */
   .identity:has(:global(.manager-eyebrow)) { padding-top:calc(var(--rail-head-pad) + 3px); }
   /* The Chief's name alone: the 2px grid nudge puts capitals 11px under the fill's top and the baseline 7px over its bottom. With no nudge both are 9px. */
@@ -93,10 +98,7 @@
   :global(.approved-rail .manager-card.rail-moving:where(.selected)) { z-index:2; }
   :global(.approved-rail .rail-travelling), :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-travelling) { z-index:2; }
   :global(.approved-rail .manager-card.rail-travelling-card) { z-index:3; }
-  /* A fixed goal preview stays inside this card's isolated layer. Raise its card above
-     the dock only while the preview is open, so native taps reach its controls. */
-  .manager-card:has(:global([data-goal-preview])) { z-index:5; }
   :global(.approved-rail .stage-mark.rail-moving) { background:transparent; outline:none; }
-  @media (prefers-reduced-motion:reduce) { :global(.approved-rail *) { transition:none!important; animation:none!important; } .manager-card[data-goal-status]::after { transition:none; } }
+  @media (prefers-reduced-motion:reduce) { :global(.approved-rail *) { transition:none!important; animation:none!important; } .manager-card[data-headline-status]::after { transition:none; } }
   button:focus-visible { outline:none; }
 </style>

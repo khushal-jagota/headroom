@@ -133,7 +133,7 @@ test('command admission preserves integer digits, holder kinds, and Unicode boun
     expect(() => parse_command({ ...base, expected_proposal_revision })).toThrow(
       'positive integer',
     );
-  expect(() => parse_command({ ...base, next_holder: { kind: 'goal', id: 'g' } })).toThrow(
+  expect(() => parse_command({ ...base, next_holder: { kind: 'ticket', id: 't' } })).toThrow(
     'owner, chief, or manager',
   );
   expect(() => parse_command({ ...base, edited_body: '🧭'.repeat(10001) })).toThrow('10000');

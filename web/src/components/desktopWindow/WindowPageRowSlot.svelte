@@ -178,7 +178,6 @@
   .window-page-row-slot .window-page-row :global(.button) { height:var(--page-control-height); }
   .window-page-row-slot .window-page-row-content :global(.ticket-lifecycle) { flex:none; height:100%; justify-content:flex-start; margin-right:0; }
   .window-page-row-slot .window-page-row-content :global(.ticket-lifecycle .hint) { margin:var(--space-1) 0 0; white-space:nowrap; }
-  .window-page-row-slot .window-page-row-content :global(.goal-context > *) { flex-shrink:0; }
 
   /* An inactive window dims its page row. */
   :global(:root[data-window-inactive]) .window-page-row :global(*:not(dialog, dialog *)) { color:var(--tone-faint); }

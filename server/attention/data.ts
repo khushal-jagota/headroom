@@ -9,7 +9,6 @@ function snapshot(raw: string): Destination {
   return destination(value.kind, value.id, value.title, value.url, {
     project_id: value.project_id ?? null,
     manager_id: value.manager_id ?? null,
-    goal_id: value.goal_id ?? null,
     attribution_basis: value.attribution_basis ?? 'recorded',
   });
 }
@@ -41,16 +40,6 @@ function destinations(sql: ReadSql): Map<string, Destination> {
       destination('ticket', row.id, row.title, `/#/workspace/${row.id}`, {
         project_id: row.project_id,
         manager_id: row.manager_id,
-        attribution_basis: 'current_membership',
-      }),
-    );
-  for (const row of sql.all<{ id: string; title: string; project_id: string | null }>(
-    'SELECT id,title,project_id FROM goals',
-  ))
-    add(
-      destination('goal', row.id, row.title, `/#/workspace/goal/${row.id}`, {
-        project_id: row.project_id,
-        goal_id: row.id,
         attribution_basis: 'current_membership',
       }),
     );
@@ -166,7 +155,6 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
             ...retained,
             project_id: null,
             manager_id: null,
-            goal_id: null,
             attribution_basis: 'identity_only',
           }
         : destination(...identity, 'Deleted or unattributed work', null, {
