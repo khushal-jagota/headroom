@@ -48,7 +48,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/conversations/:conversation_id/live` | Transient events for the exact current child |
 | POST | `/api/executor/workspaces/states` | Bounded lifecycle states for local workspace maintenance |
 | POST | `/api/executor/workspaces/register` | Bind physical workspace identity to an exact open child |
-| POST | `/api/executor/workspaces/retire` | Grant or replay retirement for the registered physical generation |
+| POST | `/api/executor/workspaces/retire` | Check whether the machine can clean this Ticket workspace |
 | GET | `/api/executor/update` | Real update service's current check |
 | GET | `/api/executor/update/:request_id/archive` | Real update service's selected archive |
 | GET | `/api/executor/update/prefetch/:archive_sha256` | Real update service's digest-selected prefetch |

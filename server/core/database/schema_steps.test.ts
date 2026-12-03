@@ -322,7 +322,10 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
     baseline: BASELINE_SEED,
   });
   write(path, [
-    "INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)",
+    "INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1),('ticket','interrupted-renewal',2,1),('ticket','later-restart',3,1)",
+    `INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id)
+      VALUES ('first','ticket','interrupted-renewal','fresh','{"lifecycle_generation":2,"retired_conversation_id":"old"}','{}','awaiting_lifecycle','first'),
+             ('second','ticket','later-restart','fresh','{"lifecycle_generation":2,"retired_conversation_id":"old"}','{}','refused','second')`,
     "INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Project',0,0)",
     "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES('z','Old','p','codex','model',1,5),('b','Tie B','p','codex','model',2,6),('a','Tie A','p','codex','model',2,7)",
     "INSERT INTO notification_apns_devices(device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at) VALUES ('phone','owner','ab','com.example.panels','production',1,0,0)",
@@ -342,6 +345,18 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
         ),
       ),
       { generation: 7, retiring: 1 },
+    );
+    // A previous renewal can leave a recipient fence. A later restart owns its own fence.
+    assert.deepEqual(
+      reader.read((sql) =>
+        sql.all(
+          "SELECT recipient_id,retiring FROM recipient_lifecycles WHERE recipient_kind='ticket' ORDER BY recipient_id",
+        ),
+      ),
+      [
+        { recipient_id: 'interrupted-renewal', retiring: 0 },
+        { recipient_id: 'later-restart', retiring: 1 },
+      ],
     );
     // Distinct gap: a fresh schema cannot prove that upgrade preserves creation order,
     // including tied timestamps, or that migration leaves ordinary recency facts intact.
@@ -711,12 +726,9 @@ it('removes nested Tickets blocks without changing other document data or exact 
   } finally {
     db.close();
   }
-  const before_goals = SCHEMA_STEPS.slice(
-    0,
-    SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261203_retire_goals'),
-  );
-  applySchemaSteps(path, before_goals, {
-    head_revision: before_goals.at(-1)!.revision,
+  const through_tickets_blocks = SCHEMA_STEPS.slice(0, old_steps.length + 1);
+  applySchemaSteps(path, through_tickets_blocks, {
+    head_revision: through_tickets_blocks.at(-1)!.revision,
     expected_statements: null,
     refuse_pending: false,
     baseline: BASELINE_SEED,

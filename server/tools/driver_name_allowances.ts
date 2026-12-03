@@ -22,5 +22,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
       'agy records the Claude models Google serves by name and numeric model id, and the parser maps them to pricing names. These are model names, not the claude driver.',
     until: 'Permanent',
   },
+  {
+    path: 'server/files/logic/paths.ts',
+    driver_kind: 'claude',
+    reason:
+      "The Chief's home has a .claude folder that the file route must never serve. It is a folder name on disk, not driver behavior.",
+    until: 'Permanent',
+  },
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];

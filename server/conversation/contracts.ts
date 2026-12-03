@@ -361,7 +361,6 @@ export interface ConversationSystem {
   recheck_worker_cleanup?(
     ticket_id: string,
   ): Promise<import('../worker_supervision/contracts.ts').CleanupResult>;
-  readonly retire_local_workspace?: import('../ticket_workspaces/contracts.ts').WorkspaceRetirementOperation;
   readonly start_admission?: AutomaticStartAdmission;
   automatic_start_request?(identity: string, conversation_id: string): Promise<StartRequest>;
   readonly write_admission: WriteAdmission;
@@ -405,7 +404,6 @@ export interface ConversationSystem {
   ): Promise<void>;
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
-  refuse_lifecycle_held_delivery(submission_id: string, detail: string): Promise<void>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }

@@ -11,6 +11,7 @@ import BetterSqlite3 from 'better-sqlite3';
 import { applySchemaSteps, createDatabaseFromSeed } from '../index.ts';
 import { application_schema_seed } from '../admission.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
+import { retire_goals_step } from './ts_20261203_retire_goals.ts';
 import { BASELINE_SEED } from './testing/steps.ts';
 import { prepare_document } from '../../../pages/logic/documents.ts';
 import {
@@ -23,10 +24,10 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const before = SCHEMA_STEPS.slice(
-  0,
-  SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_20261203_retire_goals'),
+const retire_goals_index = SCHEMA_STEPS.findIndex(
+  (step) => step.revision === retire_goals_step.revision,
 );
+const before = SCHEMA_STEPS.slice(0, retire_goals_index);
 const checklist = (id: string, states: string[]) => ({
   type: 'checklist',
   id,
@@ -210,7 +211,7 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   });
   assert.deepEqual(
     outcome.applied,
-    SCHEMA_STEPS.slice(before.length).map((step) => step.revision),
+    SCHEMA_STEPS.slice(retire_goals_index).map((step) => step.revision),
   );
   remove_goal_files(path);
 

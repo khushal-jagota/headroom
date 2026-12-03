@@ -3,7 +3,7 @@ import { mount, unmount } from "svelte";
 import ChatChart from "./markdown/charts/ChatChart.svelte";
 import FilePreview from "../components/FilePreview.svelte";
 import ManagedMarkdownRegion from "../components/ManagedMarkdownRegion.svelte";
-import { resolvePreview, targetFromHref, resolveMarkdownHref, previewHashHref } from "./filePreview";
+import { isManagedFile, resolvePreview, targetFromHref, resolveMarkdownHref, previewHashHref } from "./filePreview";
 import { renderMarkdownToElement, renderParsedMarkdown, markdownChartForElement, serializeMarkdownDomToSource } from "./markdownPipeline";
 import { parseMarkdownInWorker } from "./markdown/workerClient";
 import { MARKDOWN_GROUP_WEIGHT, MARKDOWN_WORKER_THRESHOLD } from "./markdown/config";
@@ -321,18 +321,17 @@ export function createManagedMarkdownSurface(
       const target = targetFromHref(resolvedHref, label);
       // Inside an artifact, an unknown format opens the viewer's download view. The
       // original anchor keeps its written label instead of becoming a direct download.
-      if (baseHref && !isImage && (target.kind === "ticket-file" || target.kind === "manager-file")
+      if (baseHref && !isImage && isManagedFile(target)
         && resolvePreview(target).kind === "download") {
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // Links are claimed when they name a managed ticket or Manager file. Other
+      // Links are claimed when they name a managed ticket, Manager or Chief file. Other
       // links stay the anchor Markdown rendered. Images are claimed wherever the preview
       // renders one, except inside a link that was left standing.
       const claimed = isImage
         ? !withinLink(renderedTarget, root) && resolvePreview(target).kind === "image"
-        : target.kind === "ticket-file" ||
-          target.kind === "manager-file";
+        : isManagedFile(target);
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;

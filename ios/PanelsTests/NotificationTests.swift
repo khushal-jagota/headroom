@@ -26,8 +26,26 @@ final class NotificationTests: XCTestCase {
         func state(_ key: String) throws -> ReviewActivityContentState {
             try JSONDecoder().decode(ReviewActivityContentState.self, from: JSONSerialization.data(withJSONObject: fixture[key]!))
         }
-        XCTAssertEqual(try state("update"), ReviewActivityContentState(count: 4, arrivedTitle: "Work move feels live and finishes clearly"))
-        XCTAssertEqual(try state("clear"), ReviewActivityContentState(count: 0, arrivedTitle: nil))
+        XCTAssertEqual(try state("update"), ReviewActivityContentState(count: 4, skipped: 1, arrivedTitle: "Work move feels live and finishes clearly"))
+        XCTAssertEqual(try state("clear"), ReviewActivityContentState(count: 0, skipped: 0, arrivedTitle: nil))
+        // A server that sends no skipped count still decodes, and its words stay neutral.
+        let legacy = try JSONDecoder().decode(ReviewActivityContentState.self, from: Data(#"{"count":3}"#.utf8))
+        XCTAssertNil(legacy.skipped)
+        XCTAssertEqual([legacy.headline, legacy.detail], ["3 to review.", "Ready to review."])
+    }
+
+    /// The activity says what Review's summary says for the same new and skipped cards, and never
+    /// calls the total new while a skipped card waits.
+    func testReviewLiveActivitySaysWhatReviewSays() {
+        for (new, skipped) in [(0, 0), (3, 0), (0, 2), (2, 1)] {
+            let activity = ReviewActivityContentState(count: new + skipped, skipped: skipped, arrivedTitle: nil)
+            let review = ReviewSummary(newCount: new, skippedCount: skipped)
+            XCTAssertEqual([activity.headline, activity.detail], [review.headline, review.detail], "\(new) new, \(skipped) skipped")
+            if skipped > 0 { XCTAssertFalse(activity.headline.contains("\(new + skipped) new"), activity.headline) }
+        }
+        XCTAssertEqual(ReviewActivityContentState(count: 3, skipped: 1, arrivedTitle: nil).detail, "2 new, 1 skipped.")
+        XCTAssertEqual(ReviewActivityContentState(count: 1, skipped: 1, arrivedTitle: nil).detail, "Nothing new.")
+        XCTAssertTrue(ReviewActivityContentState(count: 1, skipped: 1, arrivedTitle: nil).onlySkipped)
     }
 
     /// Reversed callbacks previously selected and retained the older activity.
@@ -62,7 +80,7 @@ final class NotificationTests: XCTestCase {
     }
 
     /// Empty inventory and an unavailable token must remain explicit wire facts.
-    func testLiveActivityInventoryEncodingAndNeutralPresentation() throws {
+    func testLiveActivityInventoryEncoding() throws {
         let empty = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LiveActivityTokens())) as! [String: Any]
         XCTAssertEqual((empty["activities"] as? [Any])?.count, 0)
         XCTAssertTrue(empty["selected_activity_id"] is NSNull)
@@ -71,8 +89,6 @@ final class NotificationTests: XCTestCase {
         let legacy = LiveActivityTokens.Activity(id: "legacy", generation: nil, state: "stale")
         let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! [String: Any]
         XCTAssertTrue(fields["generation"] is NSNull)
-        XCTAssertEqual(ReviewActivityContentState(count: 3, arrivedTitle: nil).headline, "3 to review.")
-        XCTAssertEqual(ReviewActivityContentState(count: 0, arrivedTitle: nil).detail, "Nothing to review.")
     }
 
     /// Reports must never overtake a request or acknowledge a generation unseen by that snapshot.

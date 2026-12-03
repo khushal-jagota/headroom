@@ -26,18 +26,10 @@ struct ReviewSummary: Equatable, Sendable {
     static let skippedPassTitle = "Review skipped"
     let newCount: Int
     let skippedCount: Int
-    var headline: String {
-        if newCount > 0 && skippedCount > 0 { return "\(newCount + skippedCount) to review." }
-        if newCount > 0 { return "\(newCount) new." }
-        if skippedCount > 0 { return "\(skippedCount) skipped." }
-        return "All clear."
-    }
-    var detail: String {
-        if newCount > 0 && skippedCount > 0 { return "\(newCount) new, \(skippedCount) skipped." }
-        if newCount > 0 { return "Ready to review." }
-        if skippedCount > 0 { return "Nothing new." }
-        return "Nothing to review."
-    }
+    /// The words the Live Activity says too (ios/LiveActivity/ReviewActivityContentState.swift).
+    var wording: ReviewCountWording { ReviewCountWording(newCount: newCount, skippedCount: skippedCount) }
+    var headline: String { wording.headline }
+    var detail: String { wording.detail }
     /// The passes the summary offers, new first.
     var passes: [ReviewPass] { (newCount > 0 ? [.new] : []) + (skippedCount > 0 ? [.skipped] : []) }
     /// The other pass, for the top bar of a card in `pass`. `shortTitle` is for a bar too

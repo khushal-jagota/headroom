@@ -4,7 +4,7 @@ import { open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
@@ -17,12 +17,80 @@ import {
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
 import type { OwnerKind } from './contracts.ts';
-import { resolveFile, unsafeEncoded, safeId, safeRelative, filesRoot } from './logic/paths.ts';
+import {
+  resolveFile,
+  resolveChiefFile,
+  unsafeEncoded,
+  safeId,
+  safeRelative,
+  filesRoot,
+} from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
 import { list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
+/** Sends one resolved managed file with its validators and range support. */
+async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
+  const mime = mimeType(file);
+  const filename = basename(file),
+    encoded = encodeURIComponent(filename).replace(
+      /[!'()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
+  reply
+    .header(
+      'content-disposition',
+      encoded === filename
+        ? `inline; filename="${filename.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+        : `inline; filename*=utf-8''${encoded}`,
+    )
+    .header('cache-control', 'private, no-cache');
+  const contentType = mime.startsWith('text/') ? mime + '; charset=utf-8' : mime;
+  if (!request.headers.range && !/^(audio|video)\//.test(mime)) {
+    const handle = await open(file, 'r');
+    try {
+      const info = await handle.stat(),
+        bytes = Buffer.alloc(REUSE_MEMORY_BOUND_BYTES + 1);
+      // Read through EOF or one byte over the bound, even if the file grows.
+      let length = 0;
+      while (length < bytes.length) {
+        const read = await handle.read(bytes, length, bytes.length - length, null);
+        if (!read.bytesRead) break;
+        length += read.bytesRead;
+      }
+      if (length <= REUSE_MEMORY_BOUND_BYTES) {
+        const body = bytes.subarray(0, length),
+          etag = '"' + createHash('sha256').update(body).digest('hex') + '"';
+        reply.header('etag', etag);
+        const named = request.headers['if-none-match'];
+        if (
+          named
+            ?.split(',')
+            .map((v) => v.trim().replace(/^W\//, ''))
+            .some((v) => v === '*' || v === etag)
+        ) {
+          reply.removeHeader('content-disposition');
+          reply.code(304).send();
+          return;
+        }
+        reply
+          .header('content-type', contentType)
+          .header('content-length', body.length)
+          .header('last-modified', info.mtime.toUTCString())
+          .header('accept-ranges', 'bytes')
+          .send(request.method === 'HEAD' ? Buffer.alloc(0) : body);
+        return;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+  await sendFile(request, reply, file, {
+    mime: contentType,
+    rangeErrorHeaders: ['cache-control', 'content-disposition'],
+  });
+}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
@@ -42,64 +110,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         } catch {
           throw missing();
         }
-        const mime = mimeType(file);
-        const filename = basename(file),
-          encoded = encodeURIComponent(filename).replace(
-            /[!'()*]/g,
-            (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
-          );
-        reply
-          .header(
-            'content-disposition',
-            encoded === filename
-              ? `inline; filename="${filename.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-              : `inline; filename*=utf-8''${encoded}`,
-          )
-          .header('cache-control', 'private, no-cache');
-        const contentType = mime.startsWith('text/') ? mime + '; charset=utf-8' : mime;
-        if (!request.headers.range && !/^(audio|video)\//.test(mime)) {
-          const handle = await open(file, 'r');
-          try {
-            const info = await handle.stat(),
-              bytes = Buffer.alloc(REUSE_MEMORY_BOUND_BYTES + 1);
-            // Read through EOF or one byte over the bound, even if the file grows.
-            let length = 0;
-            while (length < bytes.length) {
-              const read = await handle.read(bytes, length, bytes.length - length, null);
-              if (!read.bytesRead) break;
-              length += read.bytesRead;
-            }
-            if (length <= REUSE_MEMORY_BOUND_BYTES) {
-              const body = bytes.subarray(0, length),
-                etag = '"' + createHash('sha256').update(body).digest('hex') + '"';
-              reply.header('etag', etag);
-              const named = request.headers['if-none-match'];
-              if (
-                named
-                  ?.split(',')
-                  .map((v) => v.trim().replace(/^W\//, ''))
-                  .some((v) => v === '*' || v === etag)
-              ) {
-                reply.removeHeader('content-disposition');
-                reply.code(304).send();
-                return;
-              }
-              reply
-                .header('content-type', contentType)
-                .header('content-length', body.length)
-                .header('last-modified', info.mtime.toUTCString())
-                .header('accept-ranges', 'bytes')
-                .send(request.method === 'HEAD' ? Buffer.alloc(0) : body);
-              return;
-            }
-          } finally {
-            await handle.close();
-          }
-        }
-        await sendFile(request, reply, file, {
-          mime: contentType,
-          rangeErrorHeaders: ['cache-control', 'content-disposition'],
-        });
+        await serve(request, reply, file);
       },
     });
     if (kind === 'ticket') continue;
@@ -124,6 +135,24 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         },
       });
   }
+  // The Chief's home has no writes and no owner ID. Only identified callers read it.
+  app.route({
+    method: ['GET', 'HEAD'],
+    url: '/files/chief/*',
+    handler: async (request, reply) => {
+      const missing = () => new PlannerError('not_found', 'Chief file not found', {});
+      if (services.identity(request).principal.kind === 'unidentified')
+        throw new PlannerError('agent_forbidden', 'this request has no Panels identity');
+      if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
+      let file: string;
+      try {
+        file = resolveChiefFile(services.config.db_path, (request.params as { '*': string })['*']);
+      } catch {
+        throw missing();
+      }
+      await serve(request, reply, file);
+    },
+  });
   app.get('/api/artifact-catalog/:kind/:owner_id', async (request) => {
     const { kind, owner_id: owner } = request.params as { kind: OwnerKind; owner_id: string };
     if (!['ticket', 'manager'].includes(kind))

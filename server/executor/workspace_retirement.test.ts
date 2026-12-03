@@ -173,9 +173,6 @@ test('the seven-day removal is authorized after clearing the checkout changed th
     expect(await endpoint.retire_workspace(identity, state, cleared)).toEqual({
       authorized: true,
     });
-    expect(await endpoint.retire_workspace(identity, state, cleared, { replay: true })).toEqual({
-      authorized: true,
-    });
   } finally {
     rmSync(files, { recursive: true, force: true });
     await registry.stop({ deadline: performance.now() / 1000 + 2 });
