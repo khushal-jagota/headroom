@@ -236,7 +236,14 @@ export function derive(
       stage_ownership: stage.ownership_mode,
     });
     if (snapshots)
-      Object.assign(value, { stage_label: stage.label, workflow_label: workflow.label });
+      Object.assign(value, {
+        stage_label: stage.label,
+        workflow_label: workflow.label,
+        ceiling_label:
+          t.ceiling === 'none'
+            ? 'No further'
+            : (workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling)),
+      });
     if (version >= 3)
       Object.assign(value, {
         updated_at: t.updated_at,
@@ -267,7 +274,12 @@ export function derive(
       const t = sql.get<Row>('SELECT * FROM managers WHERE id=?', [id]);
       if (!t) return result();
       key = 'manager_' + id;
-      value = { title: t.title, project_id: t.project_id, settled: Boolean(t.settled) };
+      value = {
+        title: t.title,
+        project_id: t.project_id,
+        settled: Boolean(t.settled),
+        sidebar_position: t.sidebar_position,
+      };
       if (version >= 3)
         Object.assign(value, {
           created_at: t.created_at,

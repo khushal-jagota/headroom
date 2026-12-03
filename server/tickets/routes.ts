@@ -38,6 +38,7 @@ import {
 } from './views.ts';
 import type { Json, TicketSummaryMatch } from './views.ts';
 import { notify_review_transfers } from './review_transfer.ts';
+import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { decision_routes } from './decision_routes.ts';
@@ -223,6 +224,13 @@ export function write_create_ticket(
   });
   return ticket_creation_json(sql, ticket, now);
 }
+/** The fact that the chat which asked for a new Ticket keeps about it. */
+export function ticket_created_event(created: Json): TicketCreatedEventPayload {
+  return new TicketCreatedEventPayload({
+    ticket_id: created.id as string,
+    title: created.title as string,
+  });
+}
 export function write_patch_ticket(
   sql: TransactionSql,
   ticket_id: string,
@@ -304,9 +312,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
-    return services.database.write((tx) =>
-      write_create_ticket(tx, raw, services.identity(request).principal, services.clock.nowUnix()),
-    );
+    const { principal, conversationId } = services.identity(request);
+    const create = (tx: TransactionSql) =>
+      write_create_ticket(tx, raw, principal, services.clock.nowUnix());
+    const conversations = services.conversationSystem;
+    if (conversationId === null || !conversations?.record_events_transaction)
+      return services.database.write(create);
+    return conversations.record_events_transaction(conversationId, (tx) => {
+      const ticket = create(tx);
+      return { value: ticket, payloads: [ticket_created_event(ticket)] };
+    });
   });
   app.get('/tickets', async (request, reply) => {
     const q = query_values(request),

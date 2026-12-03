@@ -1,47 +1,71 @@
 /**
- * Prove the Settle button on a Manager page is visible at rest.
+ * Prove the Settle button on a sidebar card and Manager page has the required visibility.
  *
  * A hover-only style hid it while it stayed clickable, so a phone never showed it. Only a
  * real browser computes the page's styles, so jsdom tests cannot see this. Set
- * SETTLE_SHOTS_DIR to save screenshots of rest, hover and keyboard focus.
+ * PANELS_UI_PROOF_DIR to save screenshots of rest, hover and keyboard focus.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
 
-const SIZES = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } };
+const INPUTS = [
+  { name: 'desktop', viewport: { width: 1280, height: 800 }, hasTouch: false },
+  // Keep the rail in view while Chromium also exposes a coarse touch pointer.
+  { name: 'touch', viewport: { width: 1280, height: 800 }, hasTouch: true },
+];
 
-for (const [name, viewport] of Object.entries(SIZES)) {
-  test(`manager_settle_button_visible_at_rest_${name}`, async ({ server, newContext }) => {
+for (const { name, viewport, hasTouch } of INPUTS) {
+  test(`manager_settle_button_visibility_${name}`, async ({ server, newContext }) => {
     const project = await api.post(server, '/api/projects', { name: 'Settle proof' });
     const item = await api.post(server, '/api/managers', { title: 'Settle visibility', project_id: project.id });
-    const context = await newContext({ viewport, hasTouch: name === 'phone', isMobile: name === 'phone' });
+    const context = await newContext({ viewport, hasTouch });
     const page = await openPage(context, server, `#/workspace/item/${item.id}`, '[data-manager-view]');
     page.setDefaultTimeout(WAIT_MS);
-    const settle = page.locator('.page-settle').first();
+    const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
+    const railSettle = card.getByRole('button', { name: 'Settle Settle visibility' });
+    const pageSettle = page.locator('.page-settle').first();
     const recap = page.getByRole('button', { name: 'Ask for a recap' }).first();
     // Park the pointer off the page, as on a touch screen, so nothing hovers.
     await page.mouse.move(-5, -5);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    const shots = process.env.SETTLE_SHOTS_DIR;
+    const shots = process.env.PANELS_UI_PROOF_DIR;
     const shoot = async (state: string) => {
       if (!shots) return;
       mkdirSync(shots, { recursive: true });
-      await page.screenshot({ path: join(shots, `${name}-${state}.png`) });
+      await page.screenshot({ path: join(shots, `web-manager-settle-${name}-${state}.png`) });
     };
-    // Let the hover fade-out from the parked pointer finish.
+    // Let the browser settle after the pointer leaves the page.
     await page.waitForTimeout(600);
-    // At rest it shows like the recap button beside it. Capture every state, then assert.
     await expect(recap).toBeVisible();
-    await shoot('rest');
-    const opacity = await settle.evaluate((element) => getComputedStyle(element).opacity);
-    if (name === 'desktop') {
-      await settle.hover();
+    await expect(pageSettle).toBeVisible();
+    await expect(railSettle).toBeAttached();
+    const restingOpacity = await railSettle.evaluate((element) => getComputedStyle(element).opacity);
+    if (name === 'touch') {
+      expect(restingOpacity).toBe('1');
+      await expect(railSettle).toBeVisible();
+      await shoot('touch-rest');
+    } else {
+      expect(restingOpacity).toBe('0');
+      await shoot('rest');
+      await card.locator('.identity').hover();
+      await expect(railSettle).toBeVisible();
       await shoot('hover');
     }
-    await settle.focus();
-    await shoot('focus');
-    expect(opacity).toBe('1');
-    await expect(settle).toBeFocused();
+    if (name === 'desktop') {
+      await page.mouse.move(-5, -5);
+      await page.waitForTimeout(600);
+    }
+    await card.locator('.item-head').focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(railSettle).toBeVisible();
+    await expect(railSettle).toBeFocused();
+    await shoot(name === 'touch' ? 'touch-focus' : 'focus');
+    if (name === 'touch') {
+      const bounds = await railSettle.boundingBox();
+      expect(bounds).not.toBeNull();
+      await page.touchscreen.tap(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+      await expect(card).toHaveCount(0);
+    }
   });
 }

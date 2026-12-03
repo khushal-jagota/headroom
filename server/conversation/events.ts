@@ -36,6 +36,7 @@ export const ConversationEventKind = {
   command_reply: 'command_reply',
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
+  ticket_created: 'ticket_created',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -583,6 +584,17 @@ export class TurnEndedEventPayload {
   }
 }
 
+/** The agent in this chat created a Ticket. The title is the one it had at creation. */
+export class TicketCreatedEventPayload {
+  readonly kind = ConversationEventKind.ticket_created;
+  readonly ticket_id: string;
+  readonly title: string;
+  constructor(values: { ticket_id: string; title: string }) {
+    this.ticket_id = values.ticket_id;
+    this.title = values.title;
+  }
+}
+
 export class CredentialRequestEventPayload {
   readonly kind = ConversationEventKind.credential_request;
   readonly request: CredentialRequestRowBody;
@@ -638,6 +650,7 @@ export type ConversationEventPayload =
   | SystemNoticeEventPayload
   | CommandReplyEventPayload
   | SafetyCheckRefusedEventPayload
+  | TicketCreatedEventPayload
   | TurnEndedEventPayload;
 
 export type ConversationLiveTailFrame =

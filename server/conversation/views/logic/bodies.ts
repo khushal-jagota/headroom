@@ -84,6 +84,7 @@ export function in_focus(payload: ConversationEventPayload, owner_label = 'owner
     case 'agent_turn_started':
     case 'command_reply':
     case 'system_notice':
+    case 'ticket_created':
     case 'credential_request':
     case 'permission_asked':
     case 'permission_answered':
@@ -291,6 +292,8 @@ export function row_body(
       return { kind: 'command_reply', reply_text: source.reply_text };
     case 'system_notice':
       return { kind: 'system_notice', notice_text: source.notice_text };
+    case 'ticket_created':
+      return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
     case 'turn_ended':
       return {
         kind: 'turn_ended',

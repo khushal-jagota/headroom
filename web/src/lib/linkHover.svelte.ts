@@ -203,7 +203,8 @@ export function watchLinkHover(inside: Window, offset: () => { left: number; top
   function over(event: PointerEvent): void {
     if (event.pointerType !== "mouse") return;
     const anchor = linkUnder(event.target);
-    if (!anchor) return;
+    // A link that shows its own preview gets no pop-up over it.
+    if (!anchor || anchor.hasAttribute("data-own-preview")) return;
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
     hoverLink({

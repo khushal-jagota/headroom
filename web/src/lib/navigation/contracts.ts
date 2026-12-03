@@ -35,6 +35,7 @@ export interface TicketValue {
   recap_stage_changed: boolean;
   worker_type: string | null;
   stage_label: string;
+  ceiling_label?: string;
   workflow_label: string;
   stage: string;
   ticket_status: string;
@@ -89,6 +90,7 @@ export interface BrokenTicketValue {
 }
 
 export interface ManagerValue {
+  sidebar_position: number;
   updated_at: number;
   title: string;
   recap: string;
@@ -432,6 +434,7 @@ export interface ViewTicketValue extends TicketPresentation {
   recap_stage_changed: boolean;
   worker_type: string | null;
   stage_label: string;
+  ceiling_label?: string;
   workflow_label: string;
   stage: string;
   ticket_status: string;
@@ -482,6 +485,7 @@ export interface ViewBrokenTicketValue extends TicketPresentation {
 }
 
 export interface ViewManagerValue {
+  sidebar_position: number;
   updated_at: number;
   title: string;
   recap: string;

@@ -109,6 +109,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var reasoningEffort: String? = nil
     var replyText: String? = nil
     var noticeText: String? = nil
+    var ticketId: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
     var toolKind: String? = nil
@@ -174,6 +175,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
         case "system_notice": return noticeText ?? ""
+        case "ticket_created": return title ?? ""
         case "turn_stopped": return "Stopped without a recorded ending"
         case "turn_ended":
             if ending == "failed" { return errorSummary ?? "The turn failed." }
@@ -437,7 +439,7 @@ struct ConversationRow: Identifiable, Equatable {
     /// A failed saved message that can go back to the composer.
     var editableID: String? = nil
     var item: ConversationItem? = nil
-    enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential }
+    enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential, ticket }
     var body: ConversationBody? = nil
     var pieces: [ConversationBody.Piece] = []
     var presentation: Presentation = .message

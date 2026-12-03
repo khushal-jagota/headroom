@@ -1081,6 +1081,21 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'manager list':
       return list_managers(inv);
+    case 'manager order': {
+      if ((v.before == null) === (v.after == null))
+        fail_validation(inv, 'Choose exactly one of --before or --after');
+      data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/order`, {
+        json_body: v.before != null ? { before: v.before } : { after: v.after },
+      });
+      return emit(
+        data,
+        as_json,
+        lines(
+          data.managers,
+          (row) => `${scalar(row.id)} ${scalar(row.title)}${row.settled ? ' (settled)' : ''}`,
+        ),
+      );
+    }
     case 'manager show':
       return manager_show(inv);
     case 'manager delete':

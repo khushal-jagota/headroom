@@ -49,7 +49,7 @@ export function list_managers(sql: ReadSql, project_id: string | null): Record<s
     .all<{ id: string }>(
       'SELECT id FROM managers' +
         (project_id === null ? '' : ' WHERE project_id=?') +
-        ' ORDER BY created_at,id',
+        ' ORDER BY sidebar_position,id',
       project_id === null ? [] : [project_id],
     )
     .map((row) => manager_detail(sql, row.id));
@@ -81,7 +81,7 @@ export function list_manager_summaries(
   )!.count;
   const rows = sql
     .all<{ id: string }>(
-      'SELECT id FROM managers' + where + ' ORDER BY created_at,id LIMIT ? OFFSET ?',
+      'SELECT id FROM managers' + where + ' ORDER BY sidebar_position,id LIMIT ? OFFSET ?',
       [...values, page.limit, page.offset],
     )
     .map((row) => {

@@ -14,9 +14,6 @@ struct SidebarView: View {
     @State private var settledBusy: String?
     @State private var settledError: String?
     private var goals: [GoalRecord] { goalsHandle?.value?.goals ?? [] }
-    private var managers: [ManagerSummary] {
-        store.managers.sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +21,7 @@ struct SidebarView: View {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
                     SidebarCard(identifier: "sidebar-chief", eyebrow: "All projects", title: store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal,
                                 tag: SidebarCard.worstGoal(.chief, goals: goals), selected: current == .chief) { select(.chief) }
-                    ForEach(managers) { manager in
+                    ForEach(store.managers) { manager in
                         SidebarCard(identifier: "sidebar-manager-\(manager.id)", eyebrow: manager.project, title: manager.title, signal: manager.conversationSignal,
                                     tag: SidebarCard.worstGoal(.manager(manager.id), goals: goals), selected: current == .manager(manager.id)) {
                             select(.manager(manager.id))

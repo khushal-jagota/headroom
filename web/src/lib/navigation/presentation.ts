@@ -76,7 +76,12 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     else if(record.kind==='address') {const addresses=addressesByConversation.get(record.value.conversation_id) ?? [];addresses.push(record);addressesByConversation.set(record.value.conversation_id,addresses);}
   }
   const projects=new Map([...rawProjectsById].map(([id,record])=>[id,record.value]));
-  const managerRecords=[...rawManagersById.values()];
+  // Rail members carry the shared order. Other loaded Managers remain available to detail consumers.
+  const railMembers=view.publication.view?.windows.find(window=>window.request.section==='rail_parents')?.members ?? [];
+  const railIds=new Set(railMembers.map(key=>key.id));
+  const managerRecords=[...railMembers.flatMap(key=>{
+    const record=rawManagersById.get(key.id);return record ? [record] : [];
+  }),...[...rawManagersById.values()].filter(record=>!railIds.has(record.id))];
   const managersById=new Map([...managerRecords,...rawSettledManagersById.values()].map(record=>[record.id,record.value]));
   const tickets: NavigationTicket[]=[...rawTicketsById.values()].flatMap<NavigationTicket>(record=>{
     if(record.kind!=='ticket') return [];
@@ -94,7 +99,9 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     const parent=row.manager_kind==='chief' ? null : row.manager_id;
     const workerSetup=row.worker_setup ?? null;
-    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
+    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,ceiling:row.ceiling,ceiling_label:row.ceiling_label,ceiling_holder:row.ceiling_holder,
+      ceiling_holder_name:row.ceiling_holder.kind === "manager" ? managersById.get(row.ceiling_holder.id)?.title : undefined,
+      stage_ownership:row.stage_ownership,worker_type:row.worker_type,
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
       activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
