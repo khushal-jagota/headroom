@@ -41,12 +41,6 @@
   let opened = $state<Record<string, boolean>>({});
   let pages = $state<Record<string, Page>>({});
   const isOpen = (key: string) => ticketsCardGroupOpen(key, opened);
-  // Another Manager starts afresh: its own open groups, first page and loading state.
-  let shownScope = "";
-  $effect.pre(() => { const current = scope; untrack(() => {
-    if (shownScope && shownScope !== current) { opened = {}; pages = {}; drawn = false; presented = null; }
-    shownScope = current;
-  }); });
 
   let activeWindow = $derived(navigationWindow(shared, "children", owner, "active"));
   let backlogWindow = $derived(navigationWindow(shared, "children", owner, "backlogged"));
@@ -165,10 +159,16 @@
   }
   $effect(() => { next; untrack(() => { wanted = true; void drain(); }); });
 
+  // The reader's latest choice for a group that is sliding, applied when its slide ends.
+  const intent: Record<string, boolean> = {};
+  let sliding: string | null = null;
   async function toggle(key: string) {
-    const open = !isOpen(key);
+    const open = !(intent[key] ?? isOpen(key));
+    intent[key] = open;
+    if (sliding === key) return;
     if (busy || !card || reduced()) { opened[key] = open; wanted = true; void drain(); return; }
     busy = true;
+    sliding = key;
     const body = () => card?.querySelector<HTMLElement>(`[data-workspace-group="${key}"] > .group-body`);
     const closing = !open ? body() : null;
     if (closing) {
@@ -179,13 +179,18 @@
     opened[key] = open;
     presented = next;
     await tick();
-    const opening = open ? body() : null;
+    const opening = open && intent[key] ? body() : null;
     if (opening) {
       opening.style.overflow = "clip";
       await play(opening, [{ height: "0px", opacity: 0 }, { height: `${opening.getBoundingClientRect().height}px`, opacity: 1 }],
         ms("--motion-slow"), 0, token("--motion-ease"));
       opening.style.removeProperty("overflow");
     }
+    sliding = null;
+    // A click during the slide changed the reader's mind: apply it at once.
+    if (opened[key] !== intent[key]) { opened[key] = intent[key]; presented = next; await tick(); }
+    for (const animation of body()?.getAnimations() ?? []) animation.cancel();
+    body()?.style.removeProperty("overflow");
     busy = false;
     wanted = true;
     void drain();
@@ -200,9 +205,8 @@
 
 <section class="manager-children" aria-label="Tickets" data-manager-children={scope} bind:this={card}>
   {#if title}<h2 class="manager-children-title">{title}</h2>{/if}
-  {#key scope}
     {#if presented === null}
-      <div class="skeleton" data-m="loading" aria-busy="true" aria-label="Loading Tickets">
+      <div class="skeleton" data-m="loading" role="status" aria-busy="true" aria-label="Loading Tickets">
         {#each [38, 30, 46] as width}<div class="skeleton-head"><span class="skeleton-line" style:width={`${width}%`}></span></div>{/each}
       </div>
     {:else if presented.length === 0}
@@ -212,10 +216,10 @@
         {@const open = isOpen(group.key)}
         {@const count = ticketsCardHeadingCount(group, open)}
         <div class="group" data-workspace-group={group.key} data-tone={group.attention ? "attention" : "quiet"}>
-          <button type="button" class="group-head" data-m={`head:${group.key}`} aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key)}>
+          <h3 class="group-heading"><button type="button" class="group-head" data-m={`head:${group.key}`} aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key)}>
             <span class="group-label">{group.label}</span>
             {#if count !== null}<span class="group-count" data-m={`count:${group.key}:${count}`} data-group-count aria-label={`${count} need${count === 1 ? "s" : ""} you`}>{count}</span>{/if}
-          </button>
+          </button></h3>
           {#if open}
             <div class="group-body" id={`tickets-${scope}-${group.key}`} use:navigationScrollWindow={paging(group)}>
               {#if folderLoading(group)}
@@ -242,7 +246,6 @@
       {/each}
       {#if chief}<NavigationWindowPages window={activeWindow} label="Active Tickets" onPage={(anchor, direction) => { pages.active = { anchor, direction }; }} />{/if}
     {/if}
-  {/key}
 </section>
 
 <style>
@@ -252,6 +255,7 @@
   /* The card's own title, set and placed as a goal card's: 15/600, 20px from the card's top and
      left (the card's 8px plus a row's 12px). */
   .manager-children-title { margin:0; padding:var(--page-card-pad) var(--space-3) var(--space-2); font-size:var(--type-page-section); font-weight:var(--weight-page-section); line-height:20px; letter-spacing:0; color:var(--tone-primary); }
+  .group-heading { margin:0; font:inherit; }
   .group-head { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; width:100%; min-height:28px; margin:0; padding:0 var(--space-3); border:0; border-radius:var(--radius-md); background:none; text-align:left; font-family:var(--font-ui); font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
   .group-head:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .group-label { flex:1; min-width:0; }
