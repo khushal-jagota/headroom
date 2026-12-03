@@ -11,24 +11,26 @@ extension APIClient {
     }
 }
 
-/// One ask card. The answer is saved in the outbox and the card leaves at once; an ask
-/// answered elsewhere just leaves.
+/// One ask card. The answer is saved in the outbox and the card leaves at once. Otherwise it
+/// leaves only when the queue drops it, never because its read finds no ask.
 @MainActor @Observable final class ReviewAskDecision {
     private(set) var state: ReviewAskState?
     /// Read live, or from the phone's saved copy while the server cannot be reached.
     private(set) var loaded = false
-    /// A live read found nothing waiting: the ask was answered elsewhere.
-    private(set) var gone = false
     var error: String?
     /// Chosen labels per question.
     var selected: [String: [String]] = [:]
     /// The answer in the owner's own words, in the shared composer. It answers the first
     /// question that takes words, and its draft is kept per conversation.
     let composer = ConversationModel()
+    /// Values typed into a key request on this card. Memory only.
+    let credentialDrafts = CredentialRequestDrafts()
     private var loading = false
 
     var permission: ReviewAskState.Permission? { state?.pendingPermissionAsk }
     var userInput: ReviewAskState.UserInput? { state?.pendingUserInput }
+    /// Read, and the read holds no question and no permission ask.
+    var foundNoAsk: Bool { loaded && permission == nil && userInput == nil }
     /// The executor still stops on this ask, as the web's executorAnswerAvailable reads it.
     /// An ask taken from the view counts only while that view is recent.
     var available: Bool {
@@ -72,7 +74,6 @@ extension APIClient {
             guard !Task.isCancelled else { return }
             accept(read, knownAt: .now)
             error = nil
-            if !read.waiting { gone = true }
         } catch {
             // Offline the saved copy stays; the answer is saved and sent when the server answers.
             guard !Task.isCancelled, !(error is URLError) else { return }

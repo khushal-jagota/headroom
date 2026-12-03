@@ -325,6 +325,30 @@ final class NavigationViewTests: XCTestCase {
 
     }
 
+    /// Risk: the record's pending key request is dropped when the view is read or saved, so
+    /// the Review card has nothing to draw. It reaches the card, also from the saved copy.
+    func testViewKeyRequestReachesTheAskCard() throws {
+        let request: [String: Any] = ["kind": "credential_request", "request_id": "request-1", "name": "Panels_posthog",
+            "provider": "PostHog", "use": "Read usage.", "auth_kind": "fields", "header_name": NSNull(),
+            "fields": [["name": "API_KEY", "file": false]], "help": "Project settings.", "help_url": "https://posthog.com/docs",
+            "replacement": NSNull(), "state": "pending", "credential": NSNull(), "delivery": NSNull()]
+        let chiefAddress = address("chief-address", owner: ("chief", "chief"), conversation: "chief-conversation", current: true, parent: nil)
+        let records = [chiefRecord("chief-conversation"), conversation("chief-conversation", message: false, askAt: 4,
+                       pendingAsk: ["kind": "credential_request", "request": request]), chiefAddress]
+        let live = try snapshot(records, windows: [viewWindow("review", members: [["kind": "address", "id": "chief-address"]])])
+        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+        let saved = try APIClient.decoder().decode(ViewSnapshot.self, from: encoder.encode(live.savedDisplay)).savedDisplay
+        for view in [live, saved] {
+            let item = try XCTUnwrap(NavigationPresentation(view.content.records).reviewQueue(in: view).items.first)
+            XCTAssertNil(item.pendingAsk, "A key request is no turn's ask")
+            let drawn = try XCTUnwrap(item.keyRequest)
+            XCTAssertEqual(drawn.requestId, "request-1")
+            XCTAssertEqual(drawn.state, "pending")
+            XCTAssertEqual(drawn.helpUrl, "https://posthog.com/docs")
+            XCTAssertEqual(drawn.fields?.map(\.name), ["API_KEY"])
+        }
+    }
+
     // MARK: Request (owner.ts refreshDemand, read.py request)
 
     func testRequestSendsEveryFieldAndStaysWithinTheRowBudget() throws {
