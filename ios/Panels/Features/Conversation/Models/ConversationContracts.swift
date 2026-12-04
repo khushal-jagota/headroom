@@ -160,7 +160,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         case "agent_turn_started": return reason ?? ""
         case "background_task_started": return "Background task started · " + (taskDescription ?? "Task")
         case "background_task_ended": return "Background task " + (taskStatus ?? "ended") + " · " + (taskDescription ?? "Task")
-        case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " · ")
+        case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
         case "system_notice": return noticeText ?? ""

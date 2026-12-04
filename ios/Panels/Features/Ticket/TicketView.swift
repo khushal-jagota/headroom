@@ -168,12 +168,15 @@ struct TicketView: View {
 
     @ViewBuilder private func workerSetup(_ presentation: TicketPresentation) -> some View {
         if !presentation.terminal, presentation.ticket.employeeConfigurationEditable {
+            let modelAndEffort = [presentation.ticket.employeeLaunchModel,
+                presentation.ticket.employeeLaunchReasoningEffort?.capitalized].compactMap { $0 }.joined(separator: " ")
+            let configurationText = [store.backendLabel(presentation.ticket.employeeBackend), modelAndEffort]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
             Button { configurationOpen = true } label: {
-                Text([store.backendLabel(presentation.ticket.employeeBackend), presentation.ticket.employeeLaunchModel, presentation.ticket.employeeLaunchReasoningEffort?.capitalized].compactMap { $0 }.joined(separator: " · "))
+                Text(configurationText)
                     .font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
             }.buttonStyle(.plain)
-                .systemCopyText([store.backendLabel(presentation.ticket.employeeBackend), presentation.ticket.employeeLaunchModel,
-                    presentation.ticket.employeeLaunchReasoningEffort?.capitalized].compactMap { $0 }.joined(separator: " · "))
+                .systemCopyText(configurationText)
         }
     }
 
