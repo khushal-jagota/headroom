@@ -151,7 +151,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
       (await app.inject({ method: 'POST', url: '/api/write', headers: old_desktop })).statusCode,
     ).toBe(426);
     expect((await app.inject({ url: '/api/meta', headers: old_desktop })).statusCode).toBe(200);
-    for (const build of [9, 10, 11, 12, 13, 14, 15]) {
+    for (let build = 9; build < CLIENT_COMPATIBILITY.ios.minimum_build; build++) {
       const old_ios = { 'x-panels-ios-build': String(build) };
       expect((await app.inject({ url: '/api/ticket-status', headers: old_ios })).statusCode).toBe(
         426,
@@ -163,7 +163,10 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(writes).toBe(before_old_clients);
     expect(
       (
-        await app.inject({ url: '/api/ticket-status', headers: { 'x-panels-ios-build': '16' } })
+        await app.inject({
+          url: '/api/ticket-status',
+          headers: { 'x-panels-ios-build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
+        })
       ).json(),
     ).toEqual({ ticket_status: 'agent_owned' });
     expect(
