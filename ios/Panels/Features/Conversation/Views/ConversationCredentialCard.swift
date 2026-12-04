@@ -2,20 +2,22 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// A credential request in Chat, as the web card draws it: a pending request asks for the
+/// A credential request in Chat and Review, as the web card draws it: a pending request asks for the
 /// key with Save and Decline, and a settled one is one quiet line with its delivery.
-/// Typed values stay in the model's memory-only drafts (CredentialRequestDrafts).
+/// Typed values stay in the screen's memory-only drafts (CredentialRequestDrafts).
 struct ConversationCredentialCard: View {
     let request: ConversationBody
-    let model: ConversationModel
+    let drafts: CredentialRequestDrafts
     let readOnly: Bool
+    /// Who asks, where the screen around the card does not say it.
+    var requester: String? = nil
     @Environment(AppStore.self) private var store
     @State private var importing = false
     /// The file field being chosen. The picker clears `importing` before its completion runs.
     @State private var importTarget: String?
 
     var body: some View {
-        let draft = model.credentialDrafts.draft(for: request)
+        let draft = drafts.draft(for: request)
         let current = CredentialRequestEntry.current(request, draft: draft)
         Group {
             if current.state != "pending" { settled(current, draft: draft) }
@@ -37,7 +39,7 @@ struct ConversationCredentialCard: View {
             quietLine(CredentialRequestEntry.settledLine(current))
             if let note = CredentialRequestEntry.deliveryNote(current) {
                 Text(note.text).font(ConversationTypography.metadata)
-                    .foregroundStyle(note.caution ? PanelsTheme.Goal.attention : PanelsTheme.faint)
+                    .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
             }
             if let error = draft.error { errorText(error) }
         }
@@ -48,7 +50,7 @@ struct ConversationCredentialCard: View {
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text("Needs a key").font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.accent)
+                Text(["Needs a key", requester].compactMap { $0 }.joined(separator: " · ")).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.accent)
                 Text(CredentialRequestEntry.title(current)).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
                     Text(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -146,7 +148,7 @@ struct ConversationCredentialCard: View {
     @ViewBuilder private func keyNote(_ note: (text: String, removes: Bool)?) -> some View {
         if let note {
             Text(note.text).font(ConversationTypography.metadata)
-                .foregroundStyle(note.removes ? PanelsTheme.Goal.attention : PanelsTheme.faint)
+                .foregroundStyle(note.removes ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
         }
     }
 

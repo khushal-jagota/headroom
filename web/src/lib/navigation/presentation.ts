@@ -1,6 +1,6 @@
 import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
 import { EXTERNAL_LOCALE } from "../ticketMachines";
-import type { TicketValue, WorkerSetup, TicketRecord, GoalRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
+import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
 import type { WorkspaceTicket, WorkspaceManager, WorkspaceSettledManager, WorkspaceChief } from '../workspaceRail';
@@ -41,7 +41,6 @@ function decided(row: object): TicketPresentation {
 export function navigationWorkspacePresentation(view: EffectiveNavigationView): NavigationPresentation {
   const records=view.publication.records;
   const conversationSignals=new Map([...view.conversations].map(([id,knowledge])=>[id,signal(knowledge)]));
-  const rawGoalsById=new Map<string,GoalRecord>();
   const rawTicketsById=new Map<string,TicketRecord>();
   const rawManagersById=new Map<string,ManagerRecord>();
   const rawSettledManagersById=new Map<string,ViewSettledManagerRecord>();
@@ -72,11 +71,15 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     else if(record.kind==='project') rawProjectsById.set(record.id,record);
     else if(record.kind==='chief') chiefRecord=record;
-    else if(record.kind==='goal') rawGoalsById.set(record.id,record);
     else if(record.kind==='address') {const addresses=addressesByConversation.get(record.value.conversation_id) ?? [];addresses.push(record);addressesByConversation.set(record.value.conversation_id,addresses);}
   }
   const projects=new Map([...rawProjectsById].map(([id,record])=>[id,record.value]));
-  const managerRecords=[...rawManagersById.values()];
+  // Rail members carry the shared order. Other loaded Managers remain available to detail consumers.
+  const railMembers=view.publication.view?.windows.find(window=>window.request.section==='rail_parents')?.members ?? [];
+  const railIds=new Set(railMembers.map(key=>key.id));
+  const managerRecords=[...railMembers.flatMap(key=>{
+    const record=rawManagersById.get(key.id);return record ? [record] : [];
+  }),...[...rawManagersById.values()].filter(record=>!railIds.has(record.id))];
   const managersById=new Map([...managerRecords,...rawSettledManagersById.values()].map(record=>[record.id,record.value]));
   const tickets: NavigationTicket[]=[...rawTicketsById.values()].flatMap<NavigationTicket>(record=>{
     if(record.kind!=='ticket') return [];
@@ -88,18 +91,20 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
         ticket_status:'errored',is_backlogged:row.is_backlogged,blocked:false,integrity_error:row.integrity_error,
         activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:signal(knowledge),
         awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-        ...decided(row),gating_field:null,recap:row.recap,recap_preview:row.recap_preview,
+        ...decided(row),gating_field:null,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_preview:row.recap_preview,
         manager:parent===null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
         manager_id:parent,manager_title:parent===null ? null : managersById.get(parent)?.title ?? null}];
     }
     const parent=row.manager_kind==='chief' ? null : row.manager_id;
     const workerSetup=row.worker_setup ?? null;
-    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,worker_type:row.worker_type,
+    return [{id:record.id,machine_id:row.machine_id,locale:row.locale === EXTERNAL_LOCALE ? EXTERNAL_LOCALE : "vps" as const,created_at:row.created_at,terminal:row.terminal,title:row.title,stage:row.stage,stage_label:row.stage_label,ceiling:row.ceiling,ceiling_label:row.ceiling_label,ceiling_holder:row.ceiling_holder,
+      ceiling_holder_name:row.ceiling_holder.kind === "manager" ? managersById.get(row.ceiling_holder.id)?.title : undefined,
+      stage_ownership:row.stage_ownership,worker_type:row.worker_type,
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
       activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
       ...decided(row),
-      gating_field:row.gating_field,recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,
+      gating_field:row.gating_field,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,
       manager:parent === null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
       manager_id:parent,manager_title:parent === null ? null : managersById.get(parent)?.title ?? null}];
   });
@@ -124,7 +129,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,title:row.title,created_at:row.created_at,updated_at:row.updated_at,
       settled:row.settled,project_id:row.project_id,project:projects.get(row.project_id)?.name,
-      recap:row.recap,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
+      recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
       awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:conversationAgentState(knowledge)};
@@ -230,7 +235,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     }
     unreadConversationIdsByWindow.set(window.window_id,ids);
   }
-  return {tickets,managers,settledManagers,chief,messages,conversationSignals,rawGoalsById,rawTicketsById,rawManagersById,rawProjectsById,
+  return {tickets,managers,settledManagers,chief,messages,conversationSignals,rawTicketsById,rawManagersById,rawProjectsById,
     ticketsById:byTicket,managersById:new Map(managers.map(item=>[item.id,item])),
     ticketsByParent,ticketMastheadsById,addressesByConversation,
     unreadConversationIdsByWindow,
@@ -315,7 +320,6 @@ export function navigationTicketMasthead(view:EffectiveNavigationView,id:string)
 }
 
 export type NavigationPresentationIndexes = {
-  readonly rawGoalsById: ReadonlyMap<string,GoalRecord>;
   readonly unreadConversationIdsByWindow:ReadonlyMap<string,ReadonlySet<string>>;
   readonly addressesByConversation:ReadonlyMap<string,readonly AddressRecord[]>;
   readonly rawTicketsById:ReadonlyMap<string,TicketRecord>;

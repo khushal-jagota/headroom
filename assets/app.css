@@ -299,7 +299,6 @@ strong {
   .sheet-item:hover { background-image:var(--interaction-hover); color:var(--text-strong); }
   .sheet-item[aria-current="page"] { color:var(--text-strong); background:var(--surface-recessed); }
   .sheet-item svg { color:var(--text-faintest); }
-  .sheet-divider { height:var(--border-hairline); margin:var(--space-2) var(--space-1); background:var(--border-color); }
   .compact-scrim { position:absolute; z-index:11; inset:0; width:100%; padding:0; border:0; background:var(--scrim); }
   /* While the owner writes in the open conversation it fills the screen, so its composer
      stands directly above the keyboard, never with the bar between them. */
@@ -2283,8 +2282,8 @@ select {
   pointer-events: none;
 }
 /* A fixed document fade does not change with dock hover. Artifacts have no fade. */
-.ticket-reading:not(:has(.ticket-artifact))::after,
-.manager-reading:not(:has(.ticket-artifact))::after {
+.ticket-reading:not(:has(.ticket-artifact:not([data-artifact-waiting])))::after,
+.manager-reading:not(:has(.ticket-artifact:not([data-artifact-waiting])))::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -2296,12 +2295,47 @@ select {
   pointer-events: none;
 }
 .ticket-artifact-slot {
+  position: relative;
   height: 100%;
   min-height: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
+/* Each file the viewer moves to stands over the one before it until it has arrived. */
+.ticket-artifact-file {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface-1);
+}
+.ticket-artifact-file-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* A viewer that is still waiting for its file is loading it unseen, and nothing on the page
+ * makes room for it yet. */
+.ticket-artifact[data-artifact-waiting] {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The fade (artifactViewer.svelte.ts, fadeViewer): the picture of the screen before and the
+ * screen after are each one image, and the script fades the one that moves. The page under
+ * the fade takes the reader's presses, so Close can turn the fade around. */
+:root[data-artifact-viewer-fade]::view-transition { pointer-events: none; }
+/* The group's own default animation would hold the transition open for 250ms after the fade. */
+:root[data-artifact-viewer-fade]::view-transition-group(root),
+:root[data-artifact-viewer-fade]::view-transition-old(root),
+:root[data-artifact-viewer-fade]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-artifact-viewer-fade="out"]::view-transition-old(root) { z-index: 1; }
 /* Header and body stand in the page's one column, set once further down. The header has no
  * bottom hairline — the line diet keeps rules to the stage spine and the conversation
  * layer's seam only; space, not a line, separates the header from the body. */
@@ -3168,8 +3202,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 
 /* A Ticket group: a readable heading (12/600 at 64%, no count) 4px over its rows, the rows
-   tight under it with no gap, so the group reads as one list. The header unit (eyebrow, name
-   and goals) and every group stand 12px apart; all of it on the rail's 4px grid. */
+   tight under it with no gap, so the group reads as one list. The header unit (eyebrow and
+   name) and every group stand 12px apart; all of it on the rail's 4px grid. */
 .workspace-ticket-bucket { display:flex; flex-direction:column; margin-top:var(--rail-group-gap); }
 .manager-card > :not(.workspace-ticket-bucket) + .workspace-ticket-bucket { margin-top:var(--rail-header-clear); }
 .workspace-ticket-bucket .bucket-label { box-sizing:border-box; display:block; min-height:var(--rail-heading-line); padding:0 var(--rail-pad); margin:0 0 var(--rail-heading-gap); position:relative; top:var(--rail-heading-nudge); border:0; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); overflow-wrap:anywhere; }
@@ -3331,14 +3365,14 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* The pointed-at destination lifts above its neighbours, so its tooltip is never under the next icon. */
 .approved-rail .utility:is(:hover, :focus-visible) { z-index:5; }
 .approved-rail :is(.utility:hover, .utility[aria-current="page"], .utility[aria-expanded="true"]) { border-color:transparent; background:none; }
-.approved-rail :is(.item-head, .worker-row, .goal, .settled-title, .utility):focus-visible { outline:none; }
+.approved-rail :is(.item-head, .worker-row, .settled-title, .utility):focus-visible { outline:none; }
 .approved-rail .workspace-ticket-bucket .worker-row { background:none; }
 .approved-rail .bucket-label { border-bottom:0; }
 .approved-rail .settled-row:hover .settled-title, .approved-rail .settled-title[aria-current="page"] { color:var(--rail-tone-bright); }
 
 /* === The main pane's page system ==========================================
  * One column, one top band, one type ladder and one end at the composer, on every page
- * (Chief, Manager, Ticket, goal, review). Values live in tokens.css. Component styles load
+ * (Chief, Manager, Ticket, review). Values live in tokens.css. Component styles load
  * after this file, so the rules that restyle another component's markup are written one
  * step more specific than that component's own. */
 
@@ -3388,8 +3422,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .page-eyebrow a { color: inherit; text-decoration: none; }
 .page-eyebrow a:hover { color: var(--tone-strong); }
 
-.page-band .page-band-actions,
-.page-band .ticket-lifecycle .actions {
+.page-band .page-band-actions {
   flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
@@ -3402,22 +3435,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* The band's actions are quiet text buttons (ghosts): the last one's label ends on the
  * column's edge, its hover fill reaching past it. */
 .manager-page .page-band .page-band-actions { margin-right: calc(var(--button-pad-x) * -1); }
-.page-band .ticket-lifecycle {
-  flex: 0 1 auto;
-  max-width: 100%;
-  margin: 0 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-.page-band .ticket-lifecycle .hint {
-  margin: 0;
-  font-size: var(--type-small);
-  color: var(--tone-tertiary);
-}
-/* The band's right end holds the page's own actions as secondary buttons, their fills ending
- * on the column's edge. */
-
 /* THE PAGE TITLE — 26/600, the strong tone, one line height on every page. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title,
 .page-title {
@@ -3447,7 +3464,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .ticket-recap--clamped {
   max-height: calc(var(--type-body) * var(--leading-body) * var(--clamp-lines, 3));
 }
-.manager-page .manager-column .manager-workspace-head [data-recap-slot] { margin-top: var(--space-2); }
 .manager-page .manager-column .manager-workspace-head .manager-workspace-recap {
   max-width: var(--page-prose-measure);
   color: var(--tone-primary);
@@ -3459,11 +3475,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .manager-page .manager-column .manager-workspace-head .manager-workspace-recap .ed { font: inherit; }
 
 /* THE SECTION — 40px before its head, the head in the section-head role, 14px to its
- * content. Tickets and Goals are drawn the same way on every page. */
-.manager-page .manager-column .manager-workers,
-.manager-page .manager-column .goals-overview { margin-top: var(--page-section-gap); }
+ * content. Tickets are drawn the same way on every page. */
+.manager-page .manager-column .manager-workers { margin-top: var(--page-section-gap); }
 .manager-page .manager-column .page-tickets > h2,
-.manager-page .manager-column .goals-overview > header > h2,
 .page-section-head {
   margin: 0 0 var(--page-head-gap);
   color: var(--tone-primary);
@@ -3473,7 +3487,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   letter-spacing: 0;
   line-height: 20px;
 }
-.manager-page .manager-column .goals-overview > header { margin: 0; min-height: 0; }
 
 /* THE CARD — one fill, one radius, one inset (no edge). */
 .page-card {
@@ -4142,11 +4155,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 
 /* Charts: the Surface, the title at the meta size, the key straight under it, quiet grid and
- * axes, and two series of the same lightness in different hues. Charts elsewhere (goals,
- * pages, artifacts) keep their own look. The plot reads these names from the canvas, so
+ * axes, and two series of the same lightness in different hues. Charts elsewhere (pages,
+ * artifacts) keep their own look. The plot reads these names from the canvas, so
  * scoping them here recolours only this chart. The selectors outrank the Markdown heading and
  * list rules the chart's own elements also match. */
-[data-conversation-pane] .chat-thread .chat-chart .goal-chart-host {
+[data-conversation-pane] .chat-thread .chat-chart .chart-host {
   --accent-bright: var(--cv-data-1);
   --chart-compare-second: var(--cv-data-2);
   --chart-grid: var(--cv-chart-grid);
@@ -4158,21 +4171,21 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-t2);
   font-family: var(--cv-font);
 }
-[data-conversation-pane] .chat-thread .chat-chart .goal-chart-host .metric-card {
+[data-conversation-pane] .chat-thread .chat-chart .chart-host .metric-card {
   padding: var(--cv-s4);
   border: 1px solid var(--cv-surface-edge);
   border-radius: var(--cv-surface-radius);
   background: var(--cv-surface);
 }
-[data-conversation-pane] .chat-thread .chat-chart .goal-chart-host .metric-top { min-height: 0; margin: 0; padding: 0; }
-[data-conversation-pane] .chat-thread .chat-a .markdown .chat-chart .goal-chart-host .metric-top h2 {
+[data-conversation-pane] .chat-thread .chat-chart .chart-host .metric-top { min-height: 0; margin: 0; padding: 0; }
+[data-conversation-pane] .chat-thread .chat-a .markdown .chat-chart .chart-host .metric-top h2 {
   margin: 0;
   font: var(--cv-weight-title) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
   color: var(--cv-t1);
 }
 /* The key starts on the title's own left edge: no list indent, no marker. The chart sets an
  * inline inset on its key to line it up with the plot; here the title's edge wins over it. */
-[data-conversation-pane] .chat-thread .chat-a .markdown .chat-chart .goal-chart-host .snapshot-legend {
+[data-conversation-pane] .chat-thread .chat-a .markdown .chat-chart .chart-host .snapshot-legend {
   gap: var(--cv-s2) var(--cv-s4);
   margin: var(--cv-s2) 0 var(--cv-s4);
   padding: 0;
@@ -4182,19 +4195,19 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: var(--cv-type-meta);
   line-height: var(--cv-leading-ui);
 }
-[data-conversation-pane] .chat-thread .chat-a .markdown .chat-chart .goal-chart-host .snapshot-legend li {
+[data-conversation-pane] .chat-thread .chat-a .markdown .chat-chart .chart-host .snapshot-legend li {
   gap: 6px;
   margin: 0;
   padding: 0;
   font-family: var(--cv-font);
   line-height: var(--cv-leading-ui);
 }
-[data-conversation-pane] .chat-thread .chat-chart .goal-chart-host .snapshot-legend-swatch {
+[data-conversation-pane] .chat-thread .chat-chart .chart-host .snapshot-legend-swatch {
   inline-size: 8px;
   block-size: 8px;
   border-radius: 2px;
 }
-[data-conversation-pane] .chat-thread .chat-chart .goal-chart-host .caption {
+[data-conversation-pane] .chat-thread .chat-chart .chart-host .caption {
   margin: var(--cv-s2) 0 0;
   color: var(--cv-t3);
   font-size: var(--cv-type-meta);
@@ -4675,10 +4688,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: block;
   height: var(--space-3);
 }
-:is(.manager-page, .ticket-page):has(.ticket-artifact) > .conversation-layer::before { display: none; }
+:is(.manager-page, .ticket-page):has(.ticket-artifact:not([data-artifact-waiting])) > .conversation-layer::before { display: none; }
+/* Nor does the edge above the resting composer show over a file. */
+:is(.manager-page, .ticket-page):has(.ticket-artifact:not([data-artifact-waiting])) > .conversation-layer .c2-rest::before { display: none; }
 /* An artifact that carries its own bar (a proposal's note and decisions) runs to the page's
  * foot, and the conversation steps aside until it closes. */
-:is(.manager-page, .ticket-page):has(.ticket-artifact[data-artifact-with-bar]) > .conversation-layer { display: none; }
+:is(.manager-page, .ticket-page):has(.ticket-artifact[data-artifact-with-bar]:not([data-artifact-waiting])) > .conversation-layer { display: none; }
 
 /* The layer's one column: the page's column at rest, so the status line and composer stand on
  * the page text's edges (the page system sets it with the page's other columns); opened, the
@@ -4749,15 +4764,15 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :root[data-desktop-window] .board-workspace-right:not(:has(.ticket-reading, .manager-reading)) { padding-top: var(--window-top-row); }
 :root[data-desktop-window] .destination-pane--document { padding-top: 0; }
 /* The row above each title has moved onto the top row, so the title is the page's first line. */
-:root[data-desktop-window] :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .goal-heading > h1, .review-screen .review-ticket-title),
+:root[data-desktop-window] :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
 :root[data-desktop-window] .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
 :root[data-desktop-window] .settings-page .settings-page-eyebrow { margin-top: 0; }
 
 /* An artifact's or a file's own bar stands directly under the top row, so nothing fades over it. */
-:root[data-desktop-window] .board-workspace-right:has(.ticket-artifact, [data-review-artifact], [data-file-preview-route]) > .window-page-row-slot::after { display: none; }
+:root[data-desktop-window] .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .window-page-row-slot::after { display: none; }
 /* An open Review artifact makes the card inert. The card's lifted row goes with it, so its
  * actions cannot act behind the artifact. */
-:root[data-desktop-window] .board-workspace-right:has([data-review-artifact]) > .window-page-row-slot .window-page-row { visibility: hidden; }
+:root[data-desktop-window] .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .window-page-row-slot .window-page-row { visibility: hidden; }
 
 /* With the sidebar hidden, every reading column keeps clear of the sidebar button: the page's
  * scroll areas and the conversation take the insets BoardRoute sets, so their scrollbars stay
@@ -4794,8 +4809,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* Full-window layers keep their own controls out of the top row's drag region: the media
  * viewer's bar starts under the row, and a dialog's controls take their own clicks. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
-:root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .goal-preview, .window-page-row-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
+:root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .window-page-row-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
 
+/* An artifact's coming and going changes these insets behind its fade, at once. */
+:root[data-desktop-window][data-artifact-viewer-swap] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-desktop-window] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) { transition: none; }
 }

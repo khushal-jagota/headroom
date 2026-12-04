@@ -54,7 +54,6 @@ extension TicketDetail {
         switch holder.kind {
         case "owner": return "User"
         case "chief": return "Chief"
-        case "goal": return "Goal · \(holder.id)"
         case "manager": return holder.id == managerId ? "Manager" : "Manager · \(holder.id)"
         default: return "Worker · \(holder.id)"
         }

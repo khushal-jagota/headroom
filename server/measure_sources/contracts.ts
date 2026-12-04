@@ -64,6 +64,8 @@ export interface RunFailure {
   date: string | null;
   exception_type: string | null;
   source_line: number | null;
+  /** Start of the text of a non-2xx reply, with credential values removed. */
+  response_body: string | null;
 }
 export interface RunMetrics {
   request_count: number;
@@ -135,7 +137,11 @@ export interface RunResult {
 }
 export interface SourceRuntime {
   cancel(run_id: string): void;
-  execute(admission: RunAdmission, credentials: CredentialResolver): Promise<RunResult>;
+  execute(
+    admission: RunAdmission,
+    credentials: CredentialResolver,
+    agent_activity: (query: unknown) => unknown,
+  ): Promise<RunResult>;
 }
 export interface FailureEpisode {
   source_id: string;
@@ -156,6 +162,7 @@ export function failure(
     date: null,
     exception_type: null,
     source_line: null,
+    response_body: null,
     ...extra,
   };
 }

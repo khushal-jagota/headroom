@@ -11,6 +11,7 @@ import { NotificationLoop } from '../notifications/runtime.ts';
 import { StandardsWebPushAdapter } from '../notifications/web_push.ts';
 import { TokenAPNsAdapter } from '../notifications/apns.ts';
 import { reconcile_attention } from '../notifications/data.ts';
+import { reconcile_live_activity_attempts } from '../notifications/live_activity_data.ts';
 import {
   capture_conversation_attention,
   forget_kept_attention,
@@ -104,6 +105,9 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
   let unsubscribe: (() => void) | undefined;
   return {
     start() {
+      context.database.write((sql) =>
+        reconcile_live_activity_attempts(sql, context.clock.nowUnix()),
+      );
       unsubscribe = context.changes.subscribe(() => loop.wake());
       loop.start(context.config.tick_seconds);
     },

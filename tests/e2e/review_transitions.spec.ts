@@ -25,6 +25,7 @@ import { refuseLiveSubscriptions } from './support/live_socket.ts';
 
 interface Frame {
   status: string | null;
+  finalHeadingTop: number | null;
   leaving: { left: number; top: number; final: boolean } | null;
 }
 
@@ -56,7 +57,8 @@ async function waitingMessages(server: ServerHandle, count: number): Promise<voi
 async function move(page: Page, label: string, act: () => Promise<void>, settled: string): Promise<void> {
   const stood = await page.locator(FRONT).evaluate((node) => {
     const box = node.getBoundingClientRect();
-    return { left: box.left, top: box.top, final: node.querySelector('[data-review-empty]') !== null };
+    return { left: box.left, top: box.top, final: node.querySelector('[data-review-empty]') !== null,
+      headingTop: node.querySelector('[data-review-final-status]')?.getBoundingClientRect().top ?? null };
   });
   await page.evaluate(() => {
     const w = window as unknown as { __frames: Frame[]; __stop: boolean };
@@ -67,6 +69,7 @@ async function move(page: Page, label: string, act: () => Promise<void>, settled
       const box = node?.getBoundingClientRect();
       w.__frames.push({
         status: document.querySelector('[data-review-final-status]')?.textContent?.trim() ?? null,
+        finalHeadingTop: document.querySelector('[data-review-final-status]')?.getBoundingClientRect().top ?? null,
         leaving: box && node ? { left: box.left, top: box.top, final: node.querySelector('[data-review-empty]') !== null } : null,
       });
       if (!w.__stop) requestAnimationFrame(tick);
@@ -83,7 +86,19 @@ async function move(page: Page, label: string, act: () => Promise<void>, settled
   });
   expect(frames.length, `${label}: frames were read`).toBeGreaterThan(10);
   for (const frame of frames) expect(frame.status ?? '', `${label}: the final page never says Unavailable while the queue loads`).not.toMatch(/Unavailable/);
-  if (stood.final) return;
+  if (stood.final) {
+    // Navigation to Chief removes Review itself; only return actions animate the final page out.
+    if (!settled.includes('data-review-card')) return;
+    expect(stood.headingTop, `${label}: final heading exists before the click`).not.toBeNull();
+    const finalFrames = frames.filter((frame) => frame.finalHeadingTop !== null);
+    const outgoing = frames.filter((frame) => frame.leaving?.final);
+    expect(outgoing.length, `${label}: the final page leaves over several frames`).toBeGreaterThan(3);
+    for (const frame of outgoing) expect(frame.finalHeadingTop, `${label}: outgoing heading is sampled`).not.toBeNull();
+    for (const frame of finalFrames) {
+      expect(Math.abs(frame.finalHeadingTop! - stood.headingTop!), `${label}: the final heading stays at its height`).toBeLessThan(1);
+    }
+    return;
+  }
   const leaving = frames.filter((frame) => frame.leaving).map((frame) => frame.leaving!);
   expect(leaving.length, `${label}: the card leaves over several frames`).toBeGreaterThan(3);
   for (const frame of leaving) {
@@ -100,16 +115,25 @@ for (const delay of [0, 400]) {
     const server = signalServer;
     await waitingMessages(server, 3);
     const context = await newContext();
-    if (delay)
+    if (delay) {
+      // Match the desktop preload, including its window row above the Review scroll area.
+      await context.addInitScript(() => {
+        const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
+        if (document.documentElement) mark();
+        else document.addEventListener('readystatechange', mark, { once: true });
+      });
       await context.route(/\/api\/navigation/, async (route) => {
         await new Promise((resolve) => setTimeout(resolve, delay));
         await route.continue();
       });
+    }
     const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(800);
-    const button = (name: RegExp) => page.locator(`${FRONT} button`, { hasText: name }).first();
+    const button = (name: RegExp) => delay && name.source === '^Skip$'
+      ? page.getByRole('button', { name: 'Skip', exact: true }).first()
+      : page.locator(`${FRONT} button`, { hasText: name }).first();
     const card = '[data-deck-item]:not([data-deck-leaving]) [data-review-card]';
     const final = '[data-review-return]';
 

@@ -79,6 +79,10 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
   manager_title: string | null;
   conversation_id: string | null;
   recap: string;
+  /** The resource body carries the recap's two times; the plain HTTP answer omits them. */
+  recap_updated_at?: number | null;
+  recap_stage_changed?: boolean;
+  recap_requested_at?: number | null;
   record_sha256: string;
   field_values: Record<string, string>;
   field_summaries: Record<string, WorkspaceFieldSummary>;
@@ -90,7 +94,7 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
 }
 
 export interface Principal {
-  kind: "owner" | "chief" | "manager" | "goal" | "ticket" | "unidentified";
+  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
   id: string;
 }
 

@@ -2,6 +2,8 @@
 
 A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Headroom can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
 
+A new or changed Ticket title can have at most six words, split on spaces. Existing longer titles stay in place and do not prevent other edits.
+
 ## What a Ticket is made of
 
 - **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.
@@ -62,11 +64,13 @@ A Ticket stores one control fact, the worker-step claim: at rest, out, or errore
 
 The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Chief pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again. In order, the rule checks a broken record, backlog, a terminal Stage, a proposal the owner holds, a waiting ask, a user-owned Stage, a proposal an agent holds, a blocker, a failed turn, and then the Worker. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Agent owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
+The sidebar excludes Tickets with an unfinished blocker. They remain on their Manager or Chief page and return to the sidebar when the last blocker is Done.
+
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
 
 Lists and the command line also give each Ticket one need word: what it waits on, and from whom. It maps the browser's group for the Ticket, except that backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. See [the command line](cli.md).
 
-A parked proposal remains actionable even if an older claim is errored. An errored claim stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, gives back any claim, and starts a fresh step. The claim does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over.
+A parked proposal remains actionable even if an older claim is errored. An errored claim stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, gives back any claim, and starts a fresh step. The claim does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over. The old conversation stays readable with `panels ticket history --previous`. The automatic loop can start the fresh step before the restart does. The restart then reports the new Worker as started, or as still starting. A start can also wait for a free start slot. The restart then says that the Worker has not started yet.
 
 If new launch settings fail after the old Worker ends, restart clears its old link and marks the claim errored when the database permits cleanup. The settings error remains visible. The Ticket stays stopped until an explicit restart, so old launch settings cannot start another Worker automatically.
 

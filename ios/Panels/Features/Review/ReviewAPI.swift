@@ -40,7 +40,6 @@ struct ReviewWorkerManifest: Decodable, Sendable {
 
 struct ReviewApproval: Codable, Sendable {
     let expectedProposalRevision: Int
-    let editedBody: String?
     let nextCeiling: String?
     let nextHolder: Principal?
 }

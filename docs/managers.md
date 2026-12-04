@@ -4,19 +4,21 @@ A Manager is an agent that holds one direction and the Tickets that serve it. It
 
 ## What a Manager is made of
 
-- **A goal**: the sentence that says why this Manager exists. This is a field on the Manager, not a [goal](goals.md) with a deadline and a page.
+- **A goal**: the sentence that says why this Manager exists. It is plain text on the Manager.
 - **A recap**: the current status line. Each new recap replaces the old one. The server refuses a recap that is longer than 80 characters or that names an internal ID. See [Tickets](tickets.md).
-- **A page document**: the overview that the Manager keeps for the owner, with text, checklists, charts, layouts, and Tickets.
+- **A page document**: the overview that the Manager keeps for the owner, with text, checklists, charts, layouts, Tickets, and an optional headline.
 - **An optional project.** A Manager's project is also the effective project of its Tickets.
 - **Child Tickets**: the Tickets assigned to it.
 - **Artifacts** and **its own conversation**, on the ordinary [conversation system](conversations.md).
 - **A launch setup**: the backend, model, and reasoning its conversation uses.
 
+The sidebar follows one saved Manager order across web, desktop, and iPhone. The owner or Chief can move a Manager with `panels manager order <MANAGER_ID> --before <MANAGER_ID>` or `--after <MANAGER_ID>`. New Managers go last. A settled Manager retains its place for reactivation. Chief stays above Managers, and the Settled list keeps its recent-first order.
+
 ## Manager identity
 
 Each Manager conversation and the Chief run through the machine code of their machine, as Tickets do. At install that machine is the server's machine, and a new conversation keeps the machine of the one it replaces. Each child receives its own credential from that machine code. `PLAN_ACTOR=manager` and `PLAN_MANAGER_ID` describe its role and workspace, but do not establish authority. The server resolves the Manager from its canonical conversation association. The CLI sends each request through machine code automatically, including through `panels api` for an operation without a dedicated command.
 
-A Manager's home is its files folder on its machine. Each new Manager conversation sets it up the same way as a Ticket folder: a `logs/` folder where the Manager notes problems, an empty `rules/` folder for how this Manager works, and a CLAUDE.md and an AGENTS.md. The two files hold the same short router: that the Manager's job is in the `panels-manager` skill, where things go in the home, and what to read next. The Manager's start prompt says only to load the skills, and where the repositories are. Panels writes each of these only when it is missing, and never changes it after that. The home is the Manager's own, and the Manager keeps its router current. Manager files retain `/files/sprint-items/` addresses so that existing Ticket links still open. Historical migration backfills remain isolated from current navigation writes.
+A Manager's home is its files folder on its machine. Each new Manager conversation sets it up the same way as a Ticket folder: a `logs/` folder where the Manager notes problems, an empty `rules/` folder for how this Manager works, and a CLAUDE.md and an AGENTS.md. The two files hold the same short router: that the Manager's job is in the `panels-manager` skill, where things go in the home, and what to read next. The Manager's start prompt says only to load the skills, and where the repositories are. Panels writes each of these only when it is missing, and never changes it after that. The home is the Manager's own, and the Manager keeps its router current. Manager files retain `/files/sprint-items/` addresses so that existing Ticket links still open. The Chief's home has its own [read-only address](conversations.md). Historical migration backfills remain isolated from current navigation writes.
 
 ## Chief
 
@@ -28,7 +30,17 @@ The owner can move a Manager or the Chief to another registered machine. The sam
 
 A Manager acts through the same routes as everyone else. It has no private API. [Authority](authority.md) limits it to its own record and its current children. It can create child Tickets, approve or send back their proposals, message them, delete them, and restart a Worker that errored. It cannot move a Ticket to another Manager. Only the owner and Chief can.
 
-The Manager can edit its own page and held goal pages directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
+The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
+
+## The page and its headline
+
+Chief and each Manager keep a page in the shared page kit: text, checklists, tables, layouts, and charts. The page is a dashboard for the owner. Steps are checklists and numbers are charts. Text adds context that they do not show.
+
+Charts read the shared, dated [measures](measures.md) and datasets. The server does the arithmetic and the browser only draws it. A chart with a date axis offers daily, weekly, and monthly bars. A page's charts come in one read with a revision that moves with the page, the measure data, and the day, so the browser reads them again only when it moves. Some charts carry manual controls that write to a shared manual measure. A missing value stays missing. A line chart with a legend draws many named lines, each in its own palette hue or dashed, and its legend turns single lines on and off for that browser tab.
+
+A table can hold authored rows or bind to a dataset. The binding selects a date, dimensions, or numeric fields for its columns and specifies how many recent periods to display. The table refreshes with the page readings after the source publishes results. A note reports unavailable data and incomplete coverage.
+
+The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Panels computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The sidebar shows each holder's headline and its status.
 
 The owner, Chief, Managers, and Workers talk through Send Message, which delivers a real prompt into the recipient's conversation. Two Managers can message each other. That is speech, not authority over each other's Tickets.
 
@@ -47,23 +59,23 @@ Owner events reach the owner through [Review](review.md) and [notifications](not
 
 ## Settlement
 
-Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, their approvals stay in Review, and messages still work. Settled means "don't put new work here", not "stop". Each rail card carries its background and goal tint with its words through movement, size changes, and fades.
+Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, their approvals stay in Review, and messages still work. Settled means "don't put new work here", not "stop". Each rail card carries its background and headline tint with its words through movement, size changes, and fades.
 
 ## Launch setup
 
-The owner and Chief set the default backend, model, and reasoning for new Managers, and can change any one Manager's setup. A new Manager copies the defaults. A change applies to the next message and does not interrupt a running turn. An existing conversation keeps its backend. Switching backend means starting a new conversation.
+The owner and Chief set the default backend, model, and reasoning for new Managers, and can choose them when creating a Manager. They can change any one Manager's model and reasoning with `panels manager configure`. A change applies to the next message and does not interrupt a running turn. An existing conversation keeps its backend. Switching backend means starting a new conversation.
 
 ## Where it shows up
 
-Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls. Separate Goal pages retain text edits.
+Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls.
 
-The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need, then the Settled fold. A Manager page has its header, recap, conversation, and current work. If it holds exactly one goal, that goal's document appears under the Manager name. Otherwise, its own document appears with active held goals as cards.
+The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need, then the Settled fold. A Manager page has its header, recap, conversation, and current work.
 
-The Tickets box appears below the header, before goals and the page document. See [Goals](goals.md). It shows the same Ticket groups as that holder's sidebar card, drawn by the same component: the same headings, rows and marks, and the same Focus rule, which hides the Agent owned and Awaiting an agent's approval groups except their Tickets with a message for the owner. Blocked Tickets appear in a Blocked group on both. The page adds only its title, Backlogged and Done folders, and paging.
+The Tickets box appears below the header, before the page document. It shows the same Ticket groups as that holder's sidebar card, with the same labels, order and row marks, but it stands alone and never follows the sidebar's Focus switch. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and only Needs your approval starts open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows a blue count of its Tickets that wait on the owner's approval or hold a message for the owner. Backlogged and Done never show a count.
 
-Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
+Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
-`panels manager show` explains which document the browser displays and gives its edit command. `panels page` reads and edits Manager and Chief documents. `panels goal` edits a held goal's document. Their schema commands explain the accepted content and share one set of page guidance. The plain purpose, recap, and artifacts remain separate.
+`panels manager show` gives the page's read and edit commands. `panels page` reads and edits Manager and Chief documents, and `panels page schema` explains the accepted content. The plain purpose, recap, and artifacts remain separate.
 
 `panels page preview` shows an agent its page as the owner sees it. Agents cannot open the web app, so the command loads this installation's built app in a headless Chromium and saves a desktop and a phone image. Each API read goes through the agent's own CLI read path, and the command refuses every write, so a preview changes nothing. The browser's live socket is answered inside the command from the HTTP navigation snapshot. The command lists any read that failed, because that part of the image can be empty. The machine needs a Playwright Chromium. Without one, the command prints the install command.
 
@@ -77,8 +89,9 @@ Manager lists show active Managers by default, with recap freshness and a count 
 ## Code
 
 - `server/managers/`: the record, settlement, and launch settings.
+- `server/pages/`: page charts, readings, and headlines.
 - `server/manager_wakes/`: wake creation and delivery.
 - `server/worker_settings/`: Chief's own settings.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-11-23._
+_Last verified: 2026-12-03._

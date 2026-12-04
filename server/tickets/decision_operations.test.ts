@@ -18,7 +18,6 @@ function command(revision: number, decision: DecisionCommand['decision']): Decis
       ? {
           next_holder: { kind: 'owner' as const, id: 'owner' },
           next_ceiling: 'implementation',
-          edited_body: 'Accepted exact text',
         }
       : {}),
     message: '  Exact note.\n\nUnicode café 🧭\nFinal line.  ',
@@ -133,13 +132,14 @@ test('command admission preserves integer digits, holder kinds, and Unicode boun
     expect(() => parse_command({ ...base, expected_proposal_revision })).toThrow(
       'positive integer',
     );
-  expect(() => parse_command({ ...base, next_holder: { kind: 'goal', id: 'g' } })).toThrow(
+  expect(() => parse_command({ ...base, next_holder: { kind: 'ticket', id: 't' } })).toThrow(
     'owner, chief, or manager',
   );
-  expect(() => parse_command({ ...base, edited_body: '🧭'.repeat(10001) })).toThrow('10000');
-  expect(parse_command({ ...base, edited_body: '🧭'.repeat(10000) }).edited_body).toHaveLength(
-    20000,
+  expect(() => parse_command({ ...base, edited_body: 'Edited proposal' })).toThrow(
+    'unknown decision command fields',
   );
+  expect(() => parse_command({ ...base, message: '🧭'.repeat(10001) })).toThrow('10000');
+  expect(parse_command({ ...base, message: '🧭'.repeat(10000) }).message).toHaveLength(20000);
   const revision = 900719925474099312345n;
   const db = fixture(),
     original = propose(db, create(db), 'Original');

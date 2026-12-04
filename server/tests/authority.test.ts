@@ -48,6 +48,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           principal: services.identity(request).principal,
         }));
         scope.post('/projects', async () => ({ ok: true }));
+        scope.post('/review-skips', async () => ({ ok: true }));
         scope.get('/identity-proof', async (request) => services.identity(request));
         scope.post('/measures/read', async () => ({ ok: true }));
         scope.post('/datasets/read', async () => ({ ok: true }));
@@ -315,16 +316,18 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           })
         ).statusCode,
       ).toBe(404);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/projects',
-          headers: workerHeaders,
-          payload: {},
-        })
-      ).statusCode,
-    ).toBe(400);
+    // Review skips are the owner's own: an agent cannot skip cards for them.
+    for (const url of ['/api/projects', '/api/review-skips'])
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            headers: workerHeaders,
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(400);
   } finally {
     await app.close();
     db.close();

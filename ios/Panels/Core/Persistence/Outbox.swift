@@ -66,7 +66,7 @@ import Observation
             if work.kind == .approval, let approval = work.approval {
                 guard approval.expectedProposalRevision == proposal.revision else { throw OutgoingStore.StoreError.invalidTransition }
                 command = DecisionCommand(decision: "approve", field: proposal.field, expectedProposalRevision: proposal.revision,
-                    editedBody: approval.editedBody, nextCeiling: approval.nextCeiling,
+                    nextCeiling: approval.nextCeiling,
                     nextHolder: approval.nextHolder.map { DecisionHolder(kind: $0.kind, id: $0.id) }, message: work.guidance,
                     attachments: work.decisionAttachments)
             } else if work.kind == .sendBack {
@@ -376,10 +376,6 @@ import Observation
 
     private func processMessage(_ work: PendingWork, api: APIClient, server: String) async {
         guard var message = work.message, let owner = work.owner else { return }
-        if case .goal = owner {
-            try? store.outgoing.settle(server: server, id: work.id, state: .failed, note: "Goal conversations are retired. Open the goal to talk to its holder.")
-            return
-        }
         do {
             if message.content.contains(where: { $0.localVideo != nil }) {
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
@@ -450,7 +446,6 @@ import Observation
         case .chief: kind = "chief"; destinationID = "chief"
         case .manager(let id): kind = "manager"; destinationID = id
         case .ticket(let id): kind = "ticket"; destinationID = id
-        case .goal: throw APIError(status: 0, message: "Goal conversations are retired.")
         }
         let destination = VideoUploadDestination(kind: kind, id: destinationID, expectedConversationId: conversationID)
         var resolved: [ConversationSend.Piece] = []
@@ -605,7 +600,7 @@ import Observation
                     let attachments = try await resolveVideos(captured.attachments ?? [], workID: fact.id,
                         owner: .ticket(ticketID), conversationID: work.decisionConversationID, delivery: &delivery, api: api, server: server)
                     command = DecisionCommand(decision: captured.decision, field: captured.field,
-                        expectedProposalRevision: captured.expectedProposalRevision, editedBody: captured.editedBody,
+                        expectedProposalRevision: captured.expectedProposalRevision,
                         nextCeiling: captured.nextCeiling, nextHolder: captured.nextHolder,
                         message: captured.message, attachments: attachments)
                     body = try APIClient.encodeReviewDecision(command)

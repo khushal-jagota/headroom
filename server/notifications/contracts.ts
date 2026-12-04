@@ -176,6 +176,8 @@ export interface PendingAPNsDelivery {
   created_at: number;
 }
 export interface APNsResult {
+  status?: number;
+  failure_category?: 'timeout' | 'transport' | 'rejected' | 'configuration';
   delivered: boolean;
   dead_token?: boolean;
   retryable?: boolean;
@@ -204,4 +206,69 @@ export interface APNsAdapter {
   ): Promise<APNsResult>;
   send_live_activity(push: LiveActivityPush, options: { now: number }): Promise<APNsResult>;
   close(): void | Promise<void>;
+}
+
+/** Review ActivityKit wire contract. Revisions belong to a device registration. */
+export interface PhoneReviewActivity {
+  id: string;
+  generation: number | null;
+  state: 'active' | 'stale' | 'pending' | 'ended' | 'dismissed';
+}
+export interface LiveActivityReport {
+  push_to_start_token?: string | null;
+  update_token?: string | null;
+  registration_version?: number;
+  revision?: number;
+  observed_generation?: number;
+  activities?: PhoneReviewActivity[];
+  selected_activity_id?: string | null;
+}
+export interface ReviewCardSummary {
+  key: string;
+  title: string;
+  /** The owner's shared skip holds this card, and it shows nothing newer. */
+  skipped: boolean;
+}
+/**
+ * The activity's `content-state`. `count` is every card, so a phone build that reads only
+ * `count` still shows a true total. `skipped` is the part of it that is skipped.
+ */
+export interface ReviewActivityContent {
+  count: number;
+  skipped: number;
+  arrivedTitle?: string;
+}
+export type LiveActivityPhase = 'unknown' | 'clear' | 'starting' | 'active' | 'ending';
+export interface ActivityDeviceState {
+  push_to_start_token: string | null;
+  update_token: string | null;
+  started_at: number | null;
+  last_cards: string[] | null;
+  generation: number;
+  state_version: number;
+  phase: LiveActivityPhase;
+  can_start: boolean;
+  pending_attempt_id: number | null;
+  last_attempt_at: number | null;
+}
+export interface LiveActivityDevice extends ActivityDeviceState {
+  device_id: string;
+  bundle_id: string;
+  environment: APNsDevice['environment'];
+  registration_version: number;
+}
+export interface LiveActivityPlan {
+  kind: 'start' | 'update' | 'end';
+  token: string;
+  content: ReviewActivityContent;
+  generation: number;
+}
+export interface LiveActivityReservation {
+  device_id: string;
+  generation: number;
+  state_version: number;
+  attempt_id: number;
+  registration_version: number;
+  plan: LiveActivityPlan;
+  cards: string[];
 }

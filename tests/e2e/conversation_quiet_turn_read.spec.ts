@@ -42,6 +42,8 @@ test('an open conversation reads through a quiet recap turn and the turns after 
       { kind: 'AgentMessageCompleted', text: `I filed recap ${round}.` },
     ] });
     await post(server, `${signals}/finish`);
+    // The turn files its recap, so the page offers the next ask.
+    await api.patch(server, `/api/managers/${item.id}`, { recap: `Recap ${round} filed.` });
     await readThroughEnd();
   }
 });

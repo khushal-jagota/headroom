@@ -254,7 +254,7 @@ async function done_checkout_problem(
 }
 export async function retry_retired_workspaces(
   retired: string,
-  options: WorkspaceCleanupOptions = {},
+  options: WorkspaceOptions = {},
 ): Promise<CleanupResult> {
   retired = admit(retired, options);
   const result: CleanupResult = { removed: [], skipped: [] },
@@ -269,13 +269,6 @@ export async function retry_retired_workspaces(
         throw new Error('invalid retirement target');
       if (!(await entry_stat(target))) {
         await unlink(record_path);
-        continue;
-      }
-      if (options.authorize_retirement && !(await options.authorize_retirement(record, record))) {
-        result.skipped.push({
-          path: target,
-          reason: 'retirement grant is not committed; owner review required',
-        });
         continue;
       }
       const reason = await remove_retired(target, options);
@@ -419,10 +412,7 @@ async function cleanup_pass(
     },
   );
   if (options.apply === false) return result;
-  const retried = await retry_retired_workspaces(retired_ticket_folders(tickets_root), {
-    ...options,
-    authorize_retirement: options.retirement_is_committed ?? options.authorize_retirement,
-  });
+  const retried = await retry_retired_workspaces(retired_ticket_folders(tickets_root), options);
   result.removed.push(...retried.removed);
   result.skipped.push(...retried.skipped);
   for (const { path, served_files, checkout_only } of eligible)
@@ -449,10 +439,6 @@ async function cleanup_pass(
       const before = await options.before_remove?.(path);
       if (before) {
         result.skipped.push({ path, reason: before });
-        continue;
-      }
-      if (options.authorize_retirement && !(await options.authorize_retirement(state, identity))) {
-        result.skipped.push({ path, reason: 'retirement authorization refused' });
         continue;
       }
       const target = options.retire

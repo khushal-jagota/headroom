@@ -1,6 +1,6 @@
 // The native routes that changed in the "Make Panels fast" release, sent as the iPhone sends them.
 //   - Chief and Manager page chart readings: build 16 sends no `part`; build 17 sends `part=0`, then the
-//     other parts (ios/Panels/Features/Goals/Networking/GoalResources.swift).
+//     other parts (ios/Panels/Features/Pages/Networking/PageResources.swift).
 //   - The /api/live socket: hello, a navigation view and a conversation view, as LiveSocket.swift sends
 //     them, for each build, with and without a permessage-deflate offer (the server compresses only when
 //     the client offers it).

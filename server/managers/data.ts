@@ -147,7 +147,7 @@ export function create_manager(
   ]);
   const defaults = read_launch_defaults(tx);
   tx.run(
-    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at, sidebar_position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers))',
     [
       id,
       options.title,
@@ -165,7 +165,12 @@ export function create_manager(
 export function update_manager(
   tx: TransactionSql,
   id: string,
-  options: { edits: Record<string, string | null>; clock: Clock },
+  options: {
+    edits: Record<string, string | null>;
+    clock: Clock;
+    /** This write empties the recap because a fresh one was asked for. */
+    recap_requested?: boolean;
+  },
 ): Manager {
   const allowed = ['title', 'goal', 'recap', 'project_id'];
   const invalid = Object.keys(options.edits)
@@ -192,6 +197,8 @@ export function update_manager(
     validate_recap(options.edits.recap ?? '');
     fields.push('recap_updated_at');
     values.push(options.edits.recap != null && options.edits.recap.trim() ? now : null);
+    fields.push('recap_requested_at');
+    values.push(options.recap_requested ? now : null);
   }
   if (fields.length) {
     tx.run(
@@ -215,8 +222,6 @@ export function require_manager_can_delete(sql: ReadSql, id: string): Manager {
       'validation',
       'Manager is responsible for measure sources; reassign them first',
     );
-  if (sql.get("SELECT 1 FROM goals WHERE holder_kind='manager' AND holder_id=? LIMIT 1", [id]))
-    throw new PlannerError('validation', 'Manager holds goals; reassign them first');
   const tickets = sql.all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [
     id,
   ]);

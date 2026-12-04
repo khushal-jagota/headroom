@@ -387,16 +387,15 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
   }
 });
 
-// Risk: manager show names the wrong document as the visible page (the logic that
-// manager workspace held), or reads the caller's own Manager when an id is given.
-test('manager show defaults to the caller and names the visible page', async () => {
+// Risk: manager show names the wrong page commands, or reads the caller's own Manager
+// when an id is given.
+test('manager show defaults to the caller and names its page commands', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({
     id: 'si_me',
     title: 'Mine',
     settled: false,
     goal: 'Purpose',
     recap: 'Recap',
-    goals: [{ id: 'goal_1', title: 'Grow', active: true }],
     ticket_needs: { owner_approval: 1, working: 2, done: 4 },
   });
   try {
@@ -406,8 +405,7 @@ test('manager show defaults to the caller and names the visible page', async () 
       PLAN_MANAGER_ID: 'si_me',
     });
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
-    expect(own.stdout).toContain('  visible_page: held goal Grow (goal_1)\n');
-    expect(own.stdout).toContain('  page_edit: panels goal edit goal_1\n');
+    expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
     expect(own.stdout).toContain(`  tickets: 1 Owner: approve, 2 ${WORKER_STATUS_LABEL}; 4 done\n`);
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
@@ -511,6 +509,160 @@ test('manager reset and chief reset post to the app reset routes', async () => {
     const chief = await run(['chief', 'reset'], SERVER);
     expect(chief).toMatchObject({ exit_code: 0, stdout: 'Chief has a fresh session\n' });
     expect(request.mock.lastCall?.slice(1)).toEqual(['POST', '/api/chief/conversation/reset']);
+  } finally {
+    request.mockRestore();
+  }
+});
+
+// Gap: the new command must send one relative move and print the returned global order.
+// This parser/transport seam needs no server, identity token or browser.
+test('manager order validates direction and sends the relative move', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue({
+    managers: [
+      { id: 'si_b', title: 'Second', settled: false },
+      { id: 'si_a', title: 'First', settled: true },
+    ],
+  });
+  try {
+    for (const direction of ['before', 'after']) {
+      const output = await run(['manager', 'order', 'si_b', `--${direction}`, 'si_a'], SERVER);
+      expect(output).toMatchObject({ exit_code: 0, stdout: 'si_b Second\nsi_a First (settled)\n' });
+      expect(request.mock.lastCall?.slice(1)).toEqual([
+        'PATCH',
+        '/api/managers/si_b/order',
+        { json_body: { [direction]: 'si_a' } },
+      ]);
+    }
+    request.mockClear();
+    for (const flags of [[], ['--before', 'si_a', '--after', 'si_c']]) {
+      const output = await run(['manager', 'order', 'si_b', ...flags], SERVER);
+      expect(output.exit_code).not.toBe(0);
+      expect(output.stderr).toContain('Choose exactly one');
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});
+
+// Gap: no CLI test proved model options reach the Manager routes or reject partial choices.
+// Reuse the transport stub to cover argument validation and the exact HTTP payloads.
+test('manager create and configure send complete launch choices and reject partial choices', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue({ id: 'si_created', startup: null });
+  try {
+    const created = await run(
+      [
+        'manager',
+        'create',
+        '--title',
+        'Selected model',
+        '--project-id',
+        'project_vylo',
+        '--backend',
+        'codex',
+        '--model',
+        'gpt-6-luna',
+        '--reasoning-effort',
+        'high',
+      ],
+      { ...SERVER, PLAN_ACTOR: 'chief' },
+    );
+    expect(created).toMatchObject({ exit_code: 0 });
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'POST',
+      '/api/managers',
+      {
+        json_body: {
+          title: 'Selected model',
+          project_id: 'project_vylo',
+          goal: '',
+          employee_backend: 'codex',
+          employee_launch_model: 'gpt-6-luna',
+          employee_launch_reasoning_effort: 'high',
+        },
+      },
+    ]);
+
+    request.mockResolvedValueOnce({
+      employee_backend: 'codex',
+      employee_launch_model: 'gpt-6-luna',
+      employee_launch_reasoning_effort: 'high',
+    });
+    const configured = await run(
+      [
+        'manager',
+        'configure',
+        'si_existing',
+        '--backend',
+        'codex',
+        '--model',
+        'gpt-6-luna',
+        '--reasoning-effort',
+        'high',
+      ],
+      { ...SERVER, PLAN_ACTOR: 'chief' },
+    );
+    expect(configured).toMatchObject({ exit_code: 0 });
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'PUT',
+      '/api/managers/si_existing/launch-defaults',
+      {
+        json_body: {
+          employee_backend: 'codex',
+          employee_launch_model: 'gpt-6-luna',
+          employee_launch_reasoning_effort: 'high',
+        },
+      },
+    ]);
+
+    request.mockClear();
+    for (const args of [
+      [
+        'manager',
+        'create',
+        '--title',
+        'Partial',
+        '--project-id',
+        'project_vylo',
+        '--model',
+        'gpt-6-luna',
+      ],
+      [
+        'manager',
+        'create',
+        '--title',
+        'Partial',
+        '--project-id',
+        'project_vylo',
+        '--reasoning-effort',
+        'high',
+      ],
+      ['manager', 'configure', 'si_existing', '--backend', 'codex'],
+    ]) {
+      expect((await run(args, { ...SERVER, PLAN_ACTOR: 'chief' })).exit_code).toBe(1);
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});
+
+// Risk: after a restart, --previous reads the new conversation, or nothing at all.
+test('ticket history --previous reads the conversation before the current one', async () => {
+  const request = vi
+    .spyOn(http, 'send')
+    .mockResolvedValueOnce({
+      conversation_id: 'conv_new',
+      conversation_history: ['conv_first', 'conv_old', 'conv_new'].map((conversation_id) => ({
+        conversation_id,
+      })),
+    })
+    .mockResolvedValueOnce({ events: [], has_more: false });
+  try {
+    expect(await run(['ticket', 'history', 't_1', '--previous'], SERVER)).toMatchObject({
+      exit_code: 0,
+    });
+    expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
   } finally {
     request.mockRestore();
   }

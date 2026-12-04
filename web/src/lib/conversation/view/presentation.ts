@@ -51,6 +51,7 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'safety_check_refused': return { ...base, kind: body.kind, toolCallId: body.tool_call_id, toolName: body.tool_name, reason: body.reason };
         case 'command_reply': return { ...base, kind: body.kind, replyText: body.reply_text };
         case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
+        case 'ticket_created': return { ...base, kind: body.kind, ticketId: body.ticket_id, title: body.title };
         case 'context_compacted':
         case 'turn_stopped': return { ...base, kind: body.kind };
     }

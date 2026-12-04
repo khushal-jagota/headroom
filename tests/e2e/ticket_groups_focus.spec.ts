@@ -1,16 +1,16 @@
 /**
- * Prove that a Ticket with a message for the owner stays in its agent group on both surfaces.
+ * Prove that Focus changes the sidebar and never the Tickets card of a Manager page.
  *
- * The sidebar card and the Tickets section of a Manager page render one TicketGroups
- * component, and Focus hides the agent groups except their Tickets with a message for the
- * owner. The risk is that a page or the sidebar loses such a Ticket: the server's group
- * windows, the live message signal and the stored Focus choice meet only in a real browser
- * against a real server. Unit tests cover the Focus filter alone.
+ * Focus hides the sidebar's agent groups except their Tickets with a message for the owner. The
+ * page card reads the same group windows but stands alone. The risk is that the card loses a
+ * Ticket to Focus, or that the sidebar stops hiding one: the server's group windows, the live
+ * message signal and the stored Focus choice meet only in a real browser against a real server.
+ * Unit tests cover the Focus filter and the card's group rules alone.
  */
 import { WAIT_MS, agentHeaders, api, bindConversation, connectedMessage, expect, expectResponse, openPage, test, ticketPrincipal } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-test('test_a_ticket_with_a_message_for_the_owner_stays_in_its_agent_group_on_the_sidebar_and_the_page', async ({ signalServer, newContext }) => {
+test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card', async ({ signalServer, newContext }) => {
   const server = signalServer;
   const project = await api.post(server, '/api/projects', { name: 'Focus proof' });
   const item = await api.post(server, '/api/managers', { title: 'Focus manager', project_id: project.id });
@@ -45,25 +45,25 @@ test('test_a_ticket_with_a_message_for_the_owner_stays_in_its_agent_group_on_the
   await connectedMessage(server, 'focus-parked', ticketPrincipal(parked), 'A note for you.');
 
   const context = await newContext();
-  // Focus starts on for the first load only, so the reload below can turn it off.
-  await context.addInitScript(() => {
-    if (sessionStorage.getItem('focus-proof')) return;
-    sessionStorage.setItem('focus-proof', '1');
-    localStorage.setItem('panels.rail-focus', '1');
-  });
+  await context.addInitScript(() => localStorage.setItem('panels.rail-focus', '1'));
   const page = await openPage(context, server, `#/workspace/item/${item.id}`, `[data-manager-children="manager:${item.id}"]`);
-  const surfaces = {
-    sidebar: page.locator(`.manager-card[data-manager="${item.id}"]`),
-    page: page.locator(`[data-manager-children="manager:${item.id}"]`),
-  };
-  for (const surface of Object.values(surfaces)) {
-    await expect(surface.locator(`[data-bucket-key="agent"] [data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
-    await expect(surface.locator(`[data-bucket-key="status_awaiting_approval"] [data-ticket-id="${parked}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
-    await expect(surface.locator(`[data-ticket-id="${quiet}"]`)).toHaveCount(0);
-  }
-  // Focus off brings the quiet agent Ticket back on both surfaces.
-  await page.evaluate(() => localStorage.setItem('panels.rail-focus', '0'));
-  await page.reload();
-  for (const surface of Object.values(surfaces))
-    await expect(surface.locator(`[data-bucket-key="agent"] [data-ticket-id="${quiet}"]`)).toBeVisible({ timeout: WAIT_MS });
+  // The sidebar with Focus on keeps only the agent Tickets with a message for the owner.
+  const sidebar = page.locator(`.manager-card[data-manager="${item.id}"]`);
+  await expect(sidebar.locator(`[data-bucket-key="agent"] [data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
+  await expect(sidebar.locator(`[data-bucket-key="status_awaiting_approval"] [data-ticket-id="${parked}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
+  await expect(sidebar.locator(`[data-ticket-id="${quiet}"]`)).toHaveCount(0);
+  // The page card ignores Focus: its agent groups start closed, count their Tickets with a
+  // message for the owner, and open on every Ticket.
+  const card = page.locator(`[data-manager-children="manager:${item.id}"]`);
+  const agent = card.locator('[data-workspace-group="agent"]');
+  const head = agent.locator('.group-head');
+  await expect(head).toHaveAttribute('aria-expanded', 'false', { timeout: WAIT_MS });
+  await expect(agent.locator('[data-group-count]')).toHaveText('1', { timeout: WAIT_MS });
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await expect(agent.locator('[data-group-count]')).toHaveCount(0);
+  await expect(agent.locator(`[data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
+  await expect(agent.locator(`[data-ticket-id="${quiet}"]`)).toBeVisible({ timeout: WAIT_MS });
+  await card.locator('[data-workspace-group="status_awaiting_approval"] .group-head').click();
+  await expect(card.locator(`[data-workspace-group="status_awaiting_approval"] [data-ticket-id="${parked}"]`)).toBeVisible({ timeout: WAIT_MS });
 });

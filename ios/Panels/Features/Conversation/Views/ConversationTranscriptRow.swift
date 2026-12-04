@@ -32,7 +32,9 @@ struct ConversationTranscriptRow: View {
             case .tool: tool
             case .system: system
             case .credential:
-                if let body = row.body { ConversationCredentialCard(request: body, model: model, readOnly: readOnly) }
+                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly) }
+            case .ticket:
+                if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text) }
             case .message, .narration: message
             }
         }
@@ -283,5 +285,50 @@ struct ConversationElapsedLabel: View {
         if seconds >= 3600 { return "\(seconds / 3600)h \((seconds % 3600) / 60)m" }
         if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
         return "\(seconds)s"
+    }
+}
+
+/// A Ticket the agent created in this chat. It opens the Ticket. The row records the title
+/// from the creation, and the read of the Ticket gives its title now. A deleted Ticket keeps
+/// the recorded title and does not open.
+private struct ConversationTicketRow: View {
+    let ticketID: String
+    let createdTitle: String
+    @Environment(AppStore.self) private var store
+    @State private var currentTitle: String?
+    @State private var deleted = false
+
+    var body: some View {
+        Group {
+            if deleted { line }
+            else { NavigationLink(value: AppRoute.ticket(ticketID)) { line }.buttonStyle(.plain) }
+        }
+        .accessibilityIdentifier("conversation-ticket-created")
+        .task(id: "\(ticketID)|\(store.connectionSession)") {
+            do {
+                currentTitle = try await store.client.ticket(ticketID).title
+                deleted = false
+            } catch let error as APIError where error.status == 404 {
+                deleted = true
+            } catch {
+                // The recorded title still names the Ticket, and the link still opens it.
+            }
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "ticket").foregroundStyle(PanelsTheme.faint)
+            Text(deleted ? createdTitle : currentTitle ?? createdTitle)
+                .fontWeight(.medium).lineLimit(1)
+                .foregroundStyle(deleted ? PanelsTheme.faint : PanelsTheme.text)
+            Spacer(minLength: 8)
+            Text(deleted ? "Ticket deleted" : "Ticket created")
+                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint).fixedSize()
+            if !deleted {
+                Image(systemName: "chevron.right").font(ConversationTypography.caption).foregroundStyle(PanelsTheme.faint)
+            }
+        }
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 }

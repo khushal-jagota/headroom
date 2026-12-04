@@ -175,6 +175,19 @@ import UniformTypeIdentifiers
         XCTAssertEqual(row.body?.kind, "system_notice")
     }
 
+    func testCreatedTicketRowKeepsItsTicketInFocusAndFull() throws {
+        let json = #"{"kind":"row","key":"created","body":{"kind":"inline","value":{"kind":"ticket_created","ticket_id":"t_synthetic","title":"Synthetic Ticket"}}}"#
+        let model = ConversationModel()
+        for lens in [ConversationLens.focus, .full] {
+            model.lens = lens
+            model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))]
+            let row = try XCTUnwrap(model.rows.first)
+            XCTAssertEqual(row.presentation, .ticket)
+            XCTAssertEqual(row.text, "Synthetic Ticket")
+            XCTAssertEqual(row.body?.ticketId, "t_synthetic")
+        }
+    }
+
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
         let expectedEvidence = [
             ("saved", "Delivery to the worker machine is pending."),

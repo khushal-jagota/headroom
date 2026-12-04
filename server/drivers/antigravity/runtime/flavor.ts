@@ -7,7 +7,7 @@ import { worker_process_root_environment } from '../../../worker_supervision/con
 import type { AcpFlavor, AcpLaunch } from '../../acp/flavor.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
 import { antigravity_driver } from '../driver.ts';
-import { PROMPT_INACTIVITY_TIMEOUT_MS } from './configuration.ts';
+import { ANTIGRAVITY_SKIP_PERMISSIONS, PROMPT_INACTIVITY_TIMEOUT_MS } from './configuration.ts';
 import { watch_antigravity_prompt_outcome } from './turn_outcome.ts';
 import { antigravity_background_task_description } from './background_work.ts';
 
@@ -71,7 +71,7 @@ export function create_antigravity_flavor(
               ),
             }),
       });
-      return start.access === ConversationAccess.full
+      return start.access === ConversationAccess.full && ANTIGRAVITY_SKIP_PERMISSIONS
         ? { ...launch, argv: [...launch.argv, '--dangerously-skip-permissions'] }
         : launch;
     },

@@ -22,7 +22,7 @@ test('sends any other write as the route it names and refuses a body that is not
     'cli.request',
     { method: 'DELETE', path: '/api/managers/m_1?force=true', body: null },
   ]);
-  expect(() => cli_mutation('POST', '/api/goals', ['not', 'an', 'object'])).toThrow(
+  expect(() => cli_mutation('POST', '/api/managers', ['not', 'an', 'object'])).toThrow(
     'Machine code sends only a JSON object as a request body',
   );
 });

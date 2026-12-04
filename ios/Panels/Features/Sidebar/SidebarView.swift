@@ -9,24 +9,21 @@ struct SidebarView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var goalsHandle: ResourceHandle<GoalsResponse>?
+    @State private var headlinesHandle: ResourceHandle<HeadlinesResponse>?
     @State private var settledOpen = false
     @State private var settledBusy: String?
     @State private var settledError: String?
-    private var goals: [GoalRecord] { goalsHandle?.value?.goals ?? [] }
-    private var managers: [ManagerSummary] {
-        store.managers.sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt }
-    }
+    private var headlines: [HolderHeadline] { headlinesHandle?.value?.headlines ?? [] }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
                     SidebarCard(identifier: "sidebar-chief", eyebrow: "All projects", title: store.chief?.label ?? "Chief of Staff", signal: store.chiefSignal,
-                                tag: SidebarCard.worstGoal(.chief, goals: goals), selected: current == .chief) { select(.chief) }
-                    ForEach(managers) { manager in
+                                tag: SidebarCard.headlineTag(.chief, headlines: headlines), selected: current == .chief) { select(.chief) }
+                    ForEach(store.managers) { manager in
                         SidebarCard(identifier: "sidebar-manager-\(manager.id)", eyebrow: manager.project, title: manager.title, signal: manager.conversationSignal,
-                                    tag: SidebarCard.worstGoal(.manager(manager.id), goals: goals), selected: current == .manager(manager.id)) {
+                                    tag: SidebarCard.headlineTag(.manager(manager.id), headlines: headlines), selected: current == .manager(manager.id)) {
                             select(.manager(manager.id))
                         }
                     }
@@ -43,11 +40,11 @@ struct SidebarView: View {
         .background(PanelsTheme.Web.surface)
         .foregroundStyle(PanelsTheme.Web.text)
         .task(id: store.baseURL) {
-            let goals = store.resources.handle(GoalResources.list)
-            goalsHandle = goals
-            goals.acquire()
-            defer { goals.release() }
-            await goals.refresh()
+            let headlines = store.resources.handle(PageResources.headlines)
+            headlinesHandle = headlines
+            headlines.acquire()
+            defer { headlines.release() }
+            await headlines.refresh()
             do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
         }
         .onChange(of: settledOpen, initial: true) { _, open in
@@ -152,7 +149,7 @@ struct SidebarView: View {
     }
 }
 
-/// One rail card: the project eyebrow with the worst goal status, then the title and its signal.
+/// One rail card: the project eyebrow with the page headline's status, then the title and its signal.
 private struct SidebarCard: View {
     struct Tag { let status: String }
     let identifier: String
@@ -163,11 +160,11 @@ private struct SidebarCard: View {
     let selected: Bool
     let action: () -> Void
 
-    static func worstGoal(_ holder: GoalHolder, goals: [GoalRecord]) -> Tag? {
-        let ranks = ["bad": 0, "attention": 1, "good": 2]
-        return holder.goals(in: goals).filter { $0.active && ranks[$0.status] != nil }
-            .min { ranks[$0.status, default: 3] < ranks[$1.status, default: 3] }
-            .map { Tag(status: $0.status) }
+    /// The holder's one headline. A neutral status shows no tag and no tint.
+    static func headlineTag(_ holder: PageHolder, headlines: [HolderHeadline]) -> Tag? {
+        guard let headline = headlines.first(where: { $0.holder == holder }),
+              ["bad", "attention", "good"].contains(headline.status) else { return nil }
+        return Tag(status: headline.status)
     }
 
     private var tagLabel: String? {
@@ -181,7 +178,7 @@ private struct SidebarCard: View {
                     Text(eyebrow).foregroundStyle(PanelsTheme.Web.tertiary).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let tag, let tagLabel {
-                        Text(tagLabel).foregroundStyle(PanelsTheme.Web.goalTone(tag.status)).fixedSize()
+                        Text(tagLabel).foregroundStyle(PanelsTheme.Web.statusTone(tag.status)).fixedSize()
                     }
                 }.panelsScaledFont(size: PanelsTheme.Web.smallSize, relativeTo: .caption, weight: .medium)
                 HStack(alignment: .top, spacing: 8) {
@@ -197,7 +194,7 @@ private struct SidebarCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(alignment: .top) {
                 if let tag {
-                    LinearGradient(colors: [PanelsTheme.Web.goalTone(tag.status).opacity(tag.status == "good" ? 0.07 : 0.09), .clear], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [PanelsTheme.Web.statusTone(tag.status).opacity(tag.status == "good" ? 0.07 : 0.09), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: PanelsTheme.Web.Rail.hazeHeight)
                 }
             }
@@ -206,7 +203,7 @@ private struct SidebarCard: View {
         .buttonStyle(SidebarCardStyle())
         .systemCopyText(title)
         // One button element carries the whole card: its label, signal and identifier.
-        .accessibilityLabel([eyebrow, title, tagLabel.map { "Goals: " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel([eyebrow, title, tagLabel.map { "Headline: " + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
         .accessibilityAddTraits(selected ? .isSelected : [])

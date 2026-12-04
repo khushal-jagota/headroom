@@ -345,6 +345,13 @@ export interface RecordMessageToOwnerOptions {
 }
 
 export interface ConversationSystem {
+  /** Runs a domain write and saves the events it returns to one chat, in one transaction. */
+  record_events_transaction?<T>(
+    conversation_id: string,
+    operation: (
+      tx: import('../core/database/contracts.ts').TransactionSql,
+    ) => import('./record/contracts.ts').EventMutation<T>,
+  ): Promise<T>;
   configure_worker_cleanup_recheck?(
     callback: (
       source: import('./backends/contracts.ts').ChildReference,
@@ -354,7 +361,6 @@ export interface ConversationSystem {
   recheck_worker_cleanup?(
     ticket_id: string,
   ): Promise<import('../worker_supervision/contracts.ts').CleanupResult>;
-  readonly retire_local_workspace?: import('../ticket_workspaces/contracts.ts').WorkspaceRetirementOperation;
   readonly start_admission?: AutomaticStartAdmission;
   automatic_start_request?(identity: string, conversation_id: string): Promise<StartRequest>;
   readonly write_admission: WriteAdmission;
@@ -398,7 +404,6 @@ export interface ConversationSystem {
   ): Promise<void>;
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
-  refuse_lifecycle_held_delivery(submission_id: string, detail: string): Promise<void>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }

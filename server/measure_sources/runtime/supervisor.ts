@@ -17,6 +17,7 @@ import type { CandidateDatasetResult } from '../../datasets/contracts.ts';
 import type { CredentialResolver } from '../../credentials/contracts.ts';
 import type { CandidateObservation, RunAdmission, RunResult, RunFailure } from '../contracts.ts';
 import { failure } from '../contracts.ts';
+import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
 function plain(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('protocol');
@@ -70,7 +71,11 @@ export class Runtime {
     if (stop) stop();
     else this.canceled.add(id);
   }
-  async execute(admission: RunAdmission, credentials: CredentialResolver): Promise<RunResult> {
+  async execute(
+    admission: RunAdmission,
+    credentials: CredentialResolver,
+    agent_activity?: (query: unknown) => unknown,
+  ): Promise<RunResult> {
     const started = performance.now() / 1000;
     const metrics = {
       request_count: 0,
@@ -82,6 +87,7 @@ export class Runtime {
     // The accepted budget covers control frames too; the legacy metric does not.
     let totalOutputBytes = 0;
     let resultFailure: RunFailure | null = null;
+    let activityBytes = 0;
     const observations: NumericJSON<CandidateObservation[]> = [];
     const datasets: NumericJSON<CandidateDatasetResult[]> = [];
     let process: ChildProcess | undefined;
@@ -183,11 +189,12 @@ export class Runtime {
                   if (n === undefined || !Number.isInteger(n) || n < 0) throw new Error('metrics');
                   metrics[key] = n;
                 }
-                if (metrics.response_bytes > admission.limits.response_bytes) {
+                if (metrics.response_bytes + activityBytes > admission.limits.response_bytes) {
                   finish(failure('budget_exhausted', { budget: 'response_bytes' }));
                   continue;
                 }
                 // Child diagnostics are allowlisted, never arbitrary exception messages.
+                // The child removes credential values from the failed reply text.
                 let problem: RunFailure | null = null;
                 if (raw.failure !== null) {
                   const f = plain(raw.failure);
@@ -207,6 +214,10 @@ export class Runtime {
                   const budget = f.budget === 'response_bytes' ? 'response_bytes' : null;
                   problem = failure(f.code as RunFailure['code'], {
                     budget,
+                    response_body:
+                      typeof f.response_body === 'string'
+                        ? f.response_body.slice(0, FAILED_REPLY_EXCERPT_CHARACTERS)
+                        : null,
                     source_line:
                       sourceLine !== undefined &&
                       Number.isInteger(sourceLine) &&
@@ -245,6 +256,21 @@ export class Runtime {
                 } catch (error) {
                   console.warn('measure source credential unavailable', admission.run.id, error);
                   reply(id, null, failure('credential_unavailable'));
+                }
+              } else if (raw.op === 'agent_activity') {
+                try {
+                  if (!agent_activity) throw new Error('agent activity is unavailable');
+                  const value = agent_activity(raw.query);
+                  const frame = stringify_runtime_json({ id, value, failure: null }) + '\n';
+                  activityBytes += Buffer.byteLength(frame);
+                  if (activityBytes > admission.limits.response_bytes) {
+                    finish(failure('budget_exhausted', { budget: 'response_bytes' }));
+                    continue;
+                  }
+                  channel.write(frame);
+                } catch (error) {
+                  console.warn('measure source agent activity refused', admission.run.id, error);
+                  reply(id, null, failure('invalid_output'));
                 }
               } else if (raw.op === 'latest') {
                 if (!admission.run.required_outputs.some((o) => o.measure_id === raw.measure_id)) {
@@ -370,6 +396,7 @@ export class Runtime {
     }
     if (totalOutputBytes > admission.limits.output_bytes)
       resultFailure = failure('budget_exhausted', { budget: 'output_bytes' });
+    metrics.response_bytes += activityBytes;
     if (metrics.response_bytes > admission.limits.response_bytes)
       resultFailure = failure('budget_exhausted', { budget: 'response_bytes' });
     return {

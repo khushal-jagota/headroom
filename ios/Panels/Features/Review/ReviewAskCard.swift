@@ -2,7 +2,8 @@ import SwiftUI
 
 /// An ask card: a worker's question, answered with Send answer, or a permission ask,
 /// answered with Decline or Approve. The answer is saved in the outbox and the card
-/// leaves at once; an ask answered elsewhere just leaves.
+/// leaves at once. A key request shows the form Chat shows, which saves and declines
+/// straight to the server. An ask answered elsewhere leaves when the queue drops it.
 struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
@@ -20,7 +21,11 @@ struct ReviewAskCard: View {
         ReviewCardFrame(title: item.title, recap: item.recap, motion: motion, locked: finished, onSkip: onSkip,
                         refresh: { await decision.load(item: item, api: store.client, viewFreshAt: store.viewFreshAt) }) {
             VStack(alignment: .leading, spacing: 14) {
-                if let permission = decision.permission {
+                // The view names a key request only while no turn's ask is open.
+                if let request = item.keyRequest {
+                    ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
+                                               requester: "From \(item.title)")
+                } else if let permission = decision.permission {
                     askCard(label: "Permission ask") {
                         Text(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                             .fixedSize(horizontal: false, vertical: true)
@@ -39,10 +44,13 @@ struct ReviewAskCard: View {
                             questionView(question)
                         }
                     }
-                } else if decision.error == nil && !decision.loaded {
+                } else if decision.foundNoAsk {
+                    Text("\(from.prefix(1).uppercased() + from.dropFirst()) waits on you. Open the conversation to see what it asks.")
+                        .textSelection(.enabled).panelsScaledFont(size: 13.5).foregroundStyle(PanelsTheme.Web.secondary)
+                } else if decision.error == nil {
                     ScreenLoadingView(title: "question")
                 }
-                if let error = decision.error {
+                if item.keyRequest == nil, let error = decision.error {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     if !decision.loaded { Button("Try again") { Task { await decision.load(item: item, api: store.client, viewFreshAt: store.viewFreshAt) } }.panelsScaledFont(size: 13) }
                 }
@@ -50,7 +58,7 @@ struct ReviewAskCard: View {
         } dock: {
             ReviewDock {
                 // Words go in the app's shared composer; its send answers, like Send answer.
-                if let question = decision.wordsQuestion, let owner = item.owner {
+                if item.keyRequest == nil, let question = decision.wordsQuestion, let owner = item.owner {
                     ConversationComposer(model: decision.composer, owner: owner, reviewReply: true,
                                          placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
                                          sendReply: { sendAnswer() }, attaches: false)
@@ -59,17 +67,20 @@ struct ReviewAskCard: View {
                 ReviewButtonRow {
                     Button("Skip") { Haptics.selection(); onSkip(nil) }
                         .buttonStyle(ReviewButtonStyle()).disabled(finished).accessibilityIdentifier("review.skip")
-                    if decision.permission != nil {
-                        Button("Decline") { answer(decision.declineOption) }
-                            .buttonStyle(ReviewButtonStyle()).disabled(finished || !decision.available || decision.declineOption == nil)
-                            .accessibilityIdentifier("review.ask.decline")
-                        Button("Approve") { answer(decision.approveOption) }
-                            .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || decision.approveOption == nil)
-                            .accessibilityIdentifier("review.ask.approve")
-                    } else {
-                        Button("Send answer") { sendAnswer() }
-                            .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
-                            .accessibilityIdentifier("review.ask.send")
+                    // A key request has its own buttons, and a read with no ask has none to offer.
+                    if item.keyRequest == nil && !decision.foundNoAsk {
+                        if decision.permission != nil {
+                            Button("Decline") { answer(decision.declineOption) }
+                                .buttonStyle(ReviewButtonStyle()).disabled(finished || !decision.available || decision.declineOption == nil)
+                                .accessibilityIdentifier("review.ask.decline")
+                            Button("Approve") { answer(decision.approveOption) }
+                                .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || decision.approveOption == nil)
+                                .accessibilityIdentifier("review.ask.approve")
+                        } else {
+                            Button("Send answer") { sendAnswer() }
+                                .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
+                                .accessibilityIdentifier("review.ask.send")
+                        }
                     }
                 }
             }
@@ -77,9 +88,8 @@ struct ReviewAskCard: View {
         .task(id: "\(isActive):\(store.connectionSession)") {
             guard isActive else { return }
             await decision.load(item: item, api: store.client, viewFreshAt: store.viewFreshAt)
-            if decision.gone { finish() }
         }
-        .onChange(of: decision.gone) { _, gone in if gone, isActive { finish() } }
+        .onDisappear { decision.credentialDrafts.clearSecrets() }
         .onChange(of: decision.composer.draft) { _, _ in decision.wordsChanged() }
     }
 

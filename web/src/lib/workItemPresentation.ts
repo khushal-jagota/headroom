@@ -18,11 +18,18 @@ export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   id: string;
   title: string;
   recap?: string;
+  recap_updated_at?: number | null;
   recap_reference?:import("./navigation/contracts").ViewContentReference|null;
   recap_preview?: string;
   blocked?: boolean;
   stage: string;
   stage_label?: string;
+  ceiling?: string;
+  ceiling_label?: string;
+  ceiling_holder?: import("./navigation/contracts").PrincipalValue;
+  ceiling_holder_name?: string;
+  stage_ownership?: string | null;
+  terminal?: boolean;
   worker_type?: string | null;
   conversation_id?: string | null;
   ticket_status: string;

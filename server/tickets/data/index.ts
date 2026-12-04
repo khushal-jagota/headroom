@@ -1,9 +1,6 @@
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { validate_recap } from '../logic/recap.ts';
-import {
-  require_backend_below_limit,
-  require_usable_model,
-} from '../../conversation/backend_state.ts';
+import { require_usable_model } from '../../conversation/backend_state.ts';
 import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
 import { createHash } from 'node:crypto';
@@ -66,7 +63,7 @@ function principal_from_json(raw: string): Principal {
   const p = value as Record<string, unknown>,
     kind = String(p.kind),
     id = String(p.id);
-  if (!['owner', 'chief', 'manager', 'ticket', 'goal'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new Error('unknown principal kind');
   if (!id || id !== id.trim())
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
@@ -369,11 +366,6 @@ export function resolve_ticket_draft_context(
     launch_configuration.employee_launch_model!,
     machine_id,
   );
-  require_backend_below_limit(
-    sql,
-    require_conversation_backend_key(launch_configuration.employee_backend),
-    machine_id,
-  );
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;
   if (m !== null && p === null)
@@ -626,7 +618,6 @@ export interface AcceptOptions {
   field?: string;
   principal: Principal;
   now: number;
-  edited_body?: string | null;
   next_ceiling?: string | null;
   next_holder?: Principal | null;
   expected_proposal_revision?: number | bigint | null;
@@ -666,7 +657,6 @@ export function accept_proposal(
     field,
     message: o.message ?? null,
     expected_proposal_revision: o.expected_proposal_revision ?? null,
-    edited_body: o.edited_body ?? null,
     next_ceiling: request_ceiling,
     next_holder: o.next_holder ?? null,
   });
@@ -682,7 +672,6 @@ export function accept_proposal(
     );
   const d = resolution.decide_accept(t, {
     field,
-    edited_body: o.edited_body ?? null,
     next_ceiling: admission.parse_next_ceiling(request_ceiling, t.workflow, t.stage),
     next_holder: o.next_holder ?? null,
     worker_type_definition: t.workflow,
@@ -878,6 +867,8 @@ export function edit_ticket(
     principal: Principal;
     now: number;
     review_transfer_notices?: ReviewTransferNotice[];
+    /** This write empties the recap because a fresh one was asked for. */
+    recap_requested?: boolean;
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
@@ -909,7 +900,7 @@ export function edit_ticket(
     effective = 'project_id' in e ? e.project_id! : t.project_id;
     stored = effective;
   }
-  admission.validate_title(title, o.title_max_chars);
+  if (title !== t.title) admission.validate_title(title, o.title_max_chars);
   admission.validate_deadline(deadline);
   placement(tx, effective, manager_id);
   const changes: Record<string, SqlValue> = {};
@@ -931,6 +922,7 @@ export function edit_ticket(
     changes.recap = e.recap!;
     changes.recap_updated_at = e.recap!.trim() ? o.now : null;
     changes.recap_stage_changed = 0;
+    changes.recap_requested_at = o.recap_requested ? o.now : null;
   }
   if (e.field_values && Object.keys(e.field_values).length) {
     let d = t;
@@ -1065,7 +1057,6 @@ export function write_employee_configuration(
   const backend = require_conversation_backend_key(o.employee_backend);
   const t = load_ticket_for_write(tx, id);
   require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id);
-  require_backend_below_limit(tx, backend, t.machine_id);
   const current = employee_launch_configuration(t),
     d = employee.normalize_employee_launch_configuration(current, o);
   if (equal(current, d)) return t;

@@ -31,9 +31,9 @@ function validCommand(value: unknown): value is DecisionCommand {
     || typeof value.field !== "string" || !value.field.trim()
     || !Number.isInteger(value.expected_proposal_revision) || Number(value.expected_proposal_revision) <= 0) return false;
   const allowed = ["decision", "field", "expected_proposal_revision", "message",
-    ...(value.decision === "approve" ? ["edited_body", "next_ceiling", "next_holder"] : [])];
+    ...(value.decision === "approve" ? ["next_ceiling", "next_holder"] : [])];
   if (Object.keys(value).some(key => !allowed.includes(key))) return false;
-  for (const key of ["message", "edited_body", "next_ceiling"]) {
+  for (const key of ["message", "next_ceiling"]) {
     if (key in value && value[key] !== null && typeof value[key] !== "string") return false;
   }
   return !("next_holder" in value) || value.next_holder === null || validHolder(value.next_holder);

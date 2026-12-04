@@ -19,6 +19,8 @@ struct AppShell: View {
     @State private var sidebarWidth: CGFloat = 0
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
+    /// The shared Review skips. The change signal reads them again.
+    private var reviewSkips: ResourceHandle<ReviewSkipList> { store.resources.handle(ReviewSkipResources.list) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -57,6 +59,7 @@ struct AppShell: View {
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
+        .task { reviewSession.openReview(store: store) }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -73,6 +76,10 @@ struct AppShell: View {
             reviewSession.update(store: store, savedWork: savedReviewWork,
                                  freshSession: store.connection == "Following changes" ? store.connectionSession : nil)
         }
+        .resourceDemand(reviewSkips)
+        .onChange(of: reviewSkips.value, initial: true) { _, list in
+            reviewSession.receiveServerSkips(list, store: store)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
         }
@@ -81,6 +88,8 @@ struct AppShell: View {
         .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.light() } }
         .onChange(of: store.baseURL) { _, _ in
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
+            reviewSession.receiveServerSkips(reviewSkips.value, store: store)
+            reviewSession.openReview(store: store)
             if destination != .review { showDestination(.review) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -154,7 +163,7 @@ struct AppShell: View {
 
     private func select(_ next: AppDestination) {
         if next == .review {
-            reviewSession.showSummary()
+            reviewSession.openReview(store: store)
             paths[.review] = []
         }
         showDestination(next)
@@ -199,17 +208,16 @@ struct AppShell: View {
 
     // MARK: Notifications
 
-    /// A Ticket or Goal opens on top of Review; Chief and a Manager open their own destination.
+    /// A Ticket opens on top of Review; Chief and a Manager open their own destination.
     private func openNotification() {
         guard let destination = notifications.consumeOpen(for: store.baseURL) else { return }
         sidebar.reset()
         switch destination {
         case .review(let ticketID):
-            if ticketID == nil { reviewSession.showSummary() }
+            if ticketID == nil { reviewSession.openReview(store: store) }
             paths[.review] = ticketID.map { [.ticket($0)] } ?? []
             showDestination(.review)
         case .ticket(let id): paths[.review] = [.ticket(id)]; showDestination(.review)
-        case .goal(let id): paths[.review] = [.goal(id)]; showDestination(.review)
         case .orchestrator(let id): paths[.manager(id)] = []; showDestination(.manager(id))
         case .chief: paths[.chief] = []; showDestination(.chief)
         }

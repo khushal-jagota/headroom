@@ -2,7 +2,11 @@ import { expect, test, vi } from 'vitest';
 import { OWNER } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
-import { update_chief_recap } from '../worker_settings/service.ts';
+import type { FastifyRequest } from 'fastify';
+import { read_chief_settings, update_chief_recap } from '../worker_settings/service.ts';
+import { ChiefResources } from '../worker_settings/resource_versions.ts';
+import { manager_workspace_document } from '../managers/views.ts';
+import { workspace_ticket } from '../tickets/workspace/views.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { update_manager } from '../managers/data.ts';
 import { request_recap, RECAP_REQUEST_MESSAGE } from '../message_delivery/recap_request.ts';
@@ -47,7 +51,7 @@ test('recap age survives unrelated edits and same-second stage decisions until i
       expect.objectContaining({ code: 'validation' }),
     );
     expect(() => update({ recap }, now)).toThrow(expect.objectContaining({ code: 'validation' }));
-    expect(() => update_chief_recap(db, { recap })).toThrow(
+    expect(() => update_chief_recap(db, { recap }, now)).toThrow(
       expect.objectContaining({ code: 'validation' }),
     );
   }
@@ -55,8 +59,26 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     expect(() => validate_recap(recap)).not.toThrow();
   expect(read(db, ticket.id).recap).toBe('');
   expect(update({ title: 'Still empty' }, now).recap).toBe('');
-  expect(update_chief_recap(db, { recap: '🧭'.repeat(80) }).recap).toBe('🧭'.repeat(80));
-  expect(update_chief_recap(db, { recap: '' }).recap).toBe('');
+  expect(update_chief_recap(db, { recap: '🧭'.repeat(80) }, now)).toMatchObject({
+    recap: '🧭'.repeat(80),
+    recap_updated_at: now,
+  });
+  const chiefRevision = () =>
+    db.read(
+      (sql) =>
+        sql.get<{ revision: number }>(
+          "SELECT revision FROM resource_source_versions WHERE source_kind='chief-settings' AND source_id='chief_of_staff'",
+        )!.revision,
+    );
+  const previousRevision = chiefRevision();
+  expect(update_chief_recap(db, { recap: '🧭'.repeat(80) }, now + 1).recap_updated_at).toBe(
+    now + 1,
+  );
+  expect(chiefRevision()).toBeGreaterThan(previousRevision);
+  expect(update_chief_recap(db, { recap: '' }, now + 2)).toMatchObject({
+    recap: '',
+    recap_updated_at: null,
+  });
 });
 
 // HTTP parity proves delivered prompt content. This direct seam also proves that
@@ -102,4 +124,55 @@ test('recap admission precedes clearing and sends the requester through the ordi
       recording_receipt: { in_admission: expect.any(Function), admitted: expect.any(Function) },
     },
   ]);
+});
+
+// The recap tests above prove that an ask clears. They do not prove what a page reads to
+// say that a recap is awaited: an ask by any owner of a recap, never a clear by hand, and
+// a Chief page that hears of an ask even when its recap was already empty.
+test('an accepted ask is recorded until the next recap, and a clear by hand is not an ask', async () => {
+  const db = fixture();
+  const own = manager(db, 'Awaited scope');
+  const ticket = edit(db, create(db, { manager_id: own }), { recap: '' });
+  const asked = () =>
+    db.read((sql) => [
+      (workspace_ticket(sql, ticket.id) as { recap_requested_at?: number | null })
+        .recap_requested_at,
+      manager_workspace_document(sql, own).recap_requested_at,
+      read_chief_settings(sql).recap_requested_at,
+    ]);
+  const chief_revision = () =>
+    db.read(
+      (sql) =>
+        new ChiefResources().capture(
+          sql,
+          {} as FastifyRequest,
+          '/api/workers/chief-of-staff/settings',
+        )!.revision,
+    );
+  expect(asked()).toEqual([null, null, null]);
+  const before = chief_revision();
+  vi.mocked(send_message).mockImplementation(async (...args) => {
+    const receipt = args[7]!.recording_receipt!;
+    db.write((tx) => receipt.in_admission!(tx, 'conv_recap'));
+    receipt.admitted!();
+    return new Promise<never>(() => {});
+  });
+  for (const target of [
+    { kind: 'ticket' as const, id: ticket.id },
+    { kind: 'manager' as const, id: own },
+    { kind: 'chief' as const, id: 'chief' },
+  ])
+    await request_recap(
+      {} as ConversationSystem,
+      db,
+      clock,
+      { principal: OWNER, conversationId: null },
+      target,
+    );
+  expect(asked()).toEqual([now, now, now]);
+  expect(chief_revision()).not.toBe(before);
+  edit(db, ticket, { recap: 'Written.' });
+  db.write((tx) => update_manager(tx, own, { edits: { recap: 'Written.' }, clock }));
+  expect(update_chief_recap(db, { recap: 'Written.' }, now).recap_updated_at).toBe(now);
+  expect(asked()).toEqual([null, null, null]);
 });

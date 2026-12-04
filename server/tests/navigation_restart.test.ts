@@ -47,6 +47,7 @@ test('a restart keeps the rail list, takes in what changed, and rebuilds for new
   start();
   const epoch = () => meta(database).epoch;
   const first = epoch();
+  expect(record(database, 'ticket', ticket.id).ceiling_label).toBe('What Changes');
   expect(
     record(database, 'conversation', 'ticket_conversation').attention.current.signal.working,
   ).toBe(true);

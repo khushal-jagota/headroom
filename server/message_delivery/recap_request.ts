@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { answer_at_acceptance } from './acceptance.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { MessageAcceptedForDelivery } from './contracts.ts';
-/** Clear the spent recap through its canonical writer, then request its replacement. */
+/** Clear the spent recap through its canonical writer, record the ask, then request its replacement. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
@@ -48,11 +48,16 @@ export async function request_recap(
         title_max_chars: 10_000,
         principal: context.principal,
         now: clock.nowUnix(),
+        recap_requested: true,
       });
     } else if (recipient.kind === 'manager') {
-      update_manager(tx, recipient.id, { edits: { recap: '' }, clock });
+      update_manager(tx, recipient.id, { edits: { recap: '' }, clock, recap_requested: true });
     } else {
-      update_chief_recap_in_transaction(tx, { recap: '' });
+      update_chief_recap_in_transaction(
+        tx,
+        { recap: '' },
+        { now: clock.nowUnix(), recap_requested: true },
+      );
     }
   };
   database.read((sql) => {

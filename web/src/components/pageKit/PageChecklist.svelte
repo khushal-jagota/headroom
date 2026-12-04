@@ -4,7 +4,7 @@
   import { fly } from "svelte/transition";
   import type { ChecklistBlock } from "../../lib/pageKit";
   import ChecklistSummary from "./ChecklistSummary.svelte";
-  import ChecklistDeadline from "../goals/ChecklistDeadline.svelte";
+  import ChecklistDeadline from "./ChecklistDeadline.svelte";
 
   import { PAGE_CONTEXT, type PageContext } from "../../lib/pageKit/context";
   const context = getContext<PageContext | undefined>(PAGE_CONTEXT);
@@ -252,7 +252,7 @@
   }
 </script>
 
-<section class="card" class:small={size === "small"} class:reduced bind:this={root} data-block="checklist" data-presentation={foldable && !bodyOpen ? "smallest" : size} data-supplementary={supplementary || undefined} data-complete={allDone ? "true" : undefined} aria-labelledby="{uid}-title">
+<section class="card" class:small={size === "small"} class:reduced bind:this={root} data-block="checklist" data-block-id={block.id} data-presentation={foldable && !bodyOpen ? "smallest" : size} data-supplementary={supplementary || undefined} data-complete={allDone ? "true" : undefined} aria-labelledby="{uid}-title">
   <div class="checklist-header">
     <ChecklistSummary checked={doneCount} {total} {title} {doneTitle} {reduced} presentation={size} headingId={`${uid}-title`}>
       {#snippet actions()}
@@ -344,7 +344,7 @@
 </section>
 
 <style>
-  /* THE CARD (page system). Inside a goal card the host card is the surface, and this
+  /* THE CARD (page system). Inside a host card (the sidebar headline preview) the host card is the surface, and this
      draws none of its own. */
   .card {
     container-type: inline-size;

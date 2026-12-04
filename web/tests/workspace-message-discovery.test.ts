@@ -15,7 +15,7 @@ const item = (id:string, values:Partial<BoardManager> = {}): BoardManager => ({
   tickets:[], ...values
 });
 const chief = (values:Partial<ChiefManagementSettings> = {}):ChiefManagementSettings => ({
-  employee_id:"chief", label:"Chief of Staff", recap:"",
+  employee_id:"chief", label:"Chief of Staff", recap:"", recap_updated_at:null,
   skill:{name:"panels-chief-of-staff", description:"Chief role", markdown_body:"# Chief"},
   launch_defaults:{employee_backend:"codex", employee_launch_model:null, employee_launch_reasoning_effort:null},
   conversation_id:"chief-conversation", needs_me:false, awaiting_reply:false, agent_working:false,

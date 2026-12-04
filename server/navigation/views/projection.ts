@@ -54,14 +54,12 @@ export function askWaitingSince(
 function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): ProjectionMetadata {
   const [kind, id] = key;
   const conversation_id = value.conversation_id ?? null;
-  let parent: readonly [string | null, string | null] =
+  const parent: readonly [string | null, string | null] =
     kind === 'ticket'
       ? value.manager_kind === 'chief'
         ? ['chief', 'chief']
         : ['manager', value.manager_id]
       : [value.parent_kind ?? null, value.parent_id ?? null];
-  if (kind === 'goal')
-    parent = [value.holder_kind, value.holder_kind === 'manager' ? value.holder_id : 'chief'];
   const knowledge = kind === 'conversation' ? value.attention : attention(sql, conversation_id);
   return {
     kind,
@@ -117,15 +115,13 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       };
       result.set(memberIdentity(row), row);
     }
-    if (kind === 'goal' && value.active) {
-      add('goals', parent, 'all', 'all', Number(value.created_at), sortKey('', 'binary'));
-    } else if (kind === 'manager') {
+    if (kind === 'manager') {
       add(
         value.settled ? 'settled' : 'rail_parents',
         null,
         'all',
         'all',
-        value.settled ? -Number(value.updated_at) : Number(value.created_at),
+        value.settled ? -Number(value.updated_at) : Number(value.sidebar_position),
         sortKey('', 'binary'),
       );
     } else if (kind === 'ticket') {
@@ -160,7 +156,8 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       }
       const parentValue = record(sql, parent);
       const eligible =
-        broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled);
+        !value.blocked &&
+        (broken || (!value.is_backlogged && !ticketIsTerminal(value) && !parentValue?.settled));
       if (eligible) {
         for (const grouping of ['all', childGroup]) {
           add(
@@ -388,7 +385,7 @@ export function updateProjection(
     for (const candidate of [old, fresh])
       if (
         candidate &&
-        ['ticket', 'manager', 'chief', 'goal', 'address'].includes(candidate.kind) &&
+        ['ticket', 'manager', 'chief', 'address'].includes(candidate.kind) &&
         candidate.conversation_id
       )
         pointerIds.add(candidate.conversation_id);
@@ -490,7 +487,7 @@ export function updateProjection(
       [id],
     );
     const references = tx.get<{ count: number }>(
-      "SELECT count(*) AS count FROM navigation_view_index WHERE conversation_id=? AND kind IN ('chief','ticket','manager','goal')",
+      "SELECT count(*) AS count FROM navigation_view_index WHERE conversation_id=? AND kind IN ('chief','ticket','manager')",
       [id],
     )!.count;
     const current = tx.get<{ working: number }>(

@@ -26,6 +26,23 @@ import {
   worker,
 } from './ticket_fixture.ts';
 afterEach(() => vi.restoreAllMocks());
+// Risk: create or rename accepts a long title, or an older title blocks unrelated edits.
+// The shared SQLite writer tests did not cover the title word limit or legacy titles.
+test('Ticket titles allow at most six space-separated words without blocking legacy edits', () => {
+  const db = fixture();
+  const six = 'One  two three four five six';
+  const seven = 'One two three four five six seven';
+  const error = 'A Ticket title must have at most 6 words.';
+  expect(() => create(db, { title: seven })).toThrow(error);
+  let ticket = create(db, { title: six });
+  expect(() => edit(db, ticket, { title: seven })).toThrow(error);
+  db.write((tx) => tx.run('UPDATE tickets SET title=? WHERE id=?', [seven, ticket.id]));
+  ticket = read(db, ticket.id);
+  ticket = edit(db, ticket, { recap: 'A new recap.' });
+  expect(ticket.title).toBe(seven);
+  expect(edit(db, ticket, { title: seven, recap: 'Another recap.' }).title).toBe(seven);
+  expect(edit(db, ticket, { title: six }).title).toBe(six);
+});
 // A custom workflow can omit Brief or put it later. Neither can accept create-time
 // Brief text without losing it or settling the wrong stage.
 // Risk: the saved choice or the target instruction can be lost when a Worker step starts.
@@ -88,13 +105,13 @@ test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent
   t = edit(db, t, { title: 'Approved title' });
   expect(t.stage).toBe('needs_brief');
   expect(t.pending_proposal).not.toBeNull();
-  t = accept(db, t, 'brief', 'none', 'approved note');
+  t = accept(db, t, 'brief', 'none');
   expect(t).toMatchObject({
     stage: 'needs_what_changes',
     ticket_status: 'empty',
     title: 'Approved title',
     pending_proposal: null,
-    field_values: { brief: 'approved note' },
+    field_values: { brief: 'proposed note' },
   });
 });
 test('a02_gating_chain_one_state_per_accept', () => {
@@ -119,15 +136,6 @@ test('a03_ceiling_auto_accept_until_cap_then_pending', () => {
   expect(t.field_values.implementation).toBeUndefined();
   expect(t.pending_proposal).toMatchObject({ body: 'implementation body', proposed_by: 'worker' });
   expect(t.ticket_status).toBe('awaiting_approval');
-});
-test('a06_edit_accept_stores_edited_text', () => {
-  const db = fixture();
-  let t = propose(db, create(db), 'draft body');
-  t = accept(db, t, 'what_changes', 'none', 'edited body exactly');
-  expect(t.field_values.what_changes).toBe('edited body exactly');
-  expect(t.pending_proposal).toBeNull();
-  expect(t.stage).toBe('needs_implementation');
-  expect(t.ceiling).toBe('needs_implementation');
 });
 test('a07_closeout_routing', () => {
   const db = fixture();

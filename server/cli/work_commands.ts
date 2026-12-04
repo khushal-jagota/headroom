@@ -309,13 +309,8 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, 'the visible proposal changed; read it again before approving');
   const final_approval = detail.workflow.advance?.[stage] === 'done';
   if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
-  if (v.edit_file != null && v.kickoff_note_file != null)
-    fail_validation(inv, 'approval accepts only one edited body option');
-  if ((v.kickoff_title != null || v.kickoff_note_file != null) && field !== 'brief')
-    fail_validation(
-      inv,
-      '--kickoff-title and --kickoff-note-file only apply while approving the brief',
-    );
+  if (v.kickoff_title != null && field !== 'brief')
+    fail_validation(inv, '--kickoff-title only applies while approving the brief');
   const payload: Body = {
     expected_proposal_revision: revision,
     decision_id: `${tid}:${scalar(revision)}:accept`,
@@ -323,8 +318,6 @@ async function approve(inv: Invocation): Promise<CommandResult> {
       ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
       : {}),
   };
-  const edited = v.edit_file ?? v.kickoff_note_file;
-  if (edited != null) payload.edited_body = await read_named_file(inv, edited);
   if (v.kickoff_title != null)
     await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
   const data = await send(inv, 'POST', `/api/tickets/${tid}/accept/${field}`, {
@@ -474,7 +467,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       recovery: 'panels page show --manager MANAGER_ID',
     });
   const data = await send(inv, 'GET', '/api/managers', { params: { detail: 'full', id } });
-  require_current_server(inv, has(data, 'ticket_needs') && has(data, 'goals'));
+  require_current_server(inv, has(data, 'ticket_needs'));
   const header: Body = {};
   for (const key of ['id', 'title', 'project_id', 'project'])
     if (key in data) header[key] = data[key];
@@ -490,24 +483,10 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       employee_launch_reasoning_effort:
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
-  const goals: Body[] = response_field(inv, data, 'goals');
-  // Exactly one held goal supplies the page the browser shows, instead of the Manager document.
-  if (goals.length === 1) {
-    const goal = goals[0];
-    Object.assign(header, {
-      visible_page: `held goal ${scalar(goal.title)} (${scalar(goal.id)})`,
-      page_read: `panels goal show ${scalar(goal.id)}`,
-      page_edit: `panels goal edit ${scalar(goal.id)}`,
-    });
-  } else
-    Object.assign(header, {
-      visible_page: 'own document',
-      page_read: `panels page show --manager ${id}`,
-      page_edit: `panels page edit --manager ${id}`,
-    });
-  header.held_goals = goals.length
-    ? goals.map((goal) => `${scalar(goal.title)} (${scalar(goal.id)})`).join('; ')
-    : 'none';
+  Object.assign(header, {
+    page_read: `panels page show --manager ${id}`,
+    page_edit: `panels page edit --manager ${id}`,
+  });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
   const parts: RecordParts = new Map([
     ['goal', part(data.goal)],
@@ -972,10 +951,19 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const detail = await send(inv, 'GET', '/api/tickets', {
         params: { detail: 'full', id: tid },
       });
-      const cid = detail.conversation_id;
+      const cid = v.previous
+        ? (detail.conversation_history as Body[])
+            .map((entry) => entry.conversation_id)
+            .filter((id) => id !== detail.conversation_id)
+            .at(-1)
+        : detail.conversation_id;
+      if (!cid && v.previous)
+        fail_validation(inv, 'the Ticket has no previous Worker conversation', {
+          no_route: 'No earlier Worker conversation exists for this Ticket.',
+        });
       if (!cid)
         fail_validation(inv, 'the Ticket has no current Worker conversation', {
-          no_route: 'No panels history call is available until a Worker conversation exists.',
+          no_route: 'Use --previous to read an earlier Worker conversation, if one exists.',
         });
       const params =
         v.after != null
@@ -1018,7 +1006,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           ? `${scalar(v.ticket_id)} start delivery is uncertain. The Worker claim remains held.`
           : data.delivery_fate === 'refused'
             ? `${scalar(v.ticket_id)} start delivery was refused`
-            : `${scalar(v.ticket_id)} did not start: ${scalar(data.not_started_because)}`;
+            : data.start_under_way
+              ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. The new Worker is still starting.`
+              : data.not_started_because === null
+                ? `${scalar(v.ticket_id)} has not started yet. Nothing on the Ticket blocks it, and the automatic loop tries again.`
+                : `${scalar(v.ticket_id)} did not start: ${scalar(data.not_started_because)}`;
       if (data.revision_restarted_in_fresh_conversation)
         human +=
           '\nThe revision continues in a fresh conversation. The old working context is gone, and only the revision feedback carries over.';
@@ -1055,6 +1047,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         title: v.title,
         goal: v.goal_file != null ? await read_named_file(inv, v.goal_file) : '',
       };
+      if ((v.backend == null) !== (v.model == null))
+        fail_validation(inv, 'manager create needs --backend and --model together, or neither');
+      if (v.backend != null) {
+        body.employee_backend = v.backend;
+        body.employee_launch_model = v.model;
+        body.employee_launch_reasoning_effort = v.reasoning_effort ?? null;
+      } else if (v.reasoning_effort != null) {
+        fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
+      }
       if (v.project == null && v.project_id == null)
         fail_validation(inv, 'project required: pass --project or --project-id');
       if (v.project != null) body.project = v.project;
@@ -1079,8 +1080,40 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       }
       return emit(data, as_json, human);
     }
+    case 'manager configure': {
+      if ((v.backend == null) !== (v.model == null))
+        fail_validation(inv, 'manager configure needs --backend and --model together');
+      if (v.backend == null) fail_validation(inv, 'manager configure needs --backend and --model');
+      data = await send(inv, 'PUT', `/api/managers/${v.manager_id}/launch-defaults`, {
+        json_body: {
+          employee_backend: v.backend,
+          employee_launch_model: v.model,
+          employee_launch_reasoning_effort: v.reasoning_effort ?? null,
+        },
+      });
+      return emit(
+        data,
+        as_json,
+        `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`,
+      );
+    }
     case 'manager list':
       return list_managers(inv);
+    case 'manager order': {
+      if ((v.before == null) === (v.after == null))
+        fail_validation(inv, 'Choose exactly one of --before or --after');
+      data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/order`, {
+        json_body: v.before != null ? { before: v.before } : { after: v.after },
+      });
+      return emit(
+        data,
+        as_json,
+        lines(
+          data.managers,
+          (row) => `${scalar(row.id)} ${scalar(row.title)}${row.settled ? ' (settled)' : ''}`,
+        ),
+      );
+    }
     case 'manager show':
       return manager_show(inv);
     case 'manager delete':

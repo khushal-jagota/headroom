@@ -7,6 +7,23 @@ import XCTest
 final class NavigationViewTests: XCTestCase {
     // MARK: Frame application (web/src/lib/navigation/views/applyFrame.ts)
 
+    func testActiveManagersKeepRailWindowOrderAcrossReplacement() throws {
+        func manager(_ id: String, createdAt: Int) -> [String: Any] {
+            var record = sourceManager
+            record["id"] = id
+            record["value"] = (record["value"] as! [String: Any]).merging(["created_at": createdAt]) { $1 }
+            return record
+        }
+        let records = [manager("first-created", createdAt: 1), manager("dependency", createdAt: 0),
+                       manager("last-created", createdAt: 3), manager("middle-created", createdAt: 2), project("project", "Project")]
+        for ids in [["middle-created", "last-created", "first-created"], ["first-created", "middle-created", "last-created"]] {
+            let window = viewWindow("rail_parents", members: ids.map { ["kind": "manager", "id": $0] })
+            let current = try snapshot(records, windows: [window])
+            let rows = try XCTUnwrap(NavigationPresentation(current.content.records).workspaceManagers(in: current))
+            XCTAssertEqual(rows.map(\.id), ids, "The Sidebar receives window order, independent of record and creation order")
+        }
+    }
+
     func testSettledWindowKeepsLeanMembersAndSignalsFromItsOwnSnapshot() throws {
         let first: [String: Any] = ["kind": "manager", "id": "first", "value": ["title": "First", "created_at": 1, "updated_at": 2, "settled": true, "conversation_id": "c"]]
         let second: [String: Any] = ["kind": "manager", "id": "second", "value": ["title": "Second", "created_at": 2, "updated_at": 3, "settled": true, "conversation_id": NSNull()]]
@@ -306,6 +323,30 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertNil(try conversationValue("a-conversation").latestOwnerMessageSequence)
         XCTAssertNil(try conversationValue("a-conversation").pendingAsk)
 
+    }
+
+    /// Risk: the record's pending key request is dropped when the view is read or saved, so
+    /// the Review card has nothing to draw. It reaches the card, also from the saved copy.
+    func testViewKeyRequestReachesTheAskCard() throws {
+        let request: [String: Any] = ["kind": "credential_request", "request_id": "request-1", "name": "Panels_posthog",
+            "provider": "PostHog", "use": "Read usage.", "auth_kind": "fields", "header_name": NSNull(),
+            "fields": [["name": "API_KEY", "file": false]], "help": "Project settings.", "help_url": "https://posthog.com/docs",
+            "replacement": NSNull(), "state": "pending", "credential": NSNull(), "delivery": NSNull()]
+        let chiefAddress = address("chief-address", owner: ("chief", "chief"), conversation: "chief-conversation", current: true, parent: nil)
+        let records = [chiefRecord("chief-conversation"), conversation("chief-conversation", message: false, askAt: 4,
+                       pendingAsk: ["kind": "credential_request", "request": request]), chiefAddress]
+        let live = try snapshot(records, windows: [viewWindow("review", members: [["kind": "address", "id": "chief-address"]])])
+        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+        let saved = try APIClient.decoder().decode(ViewSnapshot.self, from: encoder.encode(live.savedDisplay)).savedDisplay
+        for view in [live, saved] {
+            let item = try XCTUnwrap(NavigationPresentation(view.content.records).reviewQueue(in: view).items.first)
+            XCTAssertNil(item.pendingAsk, "A key request is no turn's ask")
+            let drawn = try XCTUnwrap(item.keyRequest)
+            XCTAssertEqual(drawn.requestId, "request-1")
+            XCTAssertEqual(drawn.state, "pending")
+            XCTAssertEqual(drawn.helpUrl, "https://posthog.com/docs")
+            XCTAssertEqual(drawn.fields?.map(\.name), ["API_KEY"])
+        }
     }
 
     // MARK: Request (owner.ts refreshDemand, read.py request)

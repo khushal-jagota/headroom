@@ -35,7 +35,6 @@ struct DecisionCommand: Codable, Sendable, Equatable {
     let decision: String
     let field: String
     let expectedProposalRevision: Int
-    let editedBody: String?
     let nextCeiling: String?
     let nextHolder: DecisionHolder?
     let message: String?
@@ -43,14 +42,13 @@ struct DecisionCommand: Codable, Sendable, Equatable {
     let attachments: [ConversationSend.Piece]?
 
     private enum CodingKeys: String, CodingKey {
-        case decision, field, expectedProposalRevision, editedBody, nextCeiling, nextHolder, message, attachments
+        case decision, field, expectedProposalRevision, nextCeiling, nextHolder, message, attachments
     }
 
-    init(decision: String, field: String, expectedProposalRevision: Int, editedBody: String? = nil, nextCeiling: String? = nil, nextHolder: DecisionHolder? = nil, message: String? = nil, attachments: [ConversationSend.Piece]? = nil) {
+    init(decision: String, field: String, expectedProposalRevision: Int, nextCeiling: String? = nil, nextHolder: DecisionHolder? = nil, message: String? = nil, attachments: [ConversationSend.Piece]? = nil) {
         self.decision = decision
         self.field = field
         self.expectedProposalRevision = expectedProposalRevision
-        self.editedBody = editedBody
         self.nextCeiling = nextCeiling
         self.nextHolder = nextHolder
         self.message = message
@@ -66,7 +64,6 @@ struct DecisionCommand: Codable, Sendable, Equatable {
         }
         field = try values.decode(String.self, forKey: .field)
         expectedProposalRevision = try values.decode(Int.self, forKey: .expectedProposalRevision)
-        editedBody = try values.decodeIfPresent(String.self, forKey: .editedBody)
         nextCeiling = try values.decodeIfPresent(String.self, forKey: .nextCeiling)
         nextHolder = try values.decodeIfPresent(DecisionHolder.self, forKey: .nextHolder)
         message = try values.decodeIfPresent(String.self, forKey: .message)
@@ -78,7 +75,6 @@ struct DecisionCommand: Codable, Sendable, Equatable {
         try values.encode(decision, forKey: .decision)
         try values.encode(field, forKey: .field)
         try values.encode(expectedProposalRevision, forKey: .expectedProposalRevision)
-        try values.encodeIfPresent(editedBody, forKey: .editedBody)
         try values.encodeIfPresent(nextCeiling, forKey: .nextCeiling)
         try values.encodeIfPresent(nextHolder, forKey: .nextHolder)
         try values.encodeIfPresent(message, forKey: .message)

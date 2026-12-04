@@ -107,7 +107,7 @@ it('the scan reads strings and templates, not comments or prose', () => {
   const text = [
     '// CREATE TABLE in a comment',
     "tx.run('CREATE TABLE IF NOT EXISTS navigation_view_ordered (id TEXT)');",
-    'tx.run(`\n  ALTER TABLE goals RENAME TO old_goals`);',
+    'tx.run(`\n  ALTER TABLE tickets RENAME TO old_tickets`);',
     'tx.run(`DROP INDEX ${name}`);',
     'const probe = `${setup}; db.exec("CREATE TABLE proof(value INTEGER)")`;',
     "const words = ['CREATE', 'ALTER', 'DROP'];",

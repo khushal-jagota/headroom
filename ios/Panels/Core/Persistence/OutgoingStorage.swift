@@ -81,7 +81,6 @@ import SwiftData
         case .chief: "chief"
         case .manager(let id): "manager:\(id)"
         case .ticket(let id): "ticket:\(id)"
-        case .goal(let id): "goal:\(id)"
         }
     }
 }

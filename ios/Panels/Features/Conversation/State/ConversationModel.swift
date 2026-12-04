@@ -678,6 +678,7 @@ import UniformTypeIdentifiers
                 presentation = body.toOwner == false || narration ? .narration : .message
             case "tool_call": presentation = .tool
             case "credential_request": presentation = .credential
+            case "ticket_created": presentation = .ticket
             default: presentation = .system
             }
             return ConversationRow(id: retryAliases[item.id] ?? item.id, text: body.text, own: body.isOwnerPrompt, note: note,

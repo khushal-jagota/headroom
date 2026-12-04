@@ -1,12 +1,13 @@
-/** Canonical holder page storage. Rich dependencies enter through the goal-unit seam. */
+/** Canonical holder page storage. Rich dependencies enter through the page-engine seam. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { document_edit } from '../goals/logic/revisions.ts';
+import { document_edit } from '../pages/logic/revisions.ts';
+import { checklist_headline_status } from '../pages/logic/status.ts';
 import { parse_numeric_json, stringify_numeric_json } from '../core/http/numeric_json.ts';
 import { newId } from '../core/ids.ts';
 import type { ManagerPageDocument as PageDocument } from './contracts.ts';
 import { manager_document_dependencies, type PageReadingsPart } from './document_dependencies.ts';
-import { prepare_plain_document, has_chart } from './logic/documents.ts';
+import { prepare_plain_document, has_page_readings } from './logic/documents.ts';
 export function read_page(
   sql: ReadSql,
   manager_id: string | null,
@@ -37,14 +38,14 @@ export function write_page(
   let page: PageDocument | null = null;
   if (body.page != null) {
     try {
-      page = has_chart(body.page)
+      page = has_page_readings(body.page)
         ? manager_document_dependencies().prepare_rich_document(body.page)
         : prepare_plain_document(body.page, () => newId('block'));
     } catch (error) {
       if (error instanceof TypeError) throw new PlannerError('validation', error.message);
       throw error;
     }
-    if (has_chart(page)) manager_document_dependencies().validate_page_bindings(tx, page);
+    if (has_page_readings(page)) manager_document_dependencies().validate_page_bindings(tx, page);
   }
   const saved = page === null ? null : page_json(page);
   if (manager_id === null)
@@ -78,8 +79,8 @@ export function page_readings_snapshot(
   part: PageReadingsPart = {},
 ): { revision: string; read(): Record<string, unknown> } {
   const saved = read_page(sql, manager_id);
-  if (!saved.page || !has_chart(saved.page)) {
-    const body = plain_readings(manager_id, saved.page_revision, now, calendar_iso);
+  if (!saved.page || !has_page_readings(saved.page)) {
+    const body = plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
     return {
       revision: JSON.stringify([saved.page_revision, body.status_date, body.next_refresh_at]),
       read: () => body,
@@ -119,17 +120,19 @@ export function page_readings(
   calendar_iso?: string,
 ): Record<string, unknown> {
   const saved = read_page(sql, manager_id);
-  if (saved.page && has_chart(saved.page))
+  if (saved.page && has_page_readings(saved.page))
     return manager_document_dependencies().document_readings(
       sql,
       { id: manager_id ?? 'chief', page: saved.page, revision: saved.page_revision },
       now,
       calendar_iso,
     );
-  return plain_readings(manager_id, saved.page_revision, now, calendar_iso);
+  return plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
 }
+/** A page without charts: only a checklist headline can give it a status. */
 function plain_readings(
   manager_id: string | null,
+  page: PageDocument | null,
   revision: number,
   now: Date,
   calendar_iso?: string,
@@ -151,9 +154,9 @@ function plain_readings(
     midnight.setHours(0, 0, 0, 0);
   }
   return {
-    goal_id: manager_id ?? 'chief',
+    page_id: manager_id ?? 'chief',
     revision,
-    status: 'neutral',
+    status: page === null ? 'neutral' : checklist_headline_status(page, today),
     status_date: today,
     next_refresh_at: Math.floor(midnight.getTime() / 1000),
     values: [],

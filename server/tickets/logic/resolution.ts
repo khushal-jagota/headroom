@@ -73,13 +73,11 @@ export function decide_accept(
   ticket: Ticket,
   o: Definition & {
     field: string;
-    edited_body: string | null;
     next_ceiling: string | null;
     next_holder: Principal | null;
     approval: TicketFieldApproval;
   },
 ): Decision {
-  if (o.edited_body !== null) admission.validate_body(o.edited_body, 'edit-accept text');
   const proposal = pending(ticket, o.field, o.worker_type_definition);
   const target = machine.advance_target(o.worker_type_definition, ticket.stage);
   if (target === null) throw new PlannerError('validation', 'stage has no advance target');
@@ -97,7 +95,7 @@ export function decide_accept(
   return accept_gating(
     ticket,
     o.field,
-    o.edited_body ?? proposal.body,
+    proposal.body,
     ceiling,
     next_holder,
     o.worker_type_definition,

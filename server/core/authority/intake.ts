@@ -20,14 +20,12 @@ function principal(raw: unknown): Principal {
   if (!is_record(raw)) throw new PlannerError('validation', 'target must be a principal object');
   const value = object(raw),
     kind = value.kind;
-  if (typeof kind !== 'string' || !['owner', 'chief', 'manager', 'ticket', 'goal'].includes(kind))
+  if (typeof kind !== 'string' || !['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new PlannerError(
       'validation',
       'recipient kind must be owner, chief, manager, or ticket',
       { kind: kind ?? null },
     );
-  if (kind === 'goal')
-    throw new PlannerError('validation', 'unknown message recipient kind', { kind });
   if (typeof value.id !== 'string' || !value.id.trim())
     throw new PlannerError('validation', `${kind} recipient id is required`, {
       id: value.id ?? null,
@@ -49,7 +47,7 @@ function required<T>(value: T | undefined, name: string): T {
   return value;
 }
 /** A message does not act on its recipient, so any identified caller may message anyone. */
-export function admitMessage(sql: AuthoritySql, caller: Principal, recipient: Principal): void {
+export function admitMessage(caller: Principal, recipient: Principal): void {
   if (recipient.kind === 'unidentified')
     throw new PlannerError('validation', 'unknown message recipient kind', {
       kind: recipient.kind,
@@ -58,8 +56,6 @@ export function admitMessage(sql: AuthoritySql, caller: Principal, recipient: Pr
   if (caller.kind === 'unidentified') refuse(caller, { kind: recipient.kind, id: recipient.id });
 }
 function admitSource(sql: AuthoritySql, caller: Principal, responsible: Principal): void {
-  if (responsible.kind === 'goal')
-    return requireAboveOrSelf(sql, caller, { kind: 'goal', id: responsible.id });
   if (responsible.kind === 'manager')
     return requireInChain(sql, caller, { kind: 'manager', id: responsible.id });
   if (caller.kind === 'ticket') {
@@ -87,7 +83,7 @@ export function admitCommand(
   const writing = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   let target: Target | undefined,
     own = false;
-  if (family === 'messages' && writing) return admitMessage(sql, caller, principal(body.target));
+  if (family === 'messages' && writing) return admitMessage(caller, principal(body.target));
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (!id) {
@@ -140,26 +136,19 @@ export function admitCommand(
       target = { kind: 'ticket', id: params.container_id! };
       own = true;
     }
-  } else if (family === 'managers' || family === 'goals') {
-    const id = params[family === 'managers' ? 'item_id' : 'goal_id'];
+  } else if (family === 'managers') {
+    const id = params.item_id;
     if (id) {
       if (route.endsWith('/settled')) return;
       if (writing || protectedSuffix(route)) {
-        target = { kind: family === 'managers' ? 'manager' : 'goal', id };
+        target = { kind: 'manager', id };
         own = method === 'GET' || method === 'PATCH';
       }
-    } else if (family === 'goals' && writing) target = { kind: 'owner_only', id: 'goals' };
+    }
   } else if (['artifact-catalog', 'conversation-history', 'files'].includes(family!)) {
-    const kind =
-      family === 'files'
-        ? 'manager_id' in params
-          ? 'manager'
-          : 'goal_id' in params
-            ? 'goal'
-            : 'ticket'
-        : params.kind;
-    const id = params.owner_id ?? params.manager_id ?? params.goal_id;
-    if ((kind === 'manager' || kind === 'goal') && id) {
+    const kind = family === 'files' ? ('manager_id' in params ? 'manager' : 'ticket') : params.kind;
+    const id = params.owner_id ?? params.manager_id;
+    if (kind === 'manager' && id) {
       target = { kind, id };
       own = true;
     }
@@ -168,7 +157,10 @@ export function admitCommand(
     own = true;
   } else if (family === 'chief' && writing)
     target = { kind: 'owner_only', id: 'chief conversation' };
-  else if (['projects', 'skills', 'workers', 'worker-types'].includes(family!) && writing)
+  else if (
+    ['projects', 'review-skips', 'skills', 'workers', 'worker-types'].includes(family!) &&
+    writing
+  )
     target = {
       kind: 'owner_only',
       id:
@@ -197,7 +189,6 @@ export function admitCommand(
     } else {
       const id = params[family === 'measures' ? 'measure_id' : 'dataset_id'];
       if (route.endsWith('/manual-writes')) {
-        if (caller.kind === 'goal') return;
         if (
           caller.kind === 'manager' &&
           id &&
@@ -278,9 +269,9 @@ export function requestAdmission(
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     const protectedRead =
       ['/api/resource-body', '/api/resource-versions'].includes(route) ||
-      ((route.includes('/managers/') || route.includes('/goals/')) && protectedSuffix(route)) ||
-      (route.startsWith('/files/') && ('manager_id' in params || 'goal_id' in params)) ||
-      ['manager', 'goal'].includes(params.kind ?? '');
+      (route.includes('/managers/') && protectedSuffix(route)) ||
+      (route.startsWith('/files/') && 'manager_id' in params) ||
+      params.kind === 'manager';
     if (!protectedRead) return;
   }
   if (route === '/api/measures/read' || route === '/api/datasets/read') return;

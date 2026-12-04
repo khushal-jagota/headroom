@@ -1,4 +1,5 @@
 import { artifactForPressOnThePage, artifactOriginOfPress } from "./managedArtifactPress";
+import { fadeViewer } from "./artifactViewer.svelte";
 import { previewHashHref, type ManagedFileTarget } from "./filePreview";
 import type { ConversationState } from "./conversation/conversationState";
 
@@ -23,6 +24,9 @@ export function createArtifactOnThePage(host: {
   root: () => HTMLElement | null;
 }) {
   let reloadSignal = $state(0);
+  /** Whether the viewer is on screen. An opening waits a moment for its file, unseen, and
+   *  the viewer then fades in over the page (see `fadeViewer`). */
+  let revealed = $state(false);
   /** What held the link the shown artifact was opened from, named by the holder's
    *  `data-artifact-origin`. The page reads it to choose the bar under the artifact. */
   let openedFrom = $state<{ file: string; origin: string } | null>(null);
@@ -116,10 +120,11 @@ export function createArtifactOnThePage(host: {
     }
     places = file ? [file] : [];
     placeIndex = 0;
+    if (!file || !host.shown()) revealed = false;
+    // A file chosen in a conversation that is open over the viewer shows at once: the
+    // conversation returns to rest over it, as it does with no file under it.
+    else if (revealed && host.conversationState() === "opened") host.dismissConversation();
     host.keep(file);
-    // A full conversation is the whole pane, and an artifact opened behind it is an
-    // artifact nobody can see, so the conversation steps out of the way to let it through.
-    if (file && host.conversationState() === "opened") host.dismissConversation();
     if (!file) {
       const had = whatHadFocus;
       whatHadFocus = null;
@@ -135,6 +140,38 @@ export function createArtifactOnThePage(host: {
     placeIndex = index;
     host.keep(file);
   }
+
+  /** The viewer has its file, or has waited long enough: it fades in over the page. Behind
+   *  the fade the page takes its open layout. A full conversation is the whole pane, and an
+   *  artifact opened behind it is an artifact nobody can see, so the conversation returns to
+   *  rest there too: the file covers it as it goes. */
+  function reveal(): void {
+    if (revealed || !host.shown()) return;
+    void fadeViewer("in", () => {
+      if (!host.shown()) return;
+      revealed = true;
+      if (host.conversationState() === "opened") host.dismissConversation();
+    });
+  }
+
+  /** The file fades out over the page, which is back in place under it. A file still being
+   *  waited for is never seen, so closing it cancels the opening. The promise ends with the
+   *  fade. */
+  function close(): Promise<void> {
+    if (!host.shown()) return Promise.resolve();
+    if (!revealed) {
+      show(null);
+      return Promise.resolve();
+    }
+    // The viewer leaves the screen at once. A host that keeps the file in the address hears
+    // the change a task later and only then takes the viewer away.
+    return fadeViewer("out", () => show(null));
+  }
+
+  // Something else can take the file away, such as the browser's own Back on the web.
+  $effect(() => {
+    if (!host.shown()) revealed = false;
+  });
 
   const history = {
     get canGoBack(): boolean {
@@ -165,6 +202,11 @@ export function createArtifactOnThePage(host: {
       const shown = host.shown();
       return shown && openedFrom?.file === previewHashHref(shown) ? openedFrom.origin : null;
     },
+    /** Whether the viewer is on screen, rather than still waiting for its file. */
+    get revealed(): boolean {
+      return revealed;
+    },
+    reveal,
     get reloadSignal(): number {
       return reloadSignal;
     },
@@ -177,9 +219,7 @@ export function createArtifactOnThePage(host: {
     refresh(): void {
       reloadSignal += 1;
     },
-    close(): void {
-      show(null);
-    },
+    close,
     /** A press on a link to an artifact shows it here instead of leaving the pane.
      *
      * The pane stays underneath, in the place the reader left it, and the conversation
@@ -201,12 +241,15 @@ export function createArtifactOnThePage(host: {
     /** Escape closes the artifact, unless the conversation is open over it.
      *
      * One press to one thing, and the thing on top answers for it. A full conversation
-     * covers the artifact, and Escape returns that conversation to its dock. */
+     * covers the artifact, and Escape returns that conversation to its dock. A file still
+     * being waited for is under nothing yet, so Escape cancels its opening, whatever else
+     * the same press does. */
     closeOnEscape(event: KeyboardEvent): void {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (!host.shown() || host.conversationState() === "opened") return;
+      if (event.key !== "Escape" || !host.shown()) return;
+      if (!revealed) { void close(); return; }
+      if (event.defaultPrevented || host.conversationState() === "opened") return;
       event.preventDefault();
-      show(null);
+      void close();
     }
   };
 }
