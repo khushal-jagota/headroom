@@ -123,24 +123,6 @@ struct PagePlot: View {
         let headline = PageChartPresentation.headline(block, data: data, active: datum?.id, range: range)
         return headline.target == nil ? PanelsTheme.accent : PanelsTheme.PageKit.tone(PageChartPresentation.tone(block, headline: headline))
     }
-    private func lineGradient(_ key: String, index: Int) -> LinearGradient {
-        let fallback = color(key, index: index)
-        guard key != "target", index == 0, block["binding"].isNull, data.contains(where: { $0.values["target"] != nil }) else { return LinearGradient(colors: [fallback, fallback], startPoint: .leading, endPoint: .trailing) }
-        if block["measure_id"].isNull && block["expectation"].isNull {
-            let actual = samples(key), target = samples("target")
-            let stops = actual.0.values.indices.map { at -> Gradient.Stop in
-                let comparable = actual.1[at] && target.1[at]
-                let good = PageChartPresentation.direction(block) == "atmost" ? actual.0.values[at] <= target.0.values[at] : actual.0.values[at] >= target.0.values[at]
-                let tone = comparable ? good ? PanelsTheme.success : PanelsTheme.PageKit.tone(block["below_target_tone"].string ?? "bad") : PanelsTheme.muted
-                return .init(color: tone, location: Double(at) / Double(max(1, actual.0.values.count - 1)))
-            }
-            return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
-        }
-        let stops = data.enumerated().map { index, datum in
-            Gradient.Stop(color: color(key, index: 0, datum: datum), location: datum.position ?? Double(index) / Double(max(1, data.count - 1)))
-        }
-        return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
-    }
     private func samples(_ key: String) -> (PlotVector, [Bool]) {
         let limits = bounds
         let positions = data.enumerated().map { $0.element.position ?? Double($0.offset) / Double(max(1, data.count - 1)) }

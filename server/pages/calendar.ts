@@ -14,9 +14,6 @@ export function server_calendar(now: Date): Date {
   copy.calendar_zone = server_zone();
   return copy;
 }
-export function server_date(now: number): string {
-  return local_date(now, server_zone());
-}
 export function with_calendar_iso(now: Date, calendar_iso?: string): Date {
   if (calendar_iso === undefined) return now;
   const copy = new Date(now) as CalendarDate;

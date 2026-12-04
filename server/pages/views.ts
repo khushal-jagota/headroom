@@ -61,7 +61,6 @@ import { check_demand_count, chart_actual_value } from './logic/reading_assembly
 import { chart_status, checklist_headline_status } from './logic/status.ts';
 import { read_chart_evaluation } from './reading_assembly.ts';
 import { table_readings } from './table_reads.ts';
-import { ordered_record } from '../core/http/ordered_record.ts';
 export function reading_calendar(
   sql: ReadSql,
   subject: ReadingSubject,

@@ -42,6 +42,3 @@ export function manager_document_dependencies(): ManagerDocumentDependencies {
     );
   return dependencies;
 }
-export function has_manager_document_dependencies(): boolean {
-  return dependencies !== undefined;
-}
