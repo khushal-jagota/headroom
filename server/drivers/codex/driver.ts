@@ -17,6 +17,7 @@ export const codex_driver: AgentDriver<null> = {
   },
   plan_selection_transition: codex_selection_transition,
   config: NO_DRIVER_CONFIG,
+  recorded_subagent_launches: { kind: 'background_start', id_prefix: 'agent:' },
   models: codex_models,
   launch_model_refusal: codex_launch_model_refusal,
   async transcript_usage(environment) {

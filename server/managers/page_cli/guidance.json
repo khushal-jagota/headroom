@@ -1387,6 +1387,39 @@
             "title": "Rows",
             "type": "array"
           },
+          "binding": {
+            "description": "Read the most recent periods of a retained dataset. Columns map the headings to a period date, dimension, or numeric field.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "dataset_id", "periods", "columns"],
+            "properties": {
+              "kind": { "const": "dataset" },
+              "dataset_id": { "type": "string" },
+              "periods": { "type": "integer", "minimum": 1, "maximum": 31 },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["kind"],
+                      "properties": { "kind": { "const": "date" } }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["kind", "name"],
+                      "properties": {
+                        "kind": { "enum": ["dimension", "field"] },
+                        "name": { "type": "string", "minLength": 1 }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "cell_tones": {
             "items": {
               "items": {
@@ -1429,8 +1462,11 @@
         },
         "required": [
           "type",
-          "columns",
-          "rows"
+          "columns"
+        ],
+        "oneOf": [
+          { "required": ["rows"], "not": { "required": ["binding"] } },
+          { "required": ["binding"], "not": { "required": ["cell_tones"] } }
         ],
         "title": "TableBlock",
         "type": "object"

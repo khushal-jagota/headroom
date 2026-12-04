@@ -6,7 +6,7 @@ import type {createPageRequestSessions} from './requestSessions';
 export function createPageContext(source:{
  pageId:()=>string;
  page:()=>{revision:number;completed:boolean;status:HeadlineStatus;status_date?:string}|null|undefined;
- readings:()=>Pick<PageReadingsResponse,'values'|'charts'>|null|undefined;
+ readings:()=>Pick<PageReadingsResponse,'values'|'charts'|'tables'>|null|undefined;
  narrow:()=>boolean;
  sessions:()=>ReturnType<typeof createPageRequestSessions>;
 },capabilities:Pick<PageContext,'updateBlock'|'manualSession'|'authorText'|'subscribeWriting'|'hasChart'>={}):PageContext{
@@ -16,6 +16,7 @@ export function createPageContext(source:{
   get narrow(){return source.narrow();},
   get values(){return source.readings()?.values??[];},
   get charts(){return source.readings()?.charts;},
+  get tables(){return source.readings()?.tables;},
   get completed(){return source.page()?.completed??false;},
   get status(){return source.page()?.status??'neutral';},
   get statusDate(){return source.page()?.status_date;},

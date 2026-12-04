@@ -137,7 +137,11 @@ export interface RunResult {
 }
 export interface SourceRuntime {
   cancel(run_id: string): void;
-  execute(admission: RunAdmission, credentials: CredentialResolver): Promise<RunResult>;
+  execute(
+    admission: RunAdmission,
+    credentials: CredentialResolver,
+    agent_activity: (query: unknown) => unknown,
+  ): Promise<RunResult>;
 }
 export interface FailureEpisode {
   source_id: string;

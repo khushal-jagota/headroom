@@ -16,6 +16,7 @@ export const claude_driver: AgentDriver<null> = {
   capabilities: CLAUDE_CAPABILITIES,
   plan_selection_transition: claude_selection_transition,
   config: NO_DRIVER_CONFIG,
+  recorded_subagent_launches: { kind: 'completed_tool', titles: ['Agent', 'Task'] },
   models: claude_models,
   readable_tool_call_detail: claude_readable_tool_call_detail,
   async transcript_usage(environment) {

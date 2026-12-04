@@ -10,6 +10,10 @@
 
   let { block, selectable = false }: { block: TableBlock; selectable?: boolean } = $props();
 
+  const emptyRows: string[][] = [];
+  let reading = $derived(block.binding ? context?.tables?.[block.id] : undefined);
+  let rows = $derived(block.rows ?? reading?.rows ?? emptyRows);
+
   type Direction = "asc" | "desc";
   type Line = { key: number; cells: string[] };
 
@@ -171,7 +175,7 @@
   }
 
   function numericColumn(index: number): boolean {
-    const filled = block.rows.map((row) => row[index] ?? "").filter((cell) => !missing(cell));
+    const filled = rows.map((row) => row[index] ?? "").filter((cell) => !missing(cell));
     return filled.length > 0 && filled.every((cell) => asNumber(cell) !== null);
   }
 
@@ -181,7 +185,7 @@
   let toned = $derived(block.columns.map((_, index) => (block.cell_tones ?? []).some((row) => Boolean(row?.[index]))));
 
   let ordered = $derived.by(() => {
-    const lines: Line[] = block.rows.map((cells, key) => ({ key, cells }));
+    const lines: Line[] = rows.map((cells, key) => ({ key, cells }));
     const active = sort;
     if (!active || active.index >= block.columns.length) return lines;
     const index = active.index;
@@ -208,7 +212,7 @@
 
   let countLabel = $derived.by(() => {
     if (selectable && selectedCount > 0) return `${selectedCount} selected`;
-    const count = block.rows.length;
+    const count = rows.length;
     const name = (block.columns[0] ?? "row").trim().toLowerCase() || "row";
     const noun = count === 1 || name.endsWith("s") ? name : `${name}s`;
     return `${count} ${noun}`;
@@ -260,7 +264,7 @@
   }
 
   function cellText(row: number, column: number, raw: string, old: Block): Block {
-    if (old.type !== "table" || !old.rows[row] || column >= old.rows[row].length) throw new Error("This table cell no longer exists.");
+    if (old.type !== "table" || !old.rows?.[row] || column >= old.rows[row].length) throw new Error("This table cell no longer exists.");
     return { ...old, rows: old.rows.map((cells, sourceRow) => sourceRow === row ? cells.map((cell, sourceColumn) => sourceColumn === column ? raw : cell) : cells) };
   }
 
@@ -496,7 +500,7 @@
                 {#if block.empty_message !== undefined}<PageText blockId={block.id} field="empty_message" value={block.empty_message} label="Table empty message" update={(old, raw) => {
                   if (old.type !== "table") throw new Error("This table no longer exists.");
                   return { ...old, empty_message: raw };
-                }} />{:else}No rows to show{/if}
+                }} />{:else if block.binding && !reading}Loading table…{:else}No rows to show{/if}
               </td>
             </tr>
           {:else}
@@ -515,12 +519,22 @@
                 {#each line.cells as cell, index (index)}
                   <td
                     data-primary={index === 0 ? "" : undefined}
+                    data-period={block.binding?.columns[index]?.kind === "date" ? "" : undefined}
                     data-sorted={sort?.index === index ? "" : undefined}
                     data-numeric={numeric[index] ? "" : undefined}
                     data-tone={block.cell_tones?.[line.key]?.[index] ?? undefined}
                     data-missing={missing(cell) ? "" : undefined}
                     data-dot-slot={toned[index] ? "" : undefined}
-                  ><div class="cell-copy">{#if toned[index]}<span class="cell-status-dot" aria-hidden="true"></span>{/if}<PageText blockId={block.id} field={`rows.${line.key}.${index}`} value={cell} label={`${block.columns[index] ?? `Column ${index + 1}`}, row ${line.key + 1}`} update={(old, raw) => cellText(line.key, index, raw, old)} /></div></td>
+                  >
+                    <div class="cell-copy">
+                      {#if toned[index]}<span class="cell-status-dot" aria-hidden="true"></span>{/if}
+                      {#if block.binding}
+                        {cell}
+                      {:else}
+                        <PageText blockId={block.id} field={`rows.${line.key}.${index}`} value={cell} label={`${block.columns[index] ?? `Column ${index + 1}`}, row ${line.key + 1}`} update={(old, raw) => cellText(line.key, index, raw, old)} />
+                      {/if}
+                    </div>
+                  </td>
                 {/each}
               </tr>
             {/each}
@@ -528,6 +542,7 @@
         </tbody>
       </table>
     </div>
+    {#if reading?.notice}<p class="table-notice">{reading.notice}</p>{/if}
     {#if selectable}
     <div class="footer">
       <p class="count" data-active={selectable && selectedCount > 0 ? "" : undefined}>{countLabel}</p>
@@ -552,6 +567,11 @@
     background: var(--page-card-fill);
     color: var(--tone-primary);
   }
+  .table-notice {
+    margin: var(--space-2) var(--space-3);
+    font-size: var(--text-xs);
+  }
+
   .caption {
     margin: 0 0 var(--page-head-gap);
     color: var(--tone-primary);
@@ -621,6 +641,7 @@
   }
   /* A label cell keeps room to read when columns are added, and breaks long words only where
      it must (staging); its words in the page's voice. */
+  td[data-period] { white-space: nowrap; }
   td[data-primary] { min-width: 180px; color: var(--tone-primary); font-weight: var(--weight-body); overflow-wrap: break-word; }
   td[data-missing] { color: var(--tone-tertiary); }
   /* As staging, a cell with a status says it in its colour: the value and its dot in the

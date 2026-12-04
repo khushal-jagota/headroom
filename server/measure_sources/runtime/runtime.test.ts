@@ -96,6 +96,20 @@ function admission(script: string, limits: Partial<RunAdmission['limits']> = {})
     },
   };
 }
+test('activity responses use the source response budget once', async () => {
+  const script = 'export default async ({agent_activity}) => { await agent_activity({}); };';
+  const reply = ['x'.repeat(100)];
+  const result = await new Runtime().execute(
+    admission(script, { response_bytes: 200 }),
+    noCredentials,
+    () => reply,
+  );
+  expect(result.failure).toBeNull();
+  expect(result.metrics.response_bytes).toBe(
+    Buffer.byteLength(JSON.stringify({ id: 1, value: reply, failure: null }) + '\n'),
+  );
+});
+
 function module(body: string): string {
   return `export default async function ({context,request,latest,record,record_dataset}) {\n${body}\n}`;
 }

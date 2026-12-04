@@ -60,6 +60,7 @@ import {
 import { check_demand_count, chart_actual_value } from './logic/reading_assembly.ts';
 import { chart_status, checklist_headline_status } from './logic/status.ts';
 import { read_chart_evaluation } from './reading_assembly.ts';
+import { table_readings } from './table_reads.ts';
 import { ordered_record } from '../core/http/ordered_record.ts';
 export function reading_calendar(
   sql: ReadSql,
@@ -287,6 +288,7 @@ export function document_readings_json(
     values,
     sources: [...sources.values()],
     charts: projections,
+    ...(!options.part || options.part.part === 0 ? table_readings(sql, subject.page, now) : {}),
     ...(part
       ? {
           dataset_results: hoist_dataset_results(categories, projections),

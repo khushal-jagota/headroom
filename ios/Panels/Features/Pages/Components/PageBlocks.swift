@@ -32,7 +32,7 @@ private struct PageBlock: View {
                 if block["views"].array.isEmpty { PageBlocks(blocks: block["blocks"].array, session: session) } else { views }
             }
         case "segmented": views
-        case "table": PageTable(block: block)
+        case "table": PageTable(block: block, reading: session.readings?.tables?[block.id])
         case "callout":
             VStack(alignment: .leading, spacing: 12) {
                 if let title = block["title"].string { text(title).fontWeight(.medium) }
@@ -112,10 +112,12 @@ private struct PageBlock: View {
 /// survives sorting. Deliberate owner exception to the web's nested table frame.
 private struct PageTable: View {
     let block: PageJSON
+    let reading: PageJSON?
+    private var cells: [PageJSON] { reading?["rows"].array ?? block["rows"].array }
     @State private var sortColumn: Int?
     @State private var ascending = true
     private var rows: [(Int, PageJSON)] {
-        let indexed = Array(block["rows"].array.enumerated()).map { ($0.offset, $0.element) }
+        let indexed = Array(cells.enumerated()).map { ($0.offset, $0.element) }
         guard let sortColumn else { return indexed }
         return indexed.sorted { a, b in
             let left = a.1.array.indices.contains(sortColumn) ? a.1.array[sortColumn].text : ""
@@ -127,7 +129,7 @@ private struct PageTable: View {
     }
     private var readingColumn: Int? {
         block["columns"].array.indices.dropFirst().last { index in
-            let values = block["rows"].array.compactMap { $0.array.indices.contains(index) ? $0.array[index].string : nil }.filter { $0 != "—" && !$0.isEmpty }
+            let values = cells.compactMap { $0.array.indices.contains(index) ? $0.array[index].string : nil }.filter { $0 != "—" && !$0.isEmpty }
             return !values.isEmpty && values.allSatisfy { $0.range(of: #"^[^\p{L}]*[0-9][^\p{L}]*$"#, options: .regularExpression) != nil }
         }
     }
@@ -161,7 +163,10 @@ private struct PageTable: View {
                 }
             }.accessibilityIdentifier("page-table-" + block.id)
             if rows.isEmpty {
-                PageReadText(value: block["empty_message"].string ?? "No rows").font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
+                PageReadText(value: block["empty_message"].string ?? (block["binding"].kind == "dataset" && reading == nil ? "Loading table…" : "No rows")).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
+            }
+            if let notice = reading?["notice"].string {
+                PageReadText(value: notice).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
             }
         }.modifier(PagePanel(padding: 16))
     }

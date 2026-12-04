@@ -35,7 +35,13 @@ const definitions: Record<string, Record<string, Schema>> = {
     type: '=table',
     id: 'string',
     columns: ['string'],
-    rows: [['string']],
+    'rows?': [['string']],
+    'binding?': {
+      kind: '=dataset',
+      dataset_id: 'string',
+      periods: 'number',
+      columns: [{ kind: 'date|dimension|field', 'name?': 'string' }],
+    },
     'cell_tones?': [['nullable-tone']],
     'caption?': 'string',
     'empty_message?': 'string',
@@ -157,12 +163,12 @@ function validate(
       fail(`${path}: expected a finite number`);
   } else if (typeof value !== schema) fail(`${path}: unexpected value type`);
 }
-export function has_chart(value: unknown): boolean {
+export function has_page_readings(value: unknown): boolean {
   if (!object(value)) return false;
-  if (value.type === 'chart') return true;
+  if (value.type === 'chart' || (value.type === 'table' && 'binding' in value)) return true;
   return (
-    (Array.isArray(value.blocks) && value.blocks.some(has_chart)) ||
-    (Array.isArray(value.views) && value.views.some(has_chart))
+    (Array.isArray(value.blocks) && value.blocks.some(has_page_readings)) ||
+    (Array.isArray(value.views) && value.views.some(has_page_readings))
   );
 }
 export function prepare_plain_document(
@@ -229,10 +235,28 @@ export function prepare_plain_document(
         fail('section needs either blocks or views');
       if (block.type === 'table') {
         const columns = block.columns as unknown[];
-        const rows = block.rows as unknown[][];
+        const binding = block.binding as ObjectValue | undefined;
+        if ('rows' in block === (binding !== undefined))
+          fail('table requires either rows or a dataset binding');
+        if (binding) {
+          const period_count = numeric_value(binding.periods)!;
+          const fields = binding.columns as ObjectValue[];
+          if (
+            !columns.length ||
+            fields.length !== columns.length ||
+            !Number.isInteger(period_count) ||
+            period_count < 1 ||
+            period_count > 31
+          )
+            fail('dataset table requires a column mapping and 1 to 31 periods');
+          if (fields.some((column) => (column.kind === 'date' ? 'name' in column : !column.name)))
+            fail('dataset table dimensions and fields require names');
+        }
+        const rows = (block.rows ?? []) as unknown[][];
         if (rows.some((row) => row.length !== columns.length))
           fail('table row must match its columns');
         if ('cell_tones' in block) {
+          if (binding) fail('dataset tables do not accept authored cell tones');
           const tones = block.cell_tones as unknown[][];
           if (tones.length !== rows.length || tones.some((row) => row.length !== columns.length))
             fail('table cell tones must match its rows and columns');

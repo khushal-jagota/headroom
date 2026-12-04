@@ -14,6 +14,7 @@ import {
   charts,
   measure_ids,
   dataset_ids,
+  dataset_tables,
   expectation_measure_ids,
 } from './logic/documents.ts';
 import { validate_category_references } from './logic/categories.ts';
@@ -23,6 +24,15 @@ export function validate_page_bindings(sql: ReadSql, page: PageDocument): void {
     const definitions = read_definitions(sql, identifiers);
     const datasets = new Map(dataset_ids(page).map((id) => [id, read_dataset(sql, id)]));
     for (const id of identifiers) validate_graph(id, definitions);
+    for (const { binding } of dataset_tables(page)) {
+      const dataset = datasets.get(binding.dataset_id)!;
+      for (const column of binding.columns) {
+        if (column.kind === 'date') continue;
+        const available = column.kind === 'field' ? dataset.fields : dataset.dimensions;
+        if (!available.some((item) => item.name === column.name))
+          throw new TypeError(`dataset table has no ${column.kind} named ${column.name}`);
+      }
+    }
     for (const chart of charts(page)) {
       if ('binding' in chart) validate_category_references(chart, datasets, definitions);
       if ('manual' in chart && read_measure(sql, chart.measure_id!).origin !== 'manual')

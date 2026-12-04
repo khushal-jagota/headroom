@@ -180,15 +180,36 @@ export interface ChecklistBlock {
   doneTitle?: string;
 }
 
-export interface TableBlock {
+export type DatasetTableColumn =
+  | { kind: "date" }
+  | { kind: "dimension" | "field"; name: string };
+
+export interface DatasetTableBinding {
+  kind: "dataset";
+  dataset_id: string;
+  periods: number;
+  columns: DatasetTableColumn[];
+}
+
+export type TableBlock = {
   type: "table";
   id: string;
-  columns: Array<string>;
-  rows: Array<Array<string>>;
-  cell_tones?: Array<Array<"neutral" | "attention" | "bad" | "good" | "info" | null>>;
+  columns: string[];
   caption?: string;
   empty_message?: string;
-  column_widths?: Array<number>;
+  column_widths?: number[];
+} & (
+  | {
+      rows: string[][];
+      cell_tones?: Array<Array<"neutral" | "attention" | "bad" | "good" | "info" | null>>;
+      binding?: never;
+    }
+  | { binding: DatasetTableBinding; rows?: never; cell_tones?: never }
+);
+
+export interface TableReading {
+  rows: string[][];
+  notice: string | null;
 }
 
 export interface SectionBlock {
@@ -503,6 +524,7 @@ export interface PageReadingsResponse {
   values: Array<MeasureValue>;
   sources: Array<SourceHealthSummary>;
   charts: Record<string, ChartProjection>;
+  tables?: Record<string, TableReading>;
   /** Present when the read named the charts it shows. Each chart's own list is then empty. */
   dataset_results?: Array<DatasetResult>;
 }

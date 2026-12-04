@@ -44,6 +44,10 @@ export interface AgentDriver<Config> {
   launch_model_refusal?(model: string): string | null;
   /** Readable form of a stored tool-call detail, or null when it holds nothing readable. Absent: as stored. */
   readable_tool_call_detail?(detail: string): string | null;
+  /** Direct subagent evidence already retained in the home conversation record. */
+  readonly recorded_subagent_launches?:
+    | { readonly kind: 'completed_tool'; readonly titles: readonly string[] }
+    | { readonly kind: 'background_start'; readonly id_prefix: string };
   /**
    * Where this driver's transcripts live under `environment`, for recorded usage. On the driver,
    * so the server reads transcripts without a live instance. Absent: the driver keeps none.

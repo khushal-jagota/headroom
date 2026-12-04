@@ -101,6 +101,7 @@ async function execute(config: Record<string, unknown>): Promise<void> {
   const cpu = process.cpuUsage();
   const helpers = {
     context: freeze(config.context),
+    agent_activity: (query: unknown) => call('agent_activity', { query }),
     latest: (measure_id: string) => call('latest', { measure_id }),
     /** The named values of a fields credential, for a script that signs its own token. */
     async credential_fields(credential_ref: CredentialRef) {

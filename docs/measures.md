@@ -6,7 +6,7 @@ A measure is a dated number that belongs to a Project: monthly revenue, events p
 
 - **Measures.** A name, unit, Project, and timezone. Kind (reading, running total, period count) and period are descriptive. They do not restrict arithmetic.
 - **Sources.** A saved JavaScript script that collects values for a Project, run on a schedule or on request. A source has a responsible Chief or Manager. That owner, and Workers it authorizes, edit and run it.
-- **Datasets.** A retained table owned by a source: rows by date, with category dimensions and numeric fields. A measure is one number per date. A dataset is a breakdown, such as events by team. A dataset reports every day or every week, which sets the smallest bar its charts offer. Page charts read both.
+- **Datasets.** A retained table owned by a source: rows by date, with category dimensions and numeric fields. A measure is one number per date. A dataset is a breakdown, such as events by team. A dataset reports every day or every week, which sets the smallest bar its charts offer. Page charts read both. A dataset can also feed a page table.
 - **Credentials.** Named API keys that scripts look up by name. [Credentials](credentials.md) owns how they are stored and requested.
 
 ## Three kinds of measure
@@ -28,6 +28,8 @@ A source runs its script as a JavaScript module in its own Node child process, w
 A script names a credential, and `request()` adds its header. For an API that needs a signed or exchanged token, the script reads a named-fields credential with `credential_fields()`, makes the token, and passes it as a header. The guidance has an App Store Connect example.
 
 The script emits dated values through runtime helpers. Printed output creates nothing. Headroom checks only that numbers are finite, dates valid, and outputs owned by the source. Meaning belongs to the script: signs, units, and whether a period is finished.
+
+A source can call `agent_activity()` for agent hours, distinct active agents, and counts that include observed direct subagents. It reads conversation records for the owner's home across its machines. The script chooses the date range, timezone, and week start. Weekly counts use distinct agents across the whole week. The query returns project rows, totals, and coverage notes. The script decides which rows to retain. See `panels measure-source runtime` for the query shape.
 
 A source runs daily at a server-local time, or when someone requests it. After downtime, Headroom catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped. A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
 
