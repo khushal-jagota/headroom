@@ -32,7 +32,7 @@ struct ConversationTranscriptRow: View {
             case .tool: tool
             case .system: system
             case .credential:
-                if let body = row.body { ConversationCredentialCard(request: body, model: model, readOnly: readOnly) }
+                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly) }
             case .ticket:
                 if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text) }
             case .message, .narration: message

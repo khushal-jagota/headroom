@@ -643,14 +643,14 @@ local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
 A credential request is a card in the thread, the first answer the phone gives inside Chat
-(questions and permission asks stay in Review). A pending card asks for the key name and the
+(questions and permission asks stay in Review), and the same card in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
 Files and keeps only its text. Under each typed key it shows the length that the server's
 save rule keeps. Save and Decline call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
 is one quiet line with the result's delivery; Retry of a refused delivery stays on the web.
-Typed values live only in the open conversation's memory. They clear on save, on decline,
-when the request settles elsewhere, and when the owner leaves the conversation. They survive
+Typed values live only in the memory of the open conversation or Review card. They clear
+on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request

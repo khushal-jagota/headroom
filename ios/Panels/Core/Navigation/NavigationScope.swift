@@ -247,6 +247,7 @@ extension NavigationReviewAsk {
                               ownerKind: ownerKind, ownerId: ownerId)
         item.recap = recap
         item.pendingAsk = pendingAsk?.state
+        item.keyRequest = pendingAsk?.keyRequest
         return item
     }
 }

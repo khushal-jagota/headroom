@@ -196,32 +196,39 @@ struct ViewConversationValue: Codable, Sendable {
     /// The newest message to the owner. A Review card that never read its run marks read
     /// through it, so a later message stays unread. Absent from older servers.
     var latestOwnerMessageSequence: Int? = nil
-    /// The ask the running turn waited on when the view was built, so a Review card that
-    /// never read its conversation can still answer it. Absent from older servers.
+    /// What waited on the owner when the view was built: the running turn's ask, so a Review
+    /// card that never read its conversation can still answer it, or a pending key request.
+    /// Absent from older servers.
     var pendingAsk: ViewPendingAsk? = nil
 }
 
-/// The view's `pending_ask`: the conversation route's permission ask or question, with a kind.
+/// The view's `pending_ask`: the conversation route's permission ask or question with a kind,
+/// or a pending key request with the body its card draws.
 struct ViewPendingAsk: Codable, Equatable, Sendable {
     let permission: ReviewAskState.Permission?
     let userInput: ReviewAskState.UserInput?
-    private enum CodingKeys: String, CodingKey { case kind }
-    init(permission: ReviewAskState.Permission? = nil, userInput: ReviewAskState.UserInput? = nil) {
-        self.permission = permission; self.userInput = userInput
+    let keyRequest: ConversationBody?
+    private enum CodingKeys: String, CodingKey { case kind, request }
+    init(permission: ReviewAskState.Permission? = nil, userInput: ReviewAskState.UserInput? = nil, keyRequest: ConversationBody? = nil) {
+        self.permission = permission; self.userInput = userInput; self.keyRequest = keyRequest
     }
     /// An ask this build cannot read never makes the whole view unreadable.
     init(from decoder: Decoder) throws {
-        let kind = try? decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .kind)
+        let container = try? decoder.container(keyedBy: CodingKeys.self)
+        let kind = try? container?.decode(String.self, forKey: .kind)
         permission = kind == "permission" ? try? ReviewAskState.Permission(from: decoder) : nil
         userInput = kind == "user_input" ? try? ReviewAskState.UserInput(from: decoder) : nil
+        keyRequest = kind == "credential_request" ? try? container?.decode(ConversationBody.self, forKey: .request) : nil
     }
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         if let permission { try container.encode("permission", forKey: .kind); try permission.encode(to: encoder) }
         else if let userInput { try container.encode("user_input", forKey: .kind); try userInput.encode(to: encoder) }
+        else if let keyRequest { try container.encode("credential_request", forKey: .kind); try container.encode(keyRequest, forKey: .request) }
     }
-    /// The view only carries an ask while its turn waits on it. Nil when this build could not
-    /// read it, so the card falls back to the conversation read and its saved copy.
+    /// The view only carries a turn's ask while the turn waits on it. Nil for a key request, or
+    /// when this build could not read the ask, so the card falls back to the conversation read
+    /// and its saved copy.
     var state: ReviewAskState? {
         guard permission != nil || userInput != nil else { return nil }
         return ReviewAskState(isRunning: true, pendingPermissionAsk: permission, pendingUserInput: userInput)
