@@ -1051,14 +1051,27 @@ Code in `ios/MessageSending/` builds into both targets: the message and video co
 the requests that send a message and upload a video (`MessageTransport`), photo
 preparation, video preparation and the file piece. So a share is prepared and sent as the
 composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
-through a video upload, other files as file pieces up to 20 MB, and a link, with any text that
-comes with it, in the message text. One share carries at most 20 MB of file pieces, because the extension
-has a small memory limit. An item that cannot be prepared shows why and stays out.
+through a video upload, other files as file pieces, and a link, with any text that comes
+with it, in the message text. File pieces travel base64-encoded inside the message, which
+the server limits to 20 MiB, so one share carries at most 12 MB of files. That also keeps
+the extension within its small memory limit. An item that cannot be prepared shows why
+and stays out.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
 not use the app's outbox, which only drains in the foreground app. A failure shows its
-reason and Try Again, which keeps the message identity and finished uploads, so the
-server cannot record the message twice. A new destination makes a new message.
+reason and Try Again. Try Again sends the exact message of the first attempt, with its
+identity and finished uploads, so the server cannot record it twice. New text, another
+destination or a refusal makes a new message.
+
+The extension keeps its own client identity and update latch, so the server lists it as a
+second iPhone client.
+
+`PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
+and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
+shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
+the Chief against a real test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
+video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
+CODE_SIGN_IDENTITY=-`), because the keychain group needs entitlements.
 
 ## Text entry and navigation
 

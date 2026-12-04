@@ -24,9 +24,10 @@ struct ShareItem: Identifiable, Sendable {
 /// Item providers are not Sendable, so they stay on the main actor. The heavy work runs
 /// off it: photo and video preparation in their own tasks, and file reads in a detached task.
 @MainActor enum ShareItems {
-    /// The total bytes of file pieces in one share. Each file piece travels inside the
-    /// message body, and a share extension has a small memory limit.
-    static let combinedFileBytes = FileAttachments.maximumBytes
+    /// The total bytes of file pieces in one share. File pieces travel base64-encoded in the
+    /// message body, which the server limits to 20 MiB. Base64 adds a third, and photos can
+    /// take 4 MiB of it, so 12 MB of files fits. It also bounds the extension's memory.
+    static let combinedFileBytes = 12_000_000
 
     /// Turns what another app shared into message parts, with the composer's preparation:
     /// photos use the photo budget, videos stay file-backed, and other files become file pieces.
@@ -36,11 +37,11 @@ struct ShareItem: Identifiable, Sendable {
         for provider in providers {
             var item = await load(provider)
             if let data = item.piece?.data, item.kind == .file {
-                fileBytes += data.utf8.count / 4 * 3
-                if fileBytes > combinedFileBytes {
+                let bytes = data.utf8.count / 4 * 3
+                if fileBytes + bytes > combinedFileBytes {
                     item.piece = nil
                     item.error = "Too large to share with the other files. Share it on its own."
-                }
+                } else { fileBytes += bytes }
             }
             items.append(item)
         }
@@ -81,7 +82,8 @@ struct ShareItem: Identifiable, Sendable {
                 return ShareItem(kind: .text, name: text, text: text)
             } catch { return ShareItem(kind: .text, name: name ?? "Text", error: error.localizedDescription) }
         }
-        let type = provider.registeredContentTypes.first ?? .data
+        // A file provider can also list its file URL; the file's own type names the piece.
+        let type = provider.registeredContentTypes.first { !$0.conforms(to: .url) } ?? .data
         return await loadCopy(provider, type: type, kind: .file, name: name ?? "File") { url, type in
             try await Task.detached(priority: .userInitiated) { try FileAttachments.piece(url, type: type) }.value
         }

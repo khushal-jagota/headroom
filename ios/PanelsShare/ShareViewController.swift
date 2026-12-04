@@ -6,7 +6,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        let model = ShareModel(serverURL: SharedServerAddress.read()) { [weak self] in
+        let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
         let sheet = ShareSheetView(model: model) { [weak self] in
