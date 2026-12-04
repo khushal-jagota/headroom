@@ -543,7 +543,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Proposal retention proof' });
   const ticket = await api.post(server, '/api/tickets', {
-    title: 'Keep proposal artifact open across holder transfer',
+    title: 'Keep proposal artifact open across transfer',
     worker_type: 'coding',
     brief: 'Agreed brief.',
     project_id: project.id,
