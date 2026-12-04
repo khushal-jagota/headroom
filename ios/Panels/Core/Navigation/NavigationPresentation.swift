@@ -101,7 +101,7 @@ struct NavigationPresentation: Sendable {
                 if rawTicketsById[id] == nil { rawTickets.append((id, row)) } else if let index = rawTickets.firstIndex(where: { $0.0 == id }) { rawTickets[index] = (id, row) }
                 rawTicketsById[id] = row
             case .manager(let id, let value):
-                if rawManagersById[id] == nil { rawManagers.append((id, value)) } else if let index = rawManagers.firstIndex(where: { $0.0 == id }) { rawManagers[index] = (id, row) }
+                if rawManagersById[id] == nil { rawManagers.append((id, value)) } else if let index = rawManagers.firstIndex(where: { $0.0 == id }) { rawManagers[index] = (id, value) }
                 rawManagersById[id] = value
             case .project(let id, let value): projects[id] = value.name
             case .chief(let value): chiefRecord = value
