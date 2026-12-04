@@ -140,6 +140,21 @@ function entryPendingSkipped(
   return true;
 }
 
+/**
+ * True once the queue no longer needs a local mask for an accepted skip: its entry left Review, the
+ * server marks each part it covers skipped, or a part moved past what the skip held.
+ */
+export function skipShownByQueue(
+  response: Extract<ReviewQueueResponse, { available: true }>,
+  skip: ReviewSkipEntry,
+): boolean {
+  const entry = response.entries.find((item) => item.kind === skip.kind && item.id === skip.id);
+  if (!entry) return true;
+  const held = { [skipTargetKey(skip.kind, skip.id)]: skip };
+  const parts = entry.kind === 'ticket' ? [entry] : [entry.message, entry.ask].flatMap((part) => (part ? [part] : []));
+  return parts.every((part) => part.skipped || !entryPendingSkipped(skip.kind, skip.id, part.skip_mark, held));
+}
+
 function applyLocalMasks(card: WebReviewCard, masks: LocalReviewMasks): WebReviewCard | null {
   const { item } = card;
   if (item.review_item_type === 'message') {

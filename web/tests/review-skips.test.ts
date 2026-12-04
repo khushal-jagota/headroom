@@ -10,6 +10,7 @@ import {
 import {
   messageAnsweredLocally,
   projectWebReviewQueue,
+  skipShownByQueue,
   type LocalReviewMasks,
 } from '../src/lib/review/queue';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../server/review_skips/contracts';
@@ -145,6 +146,13 @@ describe('unsent review skip buffer', () => {
     expect(tab.sent.map((entries) => entries.map((entry) => entry.id))).toEqual([['x']]);
     expect(storage.has(UNSENT)).toBe(false);
     expect(tab.pendingIds('server-1')).toEqual([]);
+    // Distinct risk: between the server's answer and the next queue read, the card counted as new.
+    // The accepted skip stays in the mask until a queue read shows it.
+    expect(Object.keys(tab.store.mask('server-1'))).toEqual([skipKey({ kind: 'ticket', id: 'x' })]);
+    tab.store.settle('server-1', () => false);
+    expect(Object.keys(tab.store.mask('server-1'))).toHaveLength(1);
+    tab.store.settle('server-1', () => true);
+    expect(tab.store.mask('server-1')).toEqual({});
   });
 
   it('retries an offline skip until accepted and drops a server-refused skip', async () => {
@@ -361,6 +369,13 @@ describe('projectWebReviewQueue', () => {
     );
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
+    // An accepted skip is still needed while the queue shows t1 new with the same marks, and not
+    // once the server marks it skipped or it left Review.
+    const accepted = skipEntry('t1', 1, ticketMark);
+    expect(skipShownByQueue(response, accepted)).toBe(false);
+    const caughtUp = { ...response, entries: [{ ...response.entries[0], skipped: true }, response.entries[1]] };
+    expect(skipShownByQueue(caughtUp as typeof response, accepted)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, accepted)).toBe(true);
 
     // If a newer message arrives on t1 while the older skip is unsent, t1 is new again.
     const newerResponse: ReviewQueueResponse = {

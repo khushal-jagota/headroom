@@ -34,6 +34,8 @@ class ReviewSkipStore {
   #sending = new Set<string>();
   #retries = new Map<string, { timer: ReturnType<typeof setTimeout> | null; attempt: number }>();
   #version = $state(0);
+  /** Skips the server accepted that the last queue read may not show yet. Memory only. */
+  #confirmed = new Map<string, SkipList>();
 
   constructor() {
     if (typeof window !== 'undefined')
@@ -71,6 +73,32 @@ class ReviewSkipStore {
     this.#send(scope);
   }
 
+  /**
+   * What Review hides locally: unsent skips, and accepted skips that the queue may not show yet.
+   * Without the second, a card counts as new between the server's answer and the next queue read.
+   * Reactive.
+   */
+  mask(scope: string | null): SkipList {
+    const unsent = this.pending(scope);
+    const confirmed = scope === null ? NONE : (this.#confirmed.get(scope) ?? NONE);
+    if (!Object.keys(confirmed).length) return unsent;
+    const merged: SkipList = { ...confirmed };
+    for (const [key, entry] of Object.entries(unsent))
+      merged[key] = merged[key] ? merge_entry(merged[key], entry) : entry;
+    return merged;
+  }
+
+  /** Forgets accepted skips that a queue read now shows, or that no longer apply. */
+  settle(scope: string, caughtUp: (entry: ReviewSkipEntry) => boolean): void {
+    const confirmed = this.#confirmed.get(scope);
+    if (!confirmed) return;
+    const left = Object.fromEntries(Object.entries(confirmed).filter(([, entry]) => !caughtUp(entry)));
+    if (Object.keys(left).length === Object.keys(confirmed).length) return;
+    if (Object.keys(left).length) this.#confirmed.set(scope, left);
+    else this.#confirmed.delete(scope);
+    this.#version += 1;
+  }
+
   /** Attempts to flush any queued offline skips for `scope` now. */
   flush(scope: string | null): void {
     if (scope === null) return;
@@ -105,6 +133,10 @@ class ReviewSkipStore {
       .then(
         () => {
           this.#retries.delete(scope);
+          const confirmed = { ...(this.#confirmed.get(scope) ?? NONE) };
+          for (const [key, entry] of Object.entries(sent))
+            confirmed[key] = confirmed[key] ? merge_entry(confirmed[key], entry) : entry;
+          this.#confirmed.set(scope, confirmed);
           this.#accepted(scope, sent);
         },
         (error: unknown) => {

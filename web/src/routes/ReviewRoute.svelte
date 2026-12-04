@@ -19,7 +19,7 @@
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
-  import { askKey, itemKey, projectWebReviewQueue, type WebReviewCard } from "../lib/review/queue";
+  import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, type WebReviewCard } from "../lib/review/queue";
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { REVIEW_PASS_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
@@ -52,7 +52,12 @@
   $effect(() => {
     if (skipScope !== null) untrack(() => reviewSkips.flush(skipScope));
   });
-  const pendingSkips = $derived(reviewSkips.pending(skipScope));
+  const pendingSkips = $derived(reviewSkips.mask(skipScope));
+  $effect(() => {
+    const queue = reviewQueueQuery.data;
+    if (skipScope !== null && queue?.available)
+      untrack(() => reviewSkips.settle(skipScope, (skip) => skipShownByQueue(queue, skip)));
+  });
 
   const projected = $derived(
     projectWebReviewQueue(reviewQueueQuery.data, {
