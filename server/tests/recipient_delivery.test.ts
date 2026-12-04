@@ -519,8 +519,8 @@ test('recap clearing and recipient custody commit or roll back together', async 
   f.database.write((tx) =>
     tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['chief_of_staff', 'core']),
   );
+  update_chief_recap(f.database, { recap: 'Keep this recap' }, 1);
   const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
-  update_chief_recap(f.database, { recap: 'Keep this recap' }, clock.nowUnix());
   const target = { kind: 'chief' as const, id: 'chief' };
   f.database.write((tx) =>
     tx.run(

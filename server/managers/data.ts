@@ -165,7 +165,12 @@ export function create_manager(
 export function update_manager(
   tx: TransactionSql,
   id: string,
-  options: { edits: Record<string, string | null>; clock: Clock },
+  options: {
+    edits: Record<string, string | null>;
+    clock: Clock;
+    /** This write empties the recap because a fresh one was asked for. */
+    recap_requested?: boolean;
+  },
 ): Manager {
   const allowed = ['title', 'goal', 'recap', 'project_id'];
   const invalid = Object.keys(options.edits)
@@ -192,6 +197,8 @@ export function update_manager(
     validate_recap(options.edits.recap ?? '');
     fields.push('recap_updated_at');
     values.push(options.edits.recap != null && options.edits.recap.trim() ? now : null);
+    fields.push('recap_requested_at');
+    values.push(options.recap_requested ? now : null);
   }
   if (fields.length) {
     tx.run(

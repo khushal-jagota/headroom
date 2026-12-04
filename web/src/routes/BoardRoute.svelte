@@ -426,8 +426,6 @@
 <view.default
                 itemId={managerId}
                 requestedConversationId={address.selectedConversationId ?? null}
-                workspaceName="Workspace"
-                backHref="#/workspace"
                 workspaceResource={{
                   data: selectedItemWorkspace.data,
                   error: selectedItemWorkspace.error,

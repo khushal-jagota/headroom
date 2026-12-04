@@ -70,7 +70,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/workers/chief-of-staff/recap', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     requireOwnerOrChief(services.identity(request));
-    return service.update_chief_recap(database, request.body, clock.nowUnix());
+    return service.update_chief_recap(database, request.body, services.clock.nowUnix());
   });
   app.put('/workers/chief-of-staff/launch-defaults', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;

@@ -66,7 +66,9 @@ function stored_hermes() {
       "UPDATE worker_types SET definition_json=json_set(definition_json,'$.profile.default_backend','hermes') WHERE worker_type='coding'",
     );
     tx.run(
-      "INSERT OR REPLACE INTO chief_settings (employee_id,label,employee_backend,employee_launch_model,employee_launch_reasoning_effort,recap) VALUES('chief_of_staff','Chief','hermes',?,NULL,'')",
+      `INSERT OR REPLACE INTO chief_settings
+        (employee_id,label,employee_backend,employee_launch_model,employee_launch_reasoning_effort,recap)
+        VALUES('chief_of_staff','Chief','hermes',?,NULL,'')`,
       [MODEL],
     );
     tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'hermes',?,NULL)", [MODEL]);

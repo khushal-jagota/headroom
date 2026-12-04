@@ -3,7 +3,7 @@
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
-  import InlineEdit from "./InlineEdit.svelte";
+  import MarkdownBlock from "./MarkdownBlock.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
@@ -16,7 +16,7 @@
   import type { SavedDecision } from "../lib/review/contracts";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, initialEditedBody, onEditedBodyChange, briefDetail, utilityActions, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, composerOnly = false }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -39,8 +39,6 @@
     attachmentReadBusy?: boolean;
     /** The line is being spoken into: Send it back and Approve wait for its words to land. */
     holdDecisions?: boolean;
-    initialEditedBody?: string;
-    onEditedBodyChange?: (text: string) => void;
     returnUnavailableReason?: string;
     briefDetail?: TicketDetail;
     /** Only the note and the decisions: no stage line, approver line or proposal text. Used where the
@@ -51,7 +49,6 @@
     utilityActions?: Snippet;
   } = $props();
   let scopePicker = $state<{openApproval: (anchor?: HTMLElement) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
-  let draft = $state("");
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
@@ -133,22 +130,18 @@
         {
           lastIdentity: lastKey,
           lastRecalledKey,
-          draft,
           revisionText,
           resolved,
           error
         },
         {
           identity: nextIdentity,
-          decisionKey: nextDecisionKey,
-          body: proposal.body,
-          initialEditedBody
+          decisionKey: nextDecisionKey
         },
         recallReviewDecision
       );
       lastKey = synced.lastIdentity;
       lastRecalledKey = synced.lastRecalledKey;
-      draft = synced.draft;
       revisionText = synced.revisionText;
       resolved = synced.resolved;
       error = synced.error;
@@ -161,7 +154,6 @@
     if (!change.holder || disabled || busy || resolved || pendingDecision || (change.approval && (holdDecisions || attachmentReadBusy))) return;
     // Capture the exact proposal displayed for this gesture before awaiting any write.
     const revision = proposal.revision;
-    const editedBody = draft;
     const key = decisionKey;
     const text = revisionText;
     const attachments = attachmentPieces;
@@ -169,8 +161,7 @@
     try {
       if (change.approval && (change.ceiling || finalApproval)) {
         await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
-          proposal: { body: proposal.body, revision },
-          editedBody,
+          proposal: { revision },
           message: text,
           attachments,
           finalApproval,
@@ -236,7 +227,7 @@
     </div>
   </div>
   <div class="proposal-prose">
-    <InlineEdit value={draft} markdown multiline dataEdit onSave={async (raw) => { draft = raw; onEditedBodyChange?.(raw); }} onCancel={() => proposal.body} />
+    <MarkdownBlock text={proposal.body} />
   </div>
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
@@ -289,8 +280,8 @@
   /* The proposal's first paragraph leads at the section-head size, at 500 so the page title stays the one peak; the rest
      is body text, all in the primary tone and never wider than the prose measure. */
   .proposal-prose { max-width:var(--page-prose-measure); margin-top:var(--space-2); color:var(--tone-primary); }
-  .proposal-prose :global(.ed), .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
-  .proposal-prose :global(.ed > p:first-child), .proposal-prose :global(.ed > .markdown > p:first-child), .proposal-prose :global(.ed > .markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
+  .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
+  .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   /* The approver is a select: the reviewer's name in the primary tone with a chevron, no fill
      until pointed at, on a 28px target. */

@@ -321,6 +321,8 @@ struct ReviewQueue: Equatable, Sendable {
     @ObservationIgnored private var holdTask: Task<Void, Never>?
     /// Counts explicit summary selections, so one made during a pass start's read wins.
     @ObservationIgnored private var summarySelections = 0
+    private(set) var opening = false
+    @ObservationIgnored private var openingTask = false
 
     init(skipStores: @escaping (AppStore) -> ReviewSkipStore = { ReviewSkipStore.shared($0) },
          readTail: @escaping TailRead = { store, limit, cohort, skipped in
@@ -376,6 +378,7 @@ struct ReviewQueue: Equatable, Sendable {
         for refusal in refusals { decisions.dropResolved(refusal.item.id) }
         reconcile(freshSession: freshSession)
         if fresh, entryCheck == .waiting { beginEntryCheck(store: store) }
+        beginOpeningIfReady(store: store)
         store.setReviewHistory(queue.history)
         // The stream follows changes, so the server answers: send what waits.
         if freshSession != nil { sendSkips(store: store) }
@@ -505,7 +508,7 @@ struct ReviewQueue: Equatable, Sendable {
     func startPass(_ next: ReviewPass, store: AppStore) async {
         guard !startingPass else { return }
         startingPass = true
-        defer { startingPass = false }
+        defer { startingPass = false; beginOpeningIfReady(store: store) }
         entryCheck = .done
         entryTask?.cancel()
         let selection = summarySelections, address = store.baseURL
@@ -551,6 +554,26 @@ struct ReviewQueue: Equatable, Sendable {
         holdTask?.cancel(); holdTask = nil
         reconcile()
     }
+    /// Open a fresh pass when Review itself is selected.
+    func openReview(store: AppStore) {
+        showSummary()
+        opening = true
+        beginOpeningIfReady(store: store)
+    }
+
+    private func beginOpeningIfReady(store: AppStore) {
+        guard opening, loaded, skipScope != nil, !openingTask, !startingPass else { return }
+        guard let pass = summary.passes.first else { opening = false; return }
+        openingTask = true
+        let selection = summarySelections
+        Task {
+            await startPass(pass, store: store)
+            openingTask = false
+            if selection == summarySelections { opening = false }
+            else { beginOpeningIfReady(store: store) }
+        }
+    }
+
     func showSummary() {
         summarySelections += 1
         if holding { holding = false; wantsTail = nil; holdTask?.cancel(); holdTask = nil }

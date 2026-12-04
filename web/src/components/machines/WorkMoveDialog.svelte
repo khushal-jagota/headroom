@@ -12,12 +12,15 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { owner, currentMachineId, targetMachineId, everything = false, triggerLabel = "Move machine" }: {
+  let { owner, currentMachineId, targetMachineId, everything = false, triggerLabel = "Move machine", trigger = "always" }: {
     owner?: WorkMoveOwner;
     currentMachineId?: string;
     targetMachineId?: string;
     everything?: boolean;
     triggerLabel?: string;
+    /** "status": the button shows only a move that runs or waits to be seen. A page that
+     *  offers the move elsewhere opens the dialog with `openDialog`. */
+    trigger?: "always" | "status";
   } = $props();
   const machines = createQuery(() => queries.machines());
   const moves = createQuery(() => queries.workMoveOperations());
@@ -113,7 +116,7 @@
     dialog?.querySelector<HTMLElement>("[data-move-submit]")?.focus();
   });
 
-  function open() {
+  export function openDialog() {
     destination = targetMachineId ?? choices.find(machine => machine.available)?.machine_id ?? choices[0]?.machine_id ?? "";
     error = null;
     now = Date.now();
@@ -139,7 +142,8 @@
   }
 </script>
 
-<Button variant="ghost" onclick={open} data-work-move={everything ? "everything" : owner?.kind}>
+{#if trigger === "always" || active || shown}
+<Button variant="ghost" onclick={openDialog} data-work-move={everything ? "everything" : owner?.kind}>
   {#if active}
     <span class="working-spinner" role="img" aria-label="Moving"></span>Moving · <span class="num">{workMoveDuration(totalMs)}</span>
   {:else if shown}
@@ -148,6 +152,7 @@
     </span>{summary.ok ? title : "Move needs attention"}
   {:else}{triggerLabel}{/if}
 </Button>
+{/if}
 <dialog bind:this={dialog} aria-labelledby={id} onclose={closed} data-work-move-dialog>
   <form onsubmit={event => { event.preventDefault(); void move(); }}>
     <div class="head">

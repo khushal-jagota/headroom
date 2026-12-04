@@ -115,7 +115,6 @@ export function accept(
   t: Ticket,
   field: string,
   next_ceiling: string | null = 'none',
-  edited_body: string | null = null,
   next_holder: Principal = OWNER,
   time = now,
 ): Ticket {
@@ -126,7 +125,6 @@ export function accept(
       now: time,
       next_ceiling,
       next_holder,
-      edited_body,
     }),
   );
 }

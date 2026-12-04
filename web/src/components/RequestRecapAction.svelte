@@ -5,9 +5,9 @@
    * The same words in every place it appears, because it does the same thing in every
    * place: it sends one message to the agent behind this piece of work.
    *
-   * Pressing clears the recap, so the empty line and its working agent are what say one
-   * is coming — on every surface, after a reload, and for a request somebody else made.
-   * Nothing is held here but the moment between the press and the server answering.
+   * Pressing clears the recap and the server records the ask, so a page can say one is
+   * being written — after a reload, and for a request somebody else made. Nothing is
+   * held here but the moment between the press and the server answering.
    */
   import { mutateJson } from "../lib/mutate";
   import { fateSentence } from "../lib/conversation/composer";
@@ -36,9 +36,8 @@
         method: "POST",
         body: { target: { kind, id } }
       });
-      // The emptied line and the agent's working mark are the whole of "it is coming",
-      // so only a fate they cannot show gets words: a refusal, or a send nobody can
-      // vouch for. An accepted, started, queued, or steered send says nothing and changes nothing.
+      // The emptied recap is what shows that one is coming, so only a fate it cannot
+      // show gets words: a refusal, or a send nobody can vouch for. An accepted, started, queued, or steered send says nothing and changes nothing.
       note = fate.fate === "refused" || fate.fate === "uncertain" ? fateSentence(fate) : null;
     } catch (problem) {
       note = problem instanceof Error ? problem.message : "not delivered";

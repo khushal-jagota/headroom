@@ -1,6 +1,6 @@
 # Review on iOS
 
-Review is the root at launch and opens on its summary screen. Each card has one
+Review is the root at launch and opens on the first waiting card. Each card has one
 purpose: a proposal, one conversation's unread run, or an agent's ask.
 
 ## The queue
@@ -74,15 +74,13 @@ message in the conversation, or the ask's time. It ends only when that part is n
 
 ## Summary screen
 
-The summary shows at launch, after the last card, and after every tap on Sidebar
-Review. The tap clears Review’s pushed page path and shown card, including a card
-whose exit runs. It does not refresh, change skip history or priority keys, or open
-a card. A notification addressed to Review itself also opens the summary.
-Only Review new or Review skipped opens the cards. The summary also
-shows on a return to the app when the card that was open left the window meanwhile.
-Otherwise leaving and returning to the app keeps the owner on the same card,
-and a page or artifact opened from a card returns to it. Offline, nothing fresh
-arrives, so he stays where he was.
+At launch and when Sidebar Review, a Review notification or the Live Activity opens Review,
+the first new card shows. If only skipped cards wait, the skipped pass opens. If nothing
+waits, the summary shows. A Sidebar selection clears Review’s pushed page path and starts
+a fresh pass. Ticket-specific links still open the Ticket. The summary also shows after
+the last card and when a card left the window while the app was away. Otherwise leaving
+and returning to the app keeps the same card, and a page or artifact opened from a card
+returns to it. Offline, nothing fresh arrives, so the card stays in place.
 
 Its counts come from the phone's own cards in the loaded window. Entries beyond the
 window count by the server's skipped count (`review_summary`), less the skipped entries
@@ -283,16 +281,15 @@ Simulator.
 Simulator checks reuse the offline stub (`ios/scripts/test-offline-simulator.py`) on
 an already booted lane under its lock; `PANELS_OFFLINE_DEVICE` names the lane's UDID.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
-tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
+tests cannot: on the real SwiftUI host the app opens on the first card, the proposal and
 its Ticket's message are separate cards, Skip is per card, the top bar offers
-`Review skipped (1)`, the summary offers both passes and Review new leaves the skipped
-card out, an artifact opened from a card docks its reply with the card's draft and
+`Review skipped (1)`, a new entry leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
-from Chief with a card retained, and from the summary itself. Its writes change the fixture, so it runs alone on a fresh
+and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
 stub with `PANELS_REVIEW_MESSAGES=1`, `PANELS_REVIEW_SPLIT=1` and
 `PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn`.
 `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` reaches
-Review through the Sidebar and its summary, replies through a refusal and follows the
+Review through the Sidebar, replies through a refusal and follows the
 conversation route. `ReviewQueueScreensTests/testCardsNeverReadActOffline` runs alone
 with `PANELS_REVIEW_QUEUE=1` and `--review`. The stub fails every card's conversation
 read, then drops every connection and adds a message. Mark read, a question and a
