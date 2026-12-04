@@ -1,8 +1,7 @@
 /** The link pop-up's words: what a link is and where a press takes it.
  *
- * The pop-up exists to stop a link from hiding what it opens, so a wrong line is the failure:
- * an outside site named as a Panels page, a file without its Ticket, or "Opens here" on a
- * link that leaves the app. The pointer wiring needs a real browser; these are the words. */
+ * The pop-up names a link and only says where it opens when it leaves Panels.
+ * The pointer wiring needs a real browser; these are the words. */
 import { describe, expect, it } from "vitest";
 import { describeLink, titleInHtmlHead } from "../src/lib/linkHover.svelte";
 
@@ -18,7 +17,7 @@ const say = (href: string, desktop = false) => {
 
 describe("describeLink", () => {
   it("names a Panels file by its kind and its owner, from a raw link or a preview link", () => {
-    const expected = { what: "findings.html", detail: "HTML page in Ticket “Links hide what they open”", where: "Opens here", address: null };
+    const expected = { what: "findings.html", detail: "HTML page in Ticket “Links hide what they open”", where: null, address: null };
     expect(say("/files/tickets/t_abc123/artifacts/findings.html")).toEqual(expected);
     expect(say("/#/preview?source=ticket&ticket=t_abc123&path=artifacts%2Ffindings.html")).toEqual(expected);
     expect(say("/files/managers/si_one/plan.md")?.detail).toBe("Markdown document in Manager “Artifact viewer”");
@@ -27,7 +26,7 @@ describe("describeLink", () => {
   });
 
   it("names a Panels screen, and falls back to the id it does not know", () => {
-    expect(say("/#/workspace/t_abc123")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: "Opens here", address: null });
+    expect(say("/#/workspace/t_abc123")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: null, address: null });
     expect(say("/#/workspace/manager/si_one")?.what).toBe("Artifact viewer");
     expect(say("/#/workspace/t_zzz999")?.what).toBe("t_zzz999");
     expect(say("/#/review")?.what).toBe("Review");

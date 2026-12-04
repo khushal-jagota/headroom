@@ -17,6 +17,7 @@
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import LinkHover from "./components/LinkHover.svelte";
+  import { focusLink, leaveLink } from "./lib/linkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
@@ -238,10 +239,10 @@
   <div class="rail-foot" bind:this={desktopFoot}>
     <nav class="rail-utilities workspace-utility-nav" aria-label="Destinations">
       {#each DOCK_DESTINATIONS as destination}
-        <a href={destination.href} class="utility" data-screen={destination.key} aria-label={destination.label} aria-current={selectedDestination === destination.key ? "page" : undefined}>
+        <a href={destination.href} class="utility" data-screen={destination.key} aria-label={destination.label} aria-current={selectedDestination === destination.key ? "page" : undefined}
+          onfocus={(event) => focusLink(event.currentTarget)} onblur={leaveLink}>
           <DestinationIcon name={destination.key} />
           {#if destination.key === "review"}<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span>{/if}
-          <span class="utility-label">{destination.label}</span>
         </a>
       {/each}
     </nav>
