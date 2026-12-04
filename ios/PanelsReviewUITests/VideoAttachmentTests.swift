@@ -1,6 +1,6 @@
 import XCTest
 
-/// One-off review: the real Photos picker and file-backed outbox across an offline relaunch.
+/// One-off review: Photos supplies an image and a video to the outbox across an offline relaunch.
 /// Reuses the conversation loopback host. Camera capture needs a physical device.
 final class VideoAttachmentTests: XCTestCase {
     @MainActor func testOfflineVideoSurvivesRelaunchAndLandsOnce() async throws {
@@ -20,31 +20,43 @@ final class VideoAttachmentTests: XCTestCase {
             XCTAssertTrue(app.buttons["Add attachment or command"].waitForExistence(timeout: 10))
         }
         func capture(_ name: String) {
-            let shot = XCTAttachment(screenshot: app.screenshot())
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = name; shot.lifetime = .keepAlways; add(shot)
         }
         openConversation()
         let input = app.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
-        input.tap(); input.typeText("Offline video proof")
-        _ = try await proof("/proof/offline")
-        app.buttons["Add attachment or command"].tap()
-        app.buttons["Photo Library"].tap()
-        capture("video-photo-library")
-        // The owned Simulator library contains the imported short video fixture.
-        let video = app.images.matching(NSPredicate(format: "label CONTAINS[c] 'Video'")).firstMatch
-        if video.waitForExistence(timeout: 8) { video.tap() }
-        else {
-            let cell = app.cells.firstMatch
-            XCTAssertTrue(cell.waitForExistence(timeout: 5), app.debugDescription)
-            cell.tap()
+        input.tap(); input.typeText("Offline media proof")
+        let plus = app.buttons["Add attachment or command"]
+        func chooseMedia(_ kind: String) {
+            plus.tap()
+            let photos = app.buttons["Photos"]
+            XCTAssertTrue(photos.waitForExistence(timeout: 6))
+            XCTAssertTrue(app.buttons["Files"].exists)
+            XCTAssertTrue(app.buttons["Command"].exists)
+            if kind == "Photo" { capture("attachment-popover") }
+            photos.tap()
+
+            // The owned Simulator library includes a short video alongside photos.
+            let media = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind + ",")).firstMatch
+            XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
+            if kind == "Video" { capture("system-photos-picker") }
+            media.tap()
         }
-        let tile = app.descendants(matching: .any).matching(identifier: "conversation-attachment").firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 20), app.debugDescription)
+        chooseMedia("Photo")
+        let composer = app.otherElements["conversation-composer-region"]
+        let photo = composer.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove Picture.")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20), app.debugDescription)
+
+        chooseMedia("Video")
+        let video = composer.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove Video.")).firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 20), app.debugDescription)
         let send = app.buttons["Send message"]
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         let ready = NSPredicate(format: "enabled == true")
         await fulfillment(of: [expectation(for: ready, evaluatedWith: send)], timeout: 20)
-        capture("video-saved-offline")
+        capture("photo-and-video-in-draft")
+        _ = try await proof("/proof/offline")
         send.tap()
         await fulfillment(of: [expectation(for: NSPredicate(format: "value == %@", ""), evaluatedWith: input)], timeout: 10)
         app.terminate()
@@ -61,11 +73,21 @@ final class VideoAttachmentTests: XCTestCase {
         }
         XCTAssertEqual(sends.count, 1)
         let content = try XCTUnwrap(sends.first?["content"] as? [[String: Any]])
-        XCTAssertEqual(content.filter { $0["piece"] as? String == "attachment_upload" }.count, 1)
-        XCTAssertFalse(content.contains { $0["data"] != nil })
+        let videoPieces = content.filter { $0["piece"] as? String == "attachment_upload" }
+        XCTAssertEqual(videoPieces.count, 1)
+        XCTAssertNil(videoPieces.first?["data"])
+        let imagePieces = content.filter { $0["piece"] as? String == "image" }
+        XCTAssertEqual(imagePieces.count, 1)
+        let imageData = try XCTUnwrap(imagePieces.first?["data"] as? String)
+        XCTAssertGreaterThan(Data(base64Encoded: imageData)?.count ?? 0, 0)
         try await Task.sleep(for: .seconds(4))
         let final = try JSONSerialization.jsonObject(with: await proof("/proof/videos")) as! [String: Any]
         XCTAssertEqual(final["own_rows"] as? Int, 1)
-        capture("video-landed-once")
+        let thread = app.scrollViews["conversation-thread"]
+        await fulfillment(of: [
+            expectation(for: ready, evaluatedWith: thread.buttons["conversation-image"]),
+            expectation(for: ready, evaluatedWith: thread.buttons["conversation-video"])
+        ], timeout: 10)
+        capture("photo-and-video-delivered")
     }
 }

@@ -411,19 +411,28 @@ import UniformTypeIdentifiers
             catch { self.error = "Attachments could not be saved: \(error.localizedDescription)" }
         }
     }
-    /// The one way a picked, pasted, dragged or photographed file joins the message.
-    /// Images become image pieces; anything else is a file piece.
-    /// Camera encoding also runs outside the main actor, before ordinary image intake.
     @discardableResult func attachPhoto(fileName: String, data: @escaping @Sendable () -> Data?) async -> Bool {
+        await attachPhoto(fileName: fileName, type: .jpeg) {
+            await Task.detached(priority: .userInitiated, operation: data).value
+        }
+    }
+
+    /// Keep the draft busy while the picker or camera supplies the photo.
+    @discardableResult func attachPhoto(fileName: String, type: UTType, load: () async throws -> Data?) async -> Bool {
         let generation = composerConfigurationGeneration
         let identity = UUID()
         preparingPhotos[identity] = fileName
         defer { preparingPhotos.removeValue(forKey: identity) }
-        let bytes = await Task.detached(priority: .userInitiated, operation: data).value
-        guard generation == composerConfigurationGeneration else { return false }
-        guard let bytes else { error = ConversationImagePreparation.Failure.unreadable.localizedDescription; return false }
-        preparingPhotos.removeValue(forKey: identity)
-        return await attach(bytes, type: .jpeg, fileName: fileName)
+        do {
+            let bytes = try await load()
+            guard generation == composerConfigurationGeneration else { return false }
+            guard let bytes else { throw ConversationImagePreparation.Failure.unreadable }
+            preparingPhotos.removeValue(forKey: identity)
+            return await attach(bytes, type: type, fileName: fileName)
+        } catch {
+            if generation == composerConfigurationGeneration { self.error = error.localizedDescription }
+            return false
+        }
     }
     /// The source stays alive until its file is copied into the persistent video store.
     @discardableResult func attachVideo(fileName: String, load: () async throws -> URL,
