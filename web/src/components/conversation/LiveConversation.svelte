@@ -464,8 +464,8 @@
     else if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
   }));
 
-  // A queued or accepted-steer note describes traffic that a turn ending settles. A
-  // refusal or uncertainty survives unrelated endings. Its own later receipt settles it.
+  // A queued note describes traffic that a turn ending settles. A refusal or uncertainty
+  // survives unrelated endings. Its own later receipt settles it.
   $effect(() => {
     if (!running && fateNote !== null && !fateNoteIsTerminal) fateNote = null;
   });
