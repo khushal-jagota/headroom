@@ -610,17 +610,37 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   // A reader who scrolls away while the dock is still opening is left where they went.
   errors = testInfo.errors.length;
   const open = (await thread(page).boundingBox())!;
+  const pointer = { x: open.x + open.width / 2, y: open.y + open.height - 20 };
   await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await page.locator('[data-conversation-state="rest"]').waitFor({ timeout: WAIT_MS });
   await page.waitForTimeout(400);
   // The thread's bottom edge stays put while the dock opens, so the pointer waits just above it.
-  await page.mouse.move(open.x + open.width / 2, open.y + open.height - 20);
-  await page.evaluate(() => addEventListener('wheel', () => {
-    document.body.dataset.wheelDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
-  }, { capture: true, once: true }));
+  await page.mouse.move(pointer.x, pointer.y);
+  // The dock's move reads the frame clock. The clock stops part way until the wheel arrives, then
+  // goes on from there, so a slow runner cannot send the wheel after the open has ended.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    let stop = Infinity;
+    let stopped = 0;
+    const opening = new MutationObserver(() => {
+      if (document.querySelector('[data-conversation-dock-transition]') === null) return;
+      stop = performance.now() + 100;
+      opening.disconnect();
+    });
+    opening.observe(document.body, { subtree: true, attributeFilter: ['data-conversation-dock-transition'] });
+    addEventListener('wheel', () => {
+      document.body.dataset.wheelDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
+      stopped = Math.max(0, performance.now() - stop);
+      stop = Infinity;
+    }, { capture: true, once: true });
+    window.requestAnimationFrame = (callback) => frame((time) => callback(Math.min(time - stopped, stop)));
+  });
   // A scripted click, so the pointer stays where it is.
   await page.locator('[data-conversation-expand]').evaluate((button: HTMLElement) => button.click());
-  await page.waitForFunction(() => document.querySelector('[data-conversation-dock-transition] [data-conversation-thread][data-conversation-placement-ready="true"]') !== null, undefined, { polling: 'raf', timeout: WAIT_MS });
+  await page.waitForFunction((y) => {
+    const opening = document.querySelector('[data-conversation-dock-transition] [data-conversation-thread][data-conversation-placement-ready="true"]');
+    return opening !== null && opening.getBoundingClientRect().top < y;
+  }, pointer.y, { timeout: WAIT_MS });
   await page.mouse.wheel(0, -2000);
   const fromBottom = () => thread(page).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
   await page.waitForTimeout(800);
