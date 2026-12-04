@@ -1,22 +1,42 @@
-/* Focus (owner): a switch at the foot of the sidebar. While it is on, the sidebar shows only the
- * work that needs the person: the groups of Tickets an agent is doing or an agent must approve
- * leave the sidebar, except a Ticket with a message for the person, which stays in its group.
- * Focus never changes the Tickets card of a Manager or Chief page. The choice is kept for the next visit. */
+import { flushSync } from "svelte";
+
 const KEY = "panels.rail-focus";
 
-function stored(): boolean {
-  try { return localStorage.getItem(KEY) === "1"; } catch { return false; }
+export const RAIL_FOCUS_CHOICES = ["All", "Focus", "Managers only"] as const;
+export type RailFocusSetting = 0 | 1 | 2;
+
+function stored(): RailFocusSetting {
+  try {
+    const value = localStorage.getItem(KEY);
+    if (value === "1") return 1;
+    if (value === "2") return 2;
+  } catch { /* The saved choice is unavailable. */ }
+  return 0;
 }
 
-export const railFocus = $state({ on: stored(), changedAt: 0 });
+export const railFocus = $state({ setting: stored() });
+let changingSetting = false;
 
-export function setRailFocus(on: boolean): void {
-  railFocus.on = on;
-  railFocus.changedAt = performance.now();
-  try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { /* the switch still works this visit */ }
+export function setRailFocus(setting: RailFocusSetting): void {
+  if (setting === railFocus.setting) return;
+  try {
+    // Let pending data render first. Only the render caused by this choice gets a group slide.
+    flushSync();
+    changingSetting = true;
+    railFocus.setting = setting;
+    flushSync();
+  } finally {
+    changingSetting = false;
+  }
+  try { localStorage.setItem(KEY, String(setting)); } catch { /* The choice still works this visit. */ }
 }
 
-/** Shift+F flips the switch, unless an editable control owns the key. Plain F belongs to the conversation lens. */
+export function cycleRailFocus(): void {
+  const next = { 0: 1, 1: 2, 2: 0 } as const;
+  setRailFocus(next[railFocus.setting]);
+}
+
+/** Shift+F cycles the sidebar choices. Plain F belongs to the conversation lens. */
 export function keyTogglesRailFocus(event: KeyboardEvent): boolean {
   if (
     event.defaultPrevented
@@ -36,10 +56,10 @@ export function keyTogglesRailFocus(event: KeyboardEvent): boolean {
 /** The Ticket groups Focus takes out of the sidebar. */
 export const FOCUS_HIDDEN_GROUPS: ReadonlySet<string> = new Set(["agent", "status_awaiting_approval"]);
 
-/** The groups the sidebar shows. With Focus on, a hidden group keeps only its Tickets that have a
- * message for the person (the signal behind the unread dot), and goes when none is left. */
-export function focusVisibleGroups<T extends { key: string; cards: { conversation_signal?: { message_for_owner?: boolean } | null }[] }>(groups: T[], on: boolean): T[] {
-  if (!on) return groups;
+/** Focus keeps messages for the owner. Managers only hides every group. */
+export function focusVisibleGroups<T extends { key: string; cards: { conversation_signal?: { message_for_owner?: boolean } | null }[] }>(groups: T[], setting: RailFocusSetting): T[] {
+  if (setting === 0) return groups;
+  if (setting === 2) return [];
   return groups.flatMap(group => {
     if (!FOCUS_HIDDEN_GROUPS.has(group.key)) return [group];
     const cards = group.cards.filter(card => card.conversation_signal?.message_for_owner === true);
@@ -47,11 +67,7 @@ export function focusVisibleGroups<T extends { key: string; cards: { conversatio
   });
 }
 
-/** How long a group takes to slide away or back: the rail's slow step right after the switch
- * flips, nothing for any other change (data updates keep the rail's own motion) or when the
- * person prefers reduced motion. */
+/** Data updates keep the rail's own motion. */
 export function focusSlideMs(): number {
-  if (performance.now() - railFocus.changedAt > 600) return 0;
-  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
-  return 240;
+  return changingSetting && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 240 : 0;
 }

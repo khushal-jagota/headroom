@@ -29,7 +29,8 @@
 
   import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
   import { SHELL_DESTINATIONS } from "./lib/shellDestinations";
-  import { keyTogglesRailFocus, railFocus, setRailFocus } from "./lib/railFocus.svelte";
+  import { cycleRailFocus, keyTogglesRailFocus } from "./lib/railFocus.svelte";
+  import RailFocusSwitch from "./components/RailFocusSwitch.svelte";
   import { rememberPlace } from "./lib/settings/returnPlace";
   import { clearSettingsSearch } from "./lib/settings/search.svelte";
   import type { SettingsSection } from "./lib/settings/address";
@@ -146,7 +147,7 @@
     if ($updatePause.blocked) return;
     if (keyTogglesRailFocus(event)) {
       event.preventDefault();
-      setRailFocus(!railFocus.on);
+      cycleRailFocus();
       return;
     }
     if (event.key === "Escape" && moreOpen) {
@@ -246,11 +247,7 @@
         </a>
       {/each}
     </nav>
-    <!-- Focus (owner): the sidebar shows only what needs you while it is on. -->
-    <button type="button" class="focus-switch" role="switch" aria-checked={railFocus.on} aria-label="Focus" aria-keyshortcuts="Shift+F" title="Focus (Shift+F)" onclick={() => setRailFocus(!railFocus.on)}>
-      <span class="focus-switch-track" aria-hidden="true"><span class="focus-switch-knob"></span></span>
-      <span class="utility-label">Focus</span>
-    </button>
+    <RailFocusSwitch />
   </div>
 {/snippet}
 

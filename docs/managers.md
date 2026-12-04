@@ -71,7 +71,9 @@ Manager and Chief pages display their text without owner edits. Agents still upd
 
 The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need, then the Settled fold. A Manager page has its header, recap, conversation, and current work.
 
-The Tickets box appears below the header, before the page document. It shows the same Ticket groups as that holder's sidebar card, with the same labels, order and row marks, but it stands alone and never follows the sidebar's Focus switch. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and only Needs your approval starts open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows a blue count of its Tickets that wait on the owner's approval or hold a message for the owner. Backlogged and Done never show a count.
+The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
+
+The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and only Needs your approval starts open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows a blue count of its Tickets that wait on the owner's approval or hold a message for the owner. Backlogged and Done never show a count.
 
 Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
@@ -94,4 +96,4 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 - `server/worker_settings/`: Chief's own settings.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-12-03._
+_Last verified: 2026-12-05._

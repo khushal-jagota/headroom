@@ -255,22 +255,31 @@ strong {
   .rail-utilities .count-badge { display:none; }
 }
 .utility-label { position:absolute; bottom:calc(100% + var(--space-2)); left:50%; z-index:6; padding:2px var(--space-2); border:0; border-radius:6px; background:var(--rail-float-surface); box-shadow:var(--rail-preview-shadow); color:var(--tone-primary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:16px; white-space:nowrap; pointer-events:none; opacity:0; transform:translateX(-50%); transition:opacity var(--motion-fast) var(--motion-ease); }
-/* FOCUS (owner): a switch at the end of the dock's icon row. Off, a grey knob on a dark track;
-   on, the knob slides right and both take the accent. 44x32 target, 34x20 track. */
+/* Focus sits at the end of the dock's icon row. */
 .rail-foot { display:flex; align-items:center; gap:var(--space-2); }
 .rail-foot .rail-utilities { flex:1 1 auto; min-width:0; }
-.focus-switch { position:relative; flex:none; display:grid; place-items:center; width:44px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
-.focus-switch-track { position:relative; display:block; width:34px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(255 255 255 / 8%); transition:background var(--motion-fast) var(--motion-ease); }
-.focus-switch-knob { position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--tone-secondary); transition:transform var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
-/* It answers the pointer as the icons do (the hover fill) and names itself in the same centred
-   tooltip over it. */
+.focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
+.focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(255 255 255 / 8%); transition:background var(--motion-fast) var(--motion-ease); }
+.focus-switch-stop { position:absolute; top:3px; width:14px; height:14px; border-radius:50%; pointer-events:none; }
+.focus-switch-stop::before { content:""; position:absolute; inset:5px; border-radius:50%; background:var(--tone-faint); transition:inset var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
+.focus-switch-stop:nth-child(1) { left:3px; }
+.focus-switch-stop:nth-child(2) { left:21px; }
+.focus-switch-stop:nth-child(3) { left:39px; }
+.focus-switch-knob { position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--tone-secondary); transition:transform var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
 .focus-switch:hover .focus-switch-knob { background:var(--tone-strong); }
-.focus-switch[aria-checked="true"] .focus-switch-track { background:color-mix(in srgb, var(--accent-bright) 28%, var(--surface-input)); }
-.focus-switch[aria-checked="true"] .focus-switch-knob { transform:translateX(14px); background:var(--accent-bright); }
-.focus-switch:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-.focus-switch:hover .utility-label, .focus-switch:focus-visible .utility-label { opacity:1; }
-@media (prefers-reduced-motion:reduce) { .focus-switch-knob, .focus-switch-track { transition:none; } }
+.focus-switch[data-setting="1"] .focus-switch-knob { transform:translateX(18px); }
+.focus-switch[data-setting="2"] .focus-switch-knob { transform:translateX(36px); }
+.focus-switch:not([data-setting="0"]) .focus-switch-track { background:color-mix(in srgb, var(--accent-bright) 28%, var(--surface-input)); }
+.focus-switch:not([data-setting="0"]) .focus-switch-knob { background:var(--accent-bright); }
+.focus-switch:not([data-setting="0"]) .focus-switch-stop::before { background:color-mix(in srgb, var(--accent-bright) 55%, transparent); }
+.focus-switch .focus-switch-stop[data-aimed]::before { inset:0; background:rgb(255 255 255 / 16%); }
+.focus-switch .utility-label { left:auto; right:0; transform:none; display:flex; gap:var(--space-2); }
+.focus-switch:is(:hover, :focus-visible, [data-dragging]) .utility-label { opacity:1; }
+.focus-switch-key { color:var(--tone-tertiary); }
+@media (prefers-reduced-motion:reduce) {
+  .focus-switch :is(.focus-switch-knob, .focus-switch-track, .utility-label), .focus-switch-stop::before { transition:none; }
+}
 @keyframes shell-panel-in { from { opacity:0; transform:translateY(var(--space-2)); } to { opacity:1; transform:none; } }
 .compact-bar { display:none; }
 .destination-pane { display:flex; flex-direction:column; flex:1; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; }
