@@ -21,7 +21,11 @@ export function read_review_cards(sql: ReadSql): ReviewCardSummary[] | null {
     if (entry.kind === 'ticket') {
       const base = `ticket:${entry.id}`;
       if (entry.proposal)
-        cards.push({ key: `${base}:proposal`, title: entry.title, skipped: entry.proposal.skipped });
+        cards.push({
+          key: `${base}:proposal`,
+          title: entry.title,
+          skipped: entry.proposal.skipped,
+        });
       for (const message of entry.messages)
         cards.push({
           key: `${base}:message:${message.conversation_id}`,

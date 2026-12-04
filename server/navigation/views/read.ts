@@ -47,13 +47,7 @@ export function continuity(sql: ReadSql): Continuity {
   return source;
 }
 function anchor(binding: string, row: WindowPosition): string {
-  const values = [
-    row[0],
-    row[1].toString('hex'),
-    row[2].toString('hex'),
-    row[3],
-    row[4],
-  ];
+  const values = [row[0], row[1].toString('hex'), row[2].toString('hex'), row[3], row[4]];
   return Buffer.from(compact([binding, values]))
     .toString('base64')
     .replaceAll('+', '-')

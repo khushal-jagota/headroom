@@ -125,11 +125,7 @@ export function eligibleForOwnerReview(value: Fact): boolean {
     value.proposal_created_at != null
   );
 }
-export function messageOwnerIsLive(
-  kind: string,
-  owner: Fact,
-  parentSettled = false,
-): boolean {
+export function messageOwnerIsLive(kind: string, owner: Fact, parentSettled = false): boolean {
   if (kind === 'ticket')
     return (
       !('integrity_error' in owner) &&

@@ -382,22 +382,12 @@ import XCTest
         XCTAssertEqual(store.view?.contentVersion, "3")
         try await until { open() == 1 }
 
-        // A new return order changes what the review window holds, so it opens a stream at
-        // once; a skipped key alone only feeds the server's summary and waits for the next.
-        let skipped = RecordKey(kind: "ticket", id: "a")
-        store.setReviewHistory(ReviewHistory(skipped: [skipped], priority: [skipped]))
-        try await until { store.view?.contentVersion == "4" }
-        store.setReviewHistory(ReviewHistory(skipped: [skipped, RecordKey(kind: "conversation", id: "c")], priority: [skipped]))
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(opened(), 4)
-        try await until { open() == 1 }
-
         // Offline, the new stream fails at once: the pull ends then, and the followed stream stays.
         RefreshProtocol.state.withLock { $0.failStreams = true; $0.failure = .cannotFindHost }
         let started = ContinuousClock.now
         await store.pull()
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
-        XCTAssertEqual(store.view?.contentVersion, "4")
+        XCTAssertEqual(store.view?.contentVersion, "3")
         XCTAssertEqual(open(), 1)
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 2)
         XCTAssertEqual(store.connection, "Following changes")

@@ -20,7 +20,11 @@ export function parentManagerSettled(sql: ReadSql, ticket: Fact): boolean {
 }
 /** Single server rule for whether a message or ask owner is live in Review. */
 export function reviewOwnerIsLive(sql: ReadSql, kind: string, owner: Fact): boolean {
-  return messageOwnerIsLive(kind, owner, kind === 'ticket' ? parentManagerSettled(sql, owner) : false);
+  return messageOwnerIsLive(
+    kind,
+    owner,
+    kind === 'ticket' ? parentManagerSettled(sql, owner) : false,
+  );
 }
 export function canonicalReviewAddress(sql: ReadSql, conversationId: string): string | null {
   return (

@@ -191,9 +191,9 @@ test('the approval flags name who holds a parked proposal, and only while it wai
 test('messageOwnerIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
   expect(messageOwnerIsLive('ticket', { ...live }, false)).toBe(true);
   expect(messageOwnerIsLive('ticket', { ...live }, true)).toBe(false);
-  expect(
-    messageOwnerIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false),
-  ).toBe(false);
+  expect(messageOwnerIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false)).toBe(
+    false,
+  );
   expect(messageOwnerIsLive('ticket', { ...live, is_backlogged: true }, false)).toBe(false);
   expect(messageOwnerIsLive('ticket', { integrity_error: { reason: 'broken' } }, false)).toBe(
     false,

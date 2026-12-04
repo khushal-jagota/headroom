@@ -5,7 +5,10 @@
  * canonical identities, skip marks, and exact counts. Web, desktop, iPhone, CLI (`panels review`),
  * and the iPhone Live Activity all consume this single source of truth.
  */
-import type { PendingAsk, ViewContentReference } from '../../../web/src/lib/navigation/contracts.ts';
+import type {
+  PendingAsk,
+  ViewContentReference,
+} from '../../../web/src/lib/navigation/contracts.ts';
 import type { ReviewSkipMarks } from '../../review_skips/contracts.ts';
 
 export interface ReviewQueueProposal {

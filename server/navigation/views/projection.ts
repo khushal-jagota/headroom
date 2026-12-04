@@ -18,12 +18,7 @@ import {
   ticket_presentation,
 } from './logic.ts';
 import { binaryCompare, sortKey } from './ordering.ts';
-import {
-  canonicalReviewAddress,
-  record,
-  reviewMessageItems,
-  reviewOwnerIsLive,
-} from './review.ts';
+import { canonicalReviewAddress, record, reviewMessageItems, reviewOwnerIsLive } from './review.ts';
 export { record } from './review.ts';
 import { reorderGroup } from './ordered.ts';
 import type { OrderedGroup } from './ordered.ts';

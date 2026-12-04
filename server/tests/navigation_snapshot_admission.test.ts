@@ -620,9 +620,11 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.counts.review;
 
     // Before settle: both child Tickets appear with their unread messages and asks; childProp also has its proposal.
-    expect(ticketEntries().map((entry) => entry.id).sort()).toEqual(
-      [childMsg.id, childProp.id].sort(),
-    );
+    expect(
+      ticketEntries()
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual([childMsg.id, childProp.id].sort());
     expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
       proposal: null,
       messages: [{ conversation_id: 'conv-child-msg' }],
@@ -666,9 +668,11 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     );
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
     f.database.write((tx) => tx.run("UPDATE managers SET settled=0 WHERE id='m-settled'"));
-    expect(ticketEntries().map((entry) => entry.id).sort()).toEqual(
-      [childMsg.id, childProp.id].sort(),
-    );
+    expect(
+      ticketEntries()
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual([childMsg.id, childProp.id].sort());
     expect(ticketEntries().find((e) => e.id === childProp.id)?.messages).toHaveLength(1);
   } finally {
     await f.app.close();
