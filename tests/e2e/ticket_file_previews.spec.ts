@@ -55,11 +55,14 @@ async function settleArtifactDock(page: Page): Promise<void> {
   }, WAIT_MS);
 }
 
+const CURRENT_HTML_FILE = '[data-artifact-file]:not([data-artifact-file-leaving]) iframe[data-file-preview-html]';
+
 /** Production hosts retain page state while conversation covers it. */
 async function proveDockArtifactRetention(page: Page, label: string, evidence: string | undefined): Promise<void> {
   const artifact = page.locator('[data-ticket-artifact]');
-  const iframe = artifact.locator('iframe[data-file-preview-html]');
-  const frame = artifact.frameLocator('iframe[data-file-preview-html]');
+  // While the next file loads, the one before it stays under it. The newest is the file.
+  const iframe = artifact.locator(CURRENT_HTML_FILE);
+  const frame = artifact.frameLocator(CURRENT_HTML_FILE);
   const pane = page.locator('[data-conversation-pane]');
   const draft = pane.locator('[data-conversation-input]');
   const settledDock = page
@@ -345,8 +348,9 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     `${server.base}/#/workspace/${ticketId}` + `?source=ticket&ticket=${ticketId}&path=previews%2Findex.html`;
   await page.waitForURL(artifactAddress, { timeout: WAIT_MS });
   const artifact = page.locator('[data-ticket-artifact]');
-  const iframe = artifact.locator('iframe[data-file-preview-html]');
-  const frame = artifact.frameLocator('iframe[data-file-preview-html]');
+  // While the next file loads, the one before it stays under it. The newest is the file.
+  const iframe = artifact.locator(CURRENT_HTML_FILE);
+  const frame = artifact.frameLocator(CURRENT_HTML_FILE);
   await frame.getByRole('heading', { name: 'Initial artifact' }).waitFor({ timeout: WAIT_MS });
   expect(await iframe.getAttribute('sandbox')).toBeNull();
   expect(await frame.locator('h1').evaluate((node) => getComputedStyle(node).color)).toBe('rgb(13, 71, 161)');

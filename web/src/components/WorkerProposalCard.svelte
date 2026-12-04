@@ -1,3 +1,14 @@
+<script module lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
+  /** The decisions being sent, by proposal revision. A card and the bar under its artifact are
+   *  two copies of one decision, so both show it busy, whichever of them sent it. */
+  const decisionsInFlight = new SvelteSet<string>();
+  function deciding(key: string): () => void {
+    decisionsInFlight.add(key);
+    return () => { decisionsInFlight.delete(key); };
+  }
+</script>
+
 <script lang="ts">
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
@@ -82,7 +93,6 @@
     void decisionRow.offsetWidth;
     decisionRow.classList.add("flash");
   }
-  let busy = $state(false);
   let pendingDecision = $state<SavedDecision | null>(null);
   $effect(() => {
     const key = decisionKey;
@@ -92,14 +102,15 @@
   async function checkDecision(): Promise<void> {
     const saved = pendingDecision;
     if (!saved || busy || disabled) return;
-    busy = true; error = null;
+    const done = deciding(decisionKey);
+    error = null;
     try {
       await recoverReviewDecision(saved);
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
       if (!mounted) return;
       revisionText = ""; clearAttachments(); resolved = true;
     } catch (problem) { error = problem instanceof DecisionRefusedError ? null : problem; }
-    finally { busy = false; }
+    finally { done(); }
   }
   let resolved = $state(false);
   let error = $state<unknown>(null);
@@ -122,6 +133,7 @@
     manager?.id || ""
   ]));
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.revision));
+  let busy = $derived(decisionsInFlight.has(decisionKey));
   $effect(() => {
     const nextIdentity = identity;
     const nextDecisionKey = decisionKey;
@@ -157,7 +169,8 @@
     const key = decisionKey;
     const text = revisionText;
     const attachments = attachmentPieces;
-    busy = true; error = null;
+    const done = deciding(key);
+    error = null;
     try {
       if (change.approval && (change.ceiling || finalApproval)) {
         await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
@@ -179,13 +192,14 @@
         await onScope({ ...(change.ceiling === undefined ? {} : { ceiling:change.ceiling }), ceiling_holder:change.holder });
       }
     } catch (err) { error = err instanceof DecisionRefusedError ? null : err; }
-    finally { busy = false; }
+    finally { done(); }
   }
   async function sendBack(message: string): Promise<void> {
     if (proposal.field === "brief" || disabled || !canReturn || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
     const attachments = attachmentPieces;
-    busy = true; error = null;
     const key = decisionKey;
+    const done = deciding(key);
+    error = null;
     const revision = proposal.revision;
     try {
       await submitReviewDecision(ticketId, proposal.field, buildProposalSendBackDecision({
@@ -200,7 +214,7 @@
       resolved = true;
     }
     catch (err) { error = err instanceof DecisionRefusedError ? null : err; }
-    finally { busy = false; }
+    finally { done(); }
   }
   let revisionSlot = $state<HTMLElement | null>(null);
   function sendItBack(): void {

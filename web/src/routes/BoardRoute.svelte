@@ -33,7 +33,7 @@
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
   import WindowPageRowSlot from "../components/desktopWindow/WindowPageRowSlot.svelte";
   import { isDesktopWindow, windowSidebar } from "../lib/desktopWindow/windowState.svelte";
-  import { artifactViewerWindow } from "../lib/artifactViewer.svelte";
+  import { artifactViewerWindow, layoutChangesJump } from "../lib/artifactViewer.svelte";
 
   import type { Snippet } from "svelte";
   // While Settings is open, `settingsRail` takes the rail's content. The column keeps its
@@ -156,6 +156,8 @@
   // The desktop window can hide the sidebar (its top row's button, ⌃⌘S), and an open
   // artifact covers the whole window, sidebar included, in the app and the browser. The grid
   // track animates only while it hides or shows, so a resize from the grip stays immediate.
+  // An artifact's own coming and going never slides it: the file fades over the whole window,
+  // and the sidebar steps aside behind it at once.
   const desktopWindow = isDesktopWindow();
   const railHidden = $derived(desktopWindow ? windowSidebar.hidden : artifactViewerWindow.open > 0);
   let railMoving = $state(false);
@@ -165,7 +167,7 @@
     untrack(() => {
       // Only a wide layout moves the grid track; a phone has no transition to end the move.
       if (railHiddenBefore !== null && hidden !== railHiddenBefore && matchMedia("(min-width: 721px)").matches
-        && !matchMedia("(prefers-reduced-motion: reduce)").matches) railMoving = true;
+        && !matchMedia("(prefers-reduced-motion: reduce)").matches && !layoutChangesJump()) railMoving = true;
       railHiddenBefore = hidden;
     });
   });
@@ -556,6 +558,8 @@
     --window-column-inset-end:calc(max(var(--space-5), (100% - var(--page-measure)) / 2) - var(--space-5));
     --window-column-inset-start:calc(max(var(--space-5), (100% - var(--page-measure)) / 2, var(--window-controls-clear, 0px)) - var(--space-5));
   }
+  :global(:root[data-artifact-viewer-swap]) .workspace-rail,
+  :global(:root[data-artifact-viewer-swap]) .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
     .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }

@@ -1,3 +1,10 @@
+<script module lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
+  /** The conversations being marked read. A card and the bar under its artifact are two copies
+   *  of one message, so both show it busy, whichever of them pressed Mark read. */
+  const markingReadConversations = new SvelteSet<string>();
+</script>
+
 <script lang="ts">
   import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
@@ -46,7 +53,7 @@
   let loaded = $state(false);
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
-  let markingRead = $state(false);
+  let markingRead = $derived(markingReadConversations.has(conversationId));
   let leaving = $state(false);
   let destroyed = false;
   let voiceActive = $state(false);
@@ -104,14 +111,15 @@
 
   async function markRead(): Promise<void> {
     if (busy || !loaded || !through || voiceActive) return;
-    markingRead = true;
+    markingReadConversations.add(conversationId);
     error = null;
     try {
       const bound = through;
       await advanceOwnerRead(conversationId, bound);
-      resolve(bound);
-    } catch (problem) { error = problem; }
-    finally { markingRead = false; }
+      // The copy that was pressed answers for it, even when its artifact closed meanwhile.
+      if (!leaving) { leaving = true; onResolved(bound); }
+    } catch (problem) { if (!destroyed) error = problem; }
+    finally { markingReadConversations.delete(conversationId); }
   }
 </script>
 

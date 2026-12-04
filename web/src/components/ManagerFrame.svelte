@@ -66,7 +66,9 @@
         bind:element={artifact.element}
         history={artifact.history}
         onRefresh={artifact.refresh}
-        onClose={artifact.close}
+        onClose={() => void artifact.close()}
+        revealed={artifact.revealed}
+        onReveal={artifact.reveal}
       />
     {/if}
   </div>

@@ -11,7 +11,7 @@
  * The rules are plain functions, so every case is testable without a browser. The one
  * piece that touches a frame is `watchArtifactFrame`.
  */
-import { untrack } from "svelte";
+import { flushSync, untrack } from "svelte";
 import type { LinkClick } from "./linkClick";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
@@ -22,13 +22,188 @@ import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelt
  * over the viewer; each new viewer starts without it. */
 export const artifactViewerWindow = $state({ open: 0, sidebarShown: false });
 
-/** Count a viewer as open until the returned function is called. */
+/** Count a viewer as open until the returned function is called. The page lays out again
+ *  around the first viewer and after the last one, and that change jumps: the viewer is
+ *  the motion the reader sees, never the page moving under it. */
 export function artifactViewerOpened(): () => void {
   untrack(() => {
-    if (artifactViewerWindow.open === 0) artifactViewerWindow.sidebarShown = false;
+    if (artifactViewerWindow.open === 0) {
+      artifactViewerWindow.sidebarShown = false;
+      holdLayoutJumpBriefly();
+    }
     artifactViewerWindow.open += 1;
   });
-  return () => untrack(() => { artifactViewerWindow.open -= 1; });
+  return () => untrack(() => {
+    artifactViewerWindow.open -= 1;
+    if (artifactViewerWindow.open === 0) holdLayoutJumpBriefly();
+  });
+}
+
+/* --- The fade ---------------------------------------------------------------------------
+ * The file comes and goes as one layer over the whole window, and it fades. Nothing under it
+ * slides: the browser's view transition keeps a picture of the screen as it was, the page
+ * changes its layout at once behind that picture (the sidebar steps aside, the conversation
+ * returns to rest), and the new screen fades in over the picture. Closing is the same the
+ * other way: the picture of the file fades out over the page, already back in place.
+ *
+ * A phone and reduced motion have no fade: the viewer appears and goes at once. */
+
+/** How long an opening waits for its file before the viewer comes without it. */
+export const VIEWER_OPEN_WAIT_MS = 240;
+/** How long Back, Forward, Refresh or a link keep the old file while the next one loads. */
+export const VIEWER_SWITCH_WAIT_MS = 1000;
+
+/** While this mark is on the root, layout changes jump to their end: the sidebar's slide,
+ *  the reading column's insets and the conversation dock's motion. */
+const LAYOUT_JUMP = "data-artifact-viewer-swap";
+let layoutJumpHolds = 0;
+
+function holdLayoutJump(): () => void {
+  if (typeof document === "undefined") return () => undefined;
+  layoutJumpHolds += 1;
+  document.documentElement.setAttribute(LAYOUT_JUMP, "");
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    layoutJumpHolds -= 1;
+    if (layoutJumpHolds === 0) document.documentElement.removeAttribute(LAYOUT_JUMP);
+  };
+}
+
+/** Long enough for the layout change in this task to be styled and drawn. */
+function holdLayoutJumpBriefly(): void {
+  if (typeof requestAnimationFrame === "undefined") return;
+  const release = holdLayoutJump();
+  requestAnimationFrame(() => requestAnimationFrame(release));
+}
+
+/** Whether layout changes are to jump rather than move just now. */
+export function layoutChangesJump(): boolean {
+  return typeof document !== "undefined" && document.documentElement.hasAttribute(LAYOUT_JUMP);
+}
+
+/** Whether the viewer fades here: wider than a phone, without reduced motion. */
+export function viewerFades(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(min-width: 721px)").matches
+    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** The file's opacity at a point of a fade that runs from `from` to `to`, given the fade's
+ *  eased progress. A fade that is turned around starts from here, not from its end. */
+export function fadeOpacity(from: number, to: number, progress: number | null | undefined): number {
+  const done = Math.min(1, Math.max(0, progress ?? 0));
+  return from + (to - from) * done;
+}
+
+/** Call `ready` once the file drawn in `content` can be seen: an HTML page once its frame
+ *  has loaded, Markdown once it is drawn, and a file that cannot be read once it says so.
+ *  The browser draws anything else as it comes, so it is ready at once. Returns the way to
+ *  stop. */
+export function watchFileReady(content: HTMLElement, kind: string, ready: () => void): () => void {
+  let done = false;
+  let frame: HTMLIFrameElement | null = null;
+  function finish(): void {
+    if (done) return;
+    done = true;
+    stop();
+  }
+  function loaded(): void {
+    finish();
+    ready();
+  }
+  function look(): void {
+    if (done) return;
+    if (content.querySelector("[data-file-unavailable], [data-visible-content-failed]")) return loaded();
+    if (kind === "markdown") {
+      if (content.querySelector("[data-file-preview-markdown]")) loaded();
+      return;
+    }
+    if (kind !== "html") return loaded();
+    const next = content.querySelector("iframe");
+    if (next === frame) return;
+    frame?.removeEventListener("load", loaded);
+    frame = next;
+    frame?.addEventListener("load", loaded);
+  }
+  const watcher = new MutationObserver(look);
+  function stop(): void {
+    watcher.disconnect();
+    frame?.removeEventListener("load", loaded);
+  }
+  watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-visible-content-failed"] });
+  // Ready before anything watched it: told once the caller has finished starting.
+  queueMicrotask(look);
+  return () => {
+    done = true;
+    stop();
+  };
+}
+
+type ViewerFade = {
+  direction: "in" | "out";
+  from: number;
+  to: number;
+  animation: Animation | null;
+};
+let runningFade: ViewerFade | null = null;
+
+/** How visible the file is now, part way through a fade. */
+function fileOpacityNow(fade: ViewerFade): number {
+  if (!fade.animation) return fade.from;
+  const timing = fade.animation.effect?.getComputedTiming();
+  return fadeOpacity(fade.from, fade.to, timing?.progress ?? (fade.animation.playState === "finished" ? 1 : 0));
+}
+
+function motionToken(name: string, fallback: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+function durationMs(value: string): number {
+  return (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
+}
+
+type DocumentWithTransitions = Document & {
+  startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> };
+};
+
+/** Run `update` under the fade. `in` brings the file over the page: `update` puts the page in
+ *  its open layout. `out` takes it away: `update` closes it. The promise ends with the fade.
+ *
+ *  Where the viewer does not fade, `update` runs at once. */
+export function fadeViewer(direction: "in" | "out", update: () => void): Promise<void> {
+  const page = typeof document === "undefined" ? null : document as DocumentWithTransitions;
+  if (!page || typeof page.startViewTransition !== "function" || !viewerFades()) {
+    holdLayoutJumpBriefly();
+    update();
+    return Promise.resolve();
+  }
+  // A fade that is turned around starts from where the file is now.
+  const from = runningFade ? fileOpacityNow(runningFade) : direction === "in" ? 0 : 1;
+  const fade: ViewerFade = { direction, from, to: direction === "in" ? 1 : 0, animation: null };
+  runningFade = fade;
+  const release = holdLayoutJump();
+  const root = document.documentElement;
+  root.setAttribute("data-artifact-viewer-fade", direction);
+  const transition = page.startViewTransition(() => flushSync(update));
+  void transition.ready.then(() => {
+    if (runningFade !== fade) return;
+    const duration = durationMs(direction === "in" ? motionToken("--motion-slow", "240ms") : motionToken("--motion-base", "150ms"));
+    const easing = direction === "in"
+      ? motionToken("--motion-ease", "cubic-bezier(0.2, 0.7, 0.3, 1)")
+      : motionToken("--motion-ease-exit", "cubic-bezier(0.4, 0, 1, 1)");
+    fade.animation = root.animate([{ opacity: fade.from }, { opacity: fade.to }], {
+      duration, easing, fill: "both",
+      pseudoElement: direction === "in" ? "::view-transition-new(root)" : "::view-transition-old(root)"
+    });
+  }, () => undefined);
+  return transition.finished.then(() => undefined, () => undefined).finally(() => {
+    release();
+    if (runningFade !== fade) return;
+    runningFade = null;
+    root.removeAttribute("data-artifact-viewer-fade");
+  });
 }
 
 /** The pieces of a link pressed inside the artifact that the decision needs. */
