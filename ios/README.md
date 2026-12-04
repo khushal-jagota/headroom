@@ -999,7 +999,7 @@ and refused decisions retain drafts. Newer edits survive an older
 receipt, including edits that restore the same text.
 
 On both Review and the Ticket page the note takes pictures and files through the
-shared Attach sheet, paste and attachment tray. They are kept beside the note's words
+shared attachment menu, paste and attachment tray. They are kept beside the note's words
 under the same draft identity, so a note started in one place opens in the other.
 Approve and Return prepare them first, with the note locked, and the outbox freezes
 them into the decision body. An approval with pictures but no words still carries
@@ -1008,8 +1008,10 @@ a refusal keeps them with the note.
 
 ## Video attachments
 
-The shared Attach sheet accepts video from Photo Library, Camera, and Files in
-conversations and in Review and Ticket notes. The phone copies the source into its
+The plus button opens a menu with Photos, Camera, and Files in conversations and
+Review and Ticket notes. Photos opens the system picker for both photos and videos.
+Camera can capture either on supported devices. Files opens the system file browser.
+The conversation composer also offers Command below a divider. The phone copies the source into its
 persistent store before the picker releases it. Drafts and outgoing work keep file
 references instead of base64 video bytes.
 
@@ -1028,9 +1030,10 @@ only the captured note. Finished-work expiry releases unowned local files.
 Host coverage reuses the offline transport fixture for interrupted transfer and lost
 reply recovery. `VideoPreparationTests` covers original preservation, compression,
 and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
-uses the existing conversation fixture and `PanelsReview` scheme. It imports a short
-video into the owned Simulator library and verifies offline Send, relaunch, and one
-delivery after reconnect. It does not prove physical camera capture.
+uses the existing conversation fixture and `PanelsReview` scheme. It picks a photo
+and a short video from the owned Simulator library and verifies offline Send, relaunch,
+and one delivery with both attachments after reconnect. Physical camera capture
+belongs on the device checklist.
 
 ## Text entry and navigation
 

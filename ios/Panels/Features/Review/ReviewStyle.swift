@@ -176,7 +176,6 @@ struct DecisionNoteActions: View {
     let onSendBack: () -> Void
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
-    @State private var attachOpen = false
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
         ReviewDock {
@@ -193,8 +192,8 @@ struct DecisionNoteActions: View {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
-                    if attachments != nil {
-                        Button { textEntry?.endEditing(); attachOpen = true } label: {
+                    if let attachments {
+                        AttachmentMenu(model: attachments) {
                             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
@@ -237,7 +236,6 @@ struct DecisionNoteActions: View {
             }
         }
         .foregroundStyle(PanelsTheme.Web.text)
-        .modifier(NoteAttachmentPickers(isPresented: $attachOpen, model: attachments))
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
@@ -254,15 +252,6 @@ struct DecisionNoteActions: View {
     }
     private func actionLabel(_ title: String, active: Bool) -> some View {
         Text(title).opacity(active ? 0 : 1).overlay { if active { RingSpinner(size: .compact, color: PanelsTheme.Web.text) } }
-    }
-}
-
-/// The shared Attach sheet and pickers, where the note takes attachments.
-private struct NoteAttachmentPickers: ViewModifier {
-    @Binding var isPresented: Bool
-    let model: ConversationModel?
-    @ViewBuilder func body(content: Content) -> some View {
-        if let model { content.attachmentPickers(isPresented: $isPresented, model: model) } else { content }
     }
 }
 
