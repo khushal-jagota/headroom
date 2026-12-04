@@ -101,9 +101,6 @@
     if (note === null) return null;
     return { tone: (local.fate.kind === 'no_answer' || local.fate.kind === 'uncertain') ? 'warning' : 'neutral', title: note, detail: null };
   });
-  // A message the running turn took in as it went. It reads as the person's message, and
-  // a quiet line under it says it joined the turn rather than starting one.
-  const steered = $derived(row?.kind === 'prompt' && row.mode === 'steer');
   const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
   // A message the offline machine turned away can go again once the machine is back, or be let go.
   const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
@@ -220,9 +217,6 @@
     </SystemLine>
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble failed={undelivered !== null} footer={undelivered || uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
-  {/if}
-  {#if steered}
-    <SystemLine align="end" data-conversation-steered="">Steered<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>into the running turn</span></SystemLine>
   {/if}
   <div class="message-status-window" use:conversationHeight><div class="message-status">
     {#if status && undelivered === null}

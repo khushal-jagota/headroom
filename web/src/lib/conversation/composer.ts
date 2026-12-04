@@ -353,7 +353,7 @@ export function fateSentence(fate: PromptDeliveryFate): string | null {
     case "queued":
       return null;
     case "injected":
-      return "steered into the running turn";
+      return null;
     case "refused":
       return messageNotDelivered(refusalSentence(fate.refusal_reason, fate.reason));
     case "uncertain":
