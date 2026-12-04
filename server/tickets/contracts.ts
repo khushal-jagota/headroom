@@ -17,7 +17,6 @@ export interface DecisionCommand {
   field: string;
   expected_proposal_revision: DecisionRevision;
   message?: string | null;
-  edited_body?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
   /** Pictures and files sent with the note, as conversation message pieces. */

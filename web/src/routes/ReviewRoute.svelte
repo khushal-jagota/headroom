@@ -114,7 +114,7 @@
   });
   // The note and edited text of the proposal on screen. The card and the bar under its
   // artifact are one decision, so they read and write the same draft.
-  let proposalDraft=$state<{identity:string;text:string;editedBody?:string}|null>(null);
+  let proposalDraft=$state<{identity:string;text:string}|null>(null);
   // Proposals decided on this screen. The decided card leaves at once: the queue's own
   // refresh confirms it later, and nothing waits on that read.
   let decidedProposals=$state<Record<string,boolean>>({});
@@ -574,9 +574,7 @@
     <ReviewProposalCard identity={proposal} embedded {composerOnly} ticketId={proposal.ticket_id} field={proposal.field}
       title={proposal.title} onResolved={() => proposalResolved(identity)}
       initialRevisionDraft={proposalDraft?.identity===identity ? proposalDraft.text : ""}
-      initialEditedBody={proposalDraft?.identity===identity ? proposalDraft.editedBody : undefined}
-      onEditedBodyChange={editedBody=>{if(covered(composerOnly))return;proposalDraft={identity,text:proposalDraft?.identity===identity ? proposalDraft.text : "",editedBody};}}
-      onRevisionDraftChange={text=>{if(covered(composerOnly))return;proposalDraft={identity,text,editedBody:proposalDraft?.identity===identity ? proposalDraft.editedBody : undefined};}}/>
+      onRevisionDraftChange={text=>{if(covered(composerOnly))return;proposalDraft={identity,text};}}/>
   {/key}
 {/snippet}
 

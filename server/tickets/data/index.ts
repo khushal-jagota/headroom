@@ -618,7 +618,6 @@ export interface AcceptOptions {
   field?: string;
   principal: Principal;
   now: number;
-  edited_body?: string | null;
   next_ceiling?: string | null;
   next_holder?: Principal | null;
   expected_proposal_revision?: number | bigint | null;
@@ -658,7 +657,6 @@ export function accept_proposal(
     field,
     message: o.message ?? null,
     expected_proposal_revision: o.expected_proposal_revision ?? null,
-    edited_body: o.edited_body ?? null,
     next_ceiling: request_ceiling,
     next_holder: o.next_holder ?? null,
   });
@@ -674,7 +672,6 @@ export function accept_proposal(
     );
   const d = resolution.decide_accept(t, {
     field,
-    edited_body: o.edited_body ?? null,
     next_ceiling: admission.parse_next_ceiling(request_ceiling, t.workflow, t.stage),
     next_holder: o.next_holder ?? null,
     worker_type_definition: t.workflow,

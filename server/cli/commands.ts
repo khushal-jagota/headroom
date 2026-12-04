@@ -826,14 +826,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description:
         'Who holds the next ceiling: owner, chief, or a Manager id. Default: the caller.',
     }),
-    option('edit_file', '--edit-file <FILE>', readable_file, {
-      description: 'Approve this edited text instead, or - for stdin.',
-    }),
     option('kickoff_title', '--kickoff-title <TEXT>', text, {
       description: 'Retitle the Ticket while approving its brief.',
-    }),
-    option('kickoff_note_file', '--kickoff-note-file <FILE>', readable_file, {
-      description: 'Approve the brief with this edited kickoff note, or - for stdin.',
     }),
     option('expected_proposal_revision', '--expected-proposal-revision <INTEGER>', integer(1), {
       description: 'The proposal revision you read. Default: the revision read now.',

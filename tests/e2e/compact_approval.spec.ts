@@ -1,7 +1,7 @@
 /**
  * Prove the shared compact card reaches the real atomic approval writer.
  *
- * Mock browser tests cannot establish that edited text, reviewer and proposal revision
+ * Mock browser tests cannot establish that proposal text, reviewer and proposal revision
  * survive Ticket/Review's separate request adapters. This isolated real-server proof
  * checks both adapters and a replacement racing the request, without live state or agents.
  */
@@ -128,10 +128,8 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(afterStale.pending_proposal.body).toBe(replacement);
   for (const field of ['stage', 'ceiling', 'ceiling_holder', 'field_values'])
     expect(afterStale[field], field).toEqual(visible[field]);
-  await expect(card.locator('[data-edit]')).toContainText(replacement);
-  const edited = 'The owner edited and atomically accepted this exact replacement.';
-  await card.locator('[data-edit]').fill(edited);
-  await card.locator('[data-edit]').press('Control+Enter');
+  await expect(card.locator('.proposal-prose')).toContainText(replacement);
+  await expect(card.locator('[data-edit]')).toHaveCount(0);
   await card.locator('[data-accept]').click();
   await panel.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
   const acceptedPromise = page.waitForResponse(
@@ -148,7 +146,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(acceptedPayload.field).toBe('what_changes');
   expect(acceptedPayload.next_ceiling).toBe('needs_implementation');
   expect(acceptedPayload.next_holder).toEqual(owner);
-  expect(acceptedPayload.edited_body).toBe(edited);
+  expect(acceptedPayload).not.toHaveProperty('edited_body');
   const acceptedResult = await accepted.json();
   expect(acceptedResult.receipt_contract).toBe(1);
   const acceptedReceipt = acceptedResult.receipt;
@@ -169,7 +167,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   for (const field of ['stage', 'ceiling', 'ceiling_holder', 'ticket_status'])
     expect(acceptedReceipt.transition[field], field).toEqual(final[field]);
   expect(final.pending_proposal).toBeNull();
-  expect(final.field_values.what_changes).toBe(edited);
+  expect(final.field_values.what_changes).toBe(replacement);
   expect(final.stage).toBe('needs_implementation');
   expect(final.ceiling).toBe('needs_implementation');
   expect(final.ceiling_holder).toEqual(owner);

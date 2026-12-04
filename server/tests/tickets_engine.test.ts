@@ -105,13 +105,13 @@ test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent
   t = edit(db, t, { title: 'Approved title' });
   expect(t.stage).toBe('needs_brief');
   expect(t.pending_proposal).not.toBeNull();
-  t = accept(db, t, 'brief', 'none', 'approved note');
+  t = accept(db, t, 'brief', 'none');
   expect(t).toMatchObject({
     stage: 'needs_what_changes',
     ticket_status: 'empty',
     title: 'Approved title',
     pending_proposal: null,
-    field_values: { brief: 'approved note' },
+    field_values: { brief: 'proposed note' },
   });
 });
 test('a02_gating_chain_one_state_per_accept', () => {
@@ -136,15 +136,6 @@ test('a03_ceiling_auto_accept_until_cap_then_pending', () => {
   expect(t.field_values.implementation).toBeUndefined();
   expect(t.pending_proposal).toMatchObject({ body: 'implementation body', proposed_by: 'worker' });
   expect(t.ticket_status).toBe('awaiting_approval');
-});
-test('a06_edit_accept_stores_edited_text', () => {
-  const db = fixture();
-  let t = propose(db, create(db), 'draft body');
-  t = accept(db, t, 'what_changes', 'none', 'edited body exactly');
-  expect(t.field_values.what_changes).toBe('edited body exactly');
-  expect(t.pending_proposal).toBeNull();
-  expect(t.stage).toBe('needs_implementation');
-  expect(t.ceiling).toBe('needs_implementation');
 });
 test('a07_closeout_routing', () => {
   const db = fixture();
