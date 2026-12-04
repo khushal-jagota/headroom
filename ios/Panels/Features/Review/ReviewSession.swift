@@ -360,9 +360,8 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     private func beginOpeningIfReady() {
-        guard opening else { return }
-        if unavailable { opening = false; return }
-        guard loaded else { return }
+        // An open waits while the queue is unavailable, and starts when the queue returns.
+        guard opening, !unavailable, loaded else { return }
         opening = false
         if let pass = summary.passes.first { startPass(pass) }
     }

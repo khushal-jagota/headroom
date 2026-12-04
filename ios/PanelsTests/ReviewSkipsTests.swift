@@ -124,11 +124,10 @@ final class ReviewSkipsTests: XCTestCase {
         session.update(review: nil, unavailable: true, store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         XCTAssertTrue(session.unavailable)
         XCTAssertFalse(session.loaded)
-        XCTAssertFalse(session.opening)
+        XCTAssertTrue(session.opening, "The open waits for the queue to return")
         XCTAssertNil(session.shown)
 
-        // New work opens before skipped work.
-        session.openReview()
+        // The queue returns: the waiting open starts, and new work opens before skipped work.
         session.update(review: review([skippedProposal, chief]), unavailable: false, store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         XCTAssertEqual(session.shown?.id, chief.id)
         XCTAssertEqual(session.pass, .new)
