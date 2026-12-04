@@ -189,7 +189,7 @@ async function sendAndReadFrames(
 }
 
 function expectOneSlideUp(frames: DockedFrame[]): void {
-  // On screen, the message stays at the bottom while the pane opens, then slides up. It never
+  // On screen, the message holds near the bottom while the pane opens, then slides up. It never
   // moves down after it first shows, except for the few pixels that the sent message's own top
   // inset adds in the first frame of the slide (4 px measured).
   // The slide is a move over 240 ms, so a slow frame moves it further. A step is judged against
@@ -197,12 +197,15 @@ function expectOneSlideUp(frames: DockedFrame[]): void {
   // frame times counts, because the page's own move and this reader can run in either order within
   // a frame. A slide that jumped in one frame would be many times that speed. (Over 16 runs, the
   // fastest step was 1.02 times the speed of the whole slide, whatever the frame times.)
+  // While a just-opened thread is too short for the message, the message also goes up with the
+  // thread's top edge, which starts faster than the slide. Such a step is no longer than the edge's.
   const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 240;
   for (let index = 1; index < frames.length; index++) {
     expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);
     if (index < 2) continue;
     const elapsed = Math.max(frames[index].time - frames[index - 1].time, frames[index - 1].time - frames[index - 2].time);
-    expect(Math.abs(frames[index].top - frames[index - 1].top), `step at frame ${index}`).toBeLessThanOrEqual(1.5 * slideSpeed * elapsed);
+    const edge = frames[index - 1].threadTop - frames[index].threadTop;
+    expect(Math.abs(frames[index].top - frames[index - 1].top), `step at frame ${index}`).toBeLessThanOrEqual(Math.max(1.5 * slideSpeed * elapsed, edge + 2));
   }
   // No creep either: the message never ends a frame more than 8 px below where it first showed.
   expect(Math.max(...frames.map((frame) => frame.top)) - frames[0].top, 'lowest point after first showing').toBeLessThanOrEqual(8);
