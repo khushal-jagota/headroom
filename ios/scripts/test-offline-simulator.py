@@ -391,6 +391,7 @@ def main() -> int:
     manual_receipts: dict[str, Any] = {}
     decision_receipts: dict[str, dict[str, Any]] = {}
     state: dict[str, Any] = {
+        "review_skips": {},
         "offline": False,
         # Set by /proof/artifact-revision: the dock artifact's file changes on the server.
         "artifact_revision": False,
@@ -1305,6 +1306,9 @@ def main() -> int:
             value: dict[str, Any]
             path = urlparse(self.path).path
             query = parse_qs(urlparse(self.path).query)
+            if path == "/api/review-skips":
+                self.respond({"entries": list(state["review_skips"].values())})
+                return
             if MACHINE_NAMES_SMOKE and path == "/api/machines":
                 self.respond({"machines": [{"machine_id": "mac-names-proof", "name": state.get("machine_name", "Mac 1")}]})
                 return
@@ -2177,6 +2181,21 @@ def main() -> int:
                              200 if allowed else 403)
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
+            if path == "/api/review-skips":
+                for row in body.get("entries", []):
+                    key = (row["kind"], row["id"])
+                    old = state["review_skips"].get(key)
+                    if old:
+                        marks = old["marks"]
+                        incoming = row["marks"]
+                        if incoming.get("proposal"):
+                            marks["proposal"] = incoming["proposal"]
+                        marks.setdefault("messages", {}).update(incoming.get("messages", {}))
+                        marks.setdefault("asks", {}).update(incoming.get("asks", {}))
+                        row["marks"] = marks
+                    state["review_skips"][key] = row
+                self.respond({"entries": list(state["review_skips"].values())})
+                return
             kind = (
                 "message" if path.endswith("/send")
                 else "decision" if "/decision-operations/" in path
