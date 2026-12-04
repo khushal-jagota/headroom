@@ -63,7 +63,7 @@ Settling a Manager is a presentation control, and only the owner and the Chief m
 
 ## Launch setup
 
-The owner and Chief set the default backend, model, and reasoning for new Managers, and can change any one Manager's setup. A new Manager copies the defaults. A change applies to the next message and does not interrupt a running turn. An existing conversation keeps its backend. Switching backend means starting a new conversation.
+The owner and Chief set the default backend, model, and reasoning for new Managers, and can choose them when creating a Manager. They can change any one Manager's model and reasoning with `panels manager configure`. A change applies to the next message and does not interrupt a running turn. An existing conversation keeps its backend. Switching backend means starting a new conversation.
 
 ## Where it shows up
 

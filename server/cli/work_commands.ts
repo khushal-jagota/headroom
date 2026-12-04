@@ -1047,6 +1047,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         title: v.title,
         goal: v.goal_file != null ? await read_named_file(inv, v.goal_file) : '',
       };
+      if ((v.backend == null) !== (v.model == null))
+        fail_validation(inv, 'manager create needs --backend and --model together, or neither');
+      if (v.backend != null) {
+        body.employee_backend = v.backend;
+        body.employee_launch_model = v.model;
+        body.employee_launch_reasoning_effort = v.reasoning_effort ?? null;
+      } else if (v.reasoning_effort != null) {
+        fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
+      }
       if (v.project == null && v.project_id == null)
         fail_validation(inv, 'project required: pass --project or --project-id');
       if (v.project != null) body.project = v.project;
@@ -1070,6 +1079,23 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         }
       }
       return emit(data, as_json, human);
+    }
+    case 'manager configure': {
+      if ((v.backend == null) !== (v.model == null))
+        fail_validation(inv, 'manager configure needs --backend and --model together');
+      if (v.backend == null) fail_validation(inv, 'manager configure needs --backend and --model');
+      data = await send(inv, 'PUT', `/api/managers/${v.manager_id}/launch-defaults`, {
+        json_body: {
+          employee_backend: v.backend,
+          employee_launch_model: v.model,
+          employee_launch_reasoning_effort: v.reasoning_effort ?? null,
+        },
+      });
+      return emit(
+        data,
+        as_json,
+        `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`,
+      );
     }
     case 'manager list':
       return list_managers(inv);
