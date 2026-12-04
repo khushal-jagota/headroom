@@ -1,8 +1,9 @@
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../contracts.ts';
 
 /**
- * The one skip rule. web/src/lib/review/skips.ts and ios/Panels/Features/Review/ReviewSkips.swift
- * hold the same rule, and all three are tested against `skip_rule_cases.json`.
+ * The one skip rule. The server applies it for every client in `GET /api/review/queue`. The browser
+ * merges its unsent skips with `merge_entry` from here. ios/Panels/Features/Review/ReviewSkips.swift
+ * holds the same merge for the iPhone's unsent skips. `skip_rule_cases.json` tests this file.
  */
 const later = (left: number | null, right: number | null): boolean =>
   left !== null && (right === null || left > right);

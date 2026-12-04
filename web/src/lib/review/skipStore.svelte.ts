@@ -3,6 +3,7 @@ import type {
   ReviewSkipMarks,
   ReviewSkipsResponse,
 } from '../../../../server/review_skips/contracts.ts';
+import { merge_entry } from '../../../../server/review_skips/logic/marks.ts';
 import { PlannerFetchError } from '../api';
 import { mutateJson } from '../mutate';
 import {
@@ -61,7 +62,11 @@ class ReviewSkipStore {
       at: Date.now(),
       whole: true,
     };
-    const next = limitSkips({ ...(this.#unsent.get(scope) ?? NONE), [key]: entry });
+    const unsent = this.#unsent.get(scope) ?? NONE;
+    // Two cards can share one entry (a conversation's message and its ask), so an unsent skip
+    // merges with the one already waiting rather than replacing it.
+    const held = unsent[key];
+    const next = limitSkips({ ...unsent, [key]: held ? merge_entry(held, entry) : entry });
     this.#setUnsent(scope, next);
     this.#send(scope);
   }

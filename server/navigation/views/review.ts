@@ -34,11 +34,12 @@ export function canonicalReviewAddress(sql: ReadSql, conversationId: string): st
     )?.id ?? null
   );
 }
+/** A Ticket's lookup starts from its addresses (`navigation_address_owner`), so it never scans every conversation. */
 export function reviewMessageItems(sql: ReadSql, ticketId: string | null = null): ReviewMessage[] {
   const candidates = sql.all<{ id: string; value: string }>(
     ticketId === null
       ? "SELECT id,value FROM navigation_records WHERE kind='conversation' ORDER BY id"
-      : "SELECT c.id,c.value FROM navigation_records c WHERE c.kind='conversation' AND EXISTS(SELECT 1 FROM navigation_records a WHERE a.kind='address' AND json_extract(a.value,'$.conversation_id')=c.id AND json_extract(a.value,'$.owner_kind')='ticket' AND json_extract(a.value,'$.owner_id')=?) ORDER BY c.id",
+      : "SELECT c.id,c.value FROM navigation_records c WHERE c.kind='conversation' AND c.id IN (SELECT json_extract(a.value,'$.conversation_id') FROM navigation_records a WHERE a.kind='address' AND json_extract(a.value,'$.owner_kind')='ticket' AND json_extract(a.value,'$.owner_id')=?) ORDER BY c.id",
     ticketId === null ? [] : [ticketId],
   );
   const items: (ReviewMessage & { current: boolean })[] = [];

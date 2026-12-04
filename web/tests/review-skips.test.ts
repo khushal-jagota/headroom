@@ -160,12 +160,18 @@ describe('unsent review skip buffer', () => {
         },
       });
       tab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
+      // Distinct risk: a Manager's message and ask are two cards of one entry. Skipped while
+      // offline, the second skip must merge with the first, or the message skip is lost.
+      tab.store.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ messages: { c: 4 } }) });
+      tab.store.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ asks: { c: 9 } }) });
       await vi.advanceTimersByTimeAsync(0);
       expect(storage.has(UNSENT)).toBe(true);
-      expect(tab.pendingIds('server-1')).toEqual(['x']);
+      expect(tab.pendingIds('server-1').sort()).toEqual(['c', 'x']);
       online = true;
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(tab.sent).toHaveLength(2);
+      expect(tab.sent.at(-1)!.find((entry) => entry.id === 'c')!.marks).toEqual(
+        emptyMarks({ messages: { c: 4 }, asks: { c: 9 } }),
+      );
       expect(storage.has(UNSENT)).toBe(false);
       expect(tab.pendingIds('server-1')).toEqual([]);
     } finally {
