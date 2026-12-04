@@ -545,6 +545,108 @@ test('manager order validates direction and sends the relative move', async () =
   }
 });
 
+// Gap: no CLI test proved model options reach the Manager routes or reject partial choices.
+// Reuse the transport stub to cover argument validation and the exact HTTP payloads.
+test('manager create and configure send complete launch choices and reject partial choices', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue({ id: 'si_created', startup: null });
+  try {
+    const created = await run(
+      [
+        'manager',
+        'create',
+        '--title',
+        'Selected model',
+        '--project-id',
+        'project_vylo',
+        '--backend',
+        'codex',
+        '--model',
+        'gpt-6-luna',
+        '--reasoning-effort',
+        'high',
+      ],
+      { ...SERVER, PLAN_ACTOR: 'chief' },
+    );
+    expect(created).toMatchObject({ exit_code: 0 });
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'POST',
+      '/api/managers',
+      {
+        json_body: {
+          title: 'Selected model',
+          project_id: 'project_vylo',
+          goal: '',
+          employee_backend: 'codex',
+          employee_launch_model: 'gpt-6-luna',
+          employee_launch_reasoning_effort: 'high',
+        },
+      },
+    ]);
+
+    request.mockResolvedValueOnce({
+      employee_backend: 'codex',
+      employee_launch_model: 'gpt-6-luna',
+      employee_launch_reasoning_effort: 'high',
+    });
+    const configured = await run(
+      [
+        'manager',
+        'configure',
+        'si_existing',
+        '--backend',
+        'codex',
+        '--model',
+        'gpt-6-luna',
+        '--reasoning-effort',
+        'high',
+      ],
+      { ...SERVER, PLAN_ACTOR: 'chief' },
+    );
+    expect(configured).toMatchObject({ exit_code: 0 });
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'PUT',
+      '/api/managers/si_existing/launch-defaults',
+      {
+        json_body: {
+          employee_backend: 'codex',
+          employee_launch_model: 'gpt-6-luna',
+          employee_launch_reasoning_effort: 'high',
+        },
+      },
+    ]);
+
+    request.mockClear();
+    for (const args of [
+      [
+        'manager',
+        'create',
+        '--title',
+        'Partial',
+        '--project-id',
+        'project_vylo',
+        '--model',
+        'gpt-6-luna',
+      ],
+      [
+        'manager',
+        'create',
+        '--title',
+        'Partial',
+        '--project-id',
+        'project_vylo',
+        '--reasoning-effort',
+        'high',
+      ],
+      ['manager', 'configure', 'si_existing', '--backend', 'codex'],
+    ]) {
+      expect((await run(args, { ...SERVER, PLAN_ACTOR: 'chief' })).exit_code).toBe(1);
+    }
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});
+
 // Risk: after a restart, --previous reads the new conversation, or nothing at all.
 test('ticket history --previous reads the conversation before the current one', async () => {
   const request = vi

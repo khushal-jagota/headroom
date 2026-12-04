@@ -110,14 +110,40 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const project = body_opt_str(body, 'project');
     const project_id = body_opt_str(body, 'project_id');
     const goal = body_str(body, 'goal');
+    const backend = body_opt_str(body, 'employee_backend');
+    const model = body_opt_str(body, 'employee_launch_model');
+    const effort = body_opt_str(body, 'employee_launch_reasoning_effort');
+    if ((backend === null) !== (model === null))
+      throw new PlannerError(
+        'validation',
+        'a launch configuration needs both a backend and a model',
+      );
+    if (backend === null && effort !== null)
+      throw new PlannerError('validation', 'a reasoning effort needs a backend and a model');
+    const configuration =
+      backend === null
+        ? null
+        : parse_launch_configuration({
+            employee_backend: backend,
+            employee_launch_model: model,
+            employee_launch_reasoning_effort: effort,
+          });
     const item = database.write((tx) => {
+      if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project, true)!;
-      return data.create_manager(tx, {
+      const created = data.create_manager(tx, {
         title,
         goal,
         project_id: resolved.id,
         clock,
       });
+      return configuration === null
+        ? created
+        : data.update_manager_launch_configuration(tx, created.id, configuration, {
+            principal: services.identity(request).principal,
+            clock,
+            explicit_choice: true,
+          });
     });
     let startup: Record<string, unknown> | null = null;
     if (item.goal.trim()) {

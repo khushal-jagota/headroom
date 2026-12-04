@@ -434,8 +434,26 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('title', '--title <TEXT>', text, { description: 'Manager title.', required: true }),
     option('project', '--project <TEXT>', text, { description: 'Project name.' }),
     option('project_id', '--project-id <TEXT>', text, { description: 'Project id.' }),
+    option('backend', '--backend <BACKEND>', text, {
+      description: 'Backend for its conversation.',
+    }),
+    option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
+    option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
+      description: 'Reasoning effort, for a model that takes one.',
+    }),
     option('goal_file', '--goal-file <FILE>', readable_file, {
       description: 'Read the Manager purpose from this file, or - for stdin.',
+    }),
+    json_output(),
+  ]);
+  command('manager configure', "Change a Manager's backend, model, and reasoning effort.", [
+    MANAGER_ID(),
+    option('backend', '--backend <BACKEND>', text, {
+      description: 'Backend for its conversation.',
+    }),
+    option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
+    option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
+      description: 'Reasoning effort, for a model that takes one.',
     }),
     json_output(),
   ]);
