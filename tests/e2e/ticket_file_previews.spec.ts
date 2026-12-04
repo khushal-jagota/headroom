@@ -56,6 +56,10 @@ async function settleArtifactDock(page: Page): Promise<void> {
 }
 
 const CURRENT_FILE = '[data-artifact-file]:not([data-artifact-file-leaving])';
+/** The browser sends no presses into a file's frame while the file fades in over the window. */
+async function fadeEnded(page: Page): Promise<void> {
+  await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'), undefined, { timeout: WAIT_MS });
+}
 const CURRENT_HTML_FILE = `${CURRENT_FILE} iframe[data-file-preview-html]`;
 
 /** Production hosts retain page state while conversation covers it. */
@@ -368,6 +372,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
         }),
     ),
   ).toBe(64);
+  await fadeEnded(page);
   await frame.getByRole('button', { name: 'Try interaction' }).click({ timeout: WAIT_MS });
   await frame.getByRole('button', { name: 'Clicked' }).waitFor({ timeout: WAIT_MS });
   const result = await frame.locator('body').evaluate(async () => {
@@ -430,6 +435,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const standalone = page.locator('[data-file-preview-route]');
   const standaloneFrame = standalone.frameLocator('iframe[data-file-preview-html]');
   await standaloneFrame.getByRole('heading', { name: 'Standalone index' }).waitFor({ timeout: WAIT_MS });
+  await fadeEnded(page);
   await standaloneFrame.getByRole('link', { name: 'Open child' }).click({ timeout: WAIT_MS });
   await standaloneFrame.getByRole('heading', { name: 'Child artifact' }).waitFor({ timeout: WAIT_MS });
   expect(await standalone.locator('iframe').getAttribute('sandbox')).toBeNull();
