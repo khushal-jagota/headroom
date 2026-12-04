@@ -73,3 +73,6 @@ Complete the repository's integration route to the target branch, as the coding 
 ## Done
 
 Stage: `done`. Owner: terminal. Result: `none`.
+
+- **done** — finished.
+
