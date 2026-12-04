@@ -1,6 +1,5 @@
 import type { PageDocument, Tone } from '../contracts.ts';
 import { headline_block } from './documents.ts';
-import { calendar_parts, with_calendar_iso } from '../calendar.ts';
 import type {
   ChartBlock,
   ChecklistBlock,
@@ -24,10 +23,6 @@ export function deadline_status(completed: boolean, deadline: string | null, tod
   if (completed) return 'good';
   if (today < deadline) return 'neutral';
   return today === deadline ? 'attention' : 'bad';
-}
-/** Explicit fixed-offset clock text preserves the supplied calendar. */
-export function calendar_projection(now: Date, calendar_iso?: string): [string, number] {
-  return calendar_parts(with_calendar_iso(now, calendar_iso));
 }
 export function quantitative_status(
   value: number | null,

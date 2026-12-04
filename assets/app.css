@@ -299,7 +299,6 @@ strong {
   .sheet-item:hover { background-image:var(--interaction-hover); color:var(--text-strong); }
   .sheet-item[aria-current="page"] { color:var(--text-strong); background:var(--surface-recessed); }
   .sheet-item svg { color:var(--text-faintest); }
-  .sheet-divider { height:var(--border-hairline); margin:var(--space-2) var(--space-1); background:var(--border-color); }
   .compact-scrim { position:absolute; z-index:11; inset:0; width:100%; padding:0; border:0; background:var(--scrim); }
   /* While the owner writes in the open conversation it fills the screen, so its composer
      stands directly above the keyboard, never with the bar between them. */

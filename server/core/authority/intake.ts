@@ -47,7 +47,7 @@ function required<T>(value: T | undefined, name: string): T {
   return value;
 }
 /** A message does not act on its recipient, so any identified caller may message anyone. */
-export function admitMessage(sql: AuthoritySql, caller: Principal, recipient: Principal): void {
+export function admitMessage(caller: Principal, recipient: Principal): void {
   if (recipient.kind === 'unidentified')
     throw new PlannerError('validation', 'unknown message recipient kind', {
       kind: recipient.kind,
@@ -83,7 +83,7 @@ export function admitCommand(
   const writing = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   let target: Target | undefined,
     own = false;
-  if (family === 'messages' && writing) return admitMessage(sql, caller, principal(body.target));
+  if (family === 'messages' && writing) return admitMessage(caller, principal(body.target));
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (!id) {

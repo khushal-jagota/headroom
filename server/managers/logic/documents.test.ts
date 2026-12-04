@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { prepare_plain_document } from './documents.ts';
 import { prepare_document } from '../../pages/logic/documents.ts';
 
-test('holder and goal documents reject a nested Tickets block', () => {
+test('holder documents reject a nested Tickets block', () => {
   const page = {
     kind: 'headroom.page',
     version: 1,
