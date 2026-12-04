@@ -37,5 +37,5 @@ function patched(previous:ViewSnapshot,frame:ViewPatch|ViewRescope):ViewSnapshot
   const records=new Map(previous.content.records.map(row=>[recordKey(row),row]));
   for(const key of frame.evictions) records.delete(recordKey(key));
   for(const row of frame.upserts) records.set(recordKey(row),row);
-  return {records:[...records.values()],windows:frame.windows,counts:frame.counts,review_context:frame.review_context,review_summary:frame.review_summary};
+  return {records:[...records.values()],windows:frame.windows,counts:frame.counts};
 }

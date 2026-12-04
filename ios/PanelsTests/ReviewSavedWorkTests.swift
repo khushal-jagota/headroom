@@ -112,24 +112,29 @@ import XCTest
         XCTAssertEqual(reads, 5)
         XCTAssertTrue(snapshot.decisions("a").isEmpty)
     }
-    /// A saved mark read or reply takes its messages off Review at once. A message that
-    /// arrives after the server's read point catches up shows again, and a refusal brings it back.
+    /// A saved mark read or reply hides its messages only while its read bound covers the
+    /// server's newest owner message sequence. A newer message arriving before the outbox drains
+    /// (or an unknown latest sequence) keeps the card visible, and a refusal brings it back.
     func testHandledMessagesLeaveReviewAtOnceUntilTheServerCatchesUp() throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
         let outbox = Outbox(store: store)
         let snapshot = ReviewSavedWork(outbox: outbox)
-        func card(readThrough: Int) -> [ReviewItem] {
-            [ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 1, conversationId: "c", ownerKind: "chief", ownerId: "chief", ownerReadThroughSequence: readThrough)]
+        func card(readThrough: Int, latest: Int? = 9) -> [ReviewItem] {
+            var item = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 1, conversationId: "c", ownerKind: "chief", ownerId: "chief", ownerReadThroughSequence: readThrough)
+            item.latestOwnerMessageSequence = latest
+            return [item]
         }
         try store.outgoing.enqueueMarkRead(server: "a", owner: .chief, conversationID: "c", through: 9)
         snapshot.refresh("a")
-        XCTAssertTrue(ReviewSavedWork.cards(card(readThrough: 4), decisions: snapshot.decisions("a")).isEmpty, "Hidden while the read waits")
-        XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 9), decisions: snapshot.decisions("a")).count, 1, "A newer message after the read shows again")
+        XCTAssertTrue(ReviewSavedWork.cards(card(readThrough: 4, latest: 9), decisions: snapshot.decisions("a")).isEmpty, "Hidden while the read waits and covers latest")
+        XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 4, latest: 12), decisions: snapshot.decisions("a")).count, 1, "A newer unread message arriving before drain must stay visible")
+        XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 4, latest: nil), decisions: snapshot.decisions("a")).count, 1, "An unknown latest sequence never hides behind a local read")
+        XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 9, latest: 12), decisions: snapshot.decisions("a")).count, 1, "A newer message after the read shows again")
         let id = try XCTUnwrap(snapshot.decisions("a").first?.id)
         try store.outgoing.settle(server: "a", id: id, state: .failed, note: "Refused")
         snapshot.refresh("a")
-        XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 4), decisions: snapshot.decisions("a")).count, 1, "A refusal brings it back")
+        XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 4, latest: 9), decisions: snapshot.decisions("a")).count, 1, "A refusal brings it back")
         // An answer saved offline keeps its ask hidden, even after a relaunch, until it is sent.
         let ask = [ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")]
         let answer = AskAnswer(conversationID: "c", request: .userInput(requestID: "r"), questions: [.init(id: "q", prompt: "Which?", answers: ["A"], labels: ["A"])])

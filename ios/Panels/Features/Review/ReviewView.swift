@@ -29,7 +29,7 @@ struct ReviewView: View {
         .onDisappear { appeared = false }
         .onChange(of: savedWork.key) { _, _ in restoreSavedWork() }
         .onChange(of: active) { _, active in if active { restoreSavedWork() } }
-        .screenLoadState("review", hasContent: store.review != nil, error: store.errors["Navigation"]?.note) { await store.refresh() }
+        .screenLoadState("review", hasContent: session.loaded || session.unavailable, error: store.reviewQueueResource.error ?? store.errors["Navigation"]?.note) { await store.refresh() }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .background(PanelsTheme.Web.surface).panelsScreen()
         .task(id: "\(store.baseURL):\(active):\(store.connectionSession):\(savedWork.key?.revision ?? -1):\(session.upcoming(Self.readAhead).map(\.id).joined(separator: ","))") {
@@ -43,11 +43,11 @@ struct ReviewView: View {
         else if let item = session.shown {
             ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight)
                 .id("\(item.id)#\(session.exits)").transition(.identity)
-        } else if session.loaded && !session.holding && !session.opening {
+        } else if (session.loaded || session.unavailable) && !session.opening {
             ReviewSummaryView(summary: session.summary, workingCount: session.runningWorkerCount, isActive: active,
-                              starting: session.startingPass) { pass in
+                              unavailable: session.unavailable) { pass in
                 Haptics.selection()
-                Task { await session.startPass(pass, store: store) }
+                session.startPass(pass)
             }
         } else {
             ScrollView { Color.clear.frame(height: 1) }.panelsRefreshable { await store.pull() }
@@ -70,8 +70,7 @@ struct ReviewView: View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
             if let other = passAction {
-                barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.selection(); Task { await session.startPass(other.pass, store: store) } }
-                    .disabled(session.startingPass)
+                barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.selection(); session.startPass(other.pass) }
                     .accessibilityLabel(other.title)
                     .accessibilityIdentifier("review.otherPass")
             }
@@ -89,7 +88,7 @@ struct ReviewView: View {
     private var barRoute: (title: String, route: AppRoute, identifier: String)? {
         guard savedWork.key?.server == server else { return nil }
         guard let item = session.shown else {
-            return session.loaded ? ("Open Chief", .chief, "review.openChief") : nil
+            return (session.loaded || session.unavailable) ? ("Open Chief", .chief, "review.openChief") : nil
         }
         if let ticket = item.owningTicketID { return ("Open ticket", .ticket(ticket), "review.openTicket") }
         guard let owner = item.owner, let id = item.conversationId else { return nil }

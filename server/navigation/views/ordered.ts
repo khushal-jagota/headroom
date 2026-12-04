@@ -34,16 +34,6 @@ export function reorderGroup(tx: TransactionSql, group: OrderedGroup): void {
     ]);
   }
 }
-function lowerBound(values: readonly number[], target: number, after = false): number {
-  let low = 0,
-    high = values.length;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (values[middle] < target || (after && values[middle] === target)) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
 export interface OrderedRows {
   row(index: number): WindowPosition;
   /** First row strictly greater than the boundary, or greater/equal for before pages. */
@@ -51,51 +41,18 @@ export interface OrderedRows {
   index(row: WindowPosition): number;
 }
 /** Point lookups and binary search bound page reads independently of archive size. */
-export function orderedRows(
-  sql: ReadSql,
-  group: OrderedGroup,
-  total: number,
-  review: boolean,
-  priority: ReadonlySet<string>,
-): OrderedRows {
-  const priorityPositions: number[] = [];
-  if (review)
-    for (const encoded of priority) {
-      const [kind, id] = JSON.parse(encoded) as [string, string];
-      const member = sql.get<{ position: number }>(
-        'SELECT position FROM navigation_view_ordered WHERE section_key=? AND profile=? AND locale=? AND kind=? AND id=?',
-        [...group, kind, id],
-      );
-      if (member) priorityPositions.push(member.position);
-    }
-  priorityPositions.sort((a, b) => a - b);
-  const ordinaryCount = total - priorityPositions.length;
+export function orderedRows(sql: ReadSql, group: OrderedGroup, total: number): OrderedRows {
   const cache = new Map<number, WindowPosition>();
   const indexes = new Map<string, number>();
-  function physicalPosition(logical: number): number {
-    if (!review || !priorityPositions.length) return logical;
-    if (logical >= ordinaryCount) return priorityPositions[logical - ordinaryCount];
-    // Select the logical-th non-priority position without visits to skipped rows.
-    let low = 0,
-      high = total;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      const ordinaryThrough = middle + 1 - lowerBound(priorityPositions, middle, true);
-      if (ordinaryThrough > logical) high = middle;
-      else low = middle + 1;
-    }
-    return low;
-  }
   function row(index: number): WindowPosition {
     const old = cache.get(index);
     if (old) return old;
     const member = sql.get<OrderedMember>(
       'SELECT kind,id,rank,title_key,id_key FROM navigation_view_ordered WHERE section_key=? AND profile=? AND locale=? AND position=?',
-      [...group, physicalPosition(index)],
+      [...group, index],
     );
     if (!member) throw new NavigationUnavailable('navigation ordered projection is incomplete');
-    const base = tuple(member);
-    const position: WindowPosition = review ? [Number(index >= ordinaryCount), ...base] : base;
+    const position: WindowPosition = tuple(member);
     cache.set(index, position);
     indexes.set(compact([member.kind, member.id]), index);
     return position;

@@ -463,10 +463,9 @@ def main() -> int:
                 "running_conversations": 0, "out_claims": 0,
                 "review": 0, "unread": 0, "settled": 0,
             },
-            "review_context": [],
         }
         return {
-            "event": "snapshot", "wire_version": 3, "projection_version": 7,
+            "event": "snapshot", "wire_version": 3, "projection_version": 8,
             "view_id": "fixture", "scope_generation": request["scope_generation"],
             "ordering_generation": "fixture", "content_version": "detail-fixture",
             "coverage": {"scope": "fixture", "schema_version": 11,

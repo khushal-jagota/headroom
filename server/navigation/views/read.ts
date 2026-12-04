@@ -3,7 +3,6 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import type {
   Continuity,
   NavigationRecord,
-  ReviewHistoryKey,
   ViewContent,
   ViewCounts,
   ViewRecord,
@@ -18,11 +17,11 @@ import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Key, WindowPosition } from './contracts.ts';
-import { project, sectionKey, ticket_presentation } from './logic.ts';
+import { project, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
 import type { OrderedRows } from './ordered.ts';
-import { canonicalReviewAddress, record, reviewMessageItems, reviewQueueKey } from './review.ts';
+import { record } from './review.ts';
 const identity = (key: Key): string => compact(key);
 function sortPairs(left: Key, right: Key): number {
   return binaryCompare(left[0], right[0]) || binaryCompare(left[1], right[1]);
@@ -48,13 +47,12 @@ export function continuity(sql: ReadSql): Continuity {
   return source;
 }
 function anchor(binding: string, row: WindowPosition): string {
-  const offset = row.length - 5;
   const values = [
-    ...row.slice(0, offset),
-    row[offset],
-    (row[offset + 1] as Buffer).toString('hex'),
-    (row[offset + 2] as Buffer).toString('hex'),
-    ...row.slice(offset + 3),
+    row[0],
+    row[1].toString('hex'),
+    row[2].toString('hex'),
+    row[3],
+    row[4],
   ];
   return Buffer.from(compact([binding, values]))
     .toString('base64')
@@ -75,21 +73,20 @@ function decode(binding: string, value: string): WindowPosition {
       throw new Error();
     const row: unknown[] = parsed[1];
     if (
-      ![5, 6].includes(row.length) ||
-      row.slice(0, row.length - 4).some((value) => !Number.isInteger(value)) ||
-      row.slice(row.length - 4).some((value) => typeof value !== 'string')
+      row.length !== 5 ||
+      !Number.isInteger(row[0]) ||
+      row.slice(1).some((value) => typeof value !== 'string')
     )
       throw new Error();
-    const offset = row.length - 5;
-    const hex = row.slice(offset + 1, offset + 3) as string[];
+    const hex = [row[1] as string, row[2] as string];
     if (hex.some((text) => !/^(?:[a-f0-9]{2})*$/.test(text))) throw new Error();
-    const result = [
-      ...row.slice(0, offset),
-      row[offset],
+    const result: WindowPosition = [
+      row[0] as number,
       Buffer.from(hex[0], 'hex'),
       Buffer.from(hex[1], 'hex'),
-      ...row.slice(offset + 3),
-    ] as WindowPosition;
+      row[3] as string,
+      row[4] as string,
+    ];
     if (anchor(parsed[0], result) !== value) throw new Error();
     if (parsed[0] !== binding) throw new StaleViewAnchor();
     return result;
@@ -115,37 +112,21 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   let used = 0;
   const recordBytes =
     VIEW_CONFIG.maximum_bytes - Math.min(128 * 1024, Math.floor(VIEW_CONFIG.maximum_bytes / 4));
-  function closure(key: Key, settledOnly: boolean, review: boolean): Map<string, ViewRecord> {
+  function closure(key: Key, settledOnly: boolean): Map<string, ViewRecord> {
     const pending: { key: Key; full: boolean }[] = [{ key, full: !settledOnly }];
-    if (review && key[0] === 'ticket')
-      for (const message of reviewMessageItems(sql, key[1]))
-        pending.push({ key: ['address', message.address_id], full: true });
     const found = new Map<string, ViewRecord>();
     while (pending.length) {
       const { key: item, full } = pending.pop()!;
       const encoded = identity(item);
       const existing = found.get(encoded) ?? records.get(encoded);
-      // A conversation admitted outside Review comes back with its waiting ask for Review.
       if (
         existing !== undefined &&
-        (item[0] !== 'manager' || !full || 'recap_reference' in existing.value) &&
-        (item[0] !== 'conversation' || !review || 'pending_ask' in existing.value)
-      ) {
-        // A Review member admitted earlier, such as the selected Ticket, still reaches its
-        // conversation, so that conversation carries the waiting ask.
-        if (review && item[0] !== 'conversation') {
-          const conversation = record(sql, item)?.conversation_id;
-          if (conversation) pending.push({ key: ['conversation', conversation], full: true });
-        }
+        (item[0] !== 'manager' || !full || 'recap_reference' in existing.value)
+      )
         continue;
-      }
       const raw = record(sql, item);
       if (raw === null) throw new NavigationUnavailable('navigation view dependency is absent');
-      const row = project(
-        { kind: item[0], id: item[1], value: raw } as NavigationRecord,
-        !full,
-        review,
-      );
+      const row = project({ kind: item[0], id: item[1], value: raw } as NavigationRecord, !full);
       // A Ticket goes out with what the server decides about it, from the conversation record
       // this same read sends beside it.
       if (item[0] === 'ticket')
@@ -179,8 +160,8 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     }
     return found;
   }
-  function admit(key: Key, required = false, settledOnly = false, review = false): boolean {
-    const additional = closure(key, settledOnly, review);
+  function admit(key: Key, required = false, settledOnly = false): boolean {
+    const additional = closure(key, settledOnly);
     let size = 0,
       newKeys = 0;
     for (const [key, row] of additional) {
@@ -216,31 +197,6 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       throw new NavigationUnavailable('selected conversation is not addressed to this owner');
     admit(['address', address.id], true);
   }
-  const reviewContext = value.review_conversation_ids.map((conversation_id) => {
-    const canonical_address_id = canonicalReviewAddress(sql, conversation_id);
-    if (canonical_address_id !== null) admit(['address', canonical_address_id], true);
-    return { conversation_id, canonical_address_id };
-  });
-  const reviewBase = [sectionKey('review', null), 'current', value.locale];
-  const eligibleCount =
-    sql.get<{ value: number }>(
-      'SELECT value FROM navigation_view_counts WHERE section_key=? AND profile=? AND locale=?',
-      reviewBase,
-    )?.value ?? 0;
-  function historyMembers(items: ReviewHistoryKey[]): Set<string> {
-    const found = new Set<string>();
-    for (const item of items) {
-      const key = reviewQueueKey(sql, item, value.locale);
-      if (key) found.add(identity(key));
-    }
-    return found;
-  }
-  const skipped = historyMembers(value.review_skipped_keys),
-    priority = historyMembers(value.review_priority_keys);
-  const cohortDigest = digest(
-    value.review_priority_keys.map((item) => [item.kind, item.id] as Key).sort(sortPairs),
-  );
-  const reviewSummary = { skipped: skipped.size, new: eligibleCount - skipped.size };
   const pendingWindows: PendingWindow[] = [];
   for (let window of value.windows) {
     const key = windowKey(window);
@@ -250,7 +206,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       value.locale,
       ORDERING_GENERATION,
       sourceCoverage.epoch,
-      window.section === 'review' ? cohortDigest : null,
+      null,
     ]);
     let boundary: WindowPosition | null;
     try {
@@ -260,8 +216,6 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       window = { ...window, anchor: null, direction: 'after' };
       boundary = null;
     }
-    if (boundary !== null && boundary.length !== (window.section === 'review' ? 6 : 5))
-      throw new Error('invalid navigation anchor arity');
     const total =
       sql.get<{ value: number }>(
         'SELECT value FROM navigation_view_counts WHERE section_key=? AND profile=? AND locale=?',
@@ -269,15 +223,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       )?.value ?? 0;
     let backward = window.direction === 'before';
     const order =
-      window.limit && total
-        ? orderedRows(
-            sql,
-            [key, 'current', value.locale],
-            total,
-            window.section === 'review',
-            priority,
-          )
-        : null;
+      window.limit && total ? orderedRows(sql, [key, 'current', value.locale], total) : null;
     function pageRows(start: number): WindowPosition[] {
       const result: WindowPosition[] = [];
       if (!order) return result;
@@ -307,12 +253,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     pendingWindows.push({ window, key, binding, total, backward, order, rows, accepted: [] });
   }
   function admitMember(item: PendingWindow, row: WindowPosition): boolean {
-    return admit(
-      [row[row.length - 2] as string, row[row.length - 1] as string],
-      false,
-      item.window.section === 'settled',
-      item.window.section === 'review',
-    );
+    return admit([row[3], row[4]], false, item.window.section === 'settled');
   }
   // Give each window one closure before any window consumes its remaining page budget.
   for (const item of pendingWindows)
@@ -346,8 +287,8 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       window_id: digest(key),
       request: window,
       members: accepted.map((row) => ({
-        kind: row[row.length - 2],
-        id: row[row.length - 1],
+        kind: row[3],
+        id: row[4],
       })) as ViewWindow['members'],
       total,
       previous: accepted.length ? continuation(accepted[0], '<') : null,
@@ -372,8 +313,6 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       .map(([, row]) => row),
     windows,
     counts: globals as unknown as ViewCounts,
-    review_context: reviewContext,
-    review_summary: reviewSummary,
   };
   if (Buffer.byteLength(compact(content)) > VIEW_CONFIG.maximum_bytes)
     throw new NavigationUnavailable('navigation content and metadata exceed the view budget');

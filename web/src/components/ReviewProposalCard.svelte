@@ -97,6 +97,7 @@
   // The Ticket behind the proposal on screen. The key follows the Ticket, so
   // moving to the next ask switches the query rather than re-opening a handle.
   const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review proposal requires the application navigation owner"); return value; })();
+  const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
   const detail = createQuery(() => queries.reviewProposal(identity));
   let healthyDetail = $derived(detail.data && !isBrokenTicket(detail.data) ? detail.data : undefined);
@@ -158,8 +159,13 @@
   }
 
   function currentIdentity(): boolean {
-    const effective = navigation.state.effective;
-    return Boolean(effective && navigation.presentationFor(effective).review.items.some(item => item.review_item_type === 'ticket' && item.proposal !== null && reviewProposalIdentity(item.proposal) === currentKey));
+    const queue = reviewQueueQuery.data;
+    return Boolean(
+      queue?.available &&
+        queue.entries.some(
+          (entry) => entry.kind === "ticket" && entry.proposal !== null && entry.proposal.identity === currentKey,
+        ),
+    );
   }
 
   function requireVisibleProposal(): void {

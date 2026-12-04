@@ -12,14 +12,18 @@ import { VIEW_CONFIG } from './configuration.ts';
 import {
   GROUPS,
   eligibleForOwnerReview,
-  messageOwnerIsLive,
   project,
   sectionKey,
   ticketIsTerminal,
   ticket_presentation,
 } from './logic.ts';
 import { binaryCompare, sortKey } from './ordering.ts';
-import { canonicalReviewAddress, record, reviewMessageItems } from './review.ts';
+import {
+  canonicalReviewAddress,
+  record,
+  reviewMessageItems,
+  reviewOwnerIsLive,
+} from './review.ts';
 export { record } from './review.ts';
 import { reorderGroup } from './ordered.ts';
 import type { OrderedGroup } from './ordered.ts';
@@ -41,7 +45,7 @@ export function askWaitingSince(
   if (
     !conversationId ||
     owner.conversation_id !== conversationId ||
-    !messageOwnerIsLive(kind, owner)
+    !reviewOwnerIsLive(sql, kind, owner)
   )
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
@@ -191,7 +195,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: ProjectionMetada
       if (
         ownerValue &&
         value.owner_kind !== 'ticket' &&
-        messageOwnerIsLive(value.owner_kind, ownerValue) &&
+        reviewOwnerIsLive(sql, value.owner_kind, ownerValue) &&
         canonicalReviewAddress(sql, conversationId) === id
       ) {
         const conversation = record(sql, ['conversation', conversationId]);
@@ -293,7 +297,7 @@ export function updateProjection(
       'SELECT content_hash FROM navigation_view_index WHERE kind=? AND id=?',
       [item.kind, item.id],
     );
-    if (!old || old.content_hash !== digest(project(item)))
+    if (!old || old.content_hash !== digest(project(item, false, true)))
       changed.set(keyString([item.kind, item.id]), [item.kind, item.id]);
   }
   const affected = new Map(changed);
@@ -380,7 +384,7 @@ export function updateProjection(
             tx,
             key,
             value,
-            digest(project({ kind: key[0], id: key[1], value } as NavigationRecord)),
+            digest(project({ kind: key[0], id: key[1], value } as NavigationRecord, false, true)),
           );
     for (const candidate of [old, fresh])
       if (

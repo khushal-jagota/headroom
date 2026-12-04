@@ -1,14 +1,26 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type { ReviewHistoryKey } from '../../../web/src/lib/navigation/contracts.ts';
 import type { Fact, Key, ReviewMessage } from './contracts.ts';
 import { messageOwnerIsLive, sectionKey } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
+export interface ReviewSkipTarget {
+  kind: 'ticket' | 'conversation';
+  id: string;
+}
 export function record(sql: ReadSql, key: Key): Fact | null {
   const row = sql.get<{ value: string }>(
     'SELECT value FROM navigation_records WHERE kind=? AND id=?',
     [...key],
   );
   return row ? (JSON.parse(row.value) as Fact) : null;
+}
+/** True when a Ticket belongs to a Manager that is settled. */
+export function parentManagerSettled(sql: ReadSql, ticket: Fact): boolean {
+  if (ticket.manager_kind !== 'manager' || !ticket.manager_id) return false;
+  return Boolean(record(sql, ['manager', String(ticket.manager_id)])?.settled);
+}
+/** Single server rule for whether a message or ask owner is live in Review. */
+export function reviewOwnerIsLive(sql: ReadSql, kind: string, owner: Fact): boolean {
+  return messageOwnerIsLive(kind, owner, kind === 'ticket' ? parentManagerSettled(sql, owner) : false);
 }
 export function canonicalReviewAddress(sql: ReadSql, conversationId: string): string | null {
   return (
@@ -38,7 +50,7 @@ export function reviewMessageItems(sql: ReadSql, ticketId: string | null = null)
     )
       continue;
     const owner = record(sql, [address.owner_kind, address.owner_id]);
-    if (!owner || !messageOwnerIsLive(address.owner_kind, owner)) continue;
+    if (!owner || !reviewOwnerIsLive(sql, address.owner_kind, owner)) continue;
     items.push({
       conversation_id: candidate.id,
       address_id: addressId,
@@ -64,7 +76,7 @@ export function reviewMessageItems(sql: ReadSql, ticketId: string | null = null)
  */
 export function reviewQueueKey(
   sql: ReadSql,
-  item: ReviewHistoryKey,
+  item: ReviewSkipTarget,
   locale: string | null,
 ): Key | null {
   let key: Key;
