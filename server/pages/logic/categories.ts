@@ -19,13 +19,13 @@ import type {
   DatasetRow,
 } from '../../datasets/contracts.ts';
 import type { Definitions, Coverage } from '../../measures/contracts.ts';
+import { dataset_coverage } from '../../datasets/logic/coverage.ts';
 import { combine_coverage } from '../../measures/logic/coverage.ts';
 import {
   calendar_date,
   date_range,
   offset_date,
   local_date,
-  local_midnight,
   invalid,
   period_interval,
 } from '../../measures/logic/dates.ts';
@@ -473,26 +473,6 @@ function summary(
   }
   return { actual, comparison, difference, meets_expectation, date: day };
 }
-function coverage(result: DatasetResult, snapshot: boolean): [boolean, string[]] {
-  const reasons = result.limitation !== null ? [result.limitation] : [];
-  if (!snapshot) {
-    const day = result.date;
-    const start = local_midnight(day, result.output.timezone),
-      end =
-        day < '9999-12-31' ? local_midnight(offset_date(day, 1), result.output.timezone) : Infinity;
-    if (
-      result.query_end_at < end ||
-      (result.query_start_at !== null && result.query_start_at > start)
-    )
-      reasons.push(`The query covers only part of ${day}.`);
-    if (
-      result.query_end_at > end ||
-      (result.query_start_at !== null && result.query_start_at < start)
-    )
-      reasons.push(`The query interval extends outside ${day}.`);
-  }
-  return [reasons.length > 0, reasons];
-}
 function groups(result: DatasetResult, binding: DatasetChartBinding): Map<string, DatasetRow[]> {
   const grouped = new Map<string, DatasetRow[]>();
   for (const row of result.rows)
@@ -512,6 +492,7 @@ function dataset_value(
   result: DatasetResult | undefined,
   rows: DatasetRow[],
   day: string,
+  reports_every: DatasetReportsEvery,
   category = false,
 ): CategoryChartValue {
   if (!result) return missing(`No dataset result exists for ${day}.`, day);
@@ -529,10 +510,12 @@ function dataset_value(
     return missing(`The retained declaration for ${day} lacks: ${absent.join(', ')}.`);
   const required = metric_fields(binding),
     snapshot = required.some((name) => fields.get(name)!.kind === 'snapshot');
-  const [partial, reasons] = coverage(
+  const reasons = dataset_coverage(
     result,
     required.every((name) => fields.get(name)!.kind === 'snapshot'),
+    reports_every,
   );
+  const partial = reasons.length > 0;
   if (!rows.length && category && (partial || snapshot || binding.aggregation === 'latest'))
     return value(null, {
       status: 'missing_input',
@@ -680,6 +663,7 @@ export function dataset_chart_projection(
           results.get(day),
           [...(grouped_rows.get(day)?.values() ?? [])].flat(),
           day,
+          reports_every,
         ),
       ]),
     );
@@ -695,6 +679,7 @@ export function dataset_chart_projection(
               results.get(day),
               grouped_rows.get(day)?.get(code) ?? [],
               day,
+              reports_every,
               true,
             ),
           ]),

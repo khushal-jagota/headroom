@@ -7,7 +7,7 @@ import { parse_numeric_json, stringify_numeric_json } from '../core/http/numeric
 import { newId } from '../core/ids.ts';
 import type { ManagerPageDocument as PageDocument } from './contracts.ts';
 import { manager_document_dependencies, type PageReadingsPart } from './document_dependencies.ts';
-import { prepare_plain_document, has_chart } from './logic/documents.ts';
+import { prepare_plain_document, has_page_readings } from './logic/documents.ts';
 export function read_page(
   sql: ReadSql,
   manager_id: string | null,
@@ -38,14 +38,14 @@ export function write_page(
   let page: PageDocument | null = null;
   if (body.page != null) {
     try {
-      page = has_chart(body.page)
+      page = has_page_readings(body.page)
         ? manager_document_dependencies().prepare_rich_document(body.page)
         : prepare_plain_document(body.page, () => newId('block'));
     } catch (error) {
       if (error instanceof TypeError) throw new PlannerError('validation', error.message);
       throw error;
     }
-    if (has_chart(page)) manager_document_dependencies().validate_page_bindings(tx, page);
+    if (has_page_readings(page)) manager_document_dependencies().validate_page_bindings(tx, page);
   }
   const saved = page === null ? null : page_json(page);
   if (manager_id === null)
@@ -79,7 +79,7 @@ export function page_readings_snapshot(
   part: PageReadingsPart = {},
 ): { revision: string; read(): Record<string, unknown> } {
   const saved = read_page(sql, manager_id);
-  if (!saved.page || !has_chart(saved.page)) {
+  if (!saved.page || !has_page_readings(saved.page)) {
     const body = plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
     return {
       revision: JSON.stringify([saved.page_revision, body.status_date, body.next_refresh_at]),
@@ -120,7 +120,7 @@ export function page_readings(
   calendar_iso?: string,
 ): Record<string, unknown> {
   const saved = read_page(sql, manager_id);
-  if (saved.page && has_chart(saved.page))
+  if (saved.page && has_page_readings(saved.page))
     return manager_document_dependencies().document_readings(
       sql,
       { id: manager_id ?? 'chief', page: saved.page, revision: saved.page_revision },

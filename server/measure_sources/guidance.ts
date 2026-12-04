@@ -62,6 +62,18 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           'Node fetch sets Host from the URL and ignores a caller-supplied Host, which Python HTTPX can retain. ' +
           'method, json_body, and headers support provider requests and pagination.',
       },
+      agent_activity: {
+        signature:
+          'await agent_activity({first_date, last_date, timezone, period, week_start?}) -> periods',
+        notes:
+          'Queries retained conversation records for this home. Use day or week. For week, pass a lowercase weekday name such as wednesday. ' +
+          'The date range selects period start dates and spans at most 366 days through today. ' +
+          'Each result has date, query_start_at, query_end_at, unavailable_reason, limitation, subagent_limitation, total, and projects. ' +
+          'Totals and projects report agent_hours, agents, and agents_including_observed_subagents. ' +
+          'Each project row adds project_id and project. A null project_id means No project. ' +
+          'The inclusive metric is a lower bound. Keep its subagent_limitation as chart or table context. ' +
+          'The query saves nothing. Pass selected rows and period coverage to record_dataset to publish them.',
+      },
       credential_fields: {
         signature: 'await credential_fields(credential_ref) -> {field: value}',
         notes:
@@ -115,7 +127,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
     examples: { scalar_request: SCALAR_EXAMPLE, signed_token_request: SIGNED_TOKEN_EXAMPLE },
     notes: [
       'Write an ES module with exactly one export: export default async function ' +
-        '({context, request, credential_fields, latest, record, record_dataset}). The context is deeply frozen. ' +
+        '({context, request, credential_fields, agent_activity, latest, record, record_dataset}). The context is deeply frozen. ' +
         'Await all helpers. The return value is unused. Printing JSON does not emit dated outputs.',
       "Use credential_ref: 'reusable-name' or {scheme: 'local', name: 'reusable-name'}. " +
         'Source Project and account are metadata, not credential scopes. ' +
@@ -139,7 +151,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
         'Inspect the returned run ID with panels measure-source run-show RUN_ID --json until completion.',
       `The default wall limit is ${limits.wall_seconds} seconds. The configured server wall limit remains authoritative. ` +
         `The run allows ${limits.output_bytes} combined control/stdout/stderr bytes and ` +
-        `${limits.response_bytes} aggregate decoded HTTP response bytes. ` +
+        `${limits.response_bytes} aggregate decoded HTTP and activity response bytes. ` +
         `V8 old-space has a ${limits.heap_megabytes} MiB cap. This is not a total resident-memory guarantee.`,
       'The child has a private temporary directory and a filtered environment without provider homes or PLAN variables. Timezone, PATH, proxy, and CA variables use a fixed allowlist. ' +
         'The child runs as the server user and can read server-readable files. This is not a sandbox. ' +

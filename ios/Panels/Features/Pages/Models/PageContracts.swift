@@ -74,6 +74,7 @@ struct PageReadings: Decodable, Sendable {
     let values: [PageJSON]
     let sources: [PageJSON]
     let charts: [String: PageJSON]
+    var tables: [String: PageJSON]? = nil
     /// A read in parts sends each data set's raw results once, beside the charts.
     var datasetResults: [PageJSON]? = nil
     /// How many parts a holder page's charts read has, and the charts this part holds.

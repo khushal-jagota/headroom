@@ -274,11 +274,21 @@ export function measure_ids(page: PageDocument): string[] {
   }
   return [...ids].sort(text_order);
 }
+export function dataset_tables(page: PageDocument) {
+  return blocks(page).flatMap((block) =>
+    block.type === 'table' && block.binding !== undefined
+      ? [{ id: block.id, binding: block.binding }]
+      : [],
+  );
+}
+
 export function dataset_ids(page: PageDocument): string[] {
   return [
     ...new Set(
-      charts(page).flatMap((chart) =>
-        chart.binding?.kind === 'dataset' ? [chart.binding.dataset_id] : [],
+      blocks(page).flatMap((block) =>
+        (block.type === 'chart' || block.type === 'table') && block.binding?.kind === 'dataset'
+          ? [block.binding.dataset_id]
+          : [],
       ),
     ),
   ].sort(text_order);

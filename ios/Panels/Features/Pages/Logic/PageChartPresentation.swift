@@ -134,7 +134,7 @@ enum PageChartPresentation {
             charts[id] = chart
         }
         return PageReadings(pageId: first.pageId, revision: first.revision, status: first.status, statusDate: first.statusDate, nextRefreshAt: first.nextRefreshAt,
-                            values: valueOrder.map { values[$0]! }, sources: sourceOrder.map { sources[$0]! }, charts: charts, parts: first.parts, chartIds: first.chartIds == nil ? nil : covered)
+                            values: valueOrder.map { values[$0]! }, sources: sourceOrder.map { sources[$0]! }, charts: charts, tables: first.tables, parts: first.parts, chartIds: first.chartIds == nil ? nil : covered)
     }
     static let rangeLabels = ["week": "Week", "month": "Month", "all": "All time", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"]
     private static let dayRanges = ["week", "month", "all"]

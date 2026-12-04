@@ -884,7 +884,11 @@ test('weekly report periods start on their own Wednesday, including the first Al
   const definition = { ...dataset(), reports_every: 'week' as const };
   const rows = [
     result('2026-10-07', [row('a', 14)]),
-    result('2026-10-14', [row('a', 28)]),
+    {
+      ...result('2026-10-14', [row('a', 28)]),
+      query_start_at: Date.parse('2026-10-14T00:00:00Z') / 1000,
+      query_end_at: Date.parse('2026-10-21T00:00:00Z') / 1000,
+    },
     result('2026-10-21', [row('a', 3)]),
   ];
   for (const day of ['2026-10-26', '2026-10-27']) {
