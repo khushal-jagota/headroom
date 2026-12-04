@@ -9,8 +9,8 @@ import SwiftUI
     @ObservationIgnored private var live: LiveSocket
     private let liveTransport: (any LiveSocketTransport)?
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
-    /// Unfinished Goal edits survive route pop/reentry for this app session only.
-    let goalEdits = PageSessionRoute()
+    /// Unfinished page edits survive route pop/reentry for this app session only.
+    let pageEdits = PageSessionRoute()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
     var contentCovered: Bool { serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) }
@@ -61,7 +61,7 @@ import SwiftUI
     /// recovery from a dropped connection. Screens read their detail again at each, so a
     /// read that failed offline is retried, and never on an unrelated change.
     private(set) var connectionSession = 0
-    /// Counts settings reads, which run at start, on each change and on refresh. Goal
+    /// Counts settings reads, which run at start, on each change and on refresh. Some
     /// screens read again at each; they are outside the navigation view.
     private(set) var revision = 0
     private var hasRun = false
@@ -364,7 +364,6 @@ import SwiftUI
         case .ticket(let id):
             guard let ticket = presentation?.ticketsById[id] else { return nil }
             return .some(ticket.conversationId)
-        case .goal: return nil
         }
     }
 

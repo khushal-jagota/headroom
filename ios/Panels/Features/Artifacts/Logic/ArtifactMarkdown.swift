@@ -106,28 +106,28 @@ struct ArtifactMarkdownDocument {
 }
 
 /// A `panels-chart` spec that passes the web's checks (web/src/lib/markdown/charts/validation.ts).
-/// It becomes a goal chart block, so the goal chart's label order and number formats apply unchanged.
+/// It becomes a page chart block, so the page chart's label order and number formats apply unchanged.
 struct ArtifactChart: Equatable, Sendable {
     struct Series: Equatable, Sendable {
         /// The plot key the web assigns: `actual`, then `inline-1`, `inline-2`. Names may repeat.
         let key: String
         let name: String
     }
-    let block: GoalJSON
+    let block: PageJSON
     let series: [Series]
     /// One entry per label, in the order labels first appear across the series.
-    let data: [GoalChartDatum]
+    let data: [PageChartDatum]
 
     var isLine: Bool { block.kind == "line" }
     var stacked: Bool { block["stacked"].bool == true }
     var title: String { block["title"].string ?? "Reading" }
     /// A reading, with the spec's prefix, suffix or unit and its fixed decimals.
-    func reading(_ value: Double?) -> String { value == nil ? "No reading" : GoalChartPresentation.format(block, value) }
+    func reading(_ value: Double?) -> String { value == nil ? "No reading" : PageChartPresentation.format(block, value) }
     /// An axis label: abbreviated, and showing the unit only with a prefix or a percent sign.
-    func tick(_ value: Double) -> String { GoalChartPresentation.axisTick(block, value) }
+    func tick(_ value: Double) -> String { PageChartPresentation.axisTick(block, value) }
 
     init?(source: String) {
-        guard let json = try? JSONDecoder().decode(GoalJSON.self, from: Data(source.utf8)),
+        guard let json = try? JSONDecoder().decode(PageJSON.self, from: Data(source.utf8)),
               Self.isValid(json), case .object(var spec) = json else { return nil }
         let authored = spec["series"]?.array ?? []
         let keyed = authored.enumerated().map { index, item in item.setting("key", .string(index == 0 ? "actual" : "inline-\(index)")) }
@@ -135,7 +135,7 @@ struct ArtifactChart: Equatable, Sendable {
         spec["type"] = .string("chart"); spec["id"] = .string("chat-chart"); spec["placement"] = .string("primary")
         block = .object(spec)
         series = keyed.map { Series(key: $0["key"].text, name: $0["name"].text) }
-        data = GoalChartPresentation.data(block, values: [], range: "all")
+        data = PageChartPresentation.data(block, values: [], range: "all")
     }
 
     /// Readings stay within ±(2^53 − 1), so spans and stacked totals cannot overflow.
@@ -143,9 +143,9 @@ struct ArtifactChart: Equatable, Sendable {
 
     /// The web's strict schema: no unknown keys at any level, optional is not nullable, and
     /// `stacked` belongs to bar charts only.
-    private static func isValid(_ json: GoalJSON) -> Bool {
-        func only(_ object: [String: GoalJSON], _ keys: Set<String>) -> Bool { Set(object.keys).isSubset(of: keys) }
-        func optionalText(_ value: GoalJSON?) -> Bool { value == nil || value?.string != nil }
+    private static func isValid(_ json: PageJSON) -> Bool {
+        func only(_ object: [String: PageJSON], _ keys: Set<String>) -> Bool { Set(object.keys).isSubset(of: keys) }
+        func optionalText(_ value: PageJSON?) -> Bool { value == nil || value?.string != nil }
         guard case .object(let spec) = json, only(spec, ["kind", "title", "unit", "format", "stacked", "series"]),
               let kind = spec["kind"]?.string, kind == "bar" || kind == "line",
               optionalText(spec["title"]), optionalText(spec["unit"]) else { return false }

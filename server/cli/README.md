@@ -19,9 +19,8 @@ commands. `panels skill check` reads that tree through `create_commands`. Transp
 remain context. The hidden `api` command shares that transport for routes without
 a dedicated command.
 
-Goal and holder-page schema guidance lives in `server/goals/cli/guidance.json` and
-`server/managers/page_cli/guidance.json`. Their commands import those JSON documents
-only when needed. Measure-source schemas and runtime guidance come from the shared
+Holder-page schema guidance lives in `server/managers/page_cli/guidance.json`. Its
+commands import that JSON document only when needed. Measure-source schemas and runtime guidance come from the shared
 domain exports. The CLI holds no second JavaScript example or helper signature.
 
 The HTTP client keeps Node's default TLS roots and honors `SSL_CERT_FILE`,

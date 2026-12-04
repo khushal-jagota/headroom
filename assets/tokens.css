@@ -170,10 +170,10 @@
   /* The fill of small marked things — a chip, a pill, the primary button. Dark enough
    * that it barely lifts off the page, which is what makes it right for them. */
   --accent-text: #dce6f8;
-  --accent-attention: #d4ab6c; /* binary goals due today */
+  --accent-attention: #d4ab6c; /* at risk, or due today */
   /* A chart's reading numeral stands on the page-title role: no seventh size. */
   --type-chart-reading: var(--type-page-title);
-  /* A yes-or-no goal's reading ('Not done', 'Done') is a reading like a chart's number: the
+  /* A yes-or-no reading ('Not done', 'Done') is a reading like a chart's number: the
    * same 22px, never the page title's size. */
   --type-chart-completion: var(--page-reading);
   /* Approved chart-sheet surfaces and category palettes. These remain separate
@@ -383,7 +383,7 @@
   --wash-hover: var(--surface-hover);
   --wash-context: rgb(255 255 255 / 3%);
   /* Rail geometry, measured from the references (notes/ref-spec.md section 4). Every fill
-   * (a Manager's header, a goal, a Ticket, Settled) sits --rail-edge in from the column on
+   * (a Manager's header, a Ticket, Settled) sits --rail-edge in from the column on
    * both sides; every text stands --rail-pad inside its fill, so all of it shares one left
    * edge 18px in. Tickets are the one indent. */
   /* Fills stand 12px in from the column: the 6px frame inset plus 6px inside the frame. */
@@ -393,9 +393,6 @@
    * so every top lands on it. Size, weight and space make the hierarchy, in this order:
    *   a Manager's header: the project eyebrow (12/500, line 16) directly over the name
    *     (18/600, line 24), 4px inside its fill: 48px, 32px for the Chief (name alone);
-   *   its goals, part of the header, stacked with no gap: the goal's name (14/400, line 20)
-   *     over its state and date (12/400, line 16), 6px inside its fill: 48px, a larger target
-   *     than staging's (291x48 against 263x52 at 1440, 247x48 against 218x52 at 768);
    *   12px clear, then its Tickets in headed groups: a heading in capitals, as staging (11/600,
    *     line 16) 2px over its first row; rows tight, no gap, each 13.5/400 on a 20px line 2px
    *     inside its fill (24px: tighter than staging's 27.5px row, by the owner's request);
@@ -415,9 +412,6 @@
   --rail-heading-line: 16px;
   --rail-head-pad: 4px;
   --rail-title-line: 24px;
-  /* A goal row: one line (owner), a 28px fill, a step taller than a Ticket row (24px). */
-  --rail-goal-row-height: 28px;
-  --rail-goal-size: 14px;
   --rail-header-clear: 12px;
   --rail-group-gap: 12px;
   --rail-heading-gap: 2px;
@@ -459,7 +453,7 @@
    * names and rows alike: 92% for anything that needs the person, 50% for anything that does
    * not (white at 92% and 50% over the rail). Size and weight make a Manager lead its block
    * (18/600 against a row's 13.5/400). Group headings are labels to read (12/600, 64%, above);
-   * the project eyebrow, a goal's state line and small counts stay quiet (12px at 54%). */
+   * the project eyebrow, the headline tag and small counts stay quiet (12px at 54%). */
   --rail-tone-bright: #ececec;
   --rail-tone-rest: #949494; /* round 16: a shade lighter, so a dim Manager name reads as calm, not disabled */
   --rail-tone-title-bright: var(--rail-tone-bright);
@@ -481,17 +475,11 @@
   /* A hover preview floats over cards of nearly its own tone: a hairline of light defines its edge
    * and a short, soft shadow lifts it, instead of a broad dark one (round 16). */
   --rail-preview-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 4px 12px rgb(0 0 0 / 22%);
-  /* A goal preview's header stands on a band one step lighter than the preview, as on staging. */
-  /* The hover previews (a Manager's, a Ticket's, a goal's) sit two steps under the old #2a2a2a
-   * (owner: darker, by the scale): the in-between step (#202020), and a goal preview's header
-   * band one solid step above it (#242424), not a white layer. The icon bar's tooltips stay on
-   * the raised plane: they open over the dock's bubble, which shares the in-between's range. */
-  /* Owner: previews a step lighter than the sidebar, and a goal preview in two tones, read washed
-   * out. A preview is the sidebar's own colour (#1b1b1b), one tone throughout; its recap field
-   * is recessed to the page's colour (#121212). */
+  /* The hover previews (a Manager's, a Ticket's): the icon bar's tooltips stay on the raised
+   * plane, as they open over the dock's bubble. Owner: a preview is the sidebar's own colour
+   * (#1b1b1b), one tone throughout; its recap field is recessed to the page's colour (#121212). */
   --rail-preview-surface: var(--surface-rail);
   --rail-preview-well: var(--surface-1);
-  --rail-preview-band: transparent;
   --rail-preview-width: 340px;
   --rail-preview-pad: 16px;
   --rail-preview-recap-size: 13px;
@@ -500,7 +488,7 @@
 }
 
 /* The main pane's page system: one column, one type ladder, one end at the composer.
- * Every page (Chief, Manager, Ticket, goal, review) draws from these. */
+ * Every page (Chief, Manager, Ticket, review) draws from these. */
 :root {
   /* The page column. Every page and its composer share this width, centred in the pane. */
   --page-measure: 760px;
@@ -529,7 +517,7 @@
    * sits under the fade at rest. */
   --window-content-top: var(--window-scroll-fade);
   /* The space before a section head (from the header, or the section above), and from a head
-   * to its content. A page of blocks without heads (the goal page) keeps 32px between them. */
+   * to its content. A page of blocks without heads keeps 32px between them. */
   --page-section-gap: 40px;
   --page-block-gap: 32px;
   --page-head-gap: 14px;

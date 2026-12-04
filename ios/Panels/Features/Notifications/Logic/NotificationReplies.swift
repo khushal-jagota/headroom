@@ -23,7 +23,6 @@ enum NotificationReplies {
         case .chief: owner = "chief"
         case .manager(let id): owner = "manager:\(id)"
         case .ticket(let id): owner = "ticket:\(id)"
-        case .goal: throw ReplyError.invalidReply
         }
         let fields = [reply.serverURL.absoluteString, notificationID, reply.conversationID, reply.messageID, owner, text]
         var bytes = Data()

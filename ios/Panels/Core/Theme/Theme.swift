@@ -44,7 +44,7 @@ enum PanelsTheme {
         static let heroMuted = Color(hex: 0x8a8a93)
         static let accent = PanelsTheme.accent
         static let success = PanelsTheme.success
-        static let attention = PanelsTheme.Goal.attention
+        static let attention = PanelsTheme.PageKit.attention
         static let error = Color(hex: 0xc97c77)
         static let pageTitleSize: CGFloat = 26
         static let bodySize: CGFloat = 14
@@ -52,7 +52,7 @@ enum PanelsTheme {
         static let smallSize: CGFloat = 12.5
         static let cardRadius: CGFloat = 12
         static let cardPadding: CGFloat = 20
-        static func goalTone(_ status: String) -> Color {
+        static func statusTone(_ status: String) -> Color {
             switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
         }
         enum Rail {
@@ -264,9 +264,9 @@ extension View {
     }
 }
 
-// Goal kit matches assets/tokens.css and charts/lib/{motion-tokens,chart-motion}.
+// Page kit matches assets/tokens.css and charts/lib/{motion-tokens,chart-motion}.
 extension PanelsTheme {
-    enum Goal {
+    enum PageKit {
         static let attention = Color(hex: 0xd4ab6c)
         static let faint = Color(hex: 0xa6a6a6)
         static let recessed = Color(hex: 0x0d0d0d)
@@ -336,9 +336,9 @@ extension PanelsTheme {
         /// The app curve in assets/tokens.css (`--motion-ease`).
         static func appEase(_ duration: Double) -> Animation { .timingCurve(0.2, 0.7, 0.3, 1, duration: duration) }
         /// Svelte's `cubicOut`, used by the checklist's grow and fly transitions.
-        static func cubicOut(_ duration: Double) -> Animation { Animation(GoalCubicOut(duration: duration)) }
+        static func cubicOut(_ duration: Double) -> Animation { Animation(PageCubicOut(duration: duration)) }
         /// Chart.js `easeInOutCubic`, the read-only bar chart's 0.6 s update.
-        static let bars = Animation(GoalCubicInOut(duration: barDuration))
+        static let bars = Animation(PageCubicInOut(duration: barDuration))
         static let reveal = Animation.timingCurve(0.65, 0, 0.35, 1, duration: lineReveal)
         static func tone(_ name: String) -> Color {
             switch name { case "good": PanelsTheme.success; case "bad": PanelsTheme.error; case "attention": attention; case "info": PanelsTheme.accent; default: PanelsTheme.muted }

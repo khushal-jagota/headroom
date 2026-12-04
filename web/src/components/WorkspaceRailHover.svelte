@@ -3,8 +3,8 @@
   import { activity_holds_work } from "../../../server/conversation/activity.ts";
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../lib/conversation/transcript";
-  import ManagerGoalPreview from "./goals/ManagerGoalPreview.svelte";
-  import type {GoalResponse} from "../lib/goals/contracts";
+  import HeadlinePreview from "./pageKit/HeadlinePreview.svelte";
+  import type {HolderHeadline} from "../lib/pageKit/contracts";
   import { skipPreviewTabStops } from "../lib/previewTabOrder";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";
@@ -20,13 +20,13 @@
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { goals = [], visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, element = $bindable<HTMLDivElement | null>(null) }: {
-    goals?: GoalResponse[]; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
+  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, element = $bindable<HTMLDivElement | null>(null) }: {
+    headline?: HolderHeadline | null; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     rail: HTMLElement | null; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
-    onKeepOpen?: () => void; onLeave?: () => void; onDismiss?: () => void;
+    onKeepOpen?: () => void; onLeave?: () => void;
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
@@ -55,11 +55,11 @@
   });
   let recapElement = $state<HTMLDivElement | null>(null);
   let recapLines = $state(1);
-  let goalsMaxHeight = $state<number | null>(null);
+  let headlineMaxHeight = $state<number | null>(null);
   // Measure the fixed content, never the clamped recap. This keeps the budget
   // independent of the height that the budget itself produces.
   $effect(() => {
-    recapText; stage; title; preview.modelLabel; activity; goals; holdRecapHeight;
+    recapText; stage; title; preview.modelLabel; activity; headline; holdRecapHeight;
     if (!visible || !element) return;
     const panel = element;
     const recapBox = recapElement?.querySelector<HTMLElement>("[data-recap-box]") ?? null;
@@ -78,13 +78,13 @@
       const fixedHeight = fixed.reduce((height, child) => height + outerHeight(child), 0);
       const recapContent = recapBox?.querySelector<HTMLElement>(".action, .static-content");
       const recapEdges = recapCss ? edges(recapCss) + px(recapCss.marginTop) + px(recapCss.marginBottom) + (recapContent ? edges(getComputedStyle(recapContent)) : 0) : 0;
-      const goalsBox=panel.querySelector<HTMLElement>('[data-manager-goals]');
-      if(goalsBox){
-        const goalsCss=getComputedStyle(goalsBox);
-        const otherFixedHeight=fixedHeight-outerHeight(goalsBox);
+      const headlineBox=panel.querySelector<HTMLElement>('[data-holder-headline]');
+      if(headlineBox){
+        const headlineCss=getComputedStyle(headlineBox);
+        const otherFixedHeight=fixedHeight-outerHeight(headlineBox);
         // Reserve the held recap box while the pointer or focus is inside the card.
         const heldRecapHeight=holdRecapHeight?(recapBox?.getBoundingClientRect().height??0):0;
-        goalsMaxHeight=Math.max(0,px(css.maxHeight)-edges(css)-otherFixedHeight-(holdRecapHeight ? px(recapCss?.marginTop ?? "0") : recapEdges)-px(goalsCss.marginTop)-px(goalsCss.marginBottom)-heldRecapHeight);
+        headlineMaxHeight=Math.max(0,px(css.maxHeight)-edges(css)-otherFixedHeight-(holdRecapHeight ? px(recapCss?.marginTop ?? "0") : recapEdges)-px(headlineCss.marginTop)-px(headlineCss.marginBottom)-heldRecapHeight);
       }
       if (recapCss) {
         const available = px(css.maxHeight) - edges(css) - fixedHeight - recapEdges;
@@ -153,7 +153,7 @@
   onpointerleave={(event) => {
     pointerVisit = null;
     // A finger lifting off a control inside is not leaving. The screen dismisses a
-    // touch preview on an outside press or a scroll, as it does for goal previews.
+    // touch preview on an outside press or a scroll, as it does for any row preview.
     if (event.pointerType !== "touch") onLeave?.();
   }}
   onfocusin={() => { focusVisit = true; onKeepOpen?.(); }}
@@ -172,7 +172,7 @@
       {/key}
     </div>
   {/if}
-  {#if !worker && goals.length}<div class="manager-goals" style:max-height={goalsMaxHeight===null?undefined:`${goalsMaxHeight}px`} data-manager-goals><ManagerGoalPreview {goals} {onDismiss}/></div>{/if}
+  {#if !worker && headline}<div class="holder-headline" style:max-height={headlineMaxHeight===null?undefined:`${headlineMaxHeight}px`} data-holder-headline>{#key `${headline.holder_kind}:${headline.holder_id}`}<HeadlinePreview {headline}/>{/key}</div>{/if}
   {#if worker && stage.current}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}><div class="current">{stage.current}</div>{#if stage.approval}<div class="approval">{stage.approval}</div>{/if}</div>{/if}
 </div>
 <style>
@@ -189,7 +189,7 @@
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
-  .manager-goals { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  .holder-headline { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
   .doing { margin-top:var(--space-3); font-size:var(--type-small); line-height:1.45; overflow-wrap:anywhere; }
   .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }
   .doing[data-machine-stage-unknown] .current { color:var(--tone-secondary); font-weight:normal; }

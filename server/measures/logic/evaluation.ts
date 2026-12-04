@@ -16,7 +16,7 @@ import { calendar_date, date_range, invalid, offset_date, period_interval } from
 import { number } from './formulas.ts';
 import {
   EVALUATION_DEPTH_LIMIT,
-  GOAL_ACTUAL_ENTRY_WEIGHT,
+  CHART_ACTUAL_ENTRY_WEIGHT,
   DEMAND_DEPTH_LIMIT,
   EVALUATION_REFERENCE_WEIGHT,
   EXPRESSION_EDGE_WEIGHT,
@@ -112,8 +112,8 @@ export class Evaluation {
   }
   measure(pair: MeasureDate): MeasureValue {
     try {
-      // Goal actuals use their explicit entry weight; batch reads start at zero.
-      return this._measure(pair, GOAL_ACTUAL_ENTRY_WEIGHT);
+      // Chart actuals use their explicit entry weight; batch reads start at zero.
+      return this._measure(pair, CHART_ACTUAL_ENTRY_WEIGHT);
     } catch (e) {
       if (e instanceof ArithmeticDepthLimit) return this._unavailable(pair, 'arithmetic_limit');
       throw e;

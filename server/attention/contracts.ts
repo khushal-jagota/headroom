@@ -1,4 +1,4 @@
-export type GroupBy = 'project' | 'manager' | 'ticket' | 'goal';
+export type GroupBy = 'project' | 'manager' | 'ticket';
 export type ScopeKind = 'all' | GroupBy | 'chief';
 export interface Scope {
   kind: ScopeKind;
@@ -20,7 +20,6 @@ export interface Destination {
   url: string | null;
   project_id: string | null;
   manager_id: string | null;
-  goal_id: string | null;
   attribution_basis: string;
 }
 export interface AttentionEvent {
@@ -82,7 +81,6 @@ export interface SummaryRow extends Comparison {
   approval_share: number | null;
   project_id: string | null;
   manager_id: string | null;
-  goal_id: string | null;
 }
 export function destination(
   kind: string,
@@ -98,7 +96,6 @@ export function destination(
     url,
     project_id: null,
     manager_id: null,
-    goal_id: null,
     attribution_basis: 'recorded',
     ...values,
   };

@@ -32,8 +32,8 @@ export function dockPreviewText(source: string | null | undefined): string | nul
   return text(tree).replace(/\n[ \t]*\n+/g, '\n').trim() || null;
 }
 
-type PaneRole = 'Worker' | 'Manager' | 'Chief' | 'Goal';
-const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'Chief of Staff', Goal: 'Goal' };
+type PaneRole = 'Worker' | 'Manager' | 'Chief';
+const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'Chief of Staff' };
 /** Who the opened conversation is with, for its top bar: the owner's own name for it when the
  * page gave one, else the role the pane already knows. Never blank, never invented. */
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {

@@ -215,8 +215,6 @@ export function require_manager_can_delete(sql: ReadSql, id: string): Manager {
       'validation',
       'Manager is responsible for measure sources; reassign them first',
     );
-  if (sql.get("SELECT 1 FROM goals WHERE holder_kind='manager' AND holder_id=? LIMIT 1", [id]))
-    throw new PlannerError('validation', 'Manager holds goals; reassign them first');
   const tickets = sql.all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [
     id,
   ]);

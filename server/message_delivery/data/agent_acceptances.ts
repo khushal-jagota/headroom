@@ -1,4 +1,4 @@
-/** Home owns these records and file bytes independently of native delivery. */
+/** Home retains agent message receipts and accepted file bytes independently of native delivery. */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -106,7 +106,7 @@ export async function retain_published_message_files(
   return files;
 }
 /** Caller also advances the sender's inbox position in this same transaction. */
-export function write_agent_message_acceptance(
+export function write_agent_message_receipt(
   tx: TransactionSql,
   message: Omit<AcceptedAgentMessage, 'recipient_order'>,
   files: readonly RetainedMessageFile[],
@@ -114,13 +114,15 @@ export function write_agent_message_acceptance(
 ): AcceptedAgentMessage {
   const prior = replay_agent_message(tx, message.envelope, message.machine_id, message.source);
   if (prior !== null) return prior;
+  const manifests =
+    message.receipt.disposition === 'refused' ? [] : (message.envelope.file_dependencies ?? []);
   if (
-    files.length !== (message.envelope.file_dependencies ?? []).length ||
+    files.length !== manifests.length ||
     files.some(
       (file, index) =>
         !isDeepStrictEqual(
           as_object(file.manifest, 'FileManifest'),
-          as_object(message.envelope.file_dependencies![index]!, 'FileManifest'),
+          as_object(manifests[index]!, 'FileManifest'),
         ),
     )
   )

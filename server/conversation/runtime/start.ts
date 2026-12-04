@@ -47,14 +47,6 @@ export async function start_conversation(
     const refusal = host.admission_refusal(request.conversation_id);
     if (refusal !== null) throw refusal;
     const resolved = resolve_conversation_start_request(request);
-    if (
-      host.retiring_workspace_tickets.has(
-        new Map(resolved.role_materials?.identity_environment_variables ?? []).get(
-          'PLAN_TICKET_ID',
-        ) ?? '',
-      )
-    )
-      throw new Error('Ticket workspace admission is closed for retirement.');
     // The record is the first effect, before an in-memory identity can exist.
     const record = host.options.store.create_conversation(resolved, request.machine_id);
     if (!host.conversations.has(record.conversation_id)) {

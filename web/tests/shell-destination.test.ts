@@ -5,10 +5,9 @@ describe("persistent shell addresses", () => {
   it.each([
     ["#/config/chief-of-staff", "#/settings/agents/chief-of-staff", "settings", { section: "agents", detail: "chief-of-staff", chosen: "true" }],
     ["#/settings/backends", "#/settings/backends", "settings", { section: "backends", chosen: "true" }],
-    ["#/settings", "#/settings", "settings", { section: "general" }],
+    ["#/settings", "#/settings", "settings", { section: "notifications" }],
     ["#/vps", "#/settings/diagnostics", "settings", { section: "diagnostics", chosen: "true" }],
     ["#/backends/cost", "#/backends/cost", "backends", { tab: "cost" }],
-    ["#/workspace/goals", "#/goals", "goals", {}],
   ])("normalizes %s without losing its selection", (input, hash, name, params) => {
     const destination = parseShellDestination(input);
     expect(destination).toMatchObject({ hash, name, params });

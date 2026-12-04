@@ -552,11 +552,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           'WorkspaceRetirementRequest',
           MAX_ENVELOPE_BYTES,
         );
+        // Previous machine builds still send replay. Both requests now read current eligibility.
         return typed_reply(
           reply,
-          await endpoint.retire_workspace(identity, retirement.state, retirement.workspace, {
-            replay: retirement.replay,
-          }),
+          await endpoint.retire_workspace(identity, retirement.state, retirement.workspace),
           'WorkspaceRetirementReply',
         );
       }),

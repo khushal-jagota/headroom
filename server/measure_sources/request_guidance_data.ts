@@ -8,8 +8,7 @@ export const CREATE = JSON.parse(`{
           "kind": {
             "enum": [
               "chief",
-              "manager",
-              "goal"
+              "manager"
             ],
             "title": "Kind",
             "type": "string"
@@ -56,19 +55,19 @@ export const CREATE = JSON.parse(`{
     "type": "object"
   },
   "examples": {
-    "goal_source": {
+    "manager_source": {
       "name": "Daily activity source",
       "project_id": "p_example",
       "account": "example-account",
       "responsible": {
-        "kind": "goal",
-        "id": "goal_example"
+        "kind": "manager",
+        "id": "si_example"
       }
     }
   },
   "notes": [
     "Replace placeholder IDs with existing records. Send this flat object to panels measure-source create on stdin. account is source metadata, not a credential.",
-    "responsible uses kind and id (not goal_id). Chief uses {kind: chief, id: chief}; a manager or goal uses its existing ID. Responsibility and Project authorization are checked by the existing writer.",
+    "responsible uses kind and id (not manager_id). Chief uses {kind: chief, id: chief}; a manager uses its existing ID. Responsibility and Project authorization are checked by the existing writer.",
     "Creation stores configuration only. Script submission, credentials, collection scheduling and runs are separate operations. Before writing a source script, read panels measure-source runtime --json, then panels measure-source schema script --json and panels measure-source schema run --json."
   ]
 }`) as Record<string, any>;

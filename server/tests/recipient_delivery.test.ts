@@ -32,7 +32,6 @@ import {
   recipient_command_is_current,
   prune_finished_recipient_deliveries,
   hold_recipient_delivery,
-  hold_recipient_delivery_for_lifecycle,
 } from '../message_delivery/data/recipient_deliveries.ts';
 import { fixture } from './ticket_fixture.ts';
 import { TurnEnded } from '../conversation/backends/contracts.ts';
@@ -339,25 +338,21 @@ test('restart refuses a message held for interrupted workspace cleanup exactly o
   const recipient = { kind: 'ticket', id: 't_cleanup' } as const;
   f.database.write((tx) => {
     tx.run("INSERT INTO recipient_lifecycles VALUES('ticket','t_cleanup',1,1)");
-    hold_recipient_delivery_for_lifecycle(tx, 'fresh-core', 'core', recipient, {
-      requested_mode: 'queue',
-      held_prompt_id: '',
-      content: text_message_content('held correction'),
-      sender_label: 'Chief',
-      sender: { kind: 'chief', id: 'chief' },
-      recipient,
-      sender_message_id: 'held',
-      sent_at_unix_milliseconds: null,
-      snapshot_sent_at_unix_milliseconds: 0,
-      selection_change: null,
-      owner_read_through_sequence: null,
-      acknowledge_owner_on_failure: false,
-      recovery_references: [],
-      recording_receipt: null,
-      queue_reason: PromptQueueReason.requested,
-      delivery_uncertain: false,
-      system_generated: false,
-    });
+    tx.run(
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('fresh-core:held','ticket','t_cleanup','fresh-core',?,?,'awaiting_lifecycle','legacy-attempt')",
+      [
+        JSON.stringify({ lifecycle_generation: 1, retired_conversation_id: 'core' }),
+        JSON.stringify({
+          requested_mode: 'queue',
+          text: 'held correction',
+          sender_label: 'Chief',
+          sender: { kind: 'chief', id: 'chief' },
+          recipient,
+          sender_message_id: 'held',
+          recovery_references: [],
+        }),
+      ],
+    );
   });
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   const restarted = setup({ restart_of: f.database });

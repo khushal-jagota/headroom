@@ -135,8 +135,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
         // conversation, so that conversation carries the waiting ask.
         if (review && item[0] !== 'conversation') {
           const conversation = record(sql, item)?.conversation_id;
-          if (item[0] !== 'goal' && conversation)
-            pending.push({ key: ['conversation', conversation], full: true });
+          if (conversation) pending.push({ key: ['conversation', conversation], full: true });
         }
         continue;
       }
@@ -161,16 +160,11 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
         );
       found.set(encoded, row);
       keys.set(encoded, item);
-      if (['ticket', 'manager', 'chief', 'goal'].includes(item[0])) {
-        if (item[0] !== 'goal' && raw.conversation_id)
+      if (['ticket', 'manager', 'chief'].includes(item[0])) {
+        if (raw.conversation_id)
           pending.push({ key: ['conversation', raw.conversation_id], full: true });
         if (raw.project_id && (item[0] !== 'manager' || full))
           pending.push({ key: ['project', raw.project_id], full: true });
-        if (item[0] === 'goal')
-          pending.push({
-            key: raw.holder_kind === 'manager' ? ['manager', raw.holder_id] : ['chief', 'chief'],
-            full: true,
-          });
         if (item[0] === 'ticket')
           pending.push({
             key: raw.manager_kind === 'chief' ? ['chief', 'chief'] : ['manager', raw.manager_id],

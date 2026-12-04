@@ -25,7 +25,7 @@ export interface SmokeOptions {
 export interface SmokeState {
   ticket_id: string;
   conversation_id: string;
-  goal_id: string;
+  project_id: string;
   stored_file_id: string;
   file_url: string;
   events: Event[];
@@ -189,19 +189,12 @@ export async function smoke_before_restart(
   assert.ok(stored_file_id);
   const project = await api('/api/projects', { name: 'Production smoke', summary: '' });
   assert.ok(typeof project.id === 'string');
-  const goal = await api('/api/goals', {
-    title: 'Production smoke goal',
-    project_id: project.id,
-    kind: 'binary',
-    primary_checklist_block_id: null,
-  });
-  assert.ok(typeof goal.id === 'string');
-  const goal_id = goal.id;
-  step('07 create goal', { goal_id });
+  const project_id = project.id;
+  step('07 create project', { project_id });
   return {
     ticket_id,
     conversation_id,
-    goal_id,
+    project_id,
     stored_file_id,
     file_url,
     events,
@@ -402,10 +395,10 @@ export async function smoke_after_restart(
   const api = client(base);
   await verify_smoke_history(base, state);
   step('08 restart preserves conversation, prompt and completed turn');
-  const goal = await api(`/api/goals/${state.goal_id}`);
-  assert.equal(goal.id, state.goal_id);
-  assert.equal(goal.title, 'Production smoke goal');
-  step('09 restart preserves uploaded bytes and goal');
+  const project = await api(`/api/projects?detail=full&id=${state.project_id}`);
+  assert.equal(project.id, state.project_id);
+  assert.equal(project.name, 'Production smoke');
+  step('09 restart preserves uploaded bytes and project');
   assert.equal(
     (await cli_ticket(base, state.ticket_id, environment)).ticket_status,
     'awaiting_approval',

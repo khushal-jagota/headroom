@@ -14,7 +14,7 @@ struct ArtifactMarkdownView: View {
     }
 }
 
-/// The app's one Markdown display: artifacts, proposals, messages, Ticket fields, Goal prose and
+/// The app's one Markdown display: artifacts, proposals, messages, Ticket fields, page prose and
 /// conversation rows. Code and tables scroll sideways without widening the page; text hugs its
 /// own width, so a short message keeps a short bubble.
 /// The size a caller reads Markdown at. Long documents read at the body size; Review cards,
@@ -156,7 +156,7 @@ private struct ArtifactChartView: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             Text(chart.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
                 .accessibilityAddTraits(.isHeader)
-            plot.frame(height: PanelsTheme.Goal.plotHeight)
+            plot.frame(height: PanelsTheme.PageKit.plotHeight)
             if chart.series.count > 1 { legend }
         }
         .padding(PanelsTheme.Space.lg)
@@ -165,9 +165,9 @@ private struct ArtifactChartView: View {
         .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius).stroke(PanelsTheme.Web.border, lineWidth: 1))
     }
 
-    /// Bars use the goal composition palette; lines the goal series palette. Both start with the
+    /// Bars use the page chart composition palette; lines its series palette. Both start with the
     /// accent, and every series past the third keeps the darkest blue, as on the web.
-    private func color(_ index: Int) -> Color { PanelsTheme.Goal.seriesColor(nil, index: min(index, 2), composed: !chart.isLine) }
+    private func color(_ index: Int) -> Color { PanelsTheme.PageKit.seriesColor(nil, index: min(index, 2), composed: !chart.isLine) }
 
     private var plot: some View {
         Chart {
@@ -218,7 +218,7 @@ private struct ArtifactChartView: View {
         }
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(PanelsTheme.Goal.grid)
+                AxisGridLine().foregroundStyle(PanelsTheme.PageKit.grid)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(chart.tick(number)).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.Web.tertiary)

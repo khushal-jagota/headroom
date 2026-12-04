@@ -322,7 +322,10 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
     baseline: BASELINE_SEED,
   });
   write(path, [
-    "INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1)",
+    "INSERT INTO recipient_lifecycles VALUES ('manager','existing',7,1),('ticket','interrupted-renewal',2,1),('ticket','later-restart',3,1)",
+    `INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id)
+      VALUES ('first','ticket','interrupted-renewal','fresh','{"lifecycle_generation":2,"retired_conversation_id":"old"}','{}','awaiting_lifecycle','first'),
+             ('second','ticket','later-restart','fresh','{"lifecycle_generation":2,"retired_conversation_id":"old"}','{}','refused','second')`,
     "INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Project',0,0)",
     "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES('z','Old','p','codex','model',1,5),('b','Tie B','p','codex','model',2,6),('a','Tie A','p','codex','model',2,7)",
     "INSERT INTO notification_apns_devices(device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at) VALUES ('phone','owner','ab','com.example.panels','production',1,0,0)",
@@ -342,6 +345,18 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
         ),
       ),
       { generation: 7, retiring: 1 },
+    );
+    // A previous renewal can leave a recipient fence. A later restart owns its own fence.
+    assert.deepEqual(
+      reader.read((sql) =>
+        sql.all(
+          "SELECT recipient_id,retiring FROM recipient_lifecycles WHERE recipient_kind='ticket' ORDER BY recipient_id",
+        ),
+      ),
+      [
+        { recipient_id: 'interrupted-renewal', retiring: 0 },
+        { recipient_id: 'later-restart', retiring: 1 },
+      ],
     );
     // Distinct gap: a fresh schema cannot prove that upgrade preserves creation order,
     // including tied timestamps, or that migration leaves ordinary recency facts intact.
@@ -397,7 +412,6 @@ const write = (path: string, statements: readonly string[]) => {
 const keyed_rows = (kind: string) => [
   `INSERT INTO backend_model_enablement (backend_key, model_id, enabled) VALUES ('${kind}', 'model', 1)`,
   `INSERT INTO backend_usage_snapshots (backend_key, observed_at) VALUES ('${kind}', 1)`,
-  `INSERT INTO goals (id, project_id, title, why, kind, active, completed, page, revision, created_at, updated_at, employee_backend, employee_launch_model) VALUES ('goal_${kind}', 'project', 'Goal', 'Why', 'binary', 1, 0, '{}', 1, 0, 0, '${kind}', 'model')`,
   `INSERT INTO native_usage_files (provider, source_key, file_key, snapshot) VALUES ('${kind}', 'source', 'file', '{}')`,
   `INSERT INTO native_usage_sources (provider, source_key, snapshot) VALUES ('${kind}', 'source', '{}')`,
 ];
@@ -406,7 +420,6 @@ const REBUILT_AND_REFERENCING = [
   'backend_model_enablement',
   'backend_usage_snapshots',
   'backend_usage_windows',
-  'goals',
   'measure_sources',
   'native_usage_files',
   'native_usage_sources',
@@ -476,6 +489,8 @@ it('step 1 brings a baseline database, with either trigger text and with or with
       "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project', 'Project', 0, 0)",
       "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project_panels', 'Panels', 0, 0), ('project_wren', 'Wren', 0, 0), ('project_rewire', 'Rewire', 0, 0), ('project_vylo', 'Vylo', 0, 0), ('project_personal', 'Personal', 0, 0)",
       ...keyed_rows('codex'),
+      // Step 1 rebuilds goals with an open backend key. The goals step later drops it.
+      "INSERT INTO goals (id, project_id, title, why, kind, active, completed, page, revision, created_at, updated_at, employee_backend, employee_launch_model) VALUES ('goal_codex', 'project', 'Goal', 'Why', 'binary', 1, 0, '{}', 1, 0, 0, 'codex', 'model')",
       "INSERT INTO backend_usage_windows (backend_key, window_kind, model_id, used_percent, resets_at) VALUES ('codex', 'five_hour', '', 40, 2)",
       "INSERT INTO measure_sources (id, name, project_id, account, responsible_kind, responsible_goal_id, responsibility_revision, source_revision, created_at, updated_at) VALUES ('source', 'Source', 'project', 'account', 'goal', 'goal_codex', 1, 1, 0, 0)",
       "INSERT INTO notification_preferences VALUES ('panels', 'stall_alarm', 0, 5)",
@@ -532,7 +547,22 @@ it('step 1 brings a baseline database, with either trigger text and with or with
     } finally {
       project_reader.close();
     }
-    assert.deepEqual(rows(path), before);
+    // The goals step hands the goal's source to its holder, the Chief, and drops its column.
+    const [measure_sources_before] = before.splice(
+      REBUILT_AND_REFERENCING.indexOf('measure_sources'),
+      1,
+    );
+    const after = rows(path);
+    const [measure_sources_after] = after.splice(
+      REBUILT_AND_REFERENCING.indexOf('measure_sources'),
+      1,
+    );
+    assert.deepEqual(after, before);
+    const { responsible_goal_id, ...kept } = measure_sources_before![0] as Record<string, unknown>;
+    assert.equal(responsible_goal_id, 'goal_codex');
+    assert.deepEqual(measure_sources_after, [
+      { ...kept, responsible_kind: 'chief', responsibility_revision: 2 },
+    ]);
     // Step 1 keeps an existing navigation table and its rows, and creates an empty one otherwise.
     assert.deepEqual(ordered_rows(path), ordered_before);
     assert.deepEqual(foreign_key_violations(path), []);
@@ -696,7 +726,13 @@ it('removes nested Tickets blocks without changing other document data or exact 
   } finally {
     db.close();
   }
-  release_steps(path);
+  const through_tickets_blocks = SCHEMA_STEPS.slice(0, old_steps.length + 1);
+  applySchemaSteps(path, through_tickets_blocks, {
+    head_revision: through_tickets_blocks.at(-1)!.revision,
+    expected_statements: null,
+    refuse_pending: false,
+    baseline: BASELINE_SEED,
+  });
   const read = new BetterSqlite3(path, { readonly: true });
   try {
     assert.deepEqual(read.prepare('SELECT page,page_revision FROM managers').get(), {

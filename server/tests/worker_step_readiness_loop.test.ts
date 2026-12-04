@@ -1,11 +1,9 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
 import { send_message } from '../message_delivery/service.ts';
-import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
-import { MessageRecordedToOwner } from '../message_delivery/contracts.ts';
-import {
-  recipient_outcome,
-  settle_recipient_event,
-} from '../message_delivery/data/recipient_deliveries.ts';
+import { settle_recipient_event } from '../message_delivery/data/recipient_deliveries.ts';
+import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
+import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
+import { read_workspace_states } from '../ticket_workspaces/data.ts';
 import { PromptDiscardedEventPayload } from '../conversation/events.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
@@ -34,7 +32,6 @@ import { OWNER, PlannerError } from '../core/contracts.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import {
-  PromptDeliveryQueued,
   PromptDeliveryRefused,
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
@@ -274,6 +271,31 @@ test('restart defers the next opener and only one starts a fresh conversation', 
     await restarting;
   }
 });
+
+// Gap: the restart cases above let the restart's own start win. When the readiness loop takes the
+// step first, the restart finds nothing to do and must not report a failed start. The in-memory
+// system and an explicit first start fix the order that the loop wins by chance.
+test.each(['running', 'still starting'] as const)(
+  'restart reports no failure when another start takes the step and its Worker is %s',
+  async (worker) => {
+    const { db, system, options } = setup();
+    const ticket = create(db);
+    await start_ready_worker_step(ticket.id, options);
+    const result = await restart_worker(system, db, OWNER, ticket.id, {
+      now: options.now,
+      start_worker_step: async () => {
+        await start_ready_worker_step(ticket.id, options);
+        if (worker === 'still starting') vi.spyOn(system, 'is_running').mockResolvedValue(false);
+        return start_ready_worker_step(ticket.id, options);
+      },
+    });
+    expect(result).toMatchObject({
+      started: worker === 'running',
+      start_under_way: worker === 'still starting',
+      not_started_because: null,
+    });
+  },
+);
 
 // The HTTP restart list never reaches an absent Mac. Admission must not kill,
 // start, edit launch configuration, or change its already-owned claim/link.
@@ -1051,168 +1073,66 @@ test('a kickoff racing a steer shares admission order without releasing its clai
   }
 });
 
-// Gap: no case held a retired workspace's cleanup while the same sender kept writing.
-// Reuse the real core: the triggering message takes durable custody before cleanup, and the
-// sender's owner reply proceeds while a hung kill waits. Failure or an active turn refuses once.
-test.each(['cleaned', 'failed', 'active'] as const)(
-  'a message to a retired workspace is accepted before cleanup when cleanup is %s',
-  async (cleanup) => {
-    const f = core_setup();
-    configure_conversation_start(f.database, {
-      db_path: f.database_path,
-      workspace_root: dirname(f.database_path),
-    });
-    const db = f.database;
-    const options = {
-      connect_database: () => db,
-      conversation_system: f.core,
-      worker_type_registry: configured_worker_type_registry(),
-      now: () => now,
-    };
-    const ended = create(db);
-    await start_ready_worker_step(ended.id, options);
-    // The Chief stands in for any agent sender: its later reply goes to the owner.
-    await f.start();
-    db.write((tx) =>
-      tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-        'chief_of_staff',
-        'core',
-      ]),
-    );
-    const old_id = read(db, ended.id).conversation_id!;
-    await (await f.child).finish();
-    await vi.waitFor(async () => expect(await f.core.is_running(old_id)).toBe(false));
+// Gap: an ordinary send to a Done Ticket must retain its transcript and backend cursor
+// when the previous child is gone. Reuse the Worker and scripted child fixtures.
+test('a message to a Done Ticket resumes its existing Worker session', async () => {
+  const f = core_setup({ core: { idle_child_stop_after_seconds: 0 } });
+  configure_conversation_start(f.database, {
+    db_path: f.database_path,
+    workspace_root: dirname(f.database_path),
+  });
+  const db = f.database;
+  const ticket = create(db);
+  try {
+    expect(
+      (
+        await start_ready_worker_step(ticket.id, {
+          connect_database: () => db,
+          conversation_system: f.core,
+          worker_type_registry: configured_worker_type_registry(),
+          now: () => now,
+        })
+      ).started,
+    ).toBe(true);
+    const id = read(db, ticket.id).conversation_id!;
+    const child = await f.child;
+    await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'same-session' }));
+    await child.finish();
+    await vi.waitFor(async () => expect(await f.core.is_running(id)).toBe(false));
+    await f.core.sweep_idle_children();
+
     db.write((tx) => {
-      tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ended.id]);
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=? WHERE ticket_id=?', [now, ended.id]);
-      tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
-        old_id,
-        ended.id,
-        HOME_MACHINE_ID,
-        'retired-workspace',
-      ]);
-      tx.run('INSERT INTO ticket_workspace_retirements VALUES(?,?,?,?)', [
-        ended.id,
-        HOME_MACHINE_ID,
-        'retired-workspace',
+      tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ticket.id]);
+      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=? WHERE ticket_id=?', [
         now,
+        ticket.id,
       ]);
     });
-    const release = new Deferred<void>();
-    const killing = new Deferred<void>();
-    const is_running = f.core.is_running.bind(f.core);
-    vi.spyOn(f.core, 'is_running').mockImplementation(async (id) =>
-      id === old_id && cleanup === 'active' ? true : is_running(id),
-    );
-    const kill = f.core.kill.bind(f.core);
-    const killed = vi.spyOn(f.core, 'kill').mockImplementation(async (id) => {
-      if (id === old_id) {
-        killing.resolve();
-        await release.promise;
-        if (cleanup === 'failed') throw new Error('cleanup proof unavailable');
-      }
-      await kill(id);
-    });
-    const clock = new TestClock(new Date(now * 1000).toISOString());
-    const as_sender = { principal: { kind: 'chief' as const, id: 'chief' }, conversationId: null };
-    const custody: { conversation_id: string; delivery_order?: number }[] = [];
-    const accepted = await send_message(
+    const later = now + RETENTION_SECONDS + 1;
+    const sent = await send_message(
       f.core,
       db,
-      clock,
-      as_sender,
-      { kind: 'ticket', id: ended.id },
-      'correction',
+      new TestClock(new Date(later * 1000).toISOString()),
+      { principal: OWNER, conversationId: null },
+      { kind: 'ticket', id: ticket.id },
+      'follow up',
       'queue',
-      {
-        sender_message_id: 'correction',
-        recording_receipt: {
-          sender_id: 'sender',
-          submission_id: 'correction',
-          in_admission: (tx, id) =>
-            custody.push({
-              conversation_id: id,
-              delivery_order: tx.get<{ delivery_order: number }>(
-                'SELECT delivery_order FROM recipient_deliveries WHERE submission_id=?',
-                [`${id}:correction`],
-              )?.delivery_order,
-            }),
-        },
-      },
+      { sender_message_id: 'follow-up' },
     );
-    const journal = () =>
-      db.read((sql) =>
-        sql.all<{ delivery_order: number; conversation_id: string; state: string }>(
-          "SELECT delivery_order,conversation_id,state FROM recipient_deliveries WHERE json_extract(payload,'$.sender_message_id')='correction'",
-        ),
-      );
-    const lifecycle = () =>
-      db.read(
-        (sql) =>
-          sql.get<{ retiring: number }>(
-            "SELECT retiring FROM recipient_lifecycles WHERE recipient_kind='ticket' AND recipient_id=?",
-            [ended.id],
-          )?.retiring,
-      );
-    const refusals = () =>
-      f.store
-        .read_events_after(old_id, 0)
-        .filter(
-          (row) =>
-            row.kind === 'prompt_delivery_refused' &&
-            (row.payload as { sender_message_id?: string }).sender_message_id === 'correction',
-        );
-    try {
-      expect(accepted.fate).toBeInstanceOf(PromptDeliveryQueued);
-      // Receipts and owner status name the fresh conversation that will receive the message.
-      const fresh = accepted.conversation_id!;
-      expect(fresh).not.toBe(old_id);
-      expect(custody).toEqual([{ conversation_id: fresh, delivery_order: expect.any(Number) }]);
-      // Readers that follow the fresh id, such as Manager wakes, see the refusal too.
-      const outcome = () => db.read((sql) => recipient_outcome(sql, fresh, 'correction'));
-      const held = (state: string) => [
-        { delivery_order: custody[0].delivery_order, conversation_id: fresh, state },
-      ];
-      if (cleanup === 'active') {
-        // A running turn is never interrupted, and nothing was cleaned, so the fence lifts.
-        await vi.waitFor(() => expect(refusals()).toHaveLength(1));
-        expect(killed).not.toHaveBeenCalledWith(old_id);
-        expect(journal()).toEqual(held('refused'));
-        expect(outcome()).toBe('refused');
-        expect(lifecycle()).toBe(0);
-        expect(read(db, ended.id).conversation_id).toBe(old_id);
-        return;
-      }
-      await killing.promise;
-      expect(journal()).toEqual(held('awaiting_lifecycle'));
-      // The retired conversation's reader lists it as accepted, with no queue place.
-      expect(
-        db
-          .read((sql) => accepted_unplaced_messages(sql, old_id, new Set()))
-          .map((row) => [row.sender_message_id, 'queue_position' in row]),
-      ).toEqual([['correction', false]]);
-      await expect(
-        send_message(f.core, db, clock, as_sender, OWNER, 'owner reply'),
-      ).resolves.toMatchObject({ fate: { constructor: MessageRecordedToOwner } });
-      expect(read(db, ended.id).conversation_id).toBe(old_id);
-      release.resolve();
-      if (cleanup === 'failed') {
-        await vi.waitFor(() => expect(refusals()).toHaveLength(1));
-        expect(journal()).toEqual(held('refused'));
-        expect(outcome()).toBe('refused');
-        expect(lifecycle()).toBe(1);
-        expect(read(db, ended.id).conversation_id).toBe(old_id);
-        return;
-      }
-      await vi.waitFor(() => expect(journal()).toEqual(held('delivered')));
-      expect(read(db, ended.id).conversation_id).toBe(fresh);
-      expect(lifecycle()).toBe(0);
-      const first_prompt = f.store.read_events_after(fresh, 0).find((row) => row.kind === 'prompt');
-      expect(first_prompt?.payload).toMatchObject({ sender_message_id: 'correction' });
-      expect(refusals()).toEqual([]);
-    } finally {
-      release.resolve();
-      await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-    }
-  },
-);
+    expect(sent.conversation_id).toBe(id);
+    expect(read(db, ticket.id)).toMatchObject({ stage: 'done', conversation_id: id });
+    expect(db.read(read_workspace_states).get(ticket.id)?.ended_at).toBe(later);
+    expect(f.children).toHaveLength(2);
+    expect((await f.children[1]!.inspect()).calls).toContainEqual(
+      expect.objectContaining({
+        command: 'start',
+        arguments: expect.objectContaining({ vendor_session_cursor: 'same-session' }),
+      }),
+    );
+    const prompts = f.store.read_events_after(id, 0).filter((row) => row.kind === 'prompt');
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]?.payload).toMatchObject({ sender_message_id: 'follow-up' });
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});

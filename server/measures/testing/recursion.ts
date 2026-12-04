@@ -42,7 +42,7 @@ export function run(spec: Spec) {
             },
             spec.now,
           ).values.map(project),
-          goal_actuals: roots.map((pair) => project(evaluation.measure(pair))),
+          chart_actuals: roots.map((pair) => project(evaluation.measure(pair))),
         };
       }),
     );

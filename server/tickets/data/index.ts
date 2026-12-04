@@ -63,7 +63,7 @@ function principal_from_json(raw: string): Principal {
   const p = value as Record<string, unknown>,
     kind = String(p.kind),
     id = String(p.id);
-  if (!['owner', 'chief', 'manager', 'ticket', 'goal'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new Error('unknown principal kind');
   if (!id || id !== id.trim())
     throw new Error('principal id must be non-empty and must not contain outer whitespace');

@@ -208,9 +208,9 @@
   });
   // A summary from before the skip is wrong, so only a summary this page showed can stand in for a pending one.
   let shownSummary = $state.raw<ReviewSummary | null>(null);
-  let finalSummary = $derived(finalSummaryState.kind==='known' ? finalSummaryState.summary : finalSummaryState.kind==='pending' ? shownSummary : null);
   let returning = $state(false);
   let returnError = $state<unknown>(null);
+  let finalSummary = $derived(finalSummaryState.kind==='known' ? finalSummaryState.summary : (finalSummaryState.kind==='pending' || returnError) ? shownSummary : null);
   let busyConversations = $state<Record<string,boolean>>({});
   // Keep a painted conversation through delivery uncertainty and its exit. Owner
   // state and canonical address still govern admission, even for a retained draft.
@@ -332,6 +332,7 @@
     if (returning) return;
     returning = true;
     returnError = null;
+    const previous={pass,passKeys,returnCohort,reviewAnchor,skipped,heldCard};
     try {
       await readTail();
       pass = next;
@@ -356,6 +357,8 @@
         && sameReviewHistory(request.review_priority_keys,returnCohort) && sameReviewHistory(request.review_skipped_keys,skippedHistory)
         && queueWindow?.request.anchor === null && shown.kind !== 'card') chooseNext(null);
     } catch (error) {
+      pass=previous.pass;passKeys=previous.passKeys;returnCohort=previous.returnCohort;
+      reviewAnchor=previous.reviewAnchor;skipped=previous.skipped;heldCard=previous.heldCard;
       returnError = error;
     } finally {
       returning = false;

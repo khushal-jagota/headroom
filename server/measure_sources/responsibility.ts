@@ -1,4 +1,4 @@
-/** Canonical responsibility transfer used by Goal deletion; source execution stays separate. */
+/** Canonical responsibility transfer; source execution stays separate. */
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
@@ -71,14 +71,6 @@ export function notify_episode(
   let target: Principal = { kind: 'chief', id: 'chief' };
   if (source.responsible_kind === 'manager')
     target = { kind: 'manager', id: String(source.responsible_manager_id) };
-  if (source.responsible_kind === 'goal') {
-    const goal = sql.get<{ holder_kind: string; holder_id: string | null }>(
-      'SELECT holder_kind,holder_id FROM goals WHERE id=?',
-      [String(source.responsible_goal_id)],
-    );
-    if (!goal) throw new PlannerError('not_found', 'goal not found');
-    if (goal.holder_kind === 'manager') target = { kind: 'manager', id: goal.holder_id! };
-  }
   create_wake(sql, {
     manager_id: target.kind === 'manager' ? target.id : null,
     ticket_id: null,
@@ -107,34 +99,21 @@ export function set_responsible(
   if (source.responsibility_revision !== expected_revision)
     throw new PlannerError('stale_claim', 'source responsibility changed');
   if (
-    !['chief', 'manager', 'goal'].includes(responsible.kind) ||
+    !['chief', 'manager'].includes(responsible.kind) ||
     (responsible.kind === 'chief' && responsible.id !== 'chief')
   )
-    throw new PlannerError('validation', 'a source needs Chief, Manager, or goal responsibility');
+    throw new PlannerError('validation', 'a source needs Chief or Manager responsibility');
   if (
     responsible.kind === 'manager' &&
     !sql.get('SELECT 1 FROM managers WHERE id=?', [responsible.id])
   )
     throw new PlannerError('validation', 'responsible Manager does not exist');
-  if (responsible.kind === 'goal' && !sql.get('SELECT 1 FROM goals WHERE id=?', [responsible.id]))
-    throw new PlannerError('validation', 'responsible goal does not exist');
-  const current_id =
-    source.responsible_kind === 'chief'
-      ? 'chief'
-      : source.responsible_kind === 'manager'
-        ? source.responsible_manager_id
-        : source.responsible_goal_id;
+  const current_id = source.responsible_kind === 'chief' ? 'chief' : source.responsible_manager_id;
   if (source.responsible_kind === responsible.kind && current_id === responsible.id) return;
   sql.run(
-    `UPDATE measure_sources SET responsible_kind=?,responsible_manager_id=?,responsible_goal_id=?,
+    `UPDATE measure_sources SET responsible_kind=?,responsible_manager_id=?,
  responsibility_revision=responsibility_revision+1,updated_at=? WHERE id=?`,
-    [
-      responsible.kind,
-      responsible.kind === 'manager' ? responsible.id : null,
-      responsible.kind === 'goal' ? responsible.id : null,
-      now,
-      id,
-    ],
+    [responsible.kind, responsible.kind === 'manager' ? responsible.id : null, now, id],
   );
   notify_episode(
     sql,

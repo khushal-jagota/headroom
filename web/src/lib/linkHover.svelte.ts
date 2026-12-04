@@ -9,7 +9,7 @@
  * file, which happens once per file, after the pop-up is on screen.
  */
 import { untrack } from "svelte";
-import { resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
+import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
 import { parseShellDestination } from "./shellDestination";
 
 /** What the pop-up says about one link. */
@@ -48,10 +48,11 @@ const OPENS_HERE = "Opens here";
 
 function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescription {
   const resolved = resolvePreview(file);
-  let owner: string | null;
-  if (file.kind === "ticket-file") owner = `Ticket “${names.ticket(file.ticketId) ?? file.ticketId}”`;
-  else if (file.kind === "manager-file") owner = `Manager “${names.manager(file.managerId) ?? file.managerId}”`;
-  else owner = "a Goal";
+  const owner = file.kind === "ticket-file"
+    ? `Ticket “${names.ticket(file.ticketId) ?? file.ticketId}”`
+    : file.kind === "manager-file"
+      ? `Manager “${names.manager(file.managerId) ?? file.managerId}”`
+      : "the Chief’s home";
   const kind = KIND_NAMES[resolved.kind];
   return {
     what: resolved.label,
@@ -76,11 +77,9 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
   if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
   if (selection?.kind === "chief") return screen("Chief of Staff");
-  if (selection?.kind === "goal") return screen("Goal");
   if (selection?.kind === "utility") return screen("Usage");
   if (destination.name === "workspace") return screen("Workspace");
   if (destination.name === "review") return screen("Review");
-  if (destination.name === "goals") return screen("Goals");
   if (destination.name === "settings") return screen("Settings");
   if (destination.name === "backends") return screen("Usage");
   return screen("Panels");
@@ -100,7 +99,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
   if (url.origin === page.origin) {
     if (url.pathname.startsWith("/files/")) {
       const target = targetFromHref(url.pathname + url.search + url.hash);
-      if (target.kind === "ticket-file" || target.kind === "manager-file" || target.kind === "goal-file") {
+      if (isManagedFile(target)) {
         return fileDescription(target, names);
       }
     }

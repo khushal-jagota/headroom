@@ -81,7 +81,7 @@ export type PendingTicketProposal = {
 
 export type Principal = {
   // The server's full caller set. It never stores or returns "unidentified".
-  kind: "owner" | "chief" | "manager" | "ticket" | "goal" | "unidentified";
+  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
   id: string;
 };
 
@@ -379,6 +379,4 @@ export type WorkspaceMessageConversation = {
 };
 
 /** Exact detail-only reply, independent of shared navigation facts. */
-export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> & {
-  goals: import("./goals/contracts").GoalResponse[];
-};
+export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap">;

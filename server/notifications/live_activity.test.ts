@@ -28,7 +28,7 @@ import type { BackgroundCompositionContext } from '../lifecycle/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { routes } from './routes.ts';
 
-const card = (key: string, title = key) => ({ key, title });
+const card = (key: string, title = key, skipped = false) => ({ key, title, skipped });
 const running = (last_cards: string[] | null, started_at = 1000): ActivityDeviceState => ({
   push_to_start_token: 'aa',
   update_token: 'bb',
@@ -125,6 +125,22 @@ test('updates follow card identity even when the count stays unchanged', () => {
   expect(plan_live_activity(running(null), [a], 2000)).toMatchObject({ content: { count: 1 } });
 });
 
+// Distinct risk: a skip on any device changes no card key, so an activity that compared keys only
+// kept calling skipped cards new. A card that turns new again is an arrival; a skipped one never is.
+test('a skip or a newer part updates the activity though the same cards wait', () => {
+  const skipped = card('b', 'Second', true);
+  expect(plan_live_activity(running(['a', 'b']), [card('a'), skipped], 2000)).toEqual(
+    expect.objectContaining({ kind: 'update', content: { count: 2, skipped: 1 } }),
+  );
+  expect(plan_live_activity(running(['a', 'b:skipped']), [card('a'), skipped], 2000)).toBeNull();
+  expect(
+    plan_live_activity(running(['a', 'b:skipped']), [card('a'), card('b', 'Second')], 2000),
+  ).toMatchObject({ kind: 'update', content: { count: 2, skipped: 0, arrivedTitle: 'Second' } });
+  expect(
+    plan_live_activity(running(['a']), [card('a'), card('c', 'Skipped', true)], 2000)!.content,
+  ).toEqual({ count: 2, skipped: 1 });
+});
+
 test('empty Review ends, aging ends before replacement, and an unreported phone never starts', () => {
   expect(plan_live_activity(running(['a']), [], 2000)).toMatchObject({
     kind: 'end',
@@ -155,8 +171,8 @@ test('payloads share native content, require one soundless start alert, and dism
     ),
   );
   const update = plan_live_activity(
-    running(['a', 'b', 'c']),
-    [card('a'), card('b'), card('c'), card('d', shared.update.arrivedTitle)],
+    running(['a', 'b:skipped', 'c']),
+    [card('a'), card('b', 'b', true), card('c'), card('d', shared.update.arrivedTitle)],
     2000,
   )!;
   expect(JSON.parse(live_activity_payload(update, 2000).toString()).aps).toEqual({
@@ -411,7 +427,7 @@ test('runtime reserves before the async adapter and sends the actual waiting car
   const polling = loop.poll_once();
   await started;
   const count = f.database.read((sql) => read_review_cards(sql)!.length);
-  expect(payloads[0]!['content-state']).toEqual({ count });
+  expect(payloads[0]!['content-state']).toEqual({ count, skipped: 0 });
   expect(count).toBeGreaterThan(0);
   const generation = f.row().generation;
   f.active(generation, 'ee');
@@ -438,7 +454,10 @@ test('runtime reserves before the async adapter and sends the actual waiting car
   accept(f.database, ticket, ticket.pending_proposal!.field);
   clock.set(new Date(1200 * 1000).toISOString());
   await loop.poll_once();
-  expect(payloads.at(-1)).toMatchObject({ event: 'end', 'content-state': { count: 0 } });
+  expect(payloads.at(-1)).toMatchObject({
+    event: 'end',
+    'content-state': { count: 0, skipped: 0 },
+  });
   f.report({ observed_generation: generation }, 1300);
   expect(f.row().phase).toBe('clear');
   clock.set(new Date(1400 * 1000).toISOString());

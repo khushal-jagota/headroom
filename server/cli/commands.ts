@@ -102,13 +102,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('last_date', '--last-date <TEXT>', text, {
         description: 'Last inclusive local date (YYYY-MM-DD). Default: today.',
       }),
-      option('group_by', '--group-by <CHOICE>', choice(['project', 'manager', 'ticket', 'goal']), {
+      option('group_by', '--group-by <CHOICE>', choice(['project', 'manager', 'ticket']), {
         default: 'project',
       }),
       option('project_id', '--project <TEXT>', text, {}),
       option('manager_id', '--manager <TEXT>', text, {}),
       option('ticket_id', '--ticket <TEXT>', text, {}),
-      option('goal_id', '--goal <TEXT>', text, {}),
       option('chief', '--chief', boolean, { default: false }),
       option(
         'sort',
@@ -346,67 +345,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('executor_id', '--executor-id <TEXT>', text, { required: true }),
     option('application_revision', '--application-revision <TEXT>', text, { required: true }),
     option('panels_server_url', '--panels-server-url <TEXT>', text, { required: true }),
-  ]);
-
-  group('goal', 'Read, edit, and delete goals.', 'data');
-  group('goal artifact', 'Read and write the supporting files of a goal.', 'data');
-  command('goal artifact delete', 'Delete one goal artifact.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    argument('artifact_path', '<ARTIFACT_PATH>', text, {}),
-    json_output(),
-  ]);
-  command('goal artifact list', 'List the openable artifact paths of a goal.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    json_output(),
-  ]);
-  command('goal artifact read', 'Print one goal artifact as exact text.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    argument('artifact_path', '<ARTIFACT_PATH>', text, {}),
-    json_output(),
-  ]);
-  command('goal artifact write', 'Write one goal artifact.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    argument('artifact_path', '<ARTIFACT_PATH>', text, {}),
-    ...text_input(),
-    json_output(),
-  ]);
-  command('goal create', 'Create a goal from a JSON object.', [json_input(), json_output()]);
-  command('goal delete', 'Delete a goal, its page, and its artifacts permanently.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    option('yes', '--yes', boolean, {
-      default: false,
-      description: 'Confirm the permanent deletion.',
-    }),
-    json_output(),
-  ]);
-  command('goal edit', 'Change a goal from a JSON object.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    json_input(),
-    json_output(),
-  ]);
-  command('goal list', 'List goals.', [
-    option('active', '--active <BOOLEAN>', boolean, {}),
-    option('project_id', '--project-id <TEXT>', text, {}),
-    json_output(),
-  ]);
-  command('goal make-manager', 'Move one Chief goal to a new Manager.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    json_input(),
-    json_output(),
-  ]);
-  command('goal read', "Read a goal's measure readings over a date range.", [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    option('first_date', '--first-date <TEXT>', text, {}),
-    option('last_date', '--last-date <TEXT>', text, {}),
-    json_output(),
-  ]);
-  command('goal schema', 'Show the goal request schema, examples, and notes.', [
-    argument('operation', '<OPERATION>', choice(['create', 'edit', 'primary-chart']), {}),
-    json_output(),
-  ]);
-  command('goal show', 'Show one goal and its page.', [
-    argument('goal_id', '<GOAL_ID>', text, {}),
-    json_output(),
   ]);
 
   group('legacy-agents', 'Inspect agents from an old Panels build.', 'host');
@@ -686,7 +624,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('page', 'Read, edit, and preview the pages of Managers, the Chief, and goals.', 'data');
+  group('page', 'Read, edit, and preview the pages of Managers and the Chief.', 'data');
   command('page edit', 'Replace a Manager or Chief page from a JSON object {page}.', [
     option('manager_id', '--manager <MANAGER_ID>', text, {
       description: "Edit this Manager's own page document.",
@@ -700,7 +638,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'page preview',
-    'Render a Manager, Chief or goal page as the owner sees it, as desktop and phone PNGs.',
+    'Render a Manager or Chief page as the owner sees it, as desktop and phone PNGs.',
     [
       option('manager_id', '--manager <MANAGER_ID>', text, {
         description: "Render this Manager's page.",
@@ -708,9 +646,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('chief', '--chief', boolean, {
         default: false,
         description: 'Render the Chief page.',
-      }),
-      option('goal_id', '--goal <GOAL_ID>', text, {
-        description: "Render this goal's page.",
       }),
       option('out', '--out <DIR>', text, {
         description: 'Save the images in this folder. Default: TMPDIR.',
@@ -958,6 +893,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       argument('ticket_id', '[TICKET_ID]', text, {
         envNames: ['PLAN_TICKET_ID'],
         description: 'Default: your own Ticket.',
+      }),
+      option('previous', '--previous', boolean, {
+        default: false,
+        description: 'Read the Worker conversation before the current one.',
       }),
       option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
       option('before', '--before <INTEGER>', integer(), {
