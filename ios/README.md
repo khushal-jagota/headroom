@@ -229,6 +229,9 @@ physical iOS use automatic signing and the Push Notifications capability, with
 `aps-environment=production`. Push registration remains disabled. The app declares all four interface
 orientations for its existing iPhone and iPad device families.
 
+The share extension needs its own App ID, `com.khushaljagota.panels.Share`, in the same
+team. Its keychain sharing uses the team prefix that every profile already allows.
+
 Debug and simulator builds remain unsigned. Generic iOS compile checks can
 continue to pass `CODE_SIGNING_ALLOWED=NO` explicitly. Generate the project after
 changing signing settings in `project.yml`, using
@@ -1031,6 +1034,31 @@ and an output that still exceeds the limit. The one-off `VideoAttachmentTests` w
 uses the existing conversation fixture and `PanelsReview` scheme. It imports a short
 video into the owned Simulator library and verifies offline Send, relaunch, and one
 delivery after reconnect. It does not prove physical camera capture.
+
+## Share into Panels
+
+Panels is in the iPhone share sheet. From another app, share a link, up to ten
+photos, up to four videos or up to ten files. The `PanelsShare` extension opens a sheet
+with the Chief selected, the active (not settled) Managers below it, and a message field.
+
+The extension has no settings of its own. The app writes its current home address to a
+keychain item each time it opens or changes address, and the extension reads it. Both
+targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` and name
+it in `PanelsKeychainGroup` in their Info.plist. Open the updated app once before the
+first share.
+
+Code in `ios/MessageSending/` builds into both targets: the message and video contracts,
+the requests that send a message and upload a video (`MessageTransport`), photo
+preparation, video preparation and the file piece. So a share is prepared and sent as the
+composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
+through a video upload, other files as file pieces up to 20 MB, and a link, with any text that
+comes with it, in the message text. One share carries at most 20 MB of file pieces, because the extension
+has a small memory limit. An item that cannot be prepared shows why and stays out.
+
+The sheet sends while it is open and closes once the server accepts the message. It does
+not use the app's outbox, which only drains in the foreground app. A failure shows its
+reason and Try Again, which keeps the message identity and finished uploads, so the
+server cannot record the message twice. A new destination makes a new message.
 
 ## Text entry and navigation
 

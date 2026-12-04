@@ -473,7 +473,7 @@ import Observation
                 try store.outgoing.saveVideoDelivery(delivery, server: server, id: workID)
             }
             if status!.state == "reserved" {
-                status = try await api.uploadVideo(video, uploadID: status!.uploadId)
+                status = try await api.uploadVideo(video.fileURL, uploadID: status!.uploadId)
             }
             guard let ready = status, ready.state == "ready" else {
                 throw APIError(status: 0, message: status?.error ?? "The video upload did not finish. Try again.")
