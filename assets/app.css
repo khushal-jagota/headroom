@@ -2283,8 +2283,8 @@ select {
   pointer-events: none;
 }
 /* A fixed document fade does not change with dock hover. Artifacts have no fade. */
-.ticket-reading:not(:has(.ticket-artifact))::after,
-.manager-reading:not(:has(.ticket-artifact))::after {
+.ticket-reading:not(:has(.ticket-artifact:not([data-artifact-waiting])))::after,
+.manager-reading:not(:has(.ticket-artifact:not([data-artifact-waiting])))::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -2296,12 +2296,47 @@ select {
   pointer-events: none;
 }
 .ticket-artifact-slot {
+  position: relative;
   height: 100%;
   min-height: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
+/* Each file the viewer moves to stands over the one before it until it has arrived. */
+.ticket-artifact-file {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface-1);
+}
+.ticket-artifact-file-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* A viewer that is still waiting for its file is loading it unseen, and nothing on the page
+ * makes room for it yet. */
+.ticket-artifact[data-artifact-waiting] {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The fade (artifactViewer.svelte.ts, fadeViewer): the picture of the screen before and the
+ * screen after are each one image, and the script fades the one that moves. The page under
+ * the fade takes the reader's presses, so Close can turn the fade around. */
+:root[data-artifact-viewer-fade]::view-transition { pointer-events: none; }
+/* The group's own default animation would hold the transition open for 250ms after the fade. */
+:root[data-artifact-viewer-fade]::view-transition-group(root),
+:root[data-artifact-viewer-fade]::view-transition-old(root),
+:root[data-artifact-viewer-fade]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-artifact-viewer-fade="out"]::view-transition-old(root) { z-index: 1; }
 /* Header and body stand in the page's one column, set once further down. The header has no
  * bottom hairline — the line diet keeps rules to the stage spine and the conversation
  * layer's seam only; space, not a line, separates the header from the body. */
@@ -4654,10 +4689,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: block;
   height: var(--space-3);
 }
-:is(.manager-page, .ticket-page):has(.ticket-artifact) > .conversation-layer::before { display: none; }
+:is(.manager-page, .ticket-page):has(.ticket-artifact:not([data-artifact-waiting])) > .conversation-layer::before { display: none; }
+/* Nor does the edge above the resting composer show over a file. */
+:is(.manager-page, .ticket-page):has(.ticket-artifact:not([data-artifact-waiting])) > .conversation-layer .c2-rest::before { display: none; }
 /* An artifact that carries its own bar (a proposal's note and decisions) runs to the page's
  * foot, and the conversation steps aside until it closes. */
-:is(.manager-page, .ticket-page):has(.ticket-artifact[data-artifact-with-bar]) > .conversation-layer { display: none; }
+:is(.manager-page, .ticket-page):has(.ticket-artifact[data-artifact-with-bar]:not([data-artifact-waiting])) > .conversation-layer { display: none; }
 
 /* The layer's one column: the page's column at rest, so the status line and composer stand on
  * the page text's edges (the page system sets it with the page's other columns); opened, the
@@ -4733,10 +4770,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :root[data-desktop-window] .settings-page .settings-page-eyebrow { margin-top: 0; }
 
 /* An artifact's or a file's own bar stands directly under the top row, so nothing fades over it. */
-:root[data-desktop-window] .board-workspace-right:has(.ticket-artifact, [data-review-artifact], [data-file-preview-route]) > .window-page-row-slot::after { display: none; }
+:root[data-desktop-window] .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .window-page-row-slot::after { display: none; }
 /* An open Review artifact makes the card inert. The card's lifted row goes with it, so its
  * actions cannot act behind the artifact. */
-:root[data-desktop-window] .board-workspace-right:has([data-review-artifact]) > .window-page-row-slot .window-page-row { visibility: hidden; }
+:root[data-desktop-window] .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .window-page-row-slot .window-page-row { visibility: hidden; }
 
 /* With the sidebar hidden, every reading column keeps clear of the sidebar button: the page's
  * scroll areas and the conversation take the insets BoardRoute sets, so their scrollbars stay
@@ -4775,6 +4812,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .window-page-row-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
 
+/* An artifact's coming and going changes these insets behind its fade, at once. */
+:root[data-desktop-window][data-artifact-viewer-swap] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-desktop-window] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) { transition: none; }
 }

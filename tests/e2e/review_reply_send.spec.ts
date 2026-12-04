@@ -164,7 +164,7 @@ test('test_review_chief_box_returns_to_the_arrow_at_acceptance_and_shows_that_th
 
 test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warning', async ({ signalServer, newContext }) => {
   const server = signalServer;
-  await ticketMessage(server);
+  await ticketMessage(server, true, true);
   const context = await newContext();
   await context.addInitScript(WATCH);
   await context.route(/\/conversation\/send$/, (route) =>
@@ -178,6 +178,17 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(page.locator('[data-review-send]')).not.toHaveClass(/sent|failed|unsure|is-sending/);
   // The card stays for another try, and the refused reply was never drawn as a copy under the message.
   await expect(page.locator('[data-review-card]')).toBeVisible();
+  // Under the message's file the reply is sent from the file's bar. A refusal there stays with
+  // the file and puts its warning in the bar, not on the card hidden under it.
+  await page.locator('a[href*="reply.md"]').first().click();
+  const bar = page.locator('[data-review-artifact] [data-artifact-bar]');
+  await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
+  await bar.locator('[data-review-reply]').fill('Use Postgres 16, please.');
+  await expect(bar.locator('[data-review-reply-note]')).toHaveCount(0);
+  await bar.locator('[data-review-send]').click();
+  await expect(bar.locator('[data-review-reply-note]')).toContainText('Not sent:');
+  await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres 16, please.');
+  await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);
 });
 

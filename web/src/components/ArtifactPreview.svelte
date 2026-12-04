@@ -3,8 +3,13 @@
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { resolvePreview, type ManagedFileTarget } from "../lib/filePreview";
   import { isDesktopWindow } from "../lib/desktopWindow/windowState.svelte";
+  import { untrack } from "svelte";
   import {
     artifactViewerOpened,
+    viewerFades,
+    watchFileReady,
+    VIEWER_OPEN_WAIT_MS,
+    VIEWER_SWITCH_WAIT_MS,
     frameBack,
     frameForward,
     framePageLabel,
@@ -27,7 +32,9 @@
     history,
     onRefresh,
     onClose,
-    bar
+    bar,
+    revealed = true,
+    onReveal
   }: {
     target: ManagedFileTarget;
     reloadSignal?: number;
@@ -41,12 +48,16 @@
      *  they stand under the artifact as its own footer, sized by their content, and the
      *  page's conversation steps aside while the artifact is open. */
     bar?: Snippet;
+    /** Whether the viewer is on screen. Until then it loads its file unseen. */
+    revealed?: boolean;
+    /** The file is ready, or the viewer has waited long enough for it: bring it on screen. */
+    onReveal?: () => void;
   } = $props();
   let resolved = $derived(resolvePreview(target));
   const desktop = isDesktopWindow();
 
-  // The open viewer covers the whole window, so the sidebar steps aside while it is here.
-  $effect(() => artifactViewerOpened());
+  // The open viewer covers the whole window, so the sidebar steps aside while it is on screen.
+  $effect(() => { if (revealed) return artifactViewerOpened(); });
 
   /** The frame of an HTML artifact, and where it is in its own history. */
   let containedHref = $state<string | null>(null);
@@ -112,6 +123,66 @@
     };
   }
 
+  /** What the viewer shows: the file, then each file it moves to. Back, Forward, Refresh or a
+   *  link keep the file on screen while the next one loads, for up to a second, and the next
+   *  one then fades in over it. The one that has arrived replaces those under it. */
+  type FileBody = { id: number; key: string; target: ManagedFileTarget; reloadSignal: number; containedHref: string | null; kind: string; first: boolean };
+  let nextBodyId = 0;
+  let bodyKey = $derived(`${resolved.href}\n${reloadSignal}\n${containedHref ?? ""}`);
+  let bodies = $state<FileBody[]>(untrack(() => [{ id: nextBodyId++, key: bodyKey, target, reloadSignal, containedHref: null, kind: resolved.kind, first: true }]));
+  $effect(() => {
+    const key = bodyKey;
+    const next = target;
+    untrack(() => {
+      const current = bodies.at(-1);
+      const kind = containedHref ? "html" : resolved.kind;
+      if (current?.key === key) { if (current.target !== next) current.target = next; return; }
+      // Where the viewer does not fade, the file changes in place, as it always did.
+      if (current && !viewerFades()) { Object.assign(current, { key, target: next, reloadSignal, containedHref, kind }); return; }
+      const body: FileBody = { id: nextBodyId++, key, target: next, reloadSignal, containedHref, kind, first: !current };
+      bodies = current ? [...bodies, body] : [body];
+    });
+  });
+
+  /** One file in the viewer, from its wait to its arrival. */
+  function fileBody(element: HTMLElement, body: FileBody) {
+    const content = element.firstElementChild as HTMLElement;
+    const fades = viewerFades();
+    let ready = false;
+    let arrived = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const token = (name: string) => getComputedStyle(element).getPropertyValue(name).trim();
+    const milliseconds = (value: string) => (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
+    // A file that comes after its viewer fades in on its own.
+    function contentReady(): void {
+      content.style.removeProperty("opacity");
+      if (fades) content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: milliseconds(token("--motion-base")), easing: token("--motion-ease") });
+    }
+    function replaceTheOthers(): void {
+      if (element.isConnected) bodies = bodies.filter((other) => other.id >= body.id);
+    }
+    function arrive(): void {
+      if (arrived) return;
+      arrived = true;
+      clearTimeout(timer);
+      if (!ready) content.style.opacity = "0";
+      if (body.first) { onReveal?.(); return; }
+      element.style.removeProperty("opacity");
+      if (!fades) { replaceTheOthers(); return; }
+      element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: milliseconds(token("--motion-slow")), easing: token("--motion-ease") })
+        .finished.then(replaceTheOthers, () => undefined);
+    }
+    if (!body.first && fades) element.style.opacity = "0";
+    const stopWatching = watchFileReady(content, body.kind, () => {
+      ready = true;
+      if (arrived) contentReady();
+      else arrive();
+    });
+    if (!fades) arrive();
+    else if (!arrived) timer = setTimeout(arrive, body.first ? VIEWER_OPEN_WAIT_MS : VIEWER_SWITCH_WAIT_MS);
+    return { destroy: () => { clearTimeout(timer); stopWatching(); } };
+  }
+
   function containLinks(element: HTMLElement) {
     element.addEventListener("click", containPress);
     return { destroy: () => element.removeEventListener("click", containPress) };
@@ -148,6 +219,8 @@
   tabindex="-1"
   bind:this={element}
   data-artifact-with-bar={bar ? "" : undefined}
+  data-artifact-waiting={revealed ? undefined : ""}
+  inert={!revealed}
 >
   <div class="ticket-artifact-bar">
     <div class="ticket-artifact-history">
@@ -173,11 +246,18 @@
   </div>
   <div class="ticket-artifact-body">
     <div class="ticket-artifact-slot" use:containLinks>
-      {#if containedHref}
-        <ManagedHtmlDocument href={containedHref} label="Linked page" full registerArtifactFrame={registerFrame} />
-      {:else}
-      <FileDocument retainWhileSelected {target} {reloadSignal} registerArtifactFrame={registerFrame} />
-      {/if}
+      {#each bodies as body, index (body.id)}
+        <div class="ticket-artifact-file" data-artifact-file use:fileBody={body}
+          data-artifact-file-leaving={index < bodies.length - 1 ? "" : undefined} inert={index < bodies.length - 1}>
+          <div class="ticket-artifact-file-content">
+            {#if body.containedHref}
+              <ManagedHtmlDocument href={body.containedHref} label="Linked page" full registerArtifactFrame={registerFrame} />
+            {:else}
+              <FileDocument retainWhileSelected target={body.target} reloadSignal={body.reloadSignal} registerArtifactFrame={registerFrame} />
+            {/if}
+          </div>
+        </div>
+      {/each}
     </div>
   </div>
   {#if bar}

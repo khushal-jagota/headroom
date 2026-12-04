@@ -55,11 +55,19 @@ async function settleArtifactDock(page: Page): Promise<void> {
   }, WAIT_MS);
 }
 
+const CURRENT_FILE = '[data-artifact-file]:not([data-artifact-file-leaving])';
+/** The browser sends no presses into a file's frame while the file fades in over the window. */
+async function fadeEnded(page: Page): Promise<void> {
+  await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'), undefined, { timeout: WAIT_MS });
+}
+const CURRENT_HTML_FILE = `${CURRENT_FILE} iframe[data-file-preview-html]`;
+
 /** Production hosts retain page state while conversation covers it. */
 async function proveDockArtifactRetention(page: Page, label: string, evidence: string | undefined): Promise<void> {
   const artifact = page.locator('[data-ticket-artifact]');
-  const iframe = artifact.locator('iframe[data-file-preview-html]');
-  const frame = artifact.frameLocator('iframe[data-file-preview-html]');
+  // While the next file loads, the one before it stays under it. The newest is the file.
+  const iframe = artifact.locator(CURRENT_HTML_FILE);
+  const frame = artifact.frameLocator(CURRENT_HTML_FILE);
   const pane = page.locator('[data-conversation-pane]');
   const draft = pane.locator('[data-conversation-input]');
   const settledDock = page
@@ -345,8 +353,9 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     `${server.base}/#/workspace/${ticketId}` + `?source=ticket&ticket=${ticketId}&path=previews%2Findex.html`;
   await page.waitForURL(artifactAddress, { timeout: WAIT_MS });
   const artifact = page.locator('[data-ticket-artifact]');
-  const iframe = artifact.locator('iframe[data-file-preview-html]');
-  const frame = artifact.frameLocator('iframe[data-file-preview-html]');
+  // While the next file loads, the one before it stays under it. The newest is the file.
+  const iframe = artifact.locator(CURRENT_HTML_FILE);
+  const frame = artifact.frameLocator(CURRENT_HTML_FILE);
   await frame.getByRole('heading', { name: 'Initial artifact' }).waitFor({ timeout: WAIT_MS });
   expect(await iframe.getAttribute('sandbox')).toBeNull();
   expect(await frame.locator('h1').evaluate((node) => getComputedStyle(node).color)).toBe('rgb(13, 71, 161)');
@@ -363,6 +372,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
         }),
     ),
   ).toBe(64);
+  await fadeEnded(page);
   await frame.getByRole('button', { name: 'Try interaction' }).click({ timeout: WAIT_MS });
   await frame.getByRole('button', { name: 'Clicked' }).waitFor({ timeout: WAIT_MS });
   const result = await frame.locator('body').evaluate(async () => {
@@ -425,6 +435,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const standalone = page.locator('[data-file-preview-route]');
   const standaloneFrame = standalone.frameLocator('iframe[data-file-preview-html]');
   await standaloneFrame.getByRole('heading', { name: 'Standalone index' }).waitFor({ timeout: WAIT_MS });
+  await fadeEnded(page);
   await standaloneFrame.getByRole('link', { name: 'Open child' }).click({ timeout: WAIT_MS });
   await standaloneFrame.getByRole('heading', { name: 'Child artifact' }).waitFor({ timeout: WAIT_MS });
   expect(await standalone.locator('iframe').getAttribute('sandbox')).toBeNull();
@@ -668,23 +679,25 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
     `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
   const location = page.url();
   const viewer = page.locator('[data-ticket-artifact]');
+  // While the next file loads, the one before it stays under it. The newest is the file.
+  const file = viewer.locator(CURRENT_FILE);
   for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
-    await viewer.getByRole('link', { name: label, exact: true }).click();
-    await expect(viewer).toContainText(text);
+    await file.getByRole('link', { name: label, exact: true }).click();
+    await expect(file).toContainText(text);
     expect(page.url()).toBe(location);
     await viewer.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(viewer.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
+    await expect(file.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
   }
-  await viewer.getByRole('link', { name: 'Refused', exact: true }).click();
-  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  await file.getByRole('link', { name: 'Refused', exact: true }).click();
+  await expect(file.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
-  await viewer.getByRole('link', { name: 'HTML', exact: true }).click();
-  await page.frameLocator('[data-file-preview-html]').getByRole('link', { name: 'Missing HTML' }).click();
-  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  await file.getByRole('link', { name: 'HTML', exact: true }).click();
+  await viewer.frameLocator(CURRENT_HTML_FILE).getByRole('link', { name: 'Missing HTML' }).click();
+  await expect(file.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.frameLocator('[data-file-preview-html]').getByRole('heading', { name: 'HTML source' })).toBeVisible();
+  await expect(viewer.frameLocator(CURRENT_HTML_FILE).getByRole('heading', { name: 'HTML source' })).toBeVisible();
   await viewer.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(viewer).toHaveCount(0);
   console.log(`RELATIVE_ARTIFACT_LINKS seconds=${((performance.now() - started) / 1000).toFixed(3)}`);

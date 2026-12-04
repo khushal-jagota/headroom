@@ -1,3 +1,16 @@
+<script module lang="ts">
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  /** The decisions being sent, by proposal revision, and why the last one failed. A card and the
+   *  bar under its artifact are two copies of one decision, so both show it, whichever of them
+   *  sent it, and the card still shows it after the artifact closed. */
+  const decisionsInFlight = new SvelteSet<string>();
+  const decisionFailures = new SvelteMap<string, unknown>();
+  function deciding(key: string): () => void {
+    decisionsInFlight.add(key);
+    return () => { decisionsInFlight.delete(key); };
+  }
+</script>
+
 <script lang="ts">
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
@@ -82,7 +95,6 @@
     void decisionRow.offsetWidth;
     decisionRow.classList.add("flash");
   }
-  let busy = $state(false);
   let pendingDecision = $state<SavedDecision | null>(null);
   $effect(() => {
     const key = decisionKey;
@@ -92,20 +104,21 @@
   async function checkDecision(): Promise<void> {
     const saved = pendingDecision;
     if (!saved || busy || disabled) return;
-    busy = true; error = null;
+    const key = decisionKey;
+    const done = deciding(key);
+    error = null; decisionFailures.delete(key);
     try {
       await recoverReviewDecision(saved);
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
       if (!mounted) return;
       revisionText = ""; clearAttachments(); resolved = true;
-    } catch (problem) { error = problem instanceof DecisionRefusedError ? null : problem; }
-    finally { busy = false; }
+    } catch (problem) { if (!(problem instanceof DecisionRefusedError)) decisionFailures.set(key, problem); }
+    finally { done(); }
   }
   let resolved = $state(false);
   let error = $state<unknown>(null);
   // A refusal names the Ticket and field, so it survives replacement of the reviewed revision.
   let terminalRefusal = $derived($decisionRefusals.filter(entry => entry.saved.ticketId === ticketId && entry.saved.command.field === proposal.field).slice(-1)[0]?.error);
-  let visibleError = $derived(error ?? terminalRefusal);
   let lastKey: string | null = null;
   let lastRecalledKey: string | null = null;
   let newStage = $derived(advanceTargetFor(lifecycle, stage, ""));
@@ -122,6 +135,8 @@
     manager?.id || ""
   ]));
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.revision));
+  let busy = $derived(decisionsInFlight.has(decisionKey));
+  let visibleError = $derived(error ?? decisionFailures.get(decisionKey) ?? terminalRefusal);
   $effect(() => {
     const nextIdentity = identity;
     const nextDecisionKey = decisionKey;
@@ -157,7 +172,8 @@
     const key = decisionKey;
     const text = revisionText;
     const attachments = attachmentPieces;
-    busy = true; error = null;
+    const done = deciding(key);
+    error = null; decisionFailures.delete(key);
     try {
       if (change.approval && (change.ceiling || finalApproval)) {
         await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
@@ -178,14 +194,15 @@
       } else {
         await onScope({ ...(change.ceiling === undefined ? {} : { ceiling:change.ceiling }), ceiling_holder:change.holder });
       }
-    } catch (err) { error = err instanceof DecisionRefusedError ? null : err; }
-    finally { busy = false; }
+    } catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }
+    finally { done(); }
   }
   async function sendBack(message: string): Promise<void> {
     if (proposal.field === "brief" || disabled || !canReturn || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
     const attachments = attachmentPieces;
-    busy = true; error = null;
     const key = decisionKey;
+    const done = deciding(key);
+    error = null; decisionFailures.delete(key);
     const revision = proposal.revision;
     try {
       await submitReviewDecision(ticketId, proposal.field, buildProposalSendBackDecision({
@@ -199,8 +216,8 @@
       clearAttachments();
       resolved = true;
     }
-    catch (err) { error = err instanceof DecisionRefusedError ? null : err; }
-    finally { busy = false; }
+    catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }
+    finally { done(); }
   }
   let revisionSlot = $state<HTMLElement | null>(null);
   function sendItBack(): void {

@@ -3,6 +3,7 @@
   import { tick, onDestroy, untrack, setContext } from "svelte";
   import type { ManagedFileTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
+  import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, reviewProposalIdentity } from "../lib/navigation/presentation";
@@ -218,6 +219,9 @@
   // What Review shows: a card, or the end screen. Only the owner's actions choose it, through
   // `chooseNext`. A queue change never does, except for a card that is gone (see lib/review/shown).
   let shown=$state.raw<ReviewShown>({kind:'choosing'});
+  // The card a file is fading back to, while it holds still (see afterTheFile).
+  let landingCard = $state.raw<ReviewItem | null>(null);
+  let landing = $derived(landingCard !== null);
   function messageEligible(message:import('../lib/types').ReviewMessageItem):boolean {
     if(!displayed)return false;
     const presentation=navigation.presentationFor(displayed);
@@ -241,6 +245,9 @@
   // Not while the tail of the queue is on screen: it is read to check the skips, and no card of it is shown.
   let reviewReady = $derived(Boolean(review) && settled && queueWindow?.request.direction!=='before');
   let currentItem = $derived.by<ReviewItem | null>(() => {
+    // The card a file is fading back to holds still, even when the queue's refresh after the
+    // decision arrives first.
+    if (landingCard) return landingCard;
     if (!reviewReady || shown.kind!=='card') return null;
     const key=shown.key;
     const current=items.find(item=>itemKey(item)===key) ?? null;
@@ -276,7 +283,7 @@
   // page asked for can say that a card is gone.
   $effect(() => {
     // While a pass starts, only the pass start chooses.
-    if (!reviewReady || returning) return;
+    if (!reviewReady || returning || landingCard) return;
     const current=Boolean(displayed?.runtimeCurrent && queueWindow?.request.anchor===reviewAnchor);
     const now=shown;
     if (now.kind==='card' && !current) return;
@@ -365,14 +372,33 @@
     }
   }
 
+  // A decision, reply or Skip made under a file. The file fades back to the card first and the
+  // card holds still for a moment, so the reader sees what they decided on. Only then does the
+  // card move, exactly as it does with no file. A phone keeps its own motion: the file leaves
+  // with the card, left when the item is finished, dropping onto what remains otherwise.
+  async function afterTheFile(apply: () => void, phoneExit: 'left' | 'drop'): Promise<void> {
+    if (!heldFile) { apply(); return; }
+    if (!viewerFades() || !currentItem) { deck.layerExit=phoneExit; void artifact.close(); apply(); return; }
+    landingCard = currentItem;
+    try {
+      await artifact.close();
+      const hold = getComputedStyle(document.documentElement).getPropertyValue('--motion-fast').trim();
+      await new Promise(resolve => setTimeout(resolve, (parseFloat(hold) || 0) * (hold.endsWith('ms') ? 1 : 1000)));
+    } finally {
+      landingCard = null;
+      apply();
+    }
+  }
+
   function skip(item: ReviewItem): void {
-    if(messageBusy)return;
-    // A skip made under the artifact finishes the item: the artifact goes with it.
-    if (heldFile) { deck.layerExit='left'; artifact.close(); }
-    if(skipScope!==null)reviewSkips.skip(skipScope,queueItem(item));
-    skipped = { ...skipped, [itemKey(item)]: true };
-    heldCard=null;
-    chooseNext(itemKey(item));
+    if(messageBusy || landing)return;
+    // A skip made under the artifact finishes the item: the artifact goes first.
+    void afterTheFile(() => {
+      if(skipScope!==null)reviewSkips.skip(skipScope,queueItem(item));
+      skipped = { ...skipped, [itemKey(item)]: true };
+      heldCard=null;
+      chooseNext(itemKey(item));
+    }, 'left');
   }
 
   function openTicket(item: ReviewItem): void {
@@ -387,18 +413,18 @@
     const item=currentItem;
     const leaves=item?.review_item_type==='message' ? item.conversation_id===conversationId
       : item?.review_item_type==='ticket' && !item.proposal && !item.ask && item.messages.every(message=>message.conversation_id===conversationId);
-    // While an artifact is open only its bar can resolve a message. If that finishes the item,
-    // the artifact leaves with it. If part of the card remains, the artifact drops onto it.
-    if (heldFile) { deck.layerExit=leaves ? 'left' : 'drop'; artifact.close(); }
-    readMessages={...readMessages,[conversationId]:Math.max(through,readMessages[conversationId] ?? 0)};
-    if(item && leaves)chooseNext(itemKey(item));
-    if(heldCard?.review_item_type==='message' && heldCard.conversation_id===conversationId)heldCard=null;
-    else if(heldCard?.review_item_type==='ticket') {
-      const messages=heldCard.messages.filter(message=>message.conversation_id!==conversationId);
-      heldCard=messages.length ? {...heldCard,messages} : null;
-    }
-    busyConversations={...busyConversations,[conversationId]:false};
-    void navigation.owner.recover().catch(()=>undefined);
+    // While an artifact is open only its bar can resolve a message. The artifact goes first.
+    void afterTheFile(() => {
+      readMessages={...readMessages,[conversationId]:Math.max(through,readMessages[conversationId] ?? 0)};
+      if(item && leaves)chooseNext(itemKey(item));
+      if(heldCard?.review_item_type==='message' && heldCard.conversation_id===conversationId)heldCard=null;
+      else if(heldCard?.review_item_type==='ticket') {
+        const messages=heldCard.messages.filter(message=>message.conversation_id!==conversationId);
+        heldCard=messages.length ? {...heldCard,messages} : null;
+      }
+      busyConversations={...busyConversations,[conversationId]:false};
+      void navigation.owner.recover().catch(()=>undefined);
+    }, leaves ? 'left' : 'drop');
   }
   // The record of an answer is dropped once the queue no longer holds its conversation.
   $effect(()=>{
@@ -421,11 +447,12 @@
     const item=currentItem;
     const leaves=item?.review_item_type==='ask' ? askKey(item)===askKey(ask)
       : item?.review_item_type==='ticket' && !item.proposal && item.messages.length===0 && item.ask!==null && askKey(item.ask)===askKey(ask);
-    if (heldFile) { deck.layerExit=leaves ? 'left' : 'drop'; artifact.close(); }
-    answeredAsks={...answeredAsks,[askKey(ask)]:true};
-    if(item && leaves)chooseNext(itemKey(item));
-    busyConversations={...busyConversations,[ask.conversation_id]:false};
-    void navigation.owner.recover().catch(()=>undefined);
+    void afterTheFile(() => {
+      answeredAsks={...answeredAsks,[askKey(ask)]:true};
+      if(item && leaves)chooseNext(itemKey(item));
+      busyConversations={...busyConversations,[ask.conversation_id]:false};
+      void navigation.owner.recover().catch(()=>undefined);
+    }, leaves ? 'left' : 'drop');
   }
   function messageBusyChanged(busy:boolean,conversationId:string):void {
     if(Boolean(busyConversations[conversationId])!==busy)busyConversations={...busyConversations,[conversationId]:busy};
@@ -440,12 +467,12 @@
 
   function proposalResolved(identity: string): void {
     const item=currentItem;
-    // A decision made under the artifact ends it. If it finished the item, the artifact leaves
-    // with it. If the card stays for its messages, the artifact drops onto what remains.
-    if (heldFile) { deck.layerExit=item?.review_item_type==='ticket' && item.messages.length===0 && !item.ask ? 'left' : 'drop'; artifact.close(); }
-    decidedProposals = { ...decidedProposals, [identity]: true };
-    if(item?.review_item_type==='ticket' && item.proposal && reviewProposalIdentity(item.proposal)===identity && item.messages.length===0 && !item.ask)chooseNext(itemKey(item));
-    void navigation.owner.recover().catch(() => undefined);
+    // A decision made under the artifact ends it, and the artifact goes first.
+    void afterTheFile(() => {
+      decidedProposals = { ...decidedProposals, [identity]: true };
+      if(item?.review_item_type==='ticket' && item.proposal && reviewProposalIdentity(item.proposal)===identity && item.messages.length===0 && !item.ask)chooseNext(itemKey(item));
+      void navigation.owner.recover().catch(() => undefined);
+    }, item?.review_item_type==='ticket' && item.messages.length===0 && !item.ask ? 'left' : 'drop');
   }
 
   // An artifact opens over the card it was named on. The bar under it is the card's own
@@ -522,11 +549,11 @@
     const item = currentItem;
     if (!item) return;
     // Ignore auto-repeat: holding a key must not skip/approve through the decisions.
-    if (event.repeat || event.defaultPrevented || typingTarget(event)) return;
+    if (event.repeat || event.defaultPrevented || typingTarget(event) || landing) return;
 
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       // The decision is the one in front: the artifact's bar, else the item that is not leaving.
-      const scope = artifact.shown && layerElement ? layerElement : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
+      const scope = artifact.shown && artifact.revealed && layerElement ? layerElement : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
       const button = scope?.querySelector<HTMLButtonElement>(
         item.review_item_type === "ticket" && item.proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]"
       );
@@ -597,8 +624,8 @@
   <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- The card stays drawn under an artifact, so the artifact can drop onto it. It takes no input meanwhile. -->
-    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown)} bind:this={screenElement} onclick={artifact.claimPress}>
+    <!-- The card stays drawn under an artifact, so the artifact can drop onto it. It takes no input meanwhile, except while the file is still being waited for. -->
+    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
       <ResourceState shape="block" layout={showFinal ? "fill" : "flow"} loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
@@ -660,7 +687,8 @@
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
       in:deckLayerIn={{ deck }} out:deckLayerOut={{ deck }} onoutroend={() => { deck.covering = false; }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
-        history={artifact.history} onRefresh={artifact.refresh} onClose={artifact.close} bar={reviewBar} />
+        history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar}
+        revealed={artifact.revealed} onReveal={artifact.reveal} />
     </div>
   {/if}
   {/key}
@@ -674,4 +702,6 @@
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
   .review-layer { position:absolute; inset:0; z-index:1; }
+  /* A file still being waited for is not on screen, and the card keeps the presses. */
+  .review-layer:has(> :global([data-artifact-waiting])) { pointer-events:none; }
 </style>
