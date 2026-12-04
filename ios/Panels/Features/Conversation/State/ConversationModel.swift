@@ -497,15 +497,7 @@ import UniformTypeIdentifiers
                 try retainAttachment(prepared, originServer: originServer, originDraft: originDraft)
             } else {
                 let piece = try await Task.detached(priority: .userInitiated) {
-                    if let size = try fileSize(url), size > 20_000_000 {
-                        throw APIError(status: 413, message: "Choose a file smaller than 20 MB.")
-                    }
-                    let data = try read(url)
-                    guard data.count <= 20_000_000 else {
-                        throw APIError(status: 413, message: "Choose a file smaller than 20 MB.")
-                    }
-                    return ConversationSend.Piece(piece: "file", data: data.base64EncodedString(),
-                        mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: url.lastPathComponent)
+                    try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
                 }.value
                 try retainAttachment(piece, originServer: originServer, originDraft: originDraft)
             }
@@ -521,7 +513,7 @@ import UniformTypeIdentifiers
     }
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
         let image = type?.conforms(to: .image) == true
-        guard image || data.count <= 20_000_000 else { error = "Choose a file smaller than 20 MB."; return false }
+        guard image || data.count <= FileAttachments.maximumBytes else { error = FileAttachments.tooLarge; return false }
         guard image else {
             attachments.append(.init(piece: "file", data: data.base64EncodedString(),
                 mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))

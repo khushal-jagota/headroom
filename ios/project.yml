@@ -17,9 +17,10 @@ targets:
   Panels:
     type: application
     platform: iOS
-    sources: [Panels, LiveActivity]
+    sources: [Panels, LiveActivity, MessageSending]
     dependencies:
       - target: PanelsLiveActivity
+      - target: PanelsShare
     attributes:
       SystemCapabilities:
         com.apple.Push:
@@ -65,6 +66,26 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         TARGETED_DEVICE_FAMILY: '1'
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGNING_ALLOWED[sdk=iphoneos*]: YES
+  PanelsShare:
+    type: app-extension
+    platform: iOS
+    sources: [PanelsShare, MessageSending]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share
+        DEVELOPMENT_TEAM: FB99BBDJBA
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: '0.1'
+        CURRENT_PROJECT_VERSION: 18
+        CODE_SIGN_ENTITLEMENTS: PanelsShare/PanelsShare.entitlements
+        INFOPLIST_FILE: PanelsShare/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES
       configs:
         Release:

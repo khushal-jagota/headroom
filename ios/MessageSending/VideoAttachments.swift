@@ -4,15 +4,6 @@ import Foundation
 enum VideoAttachments {
     typealias Export = @Sendable (URL, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
 
-    /// Complete the copy while the picker still owns its source URL.
-    static func importFile(_ url: URL, fileName: String,
-                           progress: @escaping @Sendable (Double) -> Void) async throws -> SavedVideo {
-        await LocalStore.shared.waitForVideoStartupSweep()
-        return try await prepareFile(url, fileName: fileName,
-                              directory: LocalStore.directory.appendingPathComponent("videos", isDirectory: true),
-                              progress: progress, export: exportVideo)
-    }
-
     /// The export boundary lets host tests prove the size policy without a large video fixture.
     static func prepareFile(_ url: URL, fileName: String, directory: URL,
                             maximumBytes: Int64 = VideoAttachmentPolicy.maximumBytes,
@@ -62,7 +53,8 @@ enum VideoAttachments {
         return Int64(count)
     }
 
-    private static func exportVideo(_ source: URL, _ output: URL,
+    /// Compress a video that is over the size limit to 1080p.
+    static func exportVideo(_ source: URL, _ output: URL,
                                     progress: @escaping @Sendable (Double) -> Void) async throws {
         let asset = AVURLAsset(url: source)
         let presets = AVAssetExportSession.exportPresets(compatibleWith: asset)
