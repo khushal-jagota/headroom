@@ -18,7 +18,9 @@ type Schema = string | { [key: string]: Schema } | readonly Schema[] | { union: 
 const point: Schema = { label: 'string', value: { union: ['number', 'null'] }, 'axis?': 'string' };
 const series: Schema = {
   'key?': 'string',
-  'color?': 'blue|blue-muted|blue-dark',
+  // The three blues, then the line palette's hues (assets/tokens.css, --chart-series-*).
+  'color?': 'blue|blue-muted|blue-dark|orange|sky|red|teal|plum|green|violet|ochre|magenta',
+  'dashed?': 'boolean',
   name: 'string',
   points: [point],
 };
@@ -73,6 +75,7 @@ const chart_schema: Schema = {
     },
   ],
   'stacked?': 'boolean',
+  'legend?': 'boolean',
   'aggregate?': '=sum',
   'below_target_tone?': 'attention|bad',
   'target_label?': 'target|floor|limit',
@@ -239,6 +242,7 @@ export function validate_chart(chart: ChartBlock, path = '$'): void {
   if (projected.ranges?.some((group) => group.domain && group.domain[0] >= group.domain[1]))
     fail('chart range domain minimum must be less than its maximum');
   if ((projected.plot_height ?? 1) <= 0) fail('chart plot height must be positive');
+  if (projected.legend && projected.kind !== 'line') fail('a legend needs a line chart');
   const live_budget = projected.kind === 'time-budget' && 'binding' in projected;
   if (
     (projected.kind === 'progress' || projected.kind === 'time-budget') &&

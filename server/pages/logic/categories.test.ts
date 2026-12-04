@@ -815,6 +815,27 @@ test('headline validation and empty complete periods preserve missing data', () 
   }
 });
 
+test('a legend line chart takes palette hues and dashed lines, and a legend needs a line', () => {
+  const line = (name: string, extra: object = {}) => ({
+    name,
+    points: [{ label: 'R1', value: 7 }],
+    ...extra,
+  });
+  const chart = {
+    type: 'chart' as const,
+    id: 'council',
+    kind: 'line' as const,
+    placement: 'primary' as const,
+    legend: true,
+    series: [line('Overall'), line('Overall Opus', { color: 'teal', dashed: true })],
+  };
+  expect(() => validate_chart(chart)).not.toThrow();
+  expect(() =>
+    validate_chart({ ...chart, series: [line('Overall', { color: 'pink' })] } as never),
+  ).toThrow();
+  expect(() => validate_chart({ ...chart, kind: 'bar' })).toThrow(/legend needs a line chart/);
+});
+
 test('weekly dataset averages and most recent exclude unfinished and missing weeks', () => {
   const chart = { ...dataset_chart(), stacked: true };
   const definition = { ...dataset(), reports_every: 'week' as const };

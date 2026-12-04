@@ -5,7 +5,7 @@ import { AnimatedCounter } from './components/animated-counter';
 import { CompletionReading } from './components/completion-reading';
 import { SupportingMetric } from './components/supporting-metric';
 import { Gauge } from './components/gauge';
-import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor } from './components/indicators';
+import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor, lineColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars, comparisonColor } from './components/bar-chart';
 import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasCountAxis, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
@@ -40,7 +40,7 @@ function Comparison({ block, data, headline, supporting = false }: { block: Char
 
 export function ChartView({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false }: ChartViewProps) {
   const [preferences, setPreferences] = useState(() => {
-    const saved = chatSnapshot ? { range: 'all', expanded: false } : readChartPreference(preferenceKey);
+    const saved = chatSnapshot ? { range: 'all', expanded: false, hidden: [] } : readChartPreference(preferenceKey);
     return block.ranges?.length && !block.ranges.some(r => r.id === saved.range) ? { ...saved, range: block.ranges[0].id } : saved;
   });
   // Each chart offers its own choices: a bound chart's come with its readings.
@@ -93,11 +93,17 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const datedComparisons = !!block.expectation || !!block.measure_id;
   const actualKey = block.measure_id ? 'actual' : authoredSeries[0] ? seriesKey(authoredSeries[0], 0) : 'actual';
   const categorySeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: seriesKey(item, index), label: item.name, color: seriesColor(item, index), area: index === 0 }));
+  // A line chart with a legend draws its lines as peers: each its own hue, none filled, each
+  // one the reader can turn off. The other line charts keep the first line's status colour.
+  const legend = block.kind === 'line' && !!block.legend;
+  // A compact chart (a headline preview) is a glance: it draws every line and offers no switches.
+  const toggles = legend && !chatSnapshot && !small;
+  const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: item.name, color: lineColor(item, index), dashed: item.dashed, area: false }));
   const series: LineChartSeries[] = [
-    ...(block.binding ? categorySeries : [
+    ...(legend ? legendSeries : block.binding ? categorySeries : [
     { key: actualKey, label: authoredSeries[0]?.name ?? 'Current', color: block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary, summary.coverage_status)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target, undefined, undefined, data.at(-1)?.coverage_status)], area: true,
       datedComparisons, neutralColor: colors.neutral, compareTo: !datedComparisons && data.some(d => d.values.target !== undefined) ? 'target' : undefined, higherIsBetter: block.direction !== 'atmost', goodColor: lineColors.good, badColor },
-    ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: item.name, area: false, color: chatSnapshot ? comparisonColor(item, index + 1) : seriesColor(item, index + 1) })),
+    ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: item.name, area: false, dashed: item.dashed, color: chatSnapshot ? comparisonColor(item, index + 1) : seriesColor(item, index + 1) })),
     ]),
     ...(data.some(d => d.values.target !== undefined) ? [{ key: 'target', label: block.expectation ? 'Expected' : block.binding || block.reference?.length || block.aggregate === 'sum' ? 'Target' : `${formatTrimmedReading(block, displayBlock.target!)} ${block.target_label ?? (block.direction === 'atmost' ? 'limit' : 'target')}`, color: C.reference, dashed: true, area: false, curve: block.expectation ? 'linear' as const : undefined }] : []),
   ];
@@ -115,10 +121,12 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     ]} />;
   else if (block.kind === 'bar') chart = <Bars showLegend={chatSnapshot} block={displayBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
-  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasCountAxis(block, projection, drawn)} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No readings yet" />;
+  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasCountAxis(block, projection, drawn)} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No readings yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
   // The switch has one place on every chart: the title row. A folded supporting chart's
   // title row is its disclosure button, so its switch opens the chart's body.
-  const plot = <>{chatSnapshot && block.kind === 'line' && <SeriesLegend series={series} />}{chart}</>;
+  const toggleLine = (key: string) => preference({ hidden: preferences.hidden.includes(key) ? preferences.hidden.filter(item => item !== key) : [...preferences.hidden, key] });
+  const plot = <>{chatSnapshot && block.kind === 'line' && <SeriesLegend series={series} />}{chart}
+    {toggles && <SeriesLegend series={legendSeries} hidden={preferences.hidden} onToggle={toggleLine} />}</>;
 
   if (block.kind === 'binary') return <article className={`metric-card indicator-card completion-card ${compact ? 'compact ' : ''}${foldable ? 'completion-summary ' : ''}${integrated ? 'integrated-card' : ''}`}>{block.title && <div className="metric-top"><h2>{block.title}</h2></div>}<CompletionReading done={completed} tone={colors[status]} context={completed ? null : status === 'bad' ? 'Overdue' : status === 'attention' ? 'Due today' : null} /></article>;
   if (foldable) {
