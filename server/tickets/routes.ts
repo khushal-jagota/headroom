@@ -735,6 +735,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!('integrity_error' in response)) {
       delete response.recap_updated_at;
       delete response.recap_stage_changed;
+      delete response.recap_requested_at;
     }
     return response;
   });

@@ -867,6 +867,8 @@ export function edit_ticket(
     principal: Principal;
     now: number;
     review_transfer_notices?: ReviewTransferNotice[];
+    /** This write empties the recap because a fresh one was asked for. */
+    recap_requested?: boolean;
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
@@ -920,6 +922,7 @@ export function edit_ticket(
     changes.recap = e.recap!;
     changes.recap_updated_at = e.recap!.trim() ? o.now : null;
     changes.recap_stage_changed = 0;
+    changes.recap_requested_at = o.recap_requested ? o.now : null;
   }
   if (e.field_values && Object.keys(e.field_values).length) {
     let d = t;

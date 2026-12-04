@@ -23,6 +23,11 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
   const summary = blocker_summary(sql, ticket_id);
   return {
     ...detail,
+    // Only the Ticket page reads this, to say that a recap it asked for is being written.
+    recap_requested_at: sql.get<{ recap_requested_at: number | null }>(
+      'SELECT recap_requested_at FROM tickets WHERE id=?',
+      [ticket_id],
+    )!.recap_requested_at,
     workflow,
     field_values: gate ? { [gate]: ticket.field_values[gate] ?? '' } : {},
     field_summaries: Object.fromEntries(

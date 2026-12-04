@@ -180,6 +180,9 @@
     "ts_20261203_manager_order": [
       "ts_20261202_agent_reset_ownership"
     ],
+    "ts_20261203_recap_requests": [
+      "ts_20261203_remove_workspace_grants"
+    ],
     "ts_20261203_remove_workspace_grants": [
       "ts_20261203_retire_goals"
     ],

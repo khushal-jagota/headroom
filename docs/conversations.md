@@ -185,7 +185,7 @@ The server serves the Chief's home on its own machine read-only at `/files/chief
 
 ## What comes back out
 
-The owner can request a fresh recap from any agent. Chief can request one from any Manager or Ticket. A Manager can request one from its own Tickets. A Ticket cannot request one. The request clears the previous recap and sends the standard Panels instruction with the requester identified.
+The owner can request a fresh recap from any agent. Chief can request one from any Manager or Ticket. A Manager can request one from its own Tickets. A Ticket cannot request one. The request clears the previous recap and sends the standard Panels instruction with the requester identified. Until the next recap, the record keeps when it was asked, so a page can [say that one is being written](design.md#the-head-of-a-work-page).
 
 Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and wakes ([Managers and Chief](managers.md)), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
 

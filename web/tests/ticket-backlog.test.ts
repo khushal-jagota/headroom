@@ -1,45 +1,23 @@
-import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
-import TicketLifecycleControls from "../src/components/TicketLifecycleControls.svelte";
-import type { TicketDetail } from "../src/lib/types";
+import { ticketMenuGroups } from "../src/lib/pageHeader/logic/ticketMenu";
 import { recheckWorkerCleanup, workerCleanupMessage } from "../src/lib/workerCleanup";
 
-const ticket = (overrides: Partial<TicketDetail> = {}): TicketDetail => ({
-  id: "ticket-example", stage: "needs_implementation", is_backlogged: false,
-  record_sha256: "fresh-record", field_values: {}, ...overrides
-} as TicketDetail);
+const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMenuGroups(
+  { terminal, backlogged, busy: false, machineName: "VPS 1", startingBranch: null },
+  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, recheckCleanup: () => {} }
+).map(group => group.map(entry => entry.value === undefined ? entry.label : `${entry.label} (${entry.value})`));
 
-function controls(value: TicketDetail, terminal = false): string {
-  return render(TicketLifecycleControls, { props: { ticket: value, terminal } }).body;
-}
-
-describe("explicit ticket lifecycle controls", () => {
-  it("offers deferral independently of unscheduled placement", () => {
-    const markup = controls(ticket({ manager_id: null }));
-    expect(markup).toContain("Backlog ticket");
-    expect(markup).not.toContain("Ticket actions");
-    expect(markup).not.toContain("<details");
-    expect(markup).not.toContain("Retire ticket");
-    expect(markup).not.toContain("data-retirement-input");
-    expect(markup).not.toContain("Resume ticket");
+describe("the Ticket's menu", () => {
+  it("offers deferral or resume with the move, the branch and the cleanup check", () => {
+    expect(labels(false, false)).toEqual([
+      ["Backlog ticket", "Move machine… (VPS 1)", "Starting branch (Project default)"],
+      ["Recheck Worker cleanup"]
+    ]);
+    expect(labels(false, true)[0][0]).toBe("Resume ticket");
   });
 
-  it("offers resume without a paused line", () => {
-    const markup = controls(ticket({ is_backlogged: true, }));
-    expect(markup).toContain("Resume ticket");
-    expect(markup).not.toContain("Retire ticket");
-    expect(markup).not.toContain("Ticket actions");
-    expect(markup).not.toContain("Automatic work is paused");
-  });
-
-  it("keeps resume available alongside owner and manager proposal facts", () => {
-    for (const review of [{ awaiting_approval:true }, { awaiting_agent_approval:true }]) {
-      const value = ticket({ is_backlogged:true, ...review,
-        pending_proposal:{ field:"implementation", body:"Retained proposal", proposed_by:"worker", created_at:1, revision:3 } });
-      expect(controls(value)).toContain("Resume ticket");
-    }
-    expect(controls(ticket({ stage:"done", is_backlogged:true }), true)).not.toContain("data-ticket-backlog-action");
-    expect(controls(ticket({ stage:"done" }), true)).toContain("Recheck Worker cleanup");
+  it("keeps only what a done or cancelled Ticket can still do, and its starting branch", () => {
+    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck Worker cleanup"]]);
   });
 });
 

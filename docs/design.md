@@ -33,6 +33,23 @@ Some screens add layout rules in `assets/app.css`, keyed by a `data-screen` name
 
 Chief and Manager pages use a separate page kit for checklists, charts, tables, layouts, and text. This kit uses underline tabs with plain labels on Chief and Manager pages, below section headings or above standalone content.
 
+## The head of a work page
+
+Ticket, Manager and Chief pages open the same way:
+
+```
+where the page lives                                   •••
+Title
+The recap
+its age · Ask for a recap
+```
+
+- **One line above the title.** It says where the page lives and never wraps. A Ticket shows its machine's icon, its Project and its type. A Manager shows its Project, and Chief shows "All projects". Backlogged or Settled joins these facts when true.
+- **One menu.** The page's actions are behind •••. A machine move that is running, or not yet seen, also shows on the line.
+- **The ask sits with the recap.** The recap carries its age and the ask for a new one. While an asked recap is awaited, its place says "Writing a new recap". The wait ends on its own if no recap comes.
+- **No working mark here.** The head of the page does not show whether the agent is working. The conversation does.
+- **Outcomes stay below.** A failed ask, a cleanup result or an action that failed is told under the recap.
+
 ## The iPhone Sidebar
 
 The iPhone has no tab bar. A slide-over Sidebar copies the web sidebar's cards, status marks and headline tags: Chief, the active Managers, a collapsed Settled group, and Review and Settings at the bottom. Review is the root. The [iPhone guide](../ios/README.md#sidebar) describes the native behavior.
@@ -49,6 +66,6 @@ Focus mode hides tool noise and Full shows the notebook. The toggle is a lens on
 
 `assets/tokens.css` holds shared values, including the conversation's `--cv-*` roles. Conversation rules sit in one section at the end of `assets/app.css`, one rule set per purpose; a conversation component's own markup is styled in its scoped `<style>` block. Their tests follow components and behaviors.
 
-`assets/tokens.css`, `assets/app.css`, and `web/src/components/` for the kit, including `ScreenHeader`, `ListRow`, `StageMark`, `Button`, `SkeletonRegion`, `Disclosure`, and `conversation/`. The page kit is in `web/src/components/pageKit/`.
+`assets/tokens.css`, `assets/app.css`, and `web/src/components/` for the kit, including `ScreenHeader`, `ListRow`, `StageMark`, `Button`, `SkeletonRegion`, `Disclosure`, and `conversation/`. The page kit is in `web/src/components/pageKit/`. The head of a work page is in `web/src/components/pageHeader/`.
 
 _Last verified: 2026-11-04._

@@ -60,16 +60,25 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
     await newContext(),
     server,
     `#/workspace/item/${item.id}/${ticketId}`,
-    '[data-ticket-lifecycle]',
+    '[data-page-actions]',
   );
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 560, height: 1100 });
   const worker = page.locator('[data-screen="ticket"]');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await expect(worker.locator('[data-ticket-retire-action]')).toHaveCount(0);
+  const lifecycleAction = worker.locator('[data-page-action="backlog"]');
+  const openPageMenu = () => worker.locator('[data-page-actions]').click();
+  const expectLifecycleAction = async (label: string) => {
+    await openPageMenu();
+    await expect(lifecycleAction).toHaveText(label);
+    await page.keyboard.press('Escape');
+    await expect(lifecycleAction).toHaveCount(0);
+  };
   await expect(worker.locator('[data-ticket-actions]')).toHaveCount(0);
   const backlogPromise = page.waitForResponse((response) => response.url().endsWith(`/${ticketId}/backlog`));
-  await worker.locator('[data-ticket-backlog-action]').click();
+  await openPageMenu();
+  await lifecycleAction.click();
   const backlogResponse = await backlogPromise;
   await expectResponse(backlogResponse.ok(), true, backlogResponse);
   const deferred = await api.get(server, path);
@@ -77,10 +86,10 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   expect(deferred.stage).toEqual(before.stage);
   expect(deferred.pending_proposal).toEqual(before.pending_proposal);
   expect(deferred.conversation_id).toEqual(before.conversation_id);
-  await expect(worker.locator('[data-ticket-backlogged]')).toBeVisible();
+  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.reload();
-  await expect(worker.locator('[data-ticket-backlogged]')).toBeVisible();
+  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.goto(server.base + '/#/backlog');
   await page.waitForFunction("location.hash === '#/workspace'", undefined, { timeout: WAIT_MS });
@@ -94,17 +103,18 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
-  await expect(worker.locator('[data-ticket-backlogged]')).toBeVisible();
+  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
   const resumePromise = page.waitForResponse((response) => response.url().endsWith(`/${ticketId}/resume`));
-  await worker.locator('[data-ticket-backlog-action]').click();
+  await openPageMenu();
+  await lifecycleAction.click();
   const resumeResponse = await resumePromise;
   await expectResponse(resumeResponse.ok(), true, resumeResponse);
   const resumed = await api.get(server, path);
   expect(resumed.is_backlogged).toBe(false);
   expect(resumed.pending_proposal).toEqual(before.pending_proposal);
-  await expect(worker.locator('[data-ticket-backlog-action]')).toHaveText('Backlog ticket');
+  await expectLifecycleAction('Backlog ticket');
   await page.reload();
-  await expect(worker.locator('[data-ticket-backlog-action]')).toHaveText('Backlog ticket');
+  await expectLifecycleAction('Backlog ticket');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await page.locator('[data-conversation-lens-choice="full"]').click();
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();

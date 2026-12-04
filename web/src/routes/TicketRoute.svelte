@@ -4,7 +4,6 @@
   import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
   import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineActivityMark from "../components/machines/MachineActivityMark.svelte";
-  import WorkMoveDialog from "../components/machines/WorkMoveDialog.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
   import { onDestroy, tick, untrack } from "svelte";
@@ -37,12 +36,9 @@
   } from "../lib/conversation/wire";
   import BriefConfiguration from "../components/BriefConfiguration.svelte";
   import CeilingPicker from "../components/CeilingPicker.svelte";
-  import ClampedText from "../components/ClampedText.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import InlineEdit from "../components/InlineEdit.svelte";
   import ResourceState from "../components/ResourceState.svelte";
-  import RequestRecapAction from "../components/RequestRecapAction.svelte";
-  import RecapSlot from "../components/RecapSlot.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
   import DecisionFeedbackDelivery from "../components/DecisionFeedbackDelivery.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
@@ -55,7 +51,8 @@
   import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import { type ManagedFileTarget } from "../lib/filePreview";
-  import WindowPageRow from "../components/desktopWindow/WindowPageRow.svelte";
+  import PageLine from "../components/pageHeader/PageLine.svelte";
+  import PageRecap from "../components/pageHeader/PageRecap.svelte";
 
   let {
     id,
@@ -214,9 +211,9 @@
   // cannot live in the stage. It lives here, where it outlives the move.
   let readerStageFolds = new SvelteMap<string, boolean>();
   let stepsOpen = $state(false);
-  let recapNote = $state<string | null>(null);
-  // A note belongs to the Ticket it was asked of.
-  $effect(() => { void stableId; recapNote = null; });
+  // What became of an action from the page's menu, shown under the recap.
+  let cleanupNote = $state<string | null>(null);
+  let actionError = $state<unknown>(null);
   const fieldDrafts = new Map<string, InlineEditDraft>();
   function fieldDraft(name: string): InlineEditDraft {
     let draft = fieldDrafts.get(name);
@@ -340,26 +337,15 @@
       <div class="ticket-reading">
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
-          <!-- Every page has one line above its title: where it lives, then its own facts.
-               Under the title there is only the recap. -->
-          <!-- In the desktop window the band is pinned on the window's top row. -->
-          <WindowPageRow>
-          <div class="page-band">
-          <div class="worker-eyebrow page-eyebrow page-band-place" data-ticket-identity data-window-row-context>
+          <!-- Every page has one line above its title: where it lives, and its menu. -->
+          <PageLine facts={[masthead.project || "No project", mastheadTypeLabel]}
+            stateFact={section && !section.record.value.terminal && section.detail.is_backlogged ? "Backlogged" : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
-            <span class="worker-machine"><MachineIdentity machineId={masthead.machine_id} locale={masthead.locale} showName /></span>
-            <span data-project-fact>{masthead.project || "No project"}</span>
-            <span class="page-eyebrow-sep" aria-hidden="true">·</span>
-            <span data-ticket-type>{mastheadTypeLabel}</span>
-          </div>
-          <!-- The Ticket's utilities sit at the band's right end as ghosts, quiet and always
-               shown, so the decision below is the page's one call to action. -->
-          {#if section}<TicketLifecycleControls ticket={section.detail} terminal={section.record.value.terminal} variant="ghost">
-            {#snippet leading()}{#if !section.record.value.terminal}<WorkMoveDialog owner={{kind:"ticket",id:stableId}} currentMachineId={masthead.machine_id} />{/if}<RequestRecapAction kind="ticket" id={stableId} variant="ghost" bind:note={recapNote} noteInline={false} />{/snippet}
-          </TicketLifecycleControls>{/if}
-          </div>
-          </WindowPageRow>
+            {#snippet mark()}<MachineIdentity machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
+            {#snippet controls()}{#if section}<TicketLifecycleControls ticket={section.detail} terminal={section.record.value.terminal}
+              machineId={masthead.machine_id} locale={masthead.locale} bind:cleanupNote bind:error={actionError} />{/if}{/snippet}
+          </PageLine>
           <div class="ticket-title-row">
             <!-- The title, then its marks beside its words as staging drew them: working, and
                  the unread dot. -->
@@ -371,30 +357,16 @@
               /></h1>
               <span class="ticket-title-mark"><MachineActivityMark machineId={masthead.machine_id} working={false} agentHold={sectionFacts} locale={masthead.locale} signal={masthead.conversation_signal} conversationId={masthead.conversation_id} completed={detail.stage === "done" || detail.stage === "cancelled"} /></span>
             </div>
-            <RecapSlot>
-            {#snippet children()}
-            <ClampedText
-              contentKey={detail.recap}
-              moreControlAttributes={{ "data-recap-toggle": "" }}
-              data-recap
-            >
-              <InlineEdit
-                value={detail.recap}
-                markdown
-                multiline
-                placeholder="+ add orientation"
-                onSave={(raw) =>
-                  mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, {
-                    method: "PATCH", body: { recap: raw }
-                  })}
-              />
-            </ClampedText>
-            {/snippet}
-            </RecapSlot>
-            <!-- What became of an ask for a recap reads under the recap, as staging. -->
-            {#if recapNote}<p class="ticket-recap-note" role="status" data-request-recap-note>{recapNote}</p>{/if}
+            <PageRecap kind="ticket" id={stableId} recap={detail.recap ?? ""}
+              times={{updatedAt: detail.recap_updated_at ?? null, requestedAt: detail.recap_requested_at ?? null}}
+              stageChanged={Boolean(detail.recap_stage_changed)}
+              onSave={(raw) => mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, {method: "PATCH", body: {recap: raw}})}>
+              {#snippet outcomes()}
+                {#if cleanupNote}<p class="ticket-action-note" role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
+                {#if actionError}<ErrorLine error={actionError} />{/if}
+              {/snippet}
+            </PageRecap>
           </div>
-          <div class="ticket-starting-branch">Starting branch: <InlineEdit value={detail.starting_branch ?? ""} placeholder="Project default" onSave={(raw) => patch({ starting_branch: raw.trim() || null })} /></div>
           {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if detail.blocker_summary?.blocked_by.length}
             <div class="ticket-blockers" data-blocker-summary>
@@ -541,14 +513,11 @@
 </section>
 
 <style>
-  /* The ticket's ghost page actions end with their label on the column's edge. */
-  .ticket-head .page-band > :global(.ticket-lifecycle) { margin-right:calc(var(--button-pad-x) * -1); }
   .ticket-col { padding-top:0; }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; margin-top:var(--space-1); }
-  .ticket-recap-note { margin:var(--space-2) 0 0; color:var(--tone-tertiary); font-size:var(--type-small); line-height:18px; }
-  .worker-machine { display:inline-flex; align-items:center; margin-right:6px; color:var(--tone-tertiary); }
+  .ticket-action-note { margin:var(--space-2) 0 0; color:var(--tone-tertiary); font-size:var(--type-small); line-height:18px; }
 
   /* The title and a fixed 16px mark column, centred on the title's first line. */
   /* As staging: the title, then its marks right after its words. */
@@ -556,9 +525,6 @@
   .ticket-title-text { min-width:0; margin:0; }
   .ticket-title :global(.ed) { font:inherit; color:var(--tone-strong); }
   .ticket-title-mark { flex:none; display:flex; align-items:center; justify-content:center; height:32px; }
-  /* The gap belongs to the slot, not to the words in it: the words go while a recap is
-     written, and a gap that went with them would move the page. */
-  .ticket-head :global([data-recap-slot]) { margin-top:var(--space-2); }
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
   .worker-current { margin-top:var(--space-6); }
