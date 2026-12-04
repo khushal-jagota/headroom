@@ -1,8 +1,8 @@
 /* The approved sheet's component treatment, scoped to the production adapter.
  * Tokens remain in assets/tokens.css; gallery layout is not part of this renderer. */
-.goal-chart-host {
+.chart-host {
   display:block; min-width:0; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-small); font-weight:var(--weight-small); line-height:normal; text-align:left;
-  container-name:goal-chart; container-type:inline-size;
+  container-name:chart-host; container-type:inline-size;
   --foreground:var(--text-strong); --surface:var(--chart-surface); --surface-raised:var(--chart-surface-raised);
   --text-secondary:var(--chart-secondary); --text-muted:var(--chart-muted);
   --border:var(--chart-grid); --border-strong:var(--chart-border-strong);
@@ -15,7 +15,7 @@
   --duration-instant:calc(var(--motion-slow) / 2); --duration-fast:calc(var(--motion-slow) * 2 / 3); --duration-standard:var(--motion-slow);
   --ease-standard:cubic-bezier(.22,1,.36,1); --ease-in-out:cubic-bezier(.65,0,.35,1); --ease-spring:var(--motion-ease);
 }
-@scope (.goal-chart-host) {
+@scope (.chart-host) {
   * { box-sizing:border-box; }
   h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); letter-spacing:0; line-height:20px; color:var(--tone-primary); }
   button { font-family:inherit; }
@@ -32,10 +32,20 @@
   /* A snapshot's key: above the plot, a swatch per series and its name in the legend tone. */
   .metric-card .snapshot-legend, .support-disclosure .snapshot-legend { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); list-style:none; margin:var(--space-2) 0 var(--space-3); padding:0; color:var(--chart-legend); font-size:var(--type-small); }
   .metric-card .snapshot-legend li, .support-disclosure .snapshot-legend li { display:inline-flex; align-items:center; gap:var(--space-2); margin:0; padding:0; min-width:0; overflow-wrap:anywhere; }
-  .metric-card .snapshot-legend-swatch, .support-disclosure .snapshot-legend-swatch { flex:none; inline-size:10px; block-size:10px; border-radius:var(--radius-sm); }
+  .metric-card .snapshot-legend-swatch, .support-disclosure .snapshot-legend-swatch { flex:none; inline-size:10px; block-size:10px; border-radius:var(--radius-sm); background:var(--series); }
+  .snapshot-legend-swatch[data-dashed] { block-size:3px; inline-size:14px; border-radius:0; background:repeating-linear-gradient(to right, var(--series) 0 4px, transparent 4px 6px); }
+  /* A legend that toggles: each entry is a quiet button. An off line keeps its place, its
+     label steps down a tone, and its swatch empties to an outline. */
+  .snapshot-legend[data-toggles] { gap:0 var(--space-1); margin:var(--space-3) 0 0; }
+  .snapshot-legend[data-toggles] button { display:inline-flex; align-items:center; gap:var(--space-2); min-height:28px; padding:0 var(--space-2); margin-inline-start:calc(var(--space-2) * -1); margin-inline-end:var(--space-2); border:0; border-radius:var(--radius-sm); background:none; color:var(--chart-secondary); font:inherit; cursor:pointer; text-align:left; }
+  .snapshot-legend[data-toggles] button:hover { background:var(--state-step); color:var(--tone-primary); }
+  .snapshot-legend[data-toggles] button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .snapshot-legend[data-toggles] button[aria-pressed=false] { color:var(--chart-muted); text-decoration:line-through; text-decoration-color:var(--chart-border-strong); }
+  .snapshot-legend[data-toggles] button[aria-pressed=false] .snapshot-legend-swatch { background:none; box-shadow:inset 0 0 0 1.5px var(--series); }
+  .snapshot-legend[data-toggles] button[aria-pressed=false] .snapshot-legend-swatch[data-dashed] { box-shadow:none; opacity:.4; background:repeating-linear-gradient(to right, var(--series) 0 4px, transparent 4px 6px); }
   .headline { margin:24px 0 28px; }
-  /* The reading stands on the page-title role (26/600): the one number a goal is about. */
-  /* The reading: 22/600, the one number a goal is about, a clear step under the page title. */
+  /* The reading stands on the page-title role (26/600): the one number a chart is about. */
+  /* The reading: 22/600, the one number a chart is about, a clear step under the page title. */
   .metric-value { height:28px; font-size:var(--page-reading); font-weight:var(--weight-title); letter-spacing:var(--tracking-page-title); font-variant-numeric:tabular-nums; line-height:28px; color:var(--tone-strong); }
   .missing-value { font-size:var(--type-page-title); }
   .comparison { font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; min-height:18px; margin-top:2px; font-variant-numeric:tabular-nums; }
@@ -101,7 +111,7 @@
   .allocation-legend button[data-selected=true] { color:var(--text-strong); }
   .allocation-legend button[data-selected=true] i { filter:brightness(1.25); }
   .ring-chart [data-segment] { cursor:default; }
-  @container goal-chart (max-width:420px) {
+  @container chart-host (max-width:420px) {
     .metric-card:not(.compact),.hero-card { padding:var(--page-card-pad); border-radius:var(--page-card-radius); --text-3xl:var(--page-reading); }
     /* The page's own card already holds this inset. Two would stack. */
     .integrated-card:not(.compact) { padding:0; border-radius:0; }

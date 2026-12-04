@@ -110,7 +110,7 @@ export async function read_json_input(
     fail_validation(inv, 'non-finite JSON values are not allowed');
   return value as Record<string, any>;
 }
-/** A file the caller names on a flag other than the input flags, such as `--edit-file`. */
+/** A file the caller names on a flag other than the input flags, such as `--goal-file`. */
 export async function read_named_file(inv: Invocation, spec: string): Promise<string> {
   return decode(inv, await read_bytes(inv, spec), source_name(spec)).replace(/\r\n?/g, '\n');
 }

@@ -1,8 +1,8 @@
 /**
- * Prove that a skip survives a reload and sorts out into its own pass.
+ * Prove that a skip survives a reload, sorts out into its own pass, and reaches every device.
  *
- * The device keeps its skips, and the server orders the queue with them. Only a real browser
- * (its storage and its reload) against a real server (its queue order) shows both together.
+ * The server keeps the skips and orders the queue with them. Only a real browser (its reload and
+ * its live revision check) against a real server (its skip list and queue order) shows them together.
  */
 import { api, bindConversation, connectedMessage, expect, openPage, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
@@ -149,4 +149,37 @@ test('test_a_changed_skipped_card_in_a_later_window_is_found_before_the_first_ca
   await band().click();
   await expect.poll(() => tailReads).toBeGreaterThan(before);
   await expect(band()).toHaveText('Review new');
+});
+
+test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both', async ({ signalServer, newContext }) => {
+  // Two browser contexts share no storage, like two devices. The skip reaches the second one only
+  // through the server's list and the live revision check, which no unit test runs.
+  const server = signalServer;
+  const tickets = await waitingMessages(server, 2);
+  const open = async () => {
+    const page = await openPage(await newContext(), server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    page.setDefaultTimeout(WAIT_MS);
+    return page;
+  };
+  const phone = await open(), desk = await open();
+  const title = (page: typeof phone) => page.locator(`${CARD} .review-ticket-title`).first();
+  const band = (page: typeof phone) => page.locator(`${FRONT} [data-review-pass]`);
+  const first = ((await title(phone).textContent()) ?? '').trim();
+  await expect(title(desk)).toHaveText(first);
+  await phone.keyboard.press('s');
+  await expect(title(phone)).not.toHaveText(first);
+  // The other device keeps the card it shows, and its count follows without a reload.
+  await expect(band(desk).first()).toHaveText('Review skipped (1)');
+  await desk.reload();
+  await expect(title(desk)).not.toHaveText(first);
+  await expect(band(desk).first()).toHaveText('Review skipped (1)');
+
+  // A new message on the skipped Ticket returns it on both devices.
+  const changed = Number(first.replace('Ticket ', ''));
+  await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'Another question?');
+  for (const page of [phone, desk]) {
+    await page.reload();
+    await expect(title(page)).toHaveText(first);
+    await expect(band(page)).toHaveCount(0);
+  }
 });

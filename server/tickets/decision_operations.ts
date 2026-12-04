@@ -22,7 +22,7 @@ import { sent_upload_piece, validated_sent_files, type SentPiece } from '../conv
 import { HttpError } from '../core/http/errors.ts';
 import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { completion_follows, consequences_follows } from './logic/machine.ts';
-import { validate_revision_guidance, REVISION_GUIDANCE_MAX_CHARACTERS } from './logic/admission.ts';
+import { validate_revision_guidance } from './logic/admission.ts';
 
 const business_refusals = new Set([
   'validation',
@@ -97,7 +97,7 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
     'expected_proposal_revision',
     'message',
     'attachments',
-    ...(decision === 'approve' ? ['edited_body', 'next_ceiling', 'next_holder'] : []),
+    ...(decision === 'approve' ? ['next_ceiling', 'next_holder'] : []),
   ];
   if (Object.keys(raw).some((key) => !allowed.includes(key)))
     throw validation('unknown decision command fields');
@@ -114,16 +114,11 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
           : null;
   if (revision === null || revision <= 0n)
     throw validation('expected_proposal_revision must be a positive integer');
-  for (const name of ['edited_body', 'next_ceiling', 'message'])
+  for (const name of ['next_ceiling', 'message'])
     if (Object.hasOwn(raw, name) && raw[name] !== null && typeof raw[name] !== 'string')
       throw validation(`${name} must be text or null`);
   if (typeof raw.message === 'string') validate_revision_guidance(raw.message);
   if (Object.hasOwn(raw, 'attachments')) attachments(raw.attachments);
-  if (
-    typeof raw.edited_body === 'string' &&
-    Array.from(raw.edited_body).length > REVISION_GUIDANCE_MAX_CHARACTERS
-  )
-    throw validation(`edited_body must be at most ${REVISION_GUIDANCE_MAX_CHARACTERS} characters`);
   if (Object.hasOwn(raw, 'next_holder')) holder(raw.next_holder);
   return { ...raw, expected_proposal_revision: revision } as DecisionCommand;
 }
@@ -183,7 +178,6 @@ function transition(
     result = data.accept_proposal(tx, ticket.id, command.field, {
       principal: actor,
       now,
-      edited_body: command.edited_body ?? null,
       next_ceiling: command.next_ceiling ?? null,
       next_holder,
       expected_proposal_revision: command.expected_proposal_revision,

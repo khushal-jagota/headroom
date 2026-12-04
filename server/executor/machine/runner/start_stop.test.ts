@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { setTimeout as pause } from 'node:timers/promises';
 import {
@@ -20,9 +20,15 @@ import {
   BackendSpawnFailed,
 } from '../../../conversation/backends/contracts.ts';
 import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
+import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
+import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
-import { WorkerScratch } from '../../../conversation/worker_scratch.ts';
+import {
+  prune_ticket_scratch,
+  snapshot_ticket_scratch,
+  WorkerScratch,
+} from '../../../conversation/worker_scratch.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
 import { MachineNativeChildren } from './start_stop.ts';
@@ -297,8 +303,9 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
 });
 
 // Gap: project-less localization never proves remote repository cloning or refusal when repository metadata is missing.
-// Reuse the local runner fixture and a bare temporary Git remote without a provider or listener.
-test('managed remote launch clones workspace_repository and refuses absent project repository metadata', async () => {
+// Reuse the local runner and Git remote to check that both cleanup stages allow the
+// same managed start to rebuild its checkout and leave backend stores outside cleanup.
+test('managed remote launch restores its checkout after cleanup and requires Project repository metadata', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-ticket-repo-'));
   const children = new ChildProcesses();
   try {
@@ -381,31 +388,79 @@ test('managed remote launch clones workspace_repository and refuses absent proje
     ).rejects.toThrow(BackendSpawnFailed);
     expect(existsSync(join(paths.ticket_folders, 't_missing1', 'worktree'))).toBe(false);
 
-    const cloned = await localize_start(
-      {
-        ...missing_repo_start,
-        workspace_repository: { repository_url: remote, default_branch: 'main' },
-        resolved_start: {
-          ...missing_repo_start.resolved_start,
-          role_materials: {
-            role_text: '',
-            identity_environment_variables: [
-              ['PLAN_TICKET_ID', 't_cloned01'],
-              ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
-              ['PLAN_TICKET_PROJECT_ID', 'project_wren'],
-            ],
-          },
+    const ticket_id = 't_c1aned01';
+    const managed_start: StartRun = {
+      ...missing_repo_start,
+      workspace_repository: { repository_url: remote, default_branch: 'main' },
+      resolved_start: {
+        ...missing_repo_start.resolved_start,
+        role_materials: {
+          role_text: '',
+          identity_environment_variables: [
+            ['PLAN_TICKET_ID', ticket_id],
+            ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
+            ['PLAN_TICKET_PROJECT_ID', 'project_wren'],
+          ],
         },
       },
-      reference,
-      'capability',
-      root,
-      options,
-    );
-    const worktree = join(paths.ticket_folders, 't_cloned01', 'worktree');
-    expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_cloned01'));
+    };
+    const cloned = await localize_start(managed_start, reference, 'capability', root, options);
+    const worktree = join(paths.ticket_folders, 't_c1aned01', 'worktree');
+    expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);
+    // Reuse the same repo and launch through both cleanup boundaries.
+    const folder = cloned.workspace_folder;
+    mkdirSync(join(folder, 'logs'), { recursive: true });
+    mkdirSync(join(folder, 'artifacts'), { recursive: true });
+    writeFileSync(join(folder, 'logs', 'keep.md'), 'log');
+    writeFileSync(join(folder, 'artifacts', 'evidence.md'), 'artifact');
+    const lifecycle = new Map([[ticket_id, { ticket_id, ended_at: 1, deleted: false }]]);
+    const cleanup_options = {
+      git_execution: options.workspace_git,
+      snapshot_ticket_scratch: (id: string) => snapshot_ticket_scratch(id, root),
+      prune_ticket_scratch: (id: string, names: readonly string[]) =>
+        prune_ticket_scratch(id, names, root),
+    };
+    const session_paths = [
+      join(root, '.codex', 'sessions', 'rollout.jsonl'),
+      join(root, '.claude', 'projects', 'ticket', 'session.jsonl'),
+      join(root, '.gemini', 'antigravity-cli', 'conversations', 'session.db'),
+      join(root, '.gemini', 'antigravity-cli', 'brain', 'session', 'memory'),
+    ];
+    for (const path of session_paths) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'session data');
+    }
+    const scratch = join(root, '.pw', `${ticket_id}-123456`);
+    mkdirSync(join(root, '.pw'), { mode: 0o700 });
+    for (const cleanup_at of [2, 1 + RETENTION_SECONDS]) {
+      mkdirSync(scratch);
+      writeFileSync(join(worktree, 'ignored-output'), 'build output');
+      const cleaned = await cleanup_local_workspaces(
+        paths.ticket_folders,
+        lifecycle,
+        cleanup_at,
+        cleanup_options,
+      );
+      expect(cleaned.removed, JSON.stringify(cleaned.skipped)).toContain(
+        cleanup_at === 2 ? worktree : folder,
+      );
+      expect(existsSync(scratch)).toBe(false);
+      for (const path of session_paths) expect(await readFile(path, 'utf8')).toBe('session data');
+      expect(existsSync(worktree)).toBe(false);
+      expect(existsSync(join(folder, 'logs', 'keep.md'))).toBe(true);
+      expect(existsSync(join(folder, 'artifacts', 'evidence.md'))).toBe(cleanup_at === 2);
+      const resumed = await localize_start(
+        { ...managed_start, vendor_session_cursor: 'same-session' },
+        reference,
+        'capability',
+        root,
+        options,
+      );
+      expect(resumed.workspace_folder).toBe(folder);
+      expect(existsSync(join(worktree, 'README.md'))).toBe(true);
+    }
   } finally {
     children.seal();
     await children.settled();

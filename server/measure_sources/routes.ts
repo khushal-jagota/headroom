@@ -44,8 +44,8 @@ export function parse_source_responsible(raw: unknown): Principal {
     throw invalid(`${p}: expected an object with kind and id`);
   const b = raw as Record<string, unknown>;
   keys(b, ['kind', 'id'], p);
-  if (typeof b.kind !== 'string' || !['chief', 'manager', 'goal'].includes(b.kind))
-    throw invalid(`${p}.kind: supported values: chief, manager, goal`);
+  if (typeof b.kind !== 'string' || !['chief', 'manager'].includes(b.kind))
+    throw invalid(`${p}.kind: supported values: chief, manager`);
   const id = text(b, 'id', p);
   if (b.kind === 'chief' && id !== 'chief')
     throw invalid(`${p}.id: chief responsibility requires chief`);

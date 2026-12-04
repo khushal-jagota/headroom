@@ -1,6 +1,7 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
+import type { ReviewHistoryKey } from '../../../web/src/lib/navigation/contracts.ts';
 import type { Fact, Key, ReviewMessage } from './contracts.ts';
-import { messageOwnerIsLive } from './logic.ts';
+import { messageOwnerIsLive, sectionKey } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 export function record(sql: ReadSql, key: Key): Fact | null {
   const row = sql.get<{ value: string }>(
@@ -55,4 +56,35 @@ export function reviewMessageItems(sql: ReadSql, ticketId: string | null = null)
         binaryCompare(a.conversation_id, b.conversation_id),
     )
     .map(({ current: _current, ...item }) => item);
+}
+
+/**
+ * The Review row that holds a Ticket or a conversation, or null when it is not in Review. A
+ * conversation is held by its Ticket's row, or by its own address. `locale` null accepts any locale.
+ */
+export function reviewQueueKey(
+  sql: ReadSql,
+  item: ReviewHistoryKey,
+  locale: string | null,
+): Key | null {
+  let key: Key;
+  if (item.kind === 'ticket') key = ['ticket', item.id];
+  else {
+    const conversation = record(sql, ['conversation', item.id]);
+    // A card held in history is a conversation with a message or an ask waiting.
+    if (
+      !conversation?.attention.durable.message_for_owner &&
+      !conversation?.attention.current.awaiting_answer
+    )
+      return null;
+    const addressId = canonicalReviewAddress(sql, item.id);
+    const address = addressId === null ? null : record(sql, ['address', addressId]);
+    if (address === null || addressId === null) return null;
+    key = address.owner_kind === 'ticket' ? ['ticket', address.owner_id] : ['address', addressId];
+  }
+  const member = sql.get(
+    `SELECT 1 FROM navigation_view_memberships WHERE section_key=? AND profile='current' AND kind=? AND id=?${locale === null ? '' : ' AND locale=?'}`,
+    [sectionKey('review', null), ...key, ...(locale === null ? [] : [locale])],
+  );
+  return member ? key : null;
 }

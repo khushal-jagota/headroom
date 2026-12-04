@@ -1,95 +1,92 @@
 /** The Review count as a Live Activity: what the iPhone should show, and the push that says so. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { review_body } from '../navigation/views/review_cards.ts';
-import { reviewMessageItems } from '../navigation/views/review.ts';
+import type { Fact } from '../navigation/views/contracts.ts';
+import { askWaitingSince } from '../navigation/views/projection.ts';
+import { record, reviewMessageItems } from '../navigation/views/review.ts';
+import type { ReviewSkipMarks } from '../review_skips/contracts.ts';
+import { read_review_skips } from '../review_skips/data.ts';
+import { shows_newer } from '../review_skips/logic/marks.ts';
 
-/** iOS ends an activity after about 8 hours. The server starts a new one a little before. */
-export const LIVE_ACTIVITY_LIFETIME_SECONDS = 7.5 * 3600;
-/** A start that the app has not answered with an update token is not repeated before this. */
-export const LIVE_ACTIVITY_START_RETRY_SECONDS = 15 * 60;
-/** The attributes type that the app and the widget extension share. */
-export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = 'ReviewActivityAttributes';
-
-export interface ReviewCardSummary {
-  key: string;
-  title: string;
-}
-/** The state that the widget draws. `arrivedTitle` shows only in the expanded Island. */
-export interface ReviewActivityContent {
-  count: number;
-  arrivedTitle?: string;
-}
-export interface ActivityDeviceState {
-  push_to_start_token: string | null;
-  update_token: string | null;
-  started_at: number | null;
-  last_cards: string[] | null;
-}
-export type LiveActivityPlan =
-  | { kind: 'update'; token: string; content: ReviewActivityContent }
-  | { kind: 'start'; token: string; content: ReviewActivityContent };
+import type { LiveActivityPlan, ReviewCardSummary } from './contracts.ts';
+import { LIVE_ACTIVITY_ATTRIBUTES_TYPE } from './config.ts';
+export { plan_live_activity } from './logic/live_activity.ts';
+export { LIVE_ACTIVITY_LIFETIME_SECONDS } from './config.ts';
+export type { ActivityDeviceState } from './contracts.ts';
 
 /**
  * One entry per card, as the phone's summary counts them: a Ticket's proposal, each of its
  * unread runs and its ask, or a Manager's or Chief's run and ask. Oldest first. Null when the
  * queue is unavailable, because an unknown queue must never read as clear.
+ *
+ * A card is skipped while the owner's shared skip for its Ticket or conversation holds its part
+ * and the card shows nothing newer: the one rule in `review_skips/logic/marks.ts`, applied to
+ * each card's own part as the phone applies it. So a partly skipped entry is part new.
  */
 export function read_review_cards(sql: ReadSql): ReviewCardSummary[] | null {
   const body = review_body(sql);
   if (!body.available) return null;
+  const skips = new Map(read_review_skips(sql).map((skip) => [`${skip.kind}:${skip.id}`, skip]));
   const cards: ReviewCardSummary[] = [];
   for (const card of body.cards) {
     const base = `${card.kind}:${card.id}`;
-    if (card.waits.includes('proposal')) cards.push({ key: `${base}:proposal`, title: card.title });
+    const owner = record(sql, [card.kind, card.id]);
+    const skip =
+      card.kind === 'ticket' ? skips.get(base) : skips.get(`conversation:${card.conversation_id}`);
+    const add = (key: string, part: ReviewSkipMarks): void => {
+      cards.push({
+        key,
+        title: card.title,
+        skipped: skip !== undefined && !shows_newer(skip.marks, part),
+      });
+    };
+    if (card.waits.includes('proposal') && owner)
+      add(`${base}:proposal`, proposal_part(card.id, owner));
     if (card.waits.includes('message')) {
       const runs =
         card.kind === 'ticket'
-          ? reviewMessageItems(sql, card.id).map((run) => run.conversation_id)
-          : [''];
-      for (const run of runs) cards.push({ key: `${base}:message:${run}`, title: card.title });
+          ? reviewMessageItems(sql, card.id).map((run) => [
+              run.conversation_id,
+              run.conversation_id,
+            ])
+          : [[card.conversation_id ?? '', '']];
+      for (const [conversation, run] of runs) {
+        const sequence = record(sql, ['conversation', conversation])?.latest_owner_message_sequence;
+        add(`${base}:message:${run}`, {
+          proposal: null,
+          messages: { [conversation]: typeof sequence === 'number' ? sequence : null },
+          asks: {},
+        });
+      }
     }
-    if (card.waits.includes('question')) cards.push({ key: `${base}:question`, title: card.title });
+    if (card.waits.includes('question') && owner) {
+      const conversation = card.kind === 'ticket' ? owner.conversation_id : card.conversation_id;
+      const raised =
+        askWaitingSince(sql, card.kind, owner, conversation) ?? Number.MAX_SAFE_INTEGER;
+      add(`${base}:question`, { proposal: null, messages: {}, asks: { [conversation]: raised } });
+    }
   }
   return cards;
 }
 
-/** What to push to one device now, or null when the activity already shows the queue. */
-export function plan_live_activity(
-  device: ActivityDeviceState,
-  cards: readonly ReviewCardSummary[],
-  now: number,
-): LiveActivityPlan | null {
-  const content: ReviewActivityContent = { count: cards.length };
-  const running =
-    device.update_token !== null &&
-    device.started_at !== null &&
-    now - device.started_at < LIVE_ACTIVITY_LIFETIME_SECONDS;
-  if (running) {
-    const known = device.last_cards;
-    const added = known === null ? [] : cards.filter((card) => !known.includes(card.key));
-    const unchanged =
-      known !== null &&
-      known.length === cards.length &&
-      cards.every((card) => known.includes(card.key));
-    if (unchanged) return null;
-    // The newest card that was not in the last push shows its title in the expanded Island.
-    const arrived = added.at(-1);
-    if (arrived) content.arrivedTitle = arrived.title;
-    return { kind: 'update', token: device.update_token!, content };
-  }
-  if (device.push_to_start_token === null) return null;
-  const waiting =
-    device.update_token === null &&
-    device.started_at !== null &&
-    now - device.started_at < LIVE_ACTIVITY_START_RETRY_SECONDS;
-  if (waiting) return null;
-  return { kind: 'start', token: device.push_to_start_token, content };
+/** The proposal's part as the web marks it: its identity, and its place as [created at, revision]. */
+function proposal_part(ticket_id: string, ticket: Fact): ReviewSkipMarks {
+  const revision = typeof ticket.proposal_revision === 'number' ? ticket.proposal_revision : 0;
+  const identity = JSON.stringify([
+    ticket_id,
+    ticket.gating_field,
+    ticket.proposal_field,
+    ticket.proposal_created_at,
+    ticket.proposal_revision,
+  ]);
+  return {
+    proposal: { identity, order: [ticket.proposal_created_at, revision] },
+    messages: {},
+    asks: {},
+  };
 }
 
-/**
- * The APNs body. `content-state` must decode into the widget's `ContentState` by key.
- * No push carries an `alert`: the activity changes in place, with no sound, haptic or banner.
- */
+/** Start requires Apple's alert. Updates and ends carry no alert or sound. */
 export function live_activity_payload(plan: LiveActivityPlan, now: number): Buffer {
   const aps: Record<string, unknown> = {
     timestamp: now,
@@ -98,7 +95,10 @@ export function live_activity_payload(plan: LiveActivityPlan, now: number): Buff
   };
   if (plan.kind === 'start') {
     aps['attributes-type'] = LIVE_ACTIVITY_ATTRIBUTES_TYPE;
-    aps.attributes = {};
+    aps.attributes = { generation: plan.generation };
+    aps.alert = { title: 'Review', body: 'Ready to review.' };
+    aps['input-push-token'] = 1;
   }
+  if (plan.kind === 'end') aps['dismissal-date'] = now - 1;
   return Buffer.from(JSON.stringify({ aps }));
 }

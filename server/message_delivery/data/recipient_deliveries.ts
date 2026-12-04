@@ -65,12 +65,11 @@ export function admit_recipient_delivery(
   const { recording_receipt: _receipt, content: _content, ...values } = message;
   const result = database.write((tx) => {
     prune_finished_recipient_deliveries(tx);
-    const previous = tx.get<RecipientAttempt & { state: string }>(
-      'SELECT submission_id,attempt_id,state FROM recipient_deliveries WHERE submission_id=?',
+    const previous = tx.get<RecipientAttempt>(
+      'SELECT submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
       [submission_id],
     );
-    if (previous && previous.state !== 'awaiting_lifecycle')
-      return { submission_id: previous.submission_id, attempt_id: previous.attempt_id };
+    if (previous) return { submission_id: previous.submission_id, attempt_id: previous.attempt_id };
     const ticket = tx.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [
       conversation_id,
     ]);
@@ -98,14 +97,6 @@ export function admit_recipient_delivery(
       )!.machine_id,
     });
     const payload = JSON.stringify({ ...values, ...message_content_json_entries(message.content) });
-    if (previous) {
-      // The message held across workspace cleanup keeps its custody row and order.
-      tx.run(
-        "UPDATE recipient_deliveries SET generation=?,payload=?,state='pending' WHERE submission_id=? AND state='awaiting_lifecycle'",
-        [target, payload, submission_id],
-      );
-      return { submission_id, attempt_id: previous.attempt_id };
-    }
     const attempt_id = randomUUID();
     tx.run(
       "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,?,?,?,?,?,'pending',?)",
@@ -119,7 +110,7 @@ export function admit_recipient_delivery(
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
- * A message held for workspace cleanup belongs to the retired conversation's reader too.
+ * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
 export function accepted_unplaced_messages(
@@ -178,37 +169,6 @@ export function recipient_outcome(
     [sender_message_id, conversation_id],
   );
   return receipt === undefined ? null : RECEIPT_OUTCOMES[receipt.kind]!;
-}
-/**
- * Durable custody for a message that waits for workspace cleanup. The row names the fresh
- * conversation that will receive it, and the retired one that records a refusal.
- */
-export function hold_recipient_delivery_for_lifecycle(
-  tx: TransactionSql,
-  conversation_id: string,
-  retired_conversation_id: string,
-  recipient: Principal,
-  message: Message,
-): string {
-  const submission_id = `${conversation_id}:${message.sender_message_id}`;
-  const { recording_receipt: _receipt, content: _content, ...values } = message;
-  tx.run(
-    "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,?,?,?,?,?,'awaiting_lifecycle',?)",
-    [
-      submission_id,
-      recipient.kind,
-      recipient.id,
-      conversation_id,
-      JSON.stringify({
-        lifecycle_generation: recipient_lifecycle(tx, recipient).generation,
-        retired_conversation_id,
-      }),
-      JSON.stringify({ ...values, ...message_content_json_entries(message.content) }),
-      randomUUID(),
-    ],
-  );
-  message.recording_receipt?.in_admission?.(tx, conversation_id);
-  return submission_id;
 }
 export function mark_recipient_attempt(
   database: Database,

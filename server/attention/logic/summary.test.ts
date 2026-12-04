@@ -138,28 +138,11 @@ test('unknown approvals and unauthenticated messages cannot prove absence', () =
   expect(result.totals.current.active_ticket_count.coverage_status).toBe('partial');
   expect(result.totals.difference.owner_approvals.value).toBeNull();
 });
-test('open unknown-start gates and direct Goal attribution stay explicit', () => {
+test('open unknown-start gates stay explicit', () => {
   const start = at('2026-11-02');
   const result = build_summary(
-    request({ group_by: 'goal' }),
+    request(),
     evidence({
-      events: [
-        {
-          identity: 'direct',
-          occurred_at: start + 10,
-          kind: 'owner_message',
-          destination: destination('goal', 'g', 'Goal', '/goals/g', {
-            project_id: 'p',
-            goal_id: 'g',
-          }),
-        },
-        {
-          identity: 'ticket',
-          occurred_at: start + 20,
-          kind: 'owner_message',
-          destination: ticket('t'),
-        },
-      ],
       gates: [
         {
           identity: 'open',
@@ -176,8 +159,6 @@ test('open unknown-start gates and direct Goal attribution stay explicit', () =>
   );
   expect(result.totals.current.approval_wait_seconds.value).toBe(3600);
   expect(result.totals.current.approval_wait_seconds.coverage_status).toBe('partial');
-  expect(new Set(result.rows.map((row) => row.kind))).toEqual(new Set(['goal', 'unattributed']));
-  expect(result.limitations.some((note) => note.includes('direct goal'))).toBe(true);
 });
 test('calendar comparisons use DST boundaries and validate dates', () => {
   const [current, previous] = periods(

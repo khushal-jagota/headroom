@@ -110,6 +110,34 @@ test('the screens reach the server through the app, and links leave it', async (
     const page = desktop.window;
     await connectLocal(page, server.base);
     await waitForScreens(page, WORKSPACE);
+
+    await test.step('the Manager card Settle action stays quiet until pointer or keyboard focus', async () => {
+      const project = await api.post(server, '/api/projects', { name: 'Desktop settle proof' });
+      const item = await api.post(server, '/api/managers', { title: 'Desktop settle visibility', project_id: project.id });
+      await page.evaluate((id) => (location.hash = `#/workspace/item/${id}`), item.id);
+      const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
+      const railSettle = card.getByRole('button', { name: 'Settle Desktop settle visibility' });
+      const pageActions = page.locator('[data-page-actions]').first();
+      await page.mouse.move(-5, -5);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await expect(pageActions).toBeVisible({ timeout: WAIT_MS });
+      await expect(railSettle).toBeAttached();
+      expect(await railSettle.evaluate((element) => getComputedStyle(element).opacity)).toBe('0');
+      await captureSuccess(page, 'desktop-manager-settle-rest.png');
+
+      await card.locator('.identity').hover();
+      await expect(railSettle).toBeVisible();
+      await captureSuccess(page, 'desktop-manager-settle-hover.png');
+
+      await page.mouse.move(-5, -5);
+      await page.waitForTimeout(600);
+      await card.locator('.item-head').focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(railSettle).toBeVisible();
+      await expect(railSettle).toBeFocused();
+      await captureSuccess(page, 'desktop-manager-settle-focus.png');
+    }, { timeout: WAIT_MS * 3 });
+
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
     const preferences = await desktop.app.evaluate(({ BrowserWindow }) => {
       const { sandbox, contextIsolation, nodeIntegration } = BrowserWindow.getAllWindows()[0]!.webContents.getLastWebPreferences()!;
@@ -316,8 +344,10 @@ test('the screens reach the server through the app, and links leave it', async (
       await page.evaluate(id => {
         location.hash = `#/workspace/${id}?source=ticket&ticket=${id}&path=artifacts%2Fscreen-recording.mp4`;
       }, ticketId);
-      const player = page.locator('[data-ticket-artifact] video');
+      const player = page.locator('[data-ticket-artifact]:not([data-artifact-waiting]) video');
       await expect(player).toBeVisible({ timeout: WAIT_MS });
+      // The viewer fades in over the window. Its controls take presses once it is in place.
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'), undefined, { timeout: WAIT_MS });
       // Give the shared 160px fixture enough room for the native timeline and controls.
       await player.evaluate((video: HTMLVideoElement) => { video.style.width = '640px'; });
       let box = (await player.boundingBox())!;

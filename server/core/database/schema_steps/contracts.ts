@@ -26,8 +26,15 @@ import { backend_card_reads_step } from './ts_0024_backend_card_reads.ts';
 import { machine_names_step } from './ts_0025_machine_names.ts';
 import { ticket_saved_choice_step } from './ts_0026_ticket_saved_choice.ts';
 import { ticket_starting_branch_step } from './ts_20261202_ticket_starting_branch.ts';
+import { review_skips_step } from './ts_20261203_review_skips.ts';
+import { remove_workspace_grants_step } from './ts_20261203_remove_workspace_grants.ts';
 import { dataset_reports_every_step } from './ts_0027_dataset_reports_every.ts';
+import { recap_requests_step } from './ts_20261203_recap_requests.ts';
+import { manager_order_step } from './ts_20261203_manager_order.ts';
 import { agent_reset_ownership_step } from './ts_20261202_agent_reset_ownership.ts';
+import { retire_goals_step } from './ts_20261203_retire_goals.ts';
+
+import { review_activity_lifecycle_step } from './ts_20261203_review_activity_lifecycle.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -104,6 +111,12 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   dataset_reports_every_step,
   ticket_starting_branch_step,
   agent_reset_ownership_step,
+  manager_order_step,
+  review_skips_step,
+  review_activity_lifecycle_step,
+  retire_goals_step,
+  remove_workspace_grants_step,
+  recap_requests_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -16,6 +16,8 @@ export interface ReviewCard {
   stage: string | null;
   /** Unix seconds of the card's oldest item. Null for an ask that holds no time. */
   waiting_since: number | null;
+  /** The conversation a Manager's or Chief's card holds. Null for a Ticket, which holds several. */
+  conversation_id: string | null;
 }
 export type ReviewBody =
   | { available: true; total: number; cards: ReviewCard[] }
@@ -31,7 +33,15 @@ function card(sql: ReadSql, kind: string, id: string, rank: number): ReviewCard 
     if (reviewMessageItems(sql, id).length) waits.push('message');
     if (askWaitingSince(sql, 'ticket', value, value.conversation_id) !== null)
       waits.push('question');
-    return { kind, id, title: String(value.title ?? ''), waits, stage: value.stage, waiting_since };
+    return {
+      kind,
+      id,
+      title: String(value.title ?? ''),
+      waits,
+      stage: value.stage,
+      waiting_since,
+      conversation_id: null,
+    };
   }
   // A Manager or Chief card is its canonical conversation address.
   const owner = record(sql, [value.owner_kind, value.owner_id]);
@@ -48,6 +58,7 @@ function card(sql: ReadSql, kind: string, id: string, rank: number): ReviewCard 
     waits,
     stage: null,
     waiting_since,
+    conversation_id: value.conversation_id,
   };
 }
 

@@ -150,9 +150,9 @@ final class TextSelectionTests: XCTestCase {
         capture(app, "settings-list-text-copied-and-pasted")
     }
 
-    /// Run separately with PANELS_GOALS_SMOKE=1 on the same existing loopback host.
+    /// Run separately with PANELS_PAGES_SMOKE=1 on the same existing loopback host.
     /// Canvas digits and a native navigation label need real selection overlays.
-    @MainActor func testCopyGoalReadingAndNavigationTitle() async throws {
+    @MainActor func testCopyPageReadingAndNavigationTitle() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
@@ -161,27 +161,20 @@ final class TextSelectionTests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         openSelectionDestination("sidebar-chief", in: app)
-        let goalRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Write 1,000 words")).firstMatch
-        XCTAssertTrue(goalRow.waitForExistence(timeout: 10))
-        for _ in 0..<4 where goalRow.frame.maxY > app.frame.height * 0.6 {
-            app.swipeUp(velocity: .slow)
-        }
-        goalRow.tap()
-        let goalScreen = app.descendants(matching: .any).matching(identifier: "goal-screen").firstMatch
-        XCTAssertTrue(goalScreen.waitForExistence(timeout: 8), "A tap on the useful Goal row must still navigate")
-        // The unchanged fixture initializes the daily reading to 400. Select the
+        // The unchanged fixture initializes the Chief page's daily reading to 400. Select the
         // native overlay itself, rather than its Canvas or accessibility-only parent.
         let reading = app.textViews.matching(NSPredicate(format: "value == %@ OR label == %@", "400", "400")).firstMatch
+        for _ in 0..<4 where !reading.exists || reading.frame.maxY > app.frame.height * 0.6 {
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(reading.waitForExistence(timeout: 8), "The drawn value needs a real native selection surface")
-        copy(reading, in: app, capture: "goal-canvas-reading-system-menu")
-        let goalComposer = app.textFields["conversation-input"].firstMatch
-        XCTAssertTrue(goalComposer.waitForExistence(timeout: 5))
-        paste(into: goalComposer, expected: "400", in: app)
-        capture(app, "goal-canvas-reading-copied-and-pasted")
-        clear(goalComposer, expected: "400", in: app)
+        copy(reading, in: app, capture: "page-canvas-reading-system-menu")
+        let pageComposer = app.textFields["conversation-input"].firstMatch
+        XCTAssertTrue(pageComposer.waitForExistence(timeout: 5))
+        paste(into: pageComposer, expected: "400", in: app)
+        capture(app, "page-canvas-reading-copied-and-pasted")
+        clear(pageComposer, expected: "400", in: app)
         dismissKeyboard(in: app)
-        app.backButton.tap()
-        XCTAssertTrue(goalScreen.waitForNonExistence(timeout: 5))
 
         openSelectionDestination("sidebar-settings", in: app)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sidebar-layer").firstMatch.waitForNonExistence(timeout: 5))
@@ -215,7 +208,7 @@ final class TextSelectionTests: XCTestCase {
         capture(app, "settings-navigation-title-copied-and-pasted")
         clear(chiefComposer, expected: "Settings", in: app)
 
-        // Copy/paste uses unsent local drafts. It never changes a Goal or submits a message.
+        // Copy/paste uses unsent local drafts. It never changes a page or submits a message.
         let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)
         let writes = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [Any])
         let paths = writes.compactMap { ($0 as? [String: Any])?["path"] as? String }

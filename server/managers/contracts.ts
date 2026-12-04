@@ -1,8 +1,17 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
-import type { PageDocument as WirePageDocument } from '../../web/src/lib/goals/contracts.ts';
+import type { PageDocument as WirePageDocument } from '../../web/src/lib/pageKit/contracts.ts';
 export type ManagerPageDocument = NumericJSON<WirePageDocument>;
+export interface ManagerOrderPlacement {
+  before?: string;
+  after?: string;
+}
+export interface ManagerOrderEntry {
+  id: string;
+  title: string;
+  settled: boolean;
+}
 /** Route-required Manager contracts. Manager CRUD remains with the Manager area. */
 export type ManagerLaunchConfiguration = LaunchConfiguration<BackendInstanceId>;
 export interface Manager {

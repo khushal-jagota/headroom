@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { registerHooks } from 'node:module';
 import { parse_runtime_json, stringify_runtime_json } from './json.ts';
 import { failure } from '../contracts.ts';
+import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
 import type { RunFailure, RuntimeLimits } from '../contracts.ts';
 
 // Stored collector scripts survive release-directory changes. Resolve this one
@@ -34,18 +35,39 @@ function freeze(value: unknown): unknown {
   }
   return value;
 }
+interface FailedReply {
+  status: number;
+  bytes: Buffer;
+}
 class ScriptFailure extends Error {
   detail: RunFailure;
+  reply?: FailedReply;
   constructor(detail: RunFailure, message: string = detail.code) {
     super(message);
     this.detail = detail;
   }
 }
 type CredentialRef = string | { scheme: string; name: string };
-function credential(credential_ref: CredentialRef): Promise<Record<string, unknown>> {
+/** Every credential value and private header value of this run, to remove from a failed reply. */
+const secrets = new Set<string>();
+function failed_reply_excerpt(bytes: Buffer): string {
+  let text = bytes.toString('utf8');
+  const forms = [...secrets].flatMap((secret) =>
+    secret ? [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)] : [],
+  );
+  // Longest first, so a value that contains another leaves no remainder.
+  for (const form of forms.sort((a, b) => b.length - a.length))
+    text = text.replaceAll(form, '[redacted]');
+  return text.slice(0, FAILED_REPLY_EXCERPT_CHARACTERS);
+}
+async function credential(credential_ref: CredentialRef): Promise<Record<string, unknown>> {
   const reference =
     typeof credential_ref === 'string' ? { scheme: 'local', name: credential_ref } : credential_ref;
-  return call('credential', { reference }) as Promise<Record<string, unknown>>;
+  const secret = (await call('credential', { reference })) as Record<string, unknown>;
+  const { kind: _kind, header_name: _header_name, fields, ...values } = secret;
+  for (const value of Object.values({ ...values, ...(fields as object | undefined) }))
+    if (typeof value === 'string') secrets.add(value);
+  return secret;
 }
 function call(op: string, values: Record<string, unknown>): Promise<unknown> {
   const id = ++sequence;
@@ -74,9 +96,12 @@ async function execute(config: Record<string, unknown>): Promise<void> {
   let requests = 0;
   let activeRequests = 0;
   let responseBytes = 0;
+  // Set while the latest reply was not 2xx. A run that then fails keeps its text.
+  let failedReply: FailedReply | undefined;
   const cpu = process.cpuUsage();
   const helpers = {
     context: freeze(config.context),
+    agent_activity: (query: unknown) => call('agent_activity', { query }),
     latest: (measure_id: string) => call('latest', { measure_id }),
     /** The named values of a fields credential, for a script that signs its own token. */
     async credential_fields(credential_ref: CredentialRef) {
@@ -151,7 +176,12 @@ async function execute(config: Record<string, unknown>): Promise<void> {
           // A fields credential has no header form. The script reads it with credential_fields.
           else throw new ScriptFailure(failure('credential_unavailable'));
         }
+        // A short value such as an API version is no secret, and would blank out the reply text.
+        for (const [name, value] of headers)
+          if (name === 'authorization' || (!public_headers.has(name) && value.length >= 8))
+            secrets.add(value).add(value.replace(/^(bearer|basic|token)\s+/i, ''));
         requests++;
+        failedReply = undefined;
         let response: Response;
         const controller = new AbortController();
         // HTTPX bounds idle network operations, rather than the entire response.
@@ -230,20 +260,28 @@ async function execute(config: Record<string, unknown>): Promise<void> {
           await reader?.cancel().catch(() => {});
           reader?.releaseLock();
         }
-        const body = Buffer.concat(chunks).toString('utf8');
+        const bytes = Buffer.concat(chunks);
+        const succeeded = response.status >= 200 && response.status < 300;
+        const reply = succeeded ? undefined : { status: response.status, bytes };
+        failedReply = reply;
         return {
           status: response.status,
           headers: Object.fromEntries(response.headers.entries()),
           raise_for_status() {
-            if (response.status < 200 || response.status >= 300)
-              throw new ScriptFailure(failure('http_error', { http_status: response.status }));
+            if (!reply) return;
+            const error = new ScriptFailure(failure('http_error', { http_status: reply.status }));
+            error.reply = reply;
+            throw error;
+          },
+          async bytes() {
+            return Buffer.from(bytes);
           },
           async text() {
-            return body;
+            return bytes.toString('utf8');
           },
           async json() {
             try {
-              return parse_runtime_json(body);
+              return parse_runtime_json(bytes.toString('utf8'));
             } catch {
               throw new ScriptFailure(failure('invalid_json'));
             }
@@ -285,6 +323,11 @@ async function execute(config: Record<string, unknown>): Promise<void> {
     const sourceLine =
       error instanceof Error ? /source\.mjs:(\d+)/.exec(error.stack ?? '')?.[1] : undefined;
     if (result && sourceLine) result.source_line = Number(sourceLine);
+    const reply = (error instanceof ScriptFailure && error.reply) || failedReply;
+    if (result && reply) {
+      result.http_status = reply.status;
+      result.response_body = failed_reply_excerpt(reply.bytes);
+    }
   }
   const used = process.cpuUsage(cpu);
   send({

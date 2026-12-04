@@ -1,3 +1,15 @@
+import type { ThreadStartParams } from './protocol.ts';
+
+/** Shared permission policy for thread start/resume and every ordinary turn. */
+export const CODEX_PERMISSION_DEFAULTS: Pick<
+  ThreadStartParams,
+  'approvalPolicy' | 'approvalsReviewer' | 'sandbox'
+> = {
+  approvalPolicy: 'never',
+  approvalsReviewer: 'user',
+  sandbox: 'danger-full-access',
+};
+
 /** Python adapter policy and the current Panels handshake identity. */
 export const CLIENT_NAME = 'panels';
 export const CLIENT_TITLE = 'Panels';

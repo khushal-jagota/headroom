@@ -33,9 +33,7 @@ final class ServerReachabilityTests: XCTestCase {
         let input = app.textFields["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 12))
         app.openDestination("sidebar-review")
-        let reviewReturn = app.buttons["review.return"]
-        XCTAssertTrue(reviewReturn.waitForExistence(timeout: 12))
-        reviewReturn.tap()
+        app.openReviewCards()
         let proposal = app.buttons["review.openTicket"]
         XCTAssertTrue(proposal.waitForExistence(timeout: 12))
         proposal.tap()

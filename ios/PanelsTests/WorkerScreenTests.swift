@@ -85,7 +85,7 @@ final class WorkerScreenTests: XCTestCase {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
-        for holder in [GoalHolder.chief, .manager("holder")] {
+        for holder in [PageHolder.chief, .manager("holder")] {
             let result = try await api.holderTickets(holder, filter: .done, through: 30)
             XCTAssertEqual(result.tickets.map(\.id), ["first", "second"])
             XCTAssertEqual(result.page.offset, 30)

@@ -1,6 +1,5 @@
 {
   "approve": {
-    "edited_body": "Edited proposal\n\nWith context.",
     "expected_proposal_revision": 15,
     "next_ceiling": "needs_implementation",
     "next_holder": {
@@ -13,7 +12,6 @@
     "expected_proposal_revision": 15
   },
   "ticket_approve": {
-    "edited_body": "Edited proposal\n\nWith context.",
     "expected_proposal_revision": 15,
     "next_ceiling": "needs_implementation",
     "next_holder": {

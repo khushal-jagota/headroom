@@ -235,6 +235,11 @@
             "title": "Stacked",
             "type": "boolean"
           },
+          "legend": {
+            "title": "Legend",
+            "type": "boolean",
+            "description": "A line chart only. Each line takes its own hue, and a legend under the chart turns single lines on and off."
+          },
           "aggregate": {
             "const": "sum",
             "title": "Aggregate",
@@ -309,6 +314,15 @@
           },
           "manual": {
             "$ref": "#/$defs/ManualChartControls"
+          },
+          "headline": {
+            "enum": [
+              "total",
+              "average",
+              "most_recent"
+            ],
+            "title": "Headline",
+            "type": "string"
           }
         },
         "required": [
@@ -450,10 +464,25 @@
             "enum": [
               "blue",
               "blue-muted",
-              "blue-dark"
+              "blue-dark",
+              "orange",
+              "sky",
+              "red",
+              "teal",
+              "plum",
+              "green",
+              "violet",
+              "ochre",
+              "magenta"
             ],
             "title": "Color",
-            "type": "string"
+            "type": "string",
+            "description": "The three blues, or a line palette hue. A line chart with a legend gives an unnamed line the next hue in this order, from blue."
+          },
+          "dashed": {
+            "title": "Dashed",
+            "type": "boolean",
+            "description": "Draws the line dashed, so one hue can carry several related lines."
           },
           "name": {
             "title": "Name",
@@ -936,6 +965,9 @@
             },
             "title": "Blocks",
             "type": "array"
+          },
+          "headline": {
+            "$ref": "#/$defs/PageHeadline"
           }
         },
         "required": [
@@ -946,6 +978,25 @@
           "blocks"
         ],
         "title": "PageDocument",
+        "type": "object"
+      },
+      "PageHeadline": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "deadline": {
+            "format": "date",
+            "title": "Deadline",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id"
+        ],
+        "title": "PageHeadline",
         "type": "object"
       },
       "PropertiesBlock": {
@@ -1356,6 +1407,39 @@
             "title": "Rows",
             "type": "array"
           },
+          "binding": {
+            "description": "Read the most recent periods of a retained dataset. Columns map the headings to a period date, dimension, or numeric field.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "dataset_id", "periods", "columns"],
+            "properties": {
+              "kind": { "const": "dataset" },
+              "dataset_id": { "type": "string" },
+              "periods": { "type": "integer", "minimum": 1, "maximum": 31 },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["kind"],
+                      "properties": { "kind": { "const": "date" } }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["kind", "name"],
+                      "properties": {
+                        "kind": { "enum": ["dimension", "field"] },
+                        "name": { "type": "string", "minLength": 1 }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "cell_tones": {
             "items": {
               "items": {
@@ -1398,8 +1482,11 @@
         },
         "required": [
           "type",
-          "columns",
-          "rows"
+          "columns"
+        ],
+        "oneOf": [
+          { "required": ["rows"], "not": { "required": ["binding"] } },
+          { "required": ["binding"], "not": { "required": ["cell_tones"] } }
         ],
         "title": "TableBlock",
         "type": "object"
@@ -1490,13 +1577,14 @@
   "notes": [
     "A page answers one question for the owner: where are we right now, as a whole. Choose the form that fits the work: progress on the task, how things are going, or the figures that matter. Start with where things stand.",
     "The header already shows the title and the recap, and Manager and Chief pages show the Tickets box below it. Do not repeat them, and do not repeat one fact in two blocks. Show only charts that say something now. Write links as Markdown links, never as bare paths.",
-    "After every page edit, run panels page preview --manager ID, --chief, or --goal ID. Open both images, desktop and phone, and fix what looks wrong before you stop.",
+    "After every page edit, run panels page preview --manager ID or --chief. Open both images, desktop and phone, and fix what looks wrong before you stop.",
     "Select exactly one holder: panels page show|edit --manager ID or --chief. The selector names the target, not your identity. Existing authority still applies.",
     "Read the saved document before an edit. Send the required object {page: DOCUMENT} to panels page edit on stdin. Include optional expected_revision from page_revision to refuse a stale edit. This schema describes CLI input. The existing HTTP page writer retains its own admission and document validation.",
     "The page value replaces the entire document. Preserve unrelated blocks, item states, and existing IDs. Send {page: null} to clear the holder document. Examples are fictional; never replace real content with an example.",
-    "Managers with exactly one held goal display that goal's page instead of their holder document. Read panels manager show MANAGER_ID for the visible source. Use panels goal show GOAL_ID, panels goal schema edit, and panels goal edit GOAL_ID to change a goal document. Chief always shows its holder document and goal cards.",
+    "A page can name one headline: {block_id: ID} names one chart or checklist block on the page. Panels computes the holder's status from that block's own rule and shows it in the sidebar: a chart from its target, reference, expectation or aggregate; a checklist only with headline.deadline, an ISO date. A checklist headline without a deadline shows no status. Never write a status yourself.",
     "The Tickets box appears below the header on Manager and Chief pages. Artifacts are supporting files, not the document.",
     "Block and checklist-item IDs can be omitted and are generated. Keep saved IDs on later edits. Segmented view IDs are required. Sections use exactly one of blocks or views. Measure and dataset bindings must name existing records.",
-    "A bound line or stacked bar chart offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per month. One chart of a daily dataset covers all three, so do not add a separate per-week chart. A dataset that reports once a week sets reports_every to week with panels dataset edit, and its charts then offer only Weekly and Monthly. Grouped bars and single readings keep Week, Month and All time."
+    "A bound line or stacked bar chart offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per month. One chart of a daily dataset covers all three, so do not add a separate per-week chart. A dataset that reports once a week sets reports_every to week with panels dataset edit, and its charts then offer only Weekly and Monthly. Grouped bars and single readings keep Week, Month and All time.",
+    "A dataset chart can set headline to total, average, or most_recent. Average and most_recent use complete plotted periods. Missing results stay missing; a complete empty count is zero. Without headline, the existing aggregation sets the figure."
   ]
 }

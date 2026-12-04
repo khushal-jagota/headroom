@@ -1,10 +1,11 @@
 import type { TransitionConfig } from "svelte/transition";
+import { viewerFades } from "../artifactViewer.svelte";
 
 /** The review page's Directional Deck.
  *
  * Items move on the horizontal axis, always the same way: the old view leaves left and the
- * new one arrives from the right, including the way back from the final screen. The artifact is a
- * layer on the vertical axis: it rises to open and drops to close.
+ * new one arrives from the right, including the way back from the final screen. On a phone the
+ * artifact is a layer on the vertical axis: it rises to open and drops to close. Wider, it fades.
  *
  * Every distance, duration and curve comes from `assets/tokens.css`. The one value that is
  * not a token is how long an arrival waits after the exit has begun.
@@ -329,8 +330,10 @@ export function deckGapOut(node: HTMLElement, { deck }: DeckParams): TransitionC
   };
 }
 
-/** The artifact layer rises to open. */
+/** On a phone the artifact layer rises to open. Wider, the viewer fades over the whole window
+ *  (see `fadeViewer`), so the layer itself does not move. */
 export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
+  if (viewerFades()) return { duration: 0 };
   deck.covering = true;
   const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
@@ -344,6 +347,7 @@ export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): Transition
 /** The artifact layer drops to close. When the decision made inside it finished the item,
  *  it goes left like a card instead, and the next item arrives from the right. */
 export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
+  if (viewerFades()) return { duration: 0 };
   node.setAttribute(LEAVING, "");
   const tokens = readDeckTokens(node);
   const left = deck.layerExit === "left";

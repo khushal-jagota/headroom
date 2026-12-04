@@ -38,6 +38,7 @@ import {
 } from './views.ts';
 import type { Json, TicketSummaryMatch } from './views.ts';
 import { notify_review_transfers } from './review_transfer.ts';
+import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { decision_routes } from './decision_routes.ts';
@@ -102,10 +103,9 @@ export function parse_principal(
       [field]: raw,
     });
   const choices = allow_ticket ? 'owner, chief, manager, or ticket' : 'owner, chief, or manager';
-  // Goal principals remain valid input for the shared principal contract.
   if (
     typeof raw.kind !== 'string' ||
-    !['owner', 'chief', 'manager', 'goal', ...(allow_ticket ? ['ticket'] : [])].includes(raw.kind)
+    !['owner', 'chief', 'manager', ...(allow_ticket ? ['ticket'] : [])].includes(raw.kind)
   )
     throw new PlannerError('validation', `${field} kind must be ${choices}`, { [field]: raw });
   if (typeof raw.id !== 'string')
@@ -223,6 +223,13 @@ export function write_create_ticket(
   });
   return ticket_creation_json(sql, ticket, now);
 }
+/** The fact that the chat which asked for a new Ticket keeps about it. */
+export function ticket_created_event(created: Json): TicketCreatedEventPayload {
+  return new TicketCreatedEventPayload({
+    ticket_id: created.id as string,
+    title: created.title as string,
+  });
+}
 export function write_patch_ticket(
   sql: TransactionSql,
   ticket_id: string,
@@ -304,9 +311,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
-    return services.database.write((tx) =>
-      write_create_ticket(tx, raw, services.identity(request).principal, services.clock.nowUnix()),
-    );
+    const { principal, conversationId } = services.identity(request);
+    const create = (tx: TransactionSql) =>
+      write_create_ticket(tx, raw, principal, services.clock.nowUnix());
+    const conversations = services.conversationSystem;
+    if (conversationId === null || !conversations?.record_events_transaction)
+      return services.database.write(create);
+    return conversations.record_events_transaction(conversationId, (tx) => {
+      const ticket = create(tx);
+      return { value: ticket, payloads: [ticket_created_event(ticket)] };
+    });
   });
   app.get('/tickets', async (request, reply) => {
     const q = query_values(request),
@@ -613,8 +627,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         throw new PlannerError('validation', 'a decision note requires expected_proposal_revision');
       const message = body_opt_str(raw, 'message'),
         decision_id = body_opt_str(raw, 'decision_id');
-      const edited_body = body_opt_str(raw, 'edited_body'),
-        next = body_opt_str(raw, 'next_ceiling'),
+      const next = body_opt_str(raw, 'next_ceiling'),
         id = request.params.ticket_id,
         field = request.params.field;
       const definition = services.database.read((sql) => data.read_ticket(sql, id).workflow);
@@ -628,7 +641,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           data.accept_proposal(tx, id, field, {
             principal: services.identity(request).principal,
             now,
-            edited_body,
             next_ceiling,
             next_holder,
             expected_proposal_revision: revision as number | null,
@@ -723,6 +735,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!('integrity_error' in response)) {
       delete response.recap_updated_at;
       delete response.recap_stage_changed;
+      delete response.recap_requested_at;
     }
     return response;
   });

@@ -12,6 +12,11 @@ export interface ManagedChiefSettings {
   employee_id: string;
   label: string;
   recap: string;
+  recap_updated_at: number | null;
+  /** When a fresh recap was asked for and none has been written since. */
+  recap_requested_at: number | null;
+  /** The machine the Chief runs on now. */
+  machine_id: string;
   skill: ManagedSkill;
   launch_defaults: ManagedWorkerLaunchDefaults;
 }

@@ -179,14 +179,19 @@ interface Header {
   script_revision: number;
   script_sha256: string;
 }
-export function read_values(sql: ReadSql, request: ReadDatasetsBody, now: number) {
+export function read_values(
+  sql: ReadSql,
+  request: ReadDatasetsBody,
+  now: number,
+  recent_dates?: readonly string[],
+) {
   const identifiers = request.dataset_ids;
   if (!identifiers.length || new Set(identifiers).size !== identifiers.length)
     throw new PlannerError('validation', 'dataset read requires distinct dataset IDs');
   const maximum = request.limit;
   if (maximum !== undefined && (!Number.isInteger(maximum) || maximum < 1))
     throw new PlannerError('validation', 'invalid dataset read limit');
-  const days = date_range(request.first_date, request.last_date);
+  const days = recent_dates ?? date_range(request.first_date, request.last_date);
   const definitions = identifiers.map((id) => read_dataset(sql, id));
   const results: DatasetResult[] = [];
   const labels: { dataset_id: string; dimension: string; code: string; label: string }[] = [];
@@ -197,8 +202,15 @@ export function read_values(sql: ReadSql, request: ReadDatasetsBody, now: number
     const headers = sql.all<Header>(
       `SELECT r.*,s.source_id,s.source_revision,s.script_revision,s.script_sha256
       FROM dataset_results r JOIN measure_source_runs s ON s.id=r.run_id
-      WHERE r.dataset_id=? AND r.date>=? AND r.date<=? ORDER BY r.date`,
-      [definition.id, request.first_date, request.last_date],
+      WHERE r.dataset_id=? AND r.date>=? AND r.date<=?
+      ${recent_dates ? 'AND r.date IN (SELECT value FROM json_each(?)) ORDER BY r.date DESC' : 'ORDER BY r.date'}
+      `,
+      [
+        definition.id,
+        request.first_date,
+        request.last_date,
+        ...(recent_dates ? [JSON.stringify(recent_dates)] : []),
+      ],
     );
     const present = new Set(headers.map((header) => header.date));
     missing.push(
@@ -206,6 +218,7 @@ export function read_values(sql: ReadSql, request: ReadDatasetsBody, now: number
         .filter((day) => !present.has(day))
         .map((date) => ({ dataset_id: definition.id, date })),
     );
+    const returned_labels = new Set<string>();
     for (const header of headers) {
       matching += sql.get<{ count: number }>(
         'SELECT COUNT(*) AS count FROM dataset_rows WHERE dataset_id=? AND date=?',
@@ -225,6 +238,10 @@ export function read_values(sql: ReadSql, request: ReadDatasetsBody, now: number
             }) as DatasetRow,
         );
       returned += rows.length;
+      if (recent_dates)
+        for (const row of rows)
+          for (const [dimension, code] of Object.entries(row.dimensions))
+            returned_labels.add(JSON.stringify([dimension, code]));
       results.push({
         dataset_id: definition.id,
         date: header.date,
@@ -249,8 +266,14 @@ export function read_values(sql: ReadSql, request: ReadDatasetsBody, now: number
       ...sql
         .all<{ dimension: string; code: string; label: string }>(
           `SELECT dimension,code,label FROM dataset_category_labels
-      WHERE dataset_id=? ORDER BY dimension,code`,
-          [definition.id],
+      WHERE dataset_id=? ${
+        recent_dates
+          ? `AND (dimension,code) IN (
+        SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
+      )`
+          : ''
+      } ORDER BY dimension,code`,
+          [definition.id, ...(recent_dates ? ['[' + [...returned_labels].join(',') + ']'] : [])],
         )
         .map((row) => ({ dataset_id: definition.id, ...row })),
     );

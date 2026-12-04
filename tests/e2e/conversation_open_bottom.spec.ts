@@ -19,7 +19,8 @@
  * 390 px phone, the desktop window, and Tickets whose newest reply is a chart, an image with no
  * dimensions, or 70 KB of Markdown, or the owner's own just-sent message, and in Full a running turn with live output. The third
  * test covers the ways back: a tab return at the bottom and scrolled up, a dock reopen, a lens
- * switch, and a return whose saved line cannot be restored. Each case attaches its frames.
+ * switch, a reader who scrolls away while the dock opens, and a return whose saved line cannot
+ * be restored. Each case attaches its frames.
  */
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -605,6 +606,50 @@ test('every way back to a conversation lands where it should', async ({ signalSe
     await expectOpenAtBottom(testInfo, name, state);
     await captureIfFailed(page, testInfo, errors, name);
   }
+
+  // A reader who scrolls away while the dock is still opening is left where they went.
+  errors = testInfo.errors.length;
+  const open = (await thread(page).boundingBox())!;
+  const pointer = { x: open.x + open.width / 2, y: open.y + open.height - 20 };
+  await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
+  await page.locator('[data-conversation-state="rest"]').waitFor({ timeout: WAIT_MS });
+  await page.waitForTimeout(400);
+  // The thread's bottom edge stays put while the dock opens, so the pointer waits just above it.
+  await page.mouse.move(pointer.x, pointer.y);
+  // The dock's move reads the frame clock. The clock stops part way until the wheel arrives, then
+  // goes on from there, so a slow runner cannot send the wheel after the open has ended.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    let stop = Infinity;
+    let stopped = 0;
+    const opening = new MutationObserver(() => {
+      if (document.querySelector('[data-conversation-dock-transition]') === null) return;
+      stop = performance.now() + 100;
+      opening.disconnect();
+    });
+    opening.observe(document.body, { subtree: true, attributeFilter: ['data-conversation-dock-transition'] });
+    addEventListener('wheel', () => {
+      document.body.dataset.wheelDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
+      stopped = Math.max(0, performance.now() - stop);
+      stop = Infinity;
+    }, { capture: true, once: true });
+    window.requestAnimationFrame = (callback) => frame((time) => callback(Math.min(time - stopped, stop)));
+  });
+  // A scripted click, so the pointer stays where it is.
+  await page.locator('[data-conversation-expand]').evaluate((button: HTMLElement) => button.click());
+  await page.waitForFunction((y) => {
+    const opening = document.querySelector('[data-conversation-dock-transition] [data-conversation-thread][data-conversation-placement-ready="true"]');
+    return opening !== null && opening.getBoundingClientRect().top < y;
+  }, pointer.y, { timeout: WAIT_MS });
+  await page.mouse.wheel(0, -2000);
+  const fromBottom = () => thread(page).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
+  await page.waitForTimeout(800);
+  await expect.soft(page.locator('body'), 'scroll-during-open: the wheel arrived while the dock was opening').toHaveAttribute('data-wheel-during-open', 'true');
+  const left = await fromBottom();
+  expect.soft(left, 'scroll-during-open: the reader is away from the bottom').toBeGreaterThan(300);
+  await page.waitForTimeout(800);
+  expect.soft(Math.abs((await fromBottom()) - left), 'scroll-during-open: the reader stays there').toBeLessThanOrEqual(2);
+  await captureIfFailed(page, testInfo, errors, 'scroll-during-open');
   await page.close();
 
   // (d) A return whose saved line cannot be restored shows the bottom, without sliding to it.

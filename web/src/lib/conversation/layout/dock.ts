@@ -1,6 +1,7 @@
 import { conversationMotion, CONVERSATION_CARD_MS } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
 import { visibleHostBounds } from './geometry';
+import { layoutChangesJump } from '../../artifactViewer.svelte';
 
 /** The dock fires this on its host when `data-conversation-dock-transition` is removed, so a
  *  conversation that held work for the open wakes once, with the final geometry in place. */
@@ -119,7 +120,8 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
           hovered = !!target && layer.contains(target) && outsideInput(target);
           host.toggleAttribute('data-conversation-dock-hover', hovered);
         }
-        if (previousState !== undefined && from > 0) {
+        // Behind an artifact's fade the conversation returns to rest at once: the file covers it.
+        if (previousState !== undefined && from > 0 && !layoutChangesJump()) {
           // Keep it bottom anchored throughout return. Rejoining the row is the final step.
           host.setAttribute('data-conversation-dock-transition', '');
           const movingLayer = layer;

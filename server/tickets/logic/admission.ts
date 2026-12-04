@@ -79,6 +79,8 @@ export function check_agent_proposal(
 }
 export function validate_title(title: string, max_chars: number): void {
   if (!title) throw new PlannerError('validation', 'title must be non-empty');
+  if (title.split(' ').filter(Boolean).length > 6)
+    throw new PlannerError('validation', 'A Ticket title must have at most 6 words.');
   const length = Array.from(title).length;
   if (length > max_chars)
     throw new PlannerError('title_too_long', `title exceeds ${max_chars} characters`, {

@@ -39,7 +39,6 @@ export function searchSettings(entries: readonly SettingsSearchEntry[], query: s
 /** The facts search lists, each already in the words its page shows. A section whose
  *  read has not arrived yet passes nothing and is found by its title alone. */
 export type SettingsSearchFacts = {
-  goalSidebarRows: boolean;
   notificationSubjects?: readonly { key: string; label: string; types: readonly { id: string; label: string; description: string; enabled: boolean }[] }[];
   /** `model` is absent for the Worker skill, which has none. */
   agents?: readonly { id: string; name: string; value: string; model?: string; description?: string }[];
@@ -58,10 +57,6 @@ export function buildSettingsSearchEntries(facts: SettingsSearchFacts): Settings
   const page = (section: string, label: string): void => {
     entries.push({ rowId: null, href: `#/settings/${section}`, label, where: "Settings", keywords: "" });
   };
-
-  page("general", "General");
-  entries.push({ rowId: "general:goal-sidebar-rows", href: "#/settings/general", label: "Show goals in sidebar rows",
-    where: where(["General", "Sidebar"], onOff(facts.goalSidebarRows)), keywords: "This browser only." });
 
   page("notifications", "Notifications");
   entries.push({ rowId: "notifications:device", href: "#/settings/notifications", label: "Push notifications",

@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { applyingSkips, dropUnseen, unloadedSkipKeys, isSkipped, limitSkips, parseSkips, skipHistoryKeys, SKIP_LIMIT, stringifySkips, withSkip, type SkipList } from "../src/lib/review/skips";
+import { applyingSkips, unloadedSkipKeys, isSkipped, limitSkips, mergeSkips, parseSkips, showsNewer, skipHistoryKeys, skipsFromWire, SKIP_LIMIT, stringifySkips, withSkip, type SkipList, type SkipMarks } from "../src/lib/review/skips";
+import type { ReviewSkipEntry } from "../../server/review_skips/contracts";
+import skipRuleCases from "../../server/review_skips/skip_rule_cases.json";
 import type { NavigationReviewItem } from "../src/lib/navigation/contracts";
 
 const message = (id: string, latest_sequence: number | null = null) =>
@@ -11,7 +13,7 @@ const ticket = (revision: number | null, messages: ReturnType<typeof message>[] 
     proposal: revision === null ? null : { review_item_type: "proposal", ticket_id: id, field: "brief", title: "T", waiting_since, proposal_field: "brief", proposal_revision: revision } }) as unknown as NavigationReviewItem;
 const asCard = (value: unknown) => value as NavigationReviewItem;
 
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); vi.doUnmock("../src/lib/mutate"); });
 
 it("a skip ends when the card shows a newer or new proposal, message or ask", () => {
   const list = withSkip({}, ticket(1, [message("c1", 10)], "t1", ask("c1", 7)), 1);
@@ -49,11 +51,10 @@ it("the count holds the skips that apply to loaded cards, and the skips of cards
   expect(keys).toEqual(["beyond", "same"]);
 });
 
-it("a skip for a card in no loaded window is dropped, and the cap drops those cards first, oldest first", () => {
+it("the unsent skips keep at most the limit, and drop the cards the page has not seen first, oldest first", () => {
   let list: SkipList = {};
   for (let index = 0; index < SKIP_LIMIT + 2; index += 1) list = withSkip(list, ticket(1, [], `t${index}`), index);
   const key = (id: string) => JSON.stringify(["ticket", id]);
-  expect(Object.keys(dropUnseen(list, new Set([key("t0"), key("t1")])))).toEqual([key("t0"), key("t1")]);
   // t0 and t1 are the oldest, and the page has seen them. The two oldest unseen skips go instead.
   const capped = limitSkips(list, new Set([key("t0"), key("t1")]));
   expect(Object.keys(capped)).toHaveLength(SKIP_LIMIT);
@@ -75,8 +76,8 @@ it("stored text that this build did not write reads as no skips and never throws
   expect(Object.keys(parseSkips(mixed))).toEqual([JSON.stringify(["ticket", "a"])]);
 });
 
-/** One browser tab: its own copy of the store, over storage that every tab shares. */
-async function openTab(storage: Map<string, string>, options: { blocked?: boolean } = {}) {
+/** One browser tab: its own copy of the store, over storage that every tab shares, and a server that each test answers. */
+async function openTab(storage: Map<string, string>, options: { blocked?: boolean; send?: (entries: ReviewSkipEntry[]) => Promise<unknown> } = {}) {
   const handlers: Array<(event: StorageEvent) => void> = [];
   const blocked = () => { if (options.blocked) throw new Error("blocked"); };
   vi.stubGlobal("window", {
@@ -90,108 +91,131 @@ async function openTab(storage: Map<string, string>, options: { blocked?: boolea
     addEventListener: (_type: string, handler: (event: StorageEvent) => void) => handlers.push(handler),
   });
   vi.resetModules();
+  const sent: ReviewSkipEntry[][] = [];
+  vi.doMock("../src/lib/mutate", () => ({
+    mutateJson: async (_path: string, request: { body: { entries: ReviewSkipEntry[] } }) => {
+      sent.push(request.body.entries);
+      return { entries: await (options.send ?? (async entries => entries))(request.body.entries) };
+    },
+  }));
   const { reviewSkips } = await import("../src/lib/review/skipStore.svelte");
   const names = (list: SkipList) => Object.keys(list).map(entry => (JSON.parse(entry) as string[])[1]).sort();
-  return { store: reviewSkips, ids: (scope: string) => names(reviewSkips.list(scope)), hear: (storageKey: string, newValue: string | null) => handlers.forEach(handler => handler({ key: storageKey, newValue } as StorageEvent)) };
+  return { store: reviewSkips, sent, ids: (scope: string) => names(reviewSkips.list(scope)), hear: (storageKey: string, newValue: string | null) => handlers.forEach(handler => handler({ key: storageKey, newValue } as StorageEvent)) };
 }
-const KEY = "panels:review-skipped:server-1";
+const UNSENT = "panels:review-skips-unsent:server-1";
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const wire = (id: string, at = 1, whole = true): ReviewSkipEntry => ({ kind: "ticket", id, marks: { proposal: null, messages: {}, asks: {} }, at, whole });
 
-it("two tabs keep each other's skips, and a skip in one reaches the other", async () => {
-  const storage = new Map<string, string>();
-  const a = await openTab(storage);
-  a.store.skip("server-1", ticket(1, [], "x"));
-  const b = await openTab(storage);
-  expect(b.ids("server-1")).toEqual(["x"]);
-  // Tab a has not heard of what b writes next. A skip from a must keep it.
-  b.store.skip("server-1", ticket(1, [], "y"));
-  a.store.skip("server-1", ticket(1, [], "z"));
-  expect(Object.keys(parseSkips(storage.get(KEY)!)).length).toBe(3);
-  expect(a.ids("server-1")).toEqual(["x", "y", "z"]);
-  // Tab b hears a's write and holds all three.
-  expect(b.ids("server-1")).toEqual(["x", "y"]);
-  b.hear(KEY, storage.get(KEY)!);
-  expect(b.ids("server-1")).toEqual(["x", "y", "z"]);
+// Distinct risk: the server, web and iPhone each hold the skip rule. These shared cases keep this copy equal to the others.
+const ruleCases = (skipRuleCases as unknown as { cases: { name: string; skips: SkipMarks[]; cards: { marks: SkipMarks; skipped: boolean }[] }[] }).cases;
+it.each(ruleCases.map(value => [value.name, value] as const))("skip rule: %s", (_name, value) => {
+  for (const order of [value.skips, [...value.skips].reverse()]) {
+    const list = order.reduce<SkipList>((held, marks, index) => mergeSkips(held, { key: { marks, at: index + 1, whole: true } }), {});
+    for (const card of value.cards) expect(Boolean(list.key) && !showsNewer(list.key!.marks, card.marks)).toBe(card.skipped);
+  }
 });
 
-it("a tab that hears a change it already holds changes nothing, so nothing redraws", async () => {
+it("a skip shows at once, goes to the server, and leaves the unsent skips once the server has it", async () => {
   const storage = new Map<string, string>();
   const tab = await openTab(storage);
   tab.store.skip("server-1", ticket(1, [], "x"));
-  const before = tab.store.list("server-1");
-  tab.hear(KEY, storage.get(KEY)!);
-  expect(tab.store.list("server-1")).toBe(before);
-});
-
-it("servers are kept apart, and another tab clearing storage empties the list", async () => {
-  const storage = new Map<string, string>();
-  const tab = await openTab(storage);
-  tab.store.skip("server-1", ticket(1, [], "x"));
-  expect(tab.ids("server-2")).toEqual([]);
-  tab.store.skip("server-2", ticket(1, [], "z"));
   expect(tab.ids("server-1")).toEqual(["x"]);
-  // Another tab removes one list: the other stays.
-  storage.delete(KEY);
-  tab.hear(KEY, null);
-  expect(tab.ids("server-1")).toEqual([]);
-  expect(tab.ids("server-2")).toEqual(["z"]);
-  // Another tab clears storage: the event names no key.
-  storage.clear();
-  tab.hear(null as unknown as string, null);
-  expect(tab.ids("server-2")).toEqual([]);
+  expect(storage.has(UNSENT)).toBe(true);
+  await settle();
+  expect(tab.sent.map(entries => entries.map(entry => entry.id))).toEqual([["x"]]);
+  expect(storage.has(UNSENT)).toBe(false);
+  expect(tab.ids("server-1")).toEqual(["x"]);
 });
 
-it("a partly answered card stays skipped when the queue refreshes", async () => {
-  const tab = await openTab(new Map());
-  tab.store.skip("server-1", ticket(2, [message("c1", 10)], "t1", ask("c1", 7), 3));
-  // The reply is on its way and the refresh removes the message and the ask. Neither the refresh nor a walk drops the skip.
-  const refreshed = ticket(2, [], "t1", null, 3);
-  tab.store.observe("server-1", [refreshed], { first: true, last: true });
-  expect(isSkipped(tab.store.list("server-1"), refreshed)).toBe(true);
-  expect(tab.ids("server-1")).toEqual(["t1"]);
+it("the list kept on this browser before skips were shared is sent once, and removed only then", async () => {
+  const storage = new Map([["panels:review-skipped:server-1", stringifySkips(withSkip({}, ticket(1, [], "old"), 5))]]);
+  const tab = await openTab(storage);
+  expect(tab.ids("server-1")).toEqual(["old"]);
+  expect(storage.has("panels:review-skipped:server-1")).toBe(false);
+  expect(Object.keys(parseSkips(storage.get(UNSENT)!))).toEqual([JSON.stringify(["ticket", "old"])]);
+  expect(tab.store.ready("server-1")).toBe(false);
+  // Review hands over the server's list: another device skipped "other". The old list goes out after it.
+  tab.store.received("server-1", [wire("other")]);
+  expect(tab.store.ready("server-1")).toBe(true);
+  expect(tab.ids("server-1")).toEqual(["old", "other"]);
+  await settle();
+  expect(tab.sent.map(entries => entries.map(entry => entry.id))).toEqual([["old"]]);
+  expect(storage.has(UNSENT)).toBe(false);
 });
 
-it("a walk from the top to the last window drops the skips of cards in no window, and a walk that did not start at the top drops nothing", async () => {
+it("a skip made offline is kept and sent again until the server takes it; a refused skip is dropped", async () => {
+  vi.useFakeTimers();
+  try {
+    let online = false;
+    const storage = new Map<string, string>();
+    const tab = await openTab(storage, { send: async entries => { if (!online) throw new (await import("../src/lib/api")).PlannerFetchError("offline", "network"); return entries; } });
+    tab.store.skip("server-1", ticket(1, [], "x"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(storage.has(UNSENT)).toBe(true);
+    expect(tab.ids("server-1")).toEqual(["x"]);
+    online = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(tab.sent).toHaveLength(2);
+    expect(storage.has(UNSENT)).toBe(false);
+  } finally { vi.useRealTimers(); }
+  const storage = new Map<string, string>();
+  const refused = await openTab(storage, { send: async () => { throw new (await import("../src/lib/api")).PlannerFetchError("invalid skip", "validation"); } });
+  refused.store.skip("server-1", ticket(1, [], "x"));
+  await settle();
+  expect(storage.has(UNSENT)).toBe(false);
+});
+
+it("a skip from another device arrives with the server's list, and the skips of entries that left go with it", async () => {
   const tab = await openTab(new Map());
-  for (const id of ["a", "b", "gone"]) tab.store.skip("server-1", ticket(1, [], id));
-  // The page opened at a later window: it has not seen the top, so it cannot say that a card left.
-  tab.store.observe("server-1", [ticket(1, [], "b")], { first: false, last: true });
-  expect(tab.ids("server-1")).toEqual(["a", "b", "gone"]);
-  tab.store.observe("server-1", [ticket(1, [], "a")], { first: true, last: false });
-  tab.store.observe("server-1", [ticket(1, [], "b")], { first: false, last: true });
+  tab.store.received("server-1", [wire("a"), wire("b")]);
   expect(tab.ids("server-1")).toEqual(["a", "b"]);
+  const before = tab.store.list("server-1");
+  tab.store.received("server-1", [wire("a"), wire("b")]);
+  // The same list again changes nothing, so nothing redraws.
+  expect(tab.store.list("server-1")).toBe(before);
+  tab.store.received("server-1", [wire("a")]);
+  expect(tab.ids("server-1")).toEqual(["a"]);
+  // A server whose list cannot be read still lets Review check the skips it has.
+  const other = await openTab(new Map());
+  other.store.unreadable("server-1");
+  expect(other.store.ready("server-1")).toBe(true);
 });
 
-it("the page knows every window it has loaded, so a changed card past the first window leaves the count once its window loads", async () => {
-  const tab = await openTab(new Map());
-  for (const id of ["near", "far"]) tab.store.skip("server-1", ticket(1, [], id));
-  tab.store.observe("server-1", [ticket(1, [], "near")], { first: true, last: false });
-  const keys = () => skipHistoryKeys(applyingSkips(tab.store.list("server-1"), [...tab.store.known("server-1").values()])).map(key => key.id);
-  // "far" is in a window that has not loaded: it counts.
-  expect(keys()).toEqual(["far", "near"]);
-  // Its window loads and shows a newer proposal: it no longer counts, though the first window is gone from the page.
-  tab.store.observe("server-1", [ticket(2, [], "far", null, 2)], { first: false, last: false });
-  expect(keys()).toEqual(["near"]);
-  // The entry stays until the card leaves, so a tab with an older view cannot drop it.
-  expect(tab.ids("server-1")).toEqual(["far", "near"]);
+it("an entry the iPhone skipped only in part counts when its card is loaded and new, and not when it is not loaded", async () => {
+  const partly: SkipList = skipsFromWire([{ kind: "ticket", id: "t1", marks: { proposal: { identity: "p", order: [1, 1] }, messages: {}, asks: {} }, at: 1, whole: false }]);
+  expect(isSkipped(partly, ticket(1, [message("c1", 10)]))).toBe(false);
+  expect(skipHistoryKeys(applyingSkips(partly, []))).toEqual([]);
+  expect(skipHistoryKeys(applyingSkips(withSkip({}, ticket(1), 1), [])).map(key => key.id)).toEqual(["t1"]);
+});
+
+it("two tabs share the unsent skips, and servers are kept apart", async () => {
+  const storage = new Map<string, string>();
+  const a = await openTab(storage, { send: () => new Promise(() => {}) });
+  a.store.skip("server-1", ticket(1, [], "x"));
+  const b = await openTab(storage, { send: () => new Promise(() => {}) });
+  expect(b.ids("server-1")).toEqual(["x"]);
+  expect(b.ids("server-2")).toEqual([]);
+  b.store.skip("server-1", ticket(1, [], "y"));
+  a.hear(UNSENT, storage.get(UNSENT)!);
+  expect(a.ids("server-1")).toEqual(["x", "y"]);
 });
 
 it("blocked storage leaves the skips in the page for the visit", async () => {
-  const tab = await openTab(new Map(), { blocked: true });
+  const tab = await openTab(new Map(), { blocked: true, send: () => new Promise(() => {}) });
   tab.store.skip("server-1", ticket(1, [], "x"));
   expect(tab.ids("server-1")).toEqual(["x"]);
 });
 
-it("a stored list with garbage in it is replaced by the next skip, and lists of servers abandoned long ago are removed", async () => {
+it("unsent skips of servers abandoned long ago are removed", async () => {
   const old = Date.now() - 60 * 24 * 60 * 60 * 1000;
-  const abandoned = stringifySkips({ [JSON.stringify(["ticket", "q"])]: { marks: { proposal: null, messages: {}, asks: {} }, at: old } });
+  const abandoned = stringifySkips({ [JSON.stringify(["ticket", "q"])]: { marks: { proposal: null, messages: {}, asks: {} }, at: old, whole: true } });
   const recent = stringifySkips(withSkip({}, ticket(1, [], "r"), Date.now()));
-  const storage = new Map([[KEY, "not json"], ["panels:review-skipped:server-old", abandoned], ["panels:review-skipped:server-live", recent]]);
+  const storage = new Map([["panels:review-skips-unsent:server-old", abandoned], ["panels:review-skipped:server-older", abandoned], ["panels:review-skips-unsent:server-live", recent]]);
   const tab = await openTab(storage);
   expect(tab.ids("server-1")).toEqual([]);
-  tab.store.skip("server-1", ticket(1, [], "x"));
-  expect(Object.keys(parseSkips(storage.get(KEY)!))).toHaveLength(1);
-  expect(storage.has("panels:review-skipped:server-old")).toBe(false);
-  expect(storage.has("panels:review-skipped:server-live")).toBe(true);
+  expect(storage.has("panels:review-skips-unsent:server-old")).toBe(false);
+  expect(storage.has("panels:review-skipped:server-older")).toBe(false);
+  expect(storage.has("panels:review-skips-unsent:server-live")).toBe(true);
 });
 
 it("the skips whose cards the page has not loaded are named, so the tail of the queue is read for exactly those", () => {

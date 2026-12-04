@@ -5,10 +5,9 @@ Headroom is a workspace for owners who direct agents. The owner gives work, answ
 ## Who is in it
 
 - **Owner**, the person who directs the workspace. The owner stands above everything.
-- **Chief**, the top-level agent. It also stands above everything, creates and routes work, and sets [goals](goals.md).
+- **Chief**, the top-level agent. It also stands above everything, and creates and routes work.
 - **Managers**, agents that each hold one direction and the Tickets that serve it. See [Managers and Chief](managers.md).
 - **Workers**, one agent per Ticket, doing that Ticket's work.
-- **Goal agents**, one per goal, keeping its page current.
 
 Every agent is a [conversation](conversations.md) running Codex, Claude Code or Antigravity. What may act on what is one rule: you may act on anything strictly below you. See [Who may act](authority.md).
 
@@ -38,7 +37,7 @@ One home holds the SQLite database, the server, and the loops that start work. T
 
 The server answers every request on one event loop, so work there holds up every request. A request's database work, and that of a worker step the readiness loop starts, therefore runs on a worker thread. A write that waits on the database lock, or a long read, then delays only its own request or step. Live conversation state stays on the loop, because it belongs to the loop. A few small reads inside routes that also talk to a conversation still run on the loop. A read does not wait on the write lock, so these stay short.
 
-The browser is the main surface: the Workspace with Chief, Managers, and Tickets; Review; and the pages for goals, measures, and settings. The `panels` command reaches the same records over HTTP, for the owner and the agents. [Notifications](notifications.md) report new items that need the owner.
+The browser is the main surface: the Workspace with Chief, Managers, and Tickets; Review; and Settings. The `panels` command reaches the same records over HTTP, for the owner and the agents. [Notifications](notifications.md) report new items that need the owner.
 
 ## Decisions that shape it
 

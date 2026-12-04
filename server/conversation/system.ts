@@ -1,10 +1,5 @@
 import { read_held_prompts } from './record/held_prompts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type {
-  WorkspaceIdentity,
-  RetirementTarget,
-  MaybePromise,
-} from '../ticket_workspaces/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
@@ -76,8 +71,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   readonly options: ConversationCoreOptions;
   readonly write_admission: WriteAdmission;
   readonly start_admission: AutomaticStartAdmission;
-  readonly retiring_workspace_tickets = new Set<string>();
-  readonly retiring_workspace_conversations = new Set<string>();
   worker_cleanup_recheck:
     ((source: ChildReference, ticket_id: string) => Promise<CleanupResult>) | null = null;
   readonly deferred_start_conversations = new Set<string>();
@@ -571,10 +564,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async sweep_idle_children(): Promise<void> {
     return import('./runtime/maintenance.ts').then((module) => module.sweep_idle_children(this));
   }
-  async refuse_lifecycle_held_delivery(submission_id: string, detail: string): Promise<void> {
-    const { refuse_lifecycle_held_delivery } = await import('../message_delivery/recovery.ts');
-    await refuse_lifecycle_held_delivery(this, submission_id, detail);
-  }
   async interrupt(conversation_id: string): Promise<void> {
     const state = this.conversation_state(conversation_id);
     if (state) await own_settlement(state, controls.interrupt(this, state));
@@ -753,12 +742,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   update_interrupted_work(machine_ids?: readonly string[]): readonly string[] {
     return update_preparation.update_interrupted_work(this, machine_ids);
   }
-  readonly retire_local_workspace = (
-    ticket_id: string,
-    identity: WorkspaceIdentity,
-    operation: () => MaybePromise<RetirementTarget>,
-  ): Promise<RetirementTarget> =>
-    child_lifecycle.retire_local_workspace(this, ticket_id, identity, operation);
   wait_until_quiescent(): Promise<void> {
     return system_shutdown.wait_until_quiescent(this);
   }

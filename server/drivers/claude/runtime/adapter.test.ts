@@ -496,45 +496,49 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   await child.stop();
 });
 
-// bypassPermissions skips the permission modes but not Claude Code's dangerous-rm check, which
-// then asks a person. Full access must start in auto mode.
-it('starts a full-access conversation in auto permission mode', async () => {
-  const start = new ResolvedConversationStart({
-    conversation_id: 'permission-mode',
-    backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
-    reasoning_effort: null,
-    role_materials: null,
-    workspace_folder: '/synthetic/workspace',
-    workspace_path_policy: 'absolute',
-    access: 'full',
-  });
-  const client_factory = vi.fn((_options: unknown) => {
-    throw new Error('stop after options');
-  });
-  const child_processes = new ChildProcesses();
-  const one_shot_children = new OneShotChildren(child_processes);
-  const child = new ClaudeAgentSdkBackendChild({
-    child_processes,
-    one_shot_children,
-    worker_supervision: uncontained_worker_supervision(one_shot_children),
-    launch: { claude_executable: '/synthetic/claude' },
-    resolved_start: start,
-    client_factory: client_factory as never,
-    event_sink: { report: async () => {} },
-    message_files: {
-      keep: async () => new Uint8Array() as never,
-      read: async () => new Uint8Array(),
-      media_type_of: async () => null,
-      path_of: () => '/synthetic/unused',
-    },
-  });
-  await child.start(start, { vendor_session_cursor: null }).catch(() => {});
-  expect(client_factory).toHaveBeenCalledTimes(1);
-  const options = client_factory.mock.calls[0]![0] as Record<string, unknown>;
-  expect(options.permissionMode).toBe('auto');
-  expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
-});
+// Risk: a new or resumed child re-enters Auto and its classifier blocks authorized work.
+// Reuse the launch-options fixture to prove both entry paths pass the approved native mode.
+it.each([null, 'existing-session'])(
+  'starts a full-access conversation in bypass mode (resume: %s)',
+  async (resume) => {
+    const start = new ResolvedConversationStart({
+      conversation_id: 'permission-mode',
+      backend_key: parse_backend_instance_id('claude'),
+      model: 'haiku',
+      reasoning_effort: null,
+      role_materials: null,
+      workspace_folder: '/synthetic/workspace',
+      workspace_path_policy: 'absolute',
+      access: 'full',
+    });
+    const client_factory = vi.fn((_options: unknown) => {
+      throw new Error('stop after options');
+    });
+    const child_processes = new ChildProcesses();
+    const one_shot_children = new OneShotChildren(child_processes);
+    const child = new ClaudeAgentSdkBackendChild({
+      child_processes,
+      one_shot_children,
+      worker_supervision: uncontained_worker_supervision(one_shot_children),
+      launch: { claude_executable: '/synthetic/claude' },
+      resolved_start: start,
+      client_factory: client_factory as never,
+      event_sink: { report: async () => {} },
+      message_files: {
+        keep: async () => new Uint8Array() as never,
+        read: async () => new Uint8Array(),
+        media_type_of: async () => null,
+        path_of: () => '/synthetic/unused',
+      },
+    });
+    await child.start(start, { vendor_session_cursor: resume }).catch(() => {});
+    expect(client_factory).toHaveBeenCalledTimes(1);
+    const options = client_factory.mock.calls[0]![0] as Record<string, unknown>;
+    expect(options.permissionMode).toBe('bypassPermissions');
+    expect(options.resume).toBe(resume ?? undefined);
+    expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
+  },
+);
 
 // Risk: a root task hand-back after the prompted turn ends previously lost every event.
 // Recorded through the real driver capture tee with Claude 2.1.322 / Haiku on 2026-11-24.

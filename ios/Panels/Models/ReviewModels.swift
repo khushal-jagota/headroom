@@ -46,6 +46,9 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var latestOwnerMessageSequence: Int? = nil
     /// The ask the view carried, for an ask card that cannot read its conversation.
     var pendingAsk: ReviewAskState? = nil
+    /// The pending key request the view carried. It outlives its turn, so the ask card draws
+    /// it from here and not from the conversation read.
+    var keyRequest: ConversationBody? = nil
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
     var isAsk: Bool { reviewItemType == "ask" }
@@ -69,7 +72,6 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         case "chief": return .chief
         case "manager": return ownerId.map(ConversationOwner.manager)
         case "ticket": return ownerId.map(ConversationOwner.ticket)
-        case "goal": return ownerId.map(ConversationOwner.goal)
         default: return nil
         }
     }

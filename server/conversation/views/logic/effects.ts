@@ -117,6 +117,8 @@ export function event_effect(
       return effect('command_reply');
     case 'system_notice':
       return effect('system_notice');
+    case 'ticket_created':
+      return effect('ticket_created', true);
     case 'turn_ended':
       return effect('turn_ended', visible, { closes_turn: true });
   }

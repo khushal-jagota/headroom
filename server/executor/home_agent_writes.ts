@@ -1,6 +1,7 @@
 import { answer_at_acceptance } from '../message_delivery/acceptance.ts';
 /** Bind canonical agent mutations and native message dispatch to one inbox position. */
 import { IncomingMessage } from 'node:http';
+import { addAbortListener } from 'node:events';
 import { ADMITTED_REQUEST_SCOPE } from '../core/http/lifetime.ts';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import type { Clock } from '../core/clock.ts';
@@ -17,11 +18,12 @@ import type {
   PromptDeliveryMode,
 } from '../conversation/contracts.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { ConversationStartAborted } from '../runtime/abort.ts';
 import {
   read_agent_message,
   replay_agent_message,
   retain_published_message_files,
-  write_agent_message_acceptance,
+  write_agent_message_receipt,
 } from '../message_delivery/data/agent_acceptances.ts';
 import {
   principal as message_principal,
@@ -35,6 +37,7 @@ import {
   write_create_ticket,
   write_patch_ticket,
   write_reject_ticket_proposal,
+  ticket_created_event,
 } from '../tickets/routes.ts';
 import { file_proposal_with_stage } from '../tickets/data/index.ts';
 import { ticket_json } from '../tickets/views.ts';
@@ -55,6 +58,8 @@ type Json = WireValue<'JsonObject'>;
 /** Any agent write without a transactional operation. The home runs its ordinary route. */
 export const CLI_REQUEST = 'cli.request';
 const RELAYED_WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+// Leave time to settle the send and save its refusal within the inbox's 20-second observation window.
+const CHIEF_MESSAGE_ADMISSION_LIMIT_MS = 15_000;
 /**
  * Saved before the route runs. It stays when the home stops, or the route runs out of time,
  * before the route answers.
@@ -282,15 +287,31 @@ export class AgentWrites {
     if (write.operation === 'message.send')
       return this.deliver_message(envelope, write, principal, identity, published);
     const notices: ReviewTransferNotice[] = [];
-    const receipt = this.store.accept(
-      envelope,
-      (tx) => {
-        require_same_agent_owner(tx, write.child, principal);
-        return write_ticket_mutation(tx, write, principal, this.clock, notices);
-      },
-      now_ms(),
-      { identity, published },
-    );
+    const mutate = (tx: TransactionSql) => {
+      require_same_agent_owner(tx, write.child, principal);
+      return write_ticket_mutation(tx, write, principal, this.clock, notices);
+    };
+    const options = { identity, published };
+    const chat = context.conversationId;
+    const receipt =
+      write.operation === 'ticket.create' &&
+      chat !== null &&
+      this.conversations.record_events_transaction
+        ? await this.conversations.record_events_transaction(chat, (tx) => {
+            // A replayed submission is not fresh, so the chat records the Ticket once.
+            const [receipt, fresh] = this.store.accept_in_transaction(
+              tx,
+              envelope,
+              mutate,
+              now_ms(),
+              options,
+            );
+            return {
+              value: receipt,
+              payloads: fresh ? [ticket_created_event(receipt.result as Json)] : [],
+            };
+          })
+        : this.store.accept(envelope, mutate, now_ms(), options);
     if (receipt.disposition !== 'refused' && notices.length)
       await notify_review_transfers(this.conversations, this.store.database, notices, {
         now: this.clock.nowUnix(),
@@ -321,82 +342,138 @@ export class AgentWrites {
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
     });
     const files = await retain_published_message_files(published);
+    const message_record = {
+      submission_id: envelope.submission_id,
+      machine_id: this.store.machine_id,
+      sender_id: envelope.sender_id,
+      source_conversation_id: envelope.conversation_id,
+      source: principal,
+      envelope,
+      recipient,
+      mode,
+      message,
+    };
     let receipt: WireValue<'AcceptanceReceipt'> | null = null;
-    return answer_at_acceptance(
-      (recording_receipt) =>
-        send_message(
-          this.conversations,
-          this.store.database,
-          this.clock,
-          { principal, conversationId: envelope.conversation_id },
-          recipient,
-          message,
-          mode,
-          { sender_message_id: envelope.submission_id, recording_receipt },
-        ),
-      {
-        sender_id: envelope.sender_id,
-        submission_id: envelope.submission_id,
-        in_admission: (tx, conversation_id) => {
-          require_current_incarnation_in_transaction(
-            tx,
-            identity.executor_incarnation,
-            this.store.machine_id,
-          );
-          require_same_agent_owner(tx, write.child, principal);
-          const prior = this.store.prior_receipt(tx, envelope, identity);
-          if (prior !== null)
-            throw new PlannerError('retry_later', 'Message position changed before acceptance');
-          admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
-          this.store.require_file_owner(tx, envelope);
-          this.store.require_unchanged_files(envelope, published);
-          receipt = {
-            sender_id: envelope.sender_id,
-            submission_id: envelope.submission_id,
-            disposition: 'accepted',
-            accepted_at_vps_ms: now_ms(),
-            result: {
-              target: { kind: recipient.kind, id: recipient.id },
-              conversation_id,
-              fate: 'accepted',
-              submission_id: envelope.submission_id,
-              ...machine_waiting_fields(tx, conversation_id),
-            },
-          };
-          write_agent_message_acceptance(
-            tx,
+    const chief_admission = recipient.kind === 'chief' ? new AbortController() : null;
+    const timeout =
+      chief_admission === null
+        ? undefined
+        : addAbortListener(AbortSignal.timeout(CHIEF_MESSAGE_ADMISSION_LIMIT_MS), () => {
+            if (receipt === null) chief_admission.abort(new ConversationStartAborted());
+          });
+    try {
+      return await answer_at_acceptance(
+        (recording_receipt) =>
+          send_message(
+            this.conversations,
+            this.store.database,
+            this.clock,
+            { principal, conversationId: envelope.conversation_id },
+            recipient,
+            message,
+            mode,
             {
-              submission_id: envelope.submission_id,
-              machine_id: this.store.machine_id,
-              sender_id: envelope.sender_id,
-              source_conversation_id: envelope.conversation_id,
-              source: principal,
-              envelope,
-              recipient,
-              mode,
-              message,
-              target_conversation_id: conversation_id,
-              receipt,
-              pending: true,
+              sender_message_id: envelope.submission_id,
+              recording_receipt,
+              chief_admission_signal: chief_admission?.signal,
             },
-            files,
-            tx.get<{ delivery_order: number }>(
-              'SELECT delivery_order FROM recipient_deliveries WHERE submission_id=?',
-              [`${conversation_id}:${envelope.submission_id}`],
-            )!.delivery_order,
-          );
-          this.store.write_position(tx, envelope, receipt);
+          ),
+        {
+          sender_id: envelope.sender_id,
+          submission_id: envelope.submission_id,
+          in_admission: (tx, conversation_id) => {
+            // The core can still finish a raw operation after its observer is canceled.
+            // Check before custody and its receipt commit in the same transaction.
+            chief_admission?.signal.throwIfAborted();
+            require_current_incarnation_in_transaction(
+              tx,
+              identity.executor_incarnation,
+              this.store.machine_id,
+            );
+            require_same_agent_owner(tx, write.child, principal);
+            const prior = this.store.prior_receipt(tx, envelope, identity);
+            if (prior !== null)
+              throw new PlannerError('retry_later', 'Message position changed before acceptance');
+            admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
+            this.store.require_file_owner(tx, envelope);
+            this.store.require_unchanged_files(envelope, published);
+            const accepted: WireValue<'AcceptanceReceipt'> = {
+              sender_id: envelope.sender_id,
+              submission_id: envelope.submission_id,
+              disposition: 'accepted',
+              accepted_at_vps_ms: now_ms(),
+              result: {
+                target: { kind: recipient.kind, id: recipient.id },
+                conversation_id,
+                fate: 'accepted',
+                submission_id: envelope.submission_id,
+                ...machine_waiting_fields(tx, conversation_id),
+              },
+            };
+            write_agent_message_receipt(
+              tx,
+              {
+                ...message_record,
+                target_conversation_id: conversation_id,
+                receipt: accepted,
+                pending: true,
+              },
+              files,
+              tx.get<{ delivery_order: number }>(
+                'SELECT delivery_order FROM recipient_deliveries WHERE submission_id=?',
+                [`${conversation_id}:${envelope.submission_id}`],
+              )!.delivery_order,
+            );
+            this.store.write_position(tx, envelope, accepted);
+            receipt = accepted;
+          },
+          accepted: () => {
+            if (receipt === null) throw new Error('recipient admission omitted its receipt');
+            return receipt;
+          },
+          before_acceptance: () => {
+            throw new Error('recipient completed without durable custody');
+          },
+          failure_label: 'accepted recipient delivery failed',
         },
-        accepted: () => {
-          if (receipt === null) throw new Error('recipient admission omitted its receipt');
-          return receipt;
-        },
-        before_acceptance: () => {
-          throw new Error('recipient completed without durable custody');
-        },
-        failure_label: 'accepted recipient delivery failed',
-      },
-    );
+      );
+    } catch (error) {
+      if (!(error instanceof ConversationStartAborted && chief_admission?.signal.aborted))
+        throw error;
+      return this.store.database.write((tx) => {
+        require_same_agent_owner(tx, write.child, principal);
+        const prior = this.store.prior_receipt(tx, envelope, identity);
+        if (prior !== null) return prior;
+        const refusal: WireValue<'AcceptanceReceipt'> = {
+          sender_id: envelope.sender_id,
+          submission_id: envelope.submission_id,
+          disposition: 'refused',
+          accepted_at_vps_ms: now_ms(),
+          result: {
+            error: {
+              code: 'message_admission_timed_out',
+              message:
+                'Home did not accept the message to Chief before the deadline. Send it again.',
+              detail: {},
+            },
+          },
+        };
+        write_agent_message_receipt(
+          tx,
+          {
+            ...message_record,
+            target_conversation_id: null,
+            receipt: refusal,
+            pending: false,
+          },
+          [],
+        );
+        this.store.write_position(tx, envelope, refusal);
+        return refusal;
+      });
+    } finally {
+      timeout?.[Symbol.dispose]();
+    }
   }
 
   private async accept_owner_message(
@@ -450,7 +527,7 @@ export class AgentWrites {
             fate: 'recorded',
           },
         };
-        write_agent_message_acceptance(
+        write_agent_message_receipt(
           tx,
           {
             submission_id: envelope.submission_id,

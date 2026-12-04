@@ -13,7 +13,7 @@ import {
 export type WorkspaceTicket = WorkItemTicketFacts & Pick<BoardCard, 'manager' | 'manager_id' | 'manager_title'>;
 export type WorkspaceManager = Pick<BoardManager,
   'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
-  & WorkItemAttentionFacts & {recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
+  & WorkItemAttentionFacts & {recap_updated_at?: number | null; recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
 /** Settled-only membership never fabricates full recap or Project facts. */
 export type WorkspaceSettledManager = Pick<WorkspaceManager,
   'id' | 'title' | 'created_at' | 'updated_at' | 'conversation_id' | 'conversation_signal' | 'tickets'>
@@ -43,6 +43,7 @@ export type WorkspaceRailItem = {
   projectId?: string | null;
   tickets: WorkItemTicketFacts[];
   recap?: string;
+  recap_updated_at?: number | null;
   recap_reference?:import("./navigation/contracts").ViewContentReference|null;
 };
 
@@ -104,25 +105,26 @@ export function refreshWorkspaceRailSignals(current: WorkspaceRail, next: Worksp
     items: refreshItems(current.items), settledItems: refreshItems(current.settledItems)};
 }
 
-const STAGE_SENTENCE: Record<WorkItemTicketFacts["group"], string> = {
-  awaiting_approval: "Awaiting your approval at",
-  awaiting_answer: "Awaiting your answer at",
-  assigned: "Awaiting you at",
-  awaiting_reply: "At",
-  status_awaiting_approval: "Awaiting an agent's approval at",
-  blocked: "Blocked at",
-  errored: "The last turn failed at",
-  agent: "At",
-  backlog: "At",
-  empty: "At",
-  done: "At"
-};
-/** One sentence per group. A live turn says so while the Ticket is with its Worker. */
-export function workspaceWorkerStageSentence(ticket: WorkItemTicketFacts): string {
+/** State the stage and approval scope using the Ticket's saved workflow. */
+export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: string; approval: string } {
   const stage = ticket.stage_label;
-  if (!stage) return "";
-  if (ticket.group === "agent" && ticket.conversation_signal?.working) return `Currently doing ${stage}.`;
-  return `${STAGE_SENTENCE[ticket.group]} ${stage}.`;
+  if (ticket.terminal || ticket.group === "done") return { current: "Done", approval: "" };
+  if (!stage) return { current: "", approval: "" };
+  const holder = ticket.ceiling_holder;
+  const reviewer = holder?.kind === "owner" ? "you" : holder?.kind === "chief" ? "Chief" : ticket.ceiling_holder_name ?? "Manager";
+  if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
+    return { current: holder?.kind === "owner" ? `Waiting for your review of ${stage}` : `Waiting for ${reviewer} to review ${stage}`, approval: "" };
+  const limit = ticket.ceiling_label && ticket.ceiling === ticket.stage ? "this stage" : ticket.ceiling_label;
+  const approval = limit ? `Approved through ${limit}${ticket.ceiling === "done" ? "" : `, then ${reviewer} ${holder?.kind === "owner" ? "review" : "reviews"}`}` : "";
+  let current: string;
+  if (ticket.group === "blocked") current = `Blocked at ${stage}`;
+  else if (ticket.group === "errored") current = `Last turn failed at ${stage}`;
+  else if (ticket.group === "awaiting_answer") current = `Waiting for your answer at ${stage}`;
+  else if (ticket.group === "backlog") current = `In backlog at ${stage}`;
+  else if (ticket.group === "assigned") current = `Waiting for you at ${stage}`;
+  else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with you on" : "Working on"} ${stage}`;
+  else current = `At ${stage} · Worker idle`;
+  return { current, approval };
 }
 
 /** A popover recap operates like any other recap: the real text, or nothing. */
@@ -143,18 +145,13 @@ export function buildWorkspaceRail(
     conversationSignal: item.conversation_signal,
     conversationId: item.conversation_id,
     groups: workspaceAttentionGroups(item.tickets),
-    ...("recap" in item ? {recap:item.recap,recap_reference:item.recap_reference,
+    ...("recap" in item ? {recap:item.recap,recap_updated_at:item.recap_updated_at,recap_reference:item.recap_reference,
       project:item.project ?? null,projectId:item.project_id ?? null} : {}),
     tickets: [...item.tickets],
     settled: item.settled === true,
     rested: item.settled === true
   } satisfies WorkspaceRailItem));
 
-  items.sort(
-    (left, right) =>
-      left.createdAt - right.createdAt ||
-      left.id.localeCompare(right.id)
-  );
   const chiefTickets = cards.filter((card) =>
     card.manager?.kind === "chief" ||
     (card.manager == null && card.manager_id == null)

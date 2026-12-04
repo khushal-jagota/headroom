@@ -20,7 +20,7 @@ import {
   replay_agent_message,
   retained_agent_message_files,
   retain_published_message_files,
-  write_agent_message_acceptance,
+  write_agent_message_receipt,
 } from './agent_acceptances.ts';
 
 vi.mock('../configuration.ts', () => ({
@@ -103,7 +103,7 @@ function world() {
   };
   const accept = (value: ReturnType<typeof message>, files: readonly RetainedMessageFile[] = []) =>
     database.write((tx) => {
-      const result = write_agent_message_acceptance(tx, value, files);
+      const result = write_agent_message_receipt(tx, value, files);
       store.write_position(tx, value.envelope, result.receipt);
       return result;
     });
@@ -181,7 +181,7 @@ test('a storage failure rolls custody, file bytes and the sender position back t
   value.envelope.file_dependencies = [manifest];
   expect(() =>
     database.write((tx) => {
-      write_agent_message_acceptance(tx, value, [{ manifest, bytes }]);
+      write_agent_message_receipt(tx, value, [{ manifest, bytes }]);
       const fault: TransactionSql = {
         ...tx,
         get: tx.get.bind(tx),

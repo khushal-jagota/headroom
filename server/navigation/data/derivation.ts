@@ -9,7 +9,6 @@ import { derive_ticket_status } from '../../tickets/logic/status_presentation.ts
 import { ticket_locale_answer } from '../../tickets/logic/locale.ts';
 import {
   currentAttention,
-  effectiveCompletion,
   hasColumn,
   lifecycleSummary,
   newDerivationContext,
@@ -61,8 +60,7 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       ['manager_' + id],
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
-  } else if (table === 'goals') add('goal', id);
-  else if (table === 'projects') add('project', id);
+  } else if (table === 'projects') add('project', id);
   else if (table === 'worker_types')
     for (const ticket of sql.all<{ id: string }>(
       'SELECT id FROM tickets WHERE worker_type=? ORDER BY id',
@@ -146,6 +144,9 @@ export function derive(
     );
     dep('ticket_blocks', id);
     for (const blocker of blockers) dep('tickets', blocker.id);
+    const live = blockers.some((blocker) =>
+      version <= 2 ? !['done', 'cancelled'].includes(blocker.stage) : blocker.stage !== 'done',
+    );
     if (
       version >= 7 &&
       t.integrity_error_reason !== null &&
@@ -170,6 +171,7 @@ export function derive(
       value.locale = ticket_locale_answer(String(t.locale));
       Object.assign(value, {
         ticket_status: 'errored',
+        blocked: live,
         integrity_error: { reason: safeReason(t.integrity_error_reason) },
         project_id: t.diagnostic_project,
         is_backlogged: Boolean(t.is_backlogged),
@@ -184,9 +186,6 @@ export function derive(
       records.push(record(kind, id, value));
       return result();
     }
-    const live = blockers.some((blocker) =>
-      version <= 2 ? !['done', 'cancelled'].includes(blocker.stage) : blocker.stage !== 'done',
-    );
     if (!['none', 'out', 'errored'].includes(t.worker_step_claim))
       throw new Error('invalid worker-step claim');
     let status: string = derive_ticket_status({
@@ -236,7 +235,14 @@ export function derive(
       stage_ownership: stage.ownership_mode,
     });
     if (snapshots)
-      Object.assign(value, { stage_label: stage.label, workflow_label: workflow.label });
+      Object.assign(value, {
+        stage_label: stage.label,
+        workflow_label: workflow.label,
+        ceiling_label:
+          t.ceiling === 'none'
+            ? 'No further'
+            : (workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling)),
+      });
     if (version >= 3)
       Object.assign(value, {
         updated_at: t.updated_at,
@@ -267,7 +273,12 @@ export function derive(
       const t = sql.get<Row>('SELECT * FROM managers WHERE id=?', [id]);
       if (!t) return result();
       key = 'manager_' + id;
-      value = { title: t.title, project_id: t.project_id, settled: Boolean(t.settled) };
+      value = {
+        title: t.title,
+        project_id: t.project_id,
+        settled: Boolean(t.settled),
+        sidebar_position: t.sidebar_position,
+      };
       if (version >= 3)
         Object.assign(value, {
           created_at: t.created_at,
@@ -295,21 +306,6 @@ export function derive(
         [key],
       )?.conversation_id ?? null;
     records.push(record(kind, id, value));
-  } else if (kind === 'goal') {
-    dep('goals', id);
-    const goal = sql.get<Row>('SELECT * FROM goals WHERE id=?', [id]);
-    if (goal && 'holder_kind' in goal)
-      records.push(
-        record(kind, id, {
-          holder_kind: goal.holder_kind,
-          holder_id: goal.holder_id,
-          title: goal.title,
-          active: Boolean(goal.active),
-          completed: effectiveCompletion(goal),
-          created_at: goal.created_at,
-          updated_at: goal.updated_at,
-        }),
-      );
   } else if (kind === 'project') {
     dep('projects', id);
     const project = sql.get<Row>('SELECT * FROM projects WHERE id=?', [id]);

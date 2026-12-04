@@ -1,4 +1,4 @@
-import type { ChartBlock, ChartSeries, MeasureValue, GoalResponse, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../goals/contracts';
+import type { ChartBlock, ChartSeries, MeasureValue, HeadlineStatus, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../pageKit/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
 export type ChartRangeSelection = CategoryChartRange['id'] | string;
@@ -86,7 +86,7 @@ function periodLabels(range: CategoryChartRange['id'], date: string): { label: s
   const day = new Date(date + 'T12:00:00Z'), format = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
   if (range === 'monthly') return { label: format({ month: 'long', year: 'numeric' }), axisLabel: format({ month: 'short' }) };
   const short = format({ month: 'short', day: 'numeric' });
-  return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: date, axisLabel: short };
+  return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: short, axisLabel: short };
 }
 
 /** True when the x axis holds dates rather than named categories. Hand-written points count as dates only when every key is an ISO date. */
@@ -220,11 +220,13 @@ export function referenceAt(block: ChartBlock, date: string): number | undefined
   return before.value + (after.value - before.value) * (Date.parse(date) - Date.parse(before.date)) / (Date.parse(after.date) - Date.parse(before.date));
 }
 
-export function readChartPreference(key: string): { range: string; expanded: boolean } {
+/** A chart's own choices in this tab: its range, a folded chart's disclosure, and the lines its legend hides. */
+export function readChartPreference(key: string): { range: string; expanded: boolean; hidden: string[] } {
   try {
     const v = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    return { range: typeof v?.range === 'string' ? v.range : 'month', expanded: v?.expanded === true };
-  } catch { return { range: 'month', expanded: false }; }
+    return { range: typeof v?.range === 'string' ? v.range : 'month', expanded: v?.expanded === true,
+      hidden: Array.isArray(v?.hidden) ? v.hidden.filter((item: unknown): item is string => typeof item === 'string') : [] };
+  } catch { return { range: 'month', expanded: false, hidden: [] }; }
 }
 
 /** Inspection follows identity, so same-date corrections replace the displayed value. */
@@ -253,7 +255,7 @@ export function allocationSummary(series: ChartSeries[], reading: LineChartDatum
   return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(' · ');
 }
 
-export interface ChartHeadline { value: number | undefined; target: number | undefined; label: string | undefined; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status']; coverage_reasons?: MeasureValue['coverage_reasons']; observations?: MeasureValue[] }
+export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status']; coverage_reasons?: MeasureValue['coverage_reasons']; observations?: MeasureValue[] }
 
 export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeKey: string | null = null, projection?: ChartProjection, range = 'all'): ChartHeadline {
   if (block.binding) {
@@ -261,6 +263,7 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
     const inspected = activeKey ? selected?.point_summaries.find(item => item.key === activeKey) : undefined;
     const summary = inspected?.summary ?? selected?.summary;
     return {
+      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? ` · ${periodLabels(selected.headline_label === 'Most recent week' ? 'weekly' : selected.headline_label === 'Most recent month' ? 'monthly' : 'daily', summary.date).label}` : '') + (summary?.actual.partial ? ' · Some readings missing' : '') : undefined,
       value: categoryNumber(summary?.actual), target: categoryNumber(summary?.comparison),
       label: inspected ? data.find(item => item.key === inspected.key)?.label : summary?.date ?? undefined,
       missingCount: summary?.actual.missing_dates.length ?? 0, categorySummary: summary, coverage_status: categoryCoverage(summary),
@@ -288,7 +291,7 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
   return { value: (block.kind === 'progress' || block.kind === 'time-budget') && value !== undefined && value < 0 ? undefined : value, target: reading?.values.target, label: reading?.label, missingCount, coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
 }
 
-export function chartTone(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary, _coverage_status?: MeasureValue['coverage_status']): GoalResponse['status'] {
+export function chartTone(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary, _coverage_status?: MeasureValue['coverage_status']): HeadlineStatus {
   if (block.binding) return categorySummary?.meets_expectation == null ? 'neutral' : categorySummary.meets_expectation ? 'good' : block.below_target_tone ?? 'bad';
   if (block.expectation) return point?.meets_expectation == null ? 'neutral' : point.meets_expectation ? 'good' : block.below_target_tone ?? 'bad';
   if (value === undefined || target === undefined) return 'neutral';

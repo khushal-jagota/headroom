@@ -4,6 +4,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { RuntimeLimits, SourceRun, SourceRuntime, RunResult } from './contracts.ts';
 import { failure } from './contracts.ts';
 import { DEFAULT_LIMITS, MAX_CONCURRENT_RUNS } from './configuration.ts';
+import { read_agent_activity } from './agent_activity.ts';
 import { prepare_admission } from './admission.ts';
 import { claim_run, complete_run, interrupt_abandoned_runs } from './run_actions.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
@@ -125,7 +126,9 @@ export class SourceDispatcher {
         },
       });
       if (this.stopped) runtime.cancel(run.id);
-      result = await runtime.execute(admission, credentials);
+      result = await runtime.execute(admission, credentials, (query) =>
+        context.database.read((sql) => read_agent_activity(sql, query, run.frozen_at)),
+      );
     } catch (error) {
       result = {
         observations: [],

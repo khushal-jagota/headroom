@@ -11,13 +11,12 @@ The app icon uses the Chief of Staff portrait from
 Its opaque 1024×1024 PNG lives in `Panels/Assets.xcassets/AppIcon.appiconset`;
 `project.yml` selects `AppIcon` for the Panels target.
 
-Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
+Review opens on its first waiting card once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen and
 mounted, in its own navigation stack. The shell keeps each destination's page path,
 so you can return to the page you left, for example after a notification opens another
-page. A tap on Sidebar Review always clears Review’s page path and opens its summary,
-even when Review is already selected or a card’s exit runs. It does not refresh or
-open cards. Ordinary Back from a page or artifact still returns to its card.
+page. A tap on Sidebar Review clears Review’s page path and opens its first waiting card,
+even when Review is already selected or a card’s exit runs. It does not refresh the view. Ordinary Back from a page or artifact still returns to its card.
 Drafts survive every switch because they are saved per owner and reload
 when a page mounts. Scroll position and a view's in-memory state do not.
 
@@ -74,13 +73,12 @@ accepted decoded values, and identical response bytes do not republish content.
 Foreground return and reconnect reconcile active demand. Domain deadlines cover
 calendar changes without a database write.
 
-Goals, their readings, holder pages, and catalogs use this owner. Local edits and
+Headlines, holder pages and their readings use this owner. Local edits and
 manual commands remain separate from accepted responses. The app session owns unfinished
-Goal and holder edits across route changes until Save or explicit discard. Unsaved
+holder page edits across route changes until Save or explicit discard. Unsaved
 conflict drafts do not survive app termination.
 Charts keep previous accepted readings, marked stale, while a newer projection loads.
-Goal details use the
-addressed document revision; lists retain their shared revision. Readings also
+The headlines list retains its shared revision. Readings also
 retain shared measure and calendar dependencies, including datasets and formulas.
 Ticket, Chief, Manager, settings, and deployment details use domain registrations.
 Unversioned reads use their scoped navigation stamps where available. Volatile
@@ -111,7 +109,7 @@ Frame application (snapshot, checkpoint, patch, reset; a gap needs a fresh
 snapshot) is a pure unit that each stream applies to its own snapshot.
 The server bounds a view to 256 rows and 60 per window. Mounted screens share
 that budget the way the web owner shares it. Orchestrator and Chief pages acquire shared
-resource handles for their goals, recaps, and detail documents. The Sidebar's
+resource handles for their pages, recaps, and detail documents. The Sidebar's
 Settled group keeps its paged list read, and reads only while expanded; its count
 comes from the view.
 
@@ -281,7 +279,7 @@ methods. A selection that executes zero tests fails, even if Xcode returns succe
 `PanelsReviewUITests` and the separate `PanelsReview` scheme contain one-off walks.
 They stay outside the permanent release suite. The existing fixture harnesses select
 that scheme with `--review`. These walks cover specialist attachment previews,
-Latest scrolling, detail navigation, large text, Goal edits, notification routing,
+Latest scrolling, detail navigation, large text, page edits, notification routing,
 the dock under an opened artifact with block Markdown (`ArtifactDockTests`, run with
 `PANELS_ARTIFACT_DOCK_SMOKE=1`),
 Review composer appearance, the shell (`SidebarNavigationTests/testDestinationsBackSwipeAndOneComposer`:
@@ -294,8 +292,7 @@ with Reduce Motion on), and a live read-only review. The live walk
 contains historical selectors; review its comments before use. A one-off walk is a
 review tool, not a permanent gate. Record its result and diagnose failures.
 
-Review opens on its summary, so a walk that needs a card calls `openReviewCards()`
-first. Each walk names the stub flag its proofs need in the stub
+Review opens on its first waiting card. A walk can call `openReviewCards()` to enter a pass from the end page. Each walk names the stub flag its proofs need in the stub
 (`ios/scripts/test-offline-simulator.py`). The bad-connection walks read each screen
 once online, then the stub drops every connection: `SidebarNavigationTests/testDestinationsOnABadConnection`
 (`PANELS_DESIGN_REVIEW=1`), `ReviewFinalPageTests/testCardsSheetsAndTicketOnABadConnection`
@@ -307,7 +304,7 @@ Review card and a Ticket page, then checks that a changed file replaces its copy
 
 A route without a screen test still needs a one-off check when a change touches it.
 Keep physical-device gaps on the phone checklist, including server entry and Save,
-airplane-mode delivery, Goal edit and Save, and notification taps.
+airplane-mode delivery, page edit and Save, and notification taps.
 
 A flaky test is a defect in the test or the product. Find and fix its cause.
 Do not use retries, longer timeouts, or load allowances to obtain a pass.
@@ -397,13 +394,18 @@ spring, with instant changes under Reduce Motion.
 
 ## Usage, VPS and Settings
 
-Usage reads cached allowances for the backends the server says report them, plus recorded local CLI token and
+Usage reads every machine's saved allowances, one section per backend and machine
+("Codex on Mac 1"), plus recorded local CLI token and
 cost totals for today, 7, 30 or 90 days. Provider filters apply to the totals and
 chart. Missing values stay unavailable and partial source reads show their issues.
-Pull-to-refresh and the toolbar refresh button request fresh provider allowances
-and reread local CLI records, just like Usage on the web. Existing readings stay
-visible during refresh, with each source’s last-read time; failed provider reads
-keep the previous allowance and show the error. Refresh gives haptic feedback.
+Each allowance section shows its card line as the web words it: the account and
+when the machine last answered, a sentence when the last card read failed, and one
+when the figures belong to the previous account.
+Pull-to-refresh and the toolbar refresh button ask every available machine at once
+for fresh allowances and reread local CLI records, just like Usage on the web. An
+unavailable machine is named and keeps its last figures. Existing readings stay
+visible during refresh; a failed read keeps the previous allowance and says so.
+Refresh gives haptic feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
 opening a page. Beside it, the Updates row opens the shared update card. Only that row
@@ -466,18 +468,20 @@ until it has slid away, and a finger can catch it on the way. With Reduce Motion
 drags still follow the finger; other moves fade in 0.15 s.
 
 Chief comes first, with the eyebrow "All projects". The active Managers follow, each
-with its project eyebrow, the worst active goal's status tag ("Off track", "At risk"
-or "On track") with a haze behind it, and the conversation signal mark. Settled is a
+with its project eyebrow, its page headline's status tag ("Off track", "At risk"
+or "On track"; a neutral headline shows none) with a haze behind it, and the conversation signal mark. Settled is a
 collapsed group with its count; each row has Reopen, which uses the existing Manager
 endpoint. At the bottom, Review with its badge sits on the left and the Settings gear
-on the right. Cards carry no ticket rows, goal rows or machine marks. Tickets stay
+on the right. Cards carry no ticket rows or machine marks. Tickets stay
 reachable from the Chief and Manager pages and from Review.
 
 The Manager list is always in the navigation view scope through a permanent demand,
 so opening the Sidebar does not change the stream. Expanding Settled adds its window
-while it is open. Goal tags come from the goals resource while the Sidebar is open.
+while it is open. Headline tags come from the `/api/headlines` resource while the Sidebar is open.
+Each Chief or Manager page carries at most one headline: a chart or checklist block on
+that page, whose status the server computes. The whole card opens the holder's page.
 
-A Ticket or Goal link, from a notification, from `/#/review?ticket=…` or from
+A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or
 Manager link opens that destination at its root. `/#/review` opens Review at its root.
 
@@ -500,7 +504,7 @@ The ••• menu holds Forward, Refresh, Open in Safari, Copy link and Share, 
 names the page on screen. Refresh reloads the artifact that was opened, not a page it
 moved to. Pages on the Panels server, images included, load in the viewer, and so does a
 new window. Outside web pages open in Safari. Email, phone and app links open directly.
-A Markdown link to a Ticket, Manager, Goal or the Chief opens that screen on top of the
+A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
@@ -524,7 +528,7 @@ card had acted. Catalog files keep the catalog's conversation owner while manage
 links retain their actual file owner. Listing, opening, reloading and sharing
 artifacts do not write to the server; sending a message requires an explicit tap.
 
-Artifact links in proposals, messages, Ticket fields and Goal prose stay inline
+Artifact links in proposals, messages, Ticket fields and page prose stay inline
 with their authored labels. Only linked photos and videos also display inline.
 The shared media selector excludes code, external links and every other file kind,
 so Review never reads or expands a text file before a tap. Audio stays a link.
@@ -533,13 +537,13 @@ against the configured server and uses the same managed-file route. Artifact
 catalogs and viewers keep their existing presentation.
 
 One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
-messages, Ticket fields, Goal prose and conversation rows. The caller picks the text
-size: the artifact page and Goal prose read at the system body size, and Review cards,
+messages, Ticket fields, page prose and conversation rows. The caller picks the text
+size: the artifact page and page prose read at the system body size, and Review cards,
 Ticket fields and conversation rows keep the compact size. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. Each view parses its source once. Only the artifact page lays blocks out lazily,
 so conversation rows keep stable heights. A closed `panels-chart` fence that passes the
-web's checks draws a Swift Charts bar or line chart with the goal number formats. Any
+web's checks draws a Swift Charts bar or line chart with the page chart number formats. Any
 other fence stays code. A fence inside a quote is not read, so a quoted chart, which the
 web draws, shows as quote text.
 
@@ -639,14 +643,14 @@ local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
 A credential request is a card in the thread, the first answer the phone gives inside Chat
-(questions and permission asks stay in Review). A pending card asks for the key name and the
+(questions and permission asks stay in Review), and the same card in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
 Files and keeps only its text. Under each typed key it shows the length that the server's
 save rule keeps. Save and Decline call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
 is one quiet line with the result's delivery; Retry of a refused delivery stays on the web.
-Typed values live only in the open conversation's memory. They clear on save, on decline,
-when the request settles elsewhere, and when the owner leaves the conversation. They survive
+Typed values live only in the memory of the open conversation or Review card. They clear
+on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request
@@ -873,7 +877,6 @@ The app reads each ticket’s saved workflow for its fields, stages, and approva
 choices. Review cards come from the view's review window. The phone splits each
 entry into one card per purpose, its proposal, each unread run and its ask, each
 with its own identity and timestamp.
-Goal-owned messages use the existing shared conversation view.
 
 The `Native iOS` workflow runs the existing Swift host suites and an unsigned iOS
 Simulator build on macOS. It runs when a push to `main` changes `ios/` files, and on manual runs, because GitHub-hosted Mac machines are scarce. A signed device check remains necessary for TestFlight,
@@ -903,7 +906,6 @@ pricing stay visible. These figures describe the server's recorded CLI sources;
 they do not establish a combined Mac/VPS usage total.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
-A Ticket's existing Goal reviewer is retained when editing approval limits.
 
 Push registration remains disabled. Inline attachment parity
 remains separate work. The compatibility checks use Foundation host tests, in-memory
@@ -918,25 +920,20 @@ Optional native proof endpoints require the owned device and an active deadline.
 Send TERM to the recorded fixture process to close its listeners. This mode permits
 one build for multiple fixture cases without another simulator or build host.
 
-## Goals
+## Chief and Manager pages
 
-Each Sidebar card shows the status tag of its worst active goal. Chief and Managers
-show their own goals with working checklists and manual charts. A binary goal without
-a checklist offers Mark done or Mark not done. Manual charts offer their configured
-increments, such as Add 100 words. A Manager with one goal displays that goal
-under the Manager's name; multiple goals use cards. Chief and Manager pages put
-their labeled, paged Tickets list immediately after the title and recap, before
-goals and authored content. Goal cards have no section heading. Pages omit absent
-goals and empty authored documents, including their section spacing. Tickets stay in one
-fixed place and old authored Tickets blocks do not render. All goals remains in
-Settings and includes inactive goals and column filters.
-Goal screens share a full project catalogue read for labels, filters and editing.
+Each Sidebar card shows the status tag of its page headline. Each Chief or Manager
+page carries at most one headline: a reference to one chart or checklist block on
+that page. The server computes its status, and `/api/headlines` lists one per holder.
+Chief and Manager pages show their authored page with working checklists and manual
+charts. Manual charts offer their configured increments, such as Add 100 words.
+Chief and Manager pages put their labeled, paged Tickets list immediately after the
+title and recap, before authored content. Pages omit empty authored documents,
+including their section spacing. Tickets stay in one fixed place and old authored
+Tickets blocks do not render.
 
-A goal page opens its holder's conversation. Previous goal transcripts use the
-existing historical reader and remain read only. Retired goal file links cannot
-open.
 Ordinary Ticket and Manager files still use the native reader.
-Project, deadline and state can be edited in place. Markdown keeps its links.
+Checklist item deadlines can be edited in place. Markdown keeps its links.
 Tables keep their headers and rows in one horizontal scroll with aligned columns.
 The surrounding page stays at the phone width. The caption stays outside the
 scroll, and the left-edge back gesture retains priority. Tables sort without
@@ -953,7 +950,7 @@ from what is on screen while its scale moves on the same spring. Numbers turn
 digit by digit in the direction they changed. Reduce Motion makes every change
 instant, as on the web.
 
-Goal edits do not enter the outbox. Failed edits offer Retry save and Discard
+Page edits do not enter the outbox. Failed edits offer Retry save and Discard
 edit. A stale revision cannot replace a newer
 page. Manual retries preserve the original request identity, date and value;
 the app never retries a measurement write by itself. There is no Saved toast.
@@ -961,22 +958,11 @@ the app never retries a measurement write by itself. There is no Saved toast.
 Run `ios/scripts/test-offline.sh` for the Foundation checks. That host evaluates
 the current web chart catalogue and curve functions as an independent comparison
 for the native presentation code; it requires this worktree's web dependencies.
-The Goals request test also checks that the project read supplies `detail=full`.
-The existing simulator fixture host supports `PANELS_GOALS_SMOKE=1` and
-`PANELS_OFFLINE_TEST=GoalFlowTests`. Supply an already booted assigned simulator,
+The existing simulator fixture host supports `PANELS_PAGES_SMOKE=1`, which serves a
+Chief page with the chart catalogue and a manual chart. Supply an already booted assigned simulator,
 a separate task bundle ID, lane lock name and output directory through its
 `PANELS_OFFLINE_DEVICE`, `PANELS_OFFLINE_BUNDLE`, `PANELS_OFFLINE_LANE` and
 `PANELS_OFFLINE_OUTPUT` settings. It uses loopback data and no live writes.
-
-The one-off table and artifact review uses the same loopback fixture and
-`PanelsReview` scheme. Set `PANELS_TABLE_SCROLL_SMOKE=1` and
-`PANELS_OFFLINE_TEST=GoalFlowTests/testSharedTableScrollAndReviewArtifactTabs`,
-then run `ios/scripts/test-offline-simulator.py --review` with the assigned device,
-separate bundle, lane lock, and worktree output directory. It checks shared table
-motion, a fixed page, edge Back at two table offsets, and Back from an artifact
-Review opens directly. It never sends a message and stays outside the permanent
-screen suite. This native touch and navigation boundary requires the real app
-host; Foundation tests cannot prove gesture priority or Back.
 
 The one-off update review uses the same loopback fixture and `PanelsReview` scheme.
 Run it with the assigned device, separate bundle, lane lock, and worktree output directory:
@@ -1059,8 +1045,8 @@ selection handles cannot skip a card. Text sizes remain unchanged.
 The one-off `TextSelectionTests/testCopyTextWithoutLosingNavigation` walk reuses the
 `PanelsReview` scheme and `PANELS_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
 real titles, recaps and messages through system menus, then verifies row taps,
-Review swipes and list text. Its second walk uses `PANELS_GOALS_SMOKE=1` to copy a
-Goal reading and a native navigation title. These walks add no permanent release
+Review swipes and list text. Its second walk uses `PANELS_PAGES_SMOKE=1` to copy a
+Chief page reading and a native navigation title. These walks add no permanent release
 test or fixture host. A stationary long press on a line chart offers native Copy
 for its inspected readout. A moving finger retains chart inspection.
 
@@ -1071,4 +1057,4 @@ The normal-priority tap gesture lets child text selection, controls, links, and 
 Those scroll areas also support interactive keyboard dismissal.
 
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
-Drafts, attachments, and expanded composers, including the Goal composer, retain their existing content and shape.
+Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.

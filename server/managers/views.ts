@@ -1,13 +1,10 @@
 /** Coherent Manager documents and child Ticket reads. */
+import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Manager } from './contracts.ts';
 import { read_manager } from './data.ts';
 import { page_json } from './pages.ts';
-import {
-  has_manager_document_dependencies,
-  manager_document_dependencies,
-} from './document_dependencies.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { blocked_ticket_ids } from '../core/ticket_blocks.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
@@ -49,7 +46,7 @@ export function list_managers(sql: ReadSql, project_id: string | null): Record<s
     .all<{ id: string }>(
       'SELECT id FROM managers' +
         (project_id === null ? '' : ' WHERE project_id=?') +
-        ' ORDER BY created_at,id',
+        ' ORDER BY sidebar_position,id',
       project_id === null ? [] : [project_id],
     )
     .map((row) => manager_detail(sql, row.id));
@@ -81,7 +78,7 @@ export function list_manager_summaries(
   )!.count;
   const rows = sql
     .all<{ id: string }>(
-      'SELECT id FROM managers' + where + ' ORDER BY created_at,id LIMIT ? OFFSET ?',
+      'SELECT id FROM managers' + where + ' ORDER BY sidebar_position,id LIMIT ? OFFSET ?',
       [...values, page.limit, page.offset],
     )
     .map((row) => {
@@ -145,36 +142,13 @@ export function manager_tickets(sql: ReadSql, id: string): Record<string, unknow
       };
     });
 }
-/** The goals this Manager holds, from the same read as its workspace. */
-export function manager_held_goals(
-  sql: ReadSql,
-  id: string,
-  now: Date,
-): { id: string; title: string; active: boolean }[] {
-  return manager_workspace_document(sql, id, now).goals.map((goal) => ({
-    id: String(goal.id),
-    title: String(goal.title),
-    active: Boolean(goal.active),
-  }));
-}
-export function manager_workspace_document(
-  sql: ReadSql,
-  id: string,
-  now: Date,
-  calendar_iso?: string,
-) {
-  const row = sql.get<{ goal: string; recap: string }>(
-    'SELECT goal,recap FROM managers WHERE id=?',
-    [id],
-  );
+export function manager_workspace_document(sql: ReadSql, id: string) {
+  const row = sql.get<{
+    goal: string;
+    recap: string;
+    recap_updated_at: number | null;
+    recap_requested_at: number | null;
+  }>('SELECT goal,recap,recap_updated_at,recap_requested_at FROM managers WHERE id=?', [id]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  const hasGoals = sql.get(
-    "SELECT 1 FROM goals WHERE holder_kind='manager' AND holder_id=? LIMIT 1",
-    [id],
-  );
-  const goals =
-    hasGoals || has_manager_document_dependencies()
-      ? manager_document_dependencies().manager_goals(sql, id, now, calendar_iso)
-      : [];
-  return { ...row, goals };
+  return { ...row, machine_id: agent_machine_id(sql, { kind: 'manager', id }) };
 }

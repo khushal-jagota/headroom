@@ -24,7 +24,6 @@ const fixed_paths = [
   'server/package-lock.json',
   'server/core/database/application_schema.json',
   'server/environments/release/migration_graph.json',
-  'server/goals/cli/guidance.json',
   'server/managers/page_cli/guidance.json',
   'server/executor/wire.schema.json',
   // Any driver's Python scripts, which every release ships.

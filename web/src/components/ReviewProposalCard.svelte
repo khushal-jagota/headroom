@@ -52,17 +52,13 @@
     embedded = false,
     composerOnly = false,
     initialRevisionDraft = "",
-    onRevisionDraftChange,
-    initialEditedBody,
-    onEditedBodyChange
+    onRevisionDraftChange
   }: {
     identity: NavigationReviewProposalItem;
     embedded?: boolean;
     /** Show only the note and the decisions, for the artifact view's composer slot. */
     composerOnly?: boolean;
     initialRevisionDraft?: string;
-    initialEditedBody?: string;
-    onEditedBodyChange?: (text: string) => void;
     onRevisionDraftChange?: (text: string) => void;
     /** The Ticket whose proposal this is. */
     ticketId: string;
@@ -293,7 +289,7 @@
             {#key `${ticketDetail.pending_proposal.field}:${ticketDetail.pending_proposal.created_at}:${ticketDetail.pending_proposal.revision}:${lc.workerType}:${lc.stageOrder.join(",")}:${lc.ceilingRange.join(",")}`}
             <WorkerProposalCard {ticketId} conversationId={ticketDetail.conversation_id} proposal={ticketDetail.pending_proposal} lifecycle={lc} stage={ticketDetail.stage}
               ceiling={ticketDetail.ceiling} holder={ticketDetail.ceiling_holder} manager={reviewManager} briefDetail={ticketDetail}
-              {initialEditedBody} {onEditedBodyChange} canReturn={Boolean(ticketDetail.conversation_id)}
+              canReturn={Boolean(ticketDetail.conversation_id)}
               onAccept={accept}
               onScope={async (body) => { await write(`/api/tickets/${ticketId}`, { method:"PATCH", body }); }}
               onReturn={returnProposal}

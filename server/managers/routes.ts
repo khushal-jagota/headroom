@@ -18,6 +18,7 @@ import { body_str, body_opt_str } from '../tickets/routes.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
+import { order_manager } from './order.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
@@ -38,7 +39,7 @@ import { ConversationMessageFiles } from '../conversation/record/message_files.t
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send } from '../message_delivery/owner_sends.ts';
 import { read_page, write_page, page_readings_snapshot } from './pages.ts';
-import { calendar_now } from '../goals/calendar.ts';
+import { calendar_now } from '../pages/calendar.ts';
 import { stringify_numeric_response } from '../core/http/numeric_intake.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 function conversations(services: AreaServices): ConversationSystem {
@@ -109,14 +110,40 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const project = body_opt_str(body, 'project');
     const project_id = body_opt_str(body, 'project_id');
     const goal = body_str(body, 'goal');
+    const backend = body_opt_str(body, 'employee_backend');
+    const model = body_opt_str(body, 'employee_launch_model');
+    const effort = body_opt_str(body, 'employee_launch_reasoning_effort');
+    if ((backend === null) !== (model === null))
+      throw new PlannerError(
+        'validation',
+        'a launch configuration needs both a backend and a model',
+      );
+    if (backend === null && effort !== null)
+      throw new PlannerError('validation', 'a reasoning effort needs a backend and a model');
+    const configuration =
+      backend === null
+        ? null
+        : parse_launch_configuration({
+            employee_backend: backend,
+            employee_launch_model: model,
+            employee_launch_reasoning_effort: effort,
+          });
     const item = database.write((tx) => {
+      if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project, true)!;
-      return data.create_manager(tx, {
+      const created = data.create_manager(tx, {
         title,
         goal,
         project_id: resolved.id,
         clock,
       });
+      return configuration === null
+        ? created
+        : data.update_manager_launch_configuration(tx, created.id, configuration, {
+            principal: services.identity(request).principal,
+            clock,
+            explicit_choice: true,
+          });
     });
     let startup: Record<string, unknown> | null = null;
     if (item.goal.trim()) {
@@ -153,6 +180,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       }
     }
     return { ...database.read((sql) => views.manager_detail(sql, item.id)), startup };
+  });
+  app.patch<{ Params: { item_id: string } }>('/managers/:item_id/order', async (request, reply) => {
+    if (!dictionaryBody(request.body, reply)) return;
+    const body = request.body;
+    if (Object.keys(body).some((key) => !['before', 'after'].includes(key)))
+      throw new PlannerError('validation', 'Only before or after is accepted');
+    const placement = {
+      ...(Object.hasOwn(body, 'before') ? { before: body_str(body, 'before') } : {}),
+      ...(Object.hasOwn(body, 'after') ? { after: body_str(body, 'after') } : {}),
+    };
+    return database.write((tx) =>
+      order_manager(tx, request.params.item_id, placement, services.identity(request)),
+    );
   });
   app.get('/managers', async (request, reply) => {
     const query = new URL(request.url, 'http://panels.invalid').searchParams;
@@ -192,10 +232,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (id !== undefined) {
         requireFullForOne(level);
         rejectParameters('id', { search, settled, project, project_id, limit, offset });
-        const row = {
-          ...views.manager_detail(sql, id),
-          goals: views.manager_held_goals(sql, id, calendar_now(clock)),
-        };
+        const row = views.manager_detail(sql, id);
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
@@ -218,16 +255,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/workspace-content',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      return database.read((sql) =>
-        views.manager_workspace_document(sql, request.params.item_id, calendar_now(clock)),
-      );
+      return database.read((sql) => views.manager_workspace_document(sql, request.params.item_id));
     },
   );
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
     const id = request.params.item_id;
     const workspace = database.read((sql) => ({
       ...views.manager_detail(sql, id),
-      ...views.manager_workspace_document(sql, id, calendar_now(clock)),
+      ...views.manager_workspace_document(sql, id),
       tickets: views.manager_tickets(sql, id),
     }));
     const result = {

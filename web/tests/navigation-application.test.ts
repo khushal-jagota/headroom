@@ -7,9 +7,22 @@ import type { TicketRecord,NavigationRecord,ViewRecord } from '../src/lib/naviga
 import { buildWorkspaceRail } from '../src/lib/workspaceRail';
 
 const ticket:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'a',value:{title:'A',recap:'',recap_preview:'',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Plan',workflow_label:'Coding',stage:'needs_plan',ticket_status:'empty',blocked:false,created_at:1,updated_at:1,worker_step_claim_out:false,deadline:null,project_id:'p',manager_kind:'manager',manager_id:'parent',conversation_id:'a-conversation',is_backlogged:false,ceiling:'needs_plan',ceiling_holder:{kind:'owner',id:'owner'},gating_field:'plan',proposal_field:null,proposal_revision:0,proposal_created_at:null,stage_ownership:'worker',terminal:false,machine_id:'ee17b608-a449-4966-a808-a791ba7df1c7',locale:'macos'}};
-const records:NavigationRecord[]=[ticket,conversation('a-conversation'),{kind:'manager',id:'parent',value:{title:'Parent',recap:'',recap_preview:'',recap_updated_at:null,created_at:1,updated_at:1,project_id:'p',settled:false,conversation_id:null}},{kind:'project',id:'p',value:{name:'Project'}}];
+const records:NavigationRecord[]=[ticket,conversation('a-conversation'),{kind:'manager',id:'parent',value:{sidebar_position:0,title:'Parent',recap:'',recap_preview:'',recap_updated_at:null,created_at:1,updated_at:1,project_id:'p',settled:false,conversation_id:null}},{kind:'project',id:'p',value:{name:'Project'}}];
 
 describe('application presentation',()=>{
+  it('carries recap times into Ticket and Manager hover facts',()=>{
+    const collection=createNavigationCollection(),knowledge=createNavigationKnowledge(),presentationFor=createNavigationPresentationCache();
+    const timed=records.map(row=>row.kind==='ticket' ? {...row,value:{...row.value,recap:'Same recap',recap_updated_at:101}}
+      : row.kind==='manager' ? {...row,value:{...row.value,recap:'Manager recap',recap_updated_at:102}} : row);
+    try {
+      collection.publishSnapshot(currentSnapshot({...continuity,records:timed}),'recap-times');
+      const presentation=presentationFor(knowledge.accept(collection.getPublication()!));
+      expect(presentation.ticketsById.get('a')?.recap_updated_at).toBe(101);
+      const rail=buildWorkspaceRail(presentation.tickets,presentation.managers);
+      expect(rail.items.find(item=>item.id==='parent')?.recap_updated_at).toBe(102);
+    } finally {collection.destroy();}
+  });
+
   it('excludes a backlogged proposal loaded by a child view and restores it after backlog clears',()=>{
     const collection=createNavigationCollection(),knowledge=createNavigationKnowledge(),presentationFor=createNavigationPresentationCache();
     const pending:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={...ticket,value:{...ticket.value,ticket_status:'awaiting_approval',

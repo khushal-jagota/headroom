@@ -15,7 +15,6 @@ enum ArtifactDock: Hashable {
 
 enum AppRoute: Hashable {
     case chief
-    case goals, goal(String)
     /// The full conversation page. `linked` marks a link to one exact conversation,
     /// which reads as history once a newer conversation becomes current.
     case conversation(owner: ConversationOwner, id: String?, linked: Bool = true)
@@ -74,25 +73,18 @@ struct RouteStack<Root: View>: View {
 struct RouteDestination: View {
     let route: AppRoute
     @Environment(AppStore.self) private var store
-    private var goalEdits: PageSessionRoute { store.goalEdits }
+    private var pageEdits: PageSessionRoute { store.pageEdits }
     var body: some View {
         destination
-            .onChange(of: goalEdits.unfinishedKeys) { _, _ in goalEdits.prune() }
-            .onChange(of: goalEdits.goals.unfinishedKeys) { _, _ in goalEdits.goals.prune() }
+            .onChange(of: pageEdits.unfinishedKeys) { _, _ in pageEdits.prune() }
     }
 
     @ViewBuilder private var destination: some View {
         switch route {
-        case .goals: AllGoalsView()
-        case .goal(let id): GoalView(goalID: id, editOwner: goalEdits)
-        case .chief: ChiefView(editOwner: goalEdits)
+        case .chief: ChiefView(editOwner: pageEdits)
         case .conversation(let owner, let id, let linked):
-            if case .goal = owner {
-                ContentUnavailableView("Goal conversation retired", systemImage: "bubble.left", description: Text("Open the goal to talk to its holder."))
-            } else {
-                ConversationScreen(owner: owner, conversationID: id, linked: linked)
-            }
-        case .orchestrator(let id): OrchestratorView(managerID: id, editOwner: goalEdits)
+            ConversationScreen(owner: owner, conversationID: id, linked: linked)
+        case .orchestrator(let id): OrchestratorView(managerID: id, editOwner: pageEdits)
         case .ticket(let id): TicketView(ticketID: id)
         case .artifact(let owner, let path, let title, let dock):
             ArtifactViewerView(owner: owner, path: path, title: title, dock: dock)

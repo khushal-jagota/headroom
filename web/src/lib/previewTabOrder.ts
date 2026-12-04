@@ -4,6 +4,7 @@ export function skipPreviewTabStops(panel: HTMLElement) {
   const controls = 'a[href],area[href],button,input,select,textarea,summary,iframe,object,embed,audio[controls],video[controls],[contenteditable]:not([contenteditable="false"]),[tabindex]';
   const exclude = () => {
     for (const control of panel.querySelectorAll<HTMLElement>(controls)) {
+      if (control.hasAttribute('data-preview-tab-stop')) continue;
       if (control.getAttribute('tabindex') !== '-1') control.setAttribute('tabindex', '-1');
     }
   };

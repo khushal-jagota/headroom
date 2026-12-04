@@ -19,7 +19,7 @@ Each page covers one real system. It says:
 - the decisions that shape it;
 - where the code lives.
 
-[goals.md](goals.md) is the model. Match its depth.
+[managers.md](managers.md) is the model. Match its depth.
 
 ## What a page leaves out
 

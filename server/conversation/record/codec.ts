@@ -72,7 +72,7 @@ function principal(stored: ObjectValue, key: string): Principal | null {
   const kind = fields.kind === 'sprint_item' ? 'manager' : fields.kind;
   // An external sender may message the Chief. It reads back as no sender; its label names it.
   if (key === 'sender' && kind === 'unidentified') return null;
-  if (!['owner', 'chief', 'manager', 'goal', 'ticket'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
     throw new Error(`'${kind}' is not a valid PrincipalKind`);
   if (!fields.id || fields.id.trim() !== fields.id)
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
@@ -435,6 +435,11 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'system_notice':
       return new E.SystemNoticeEventPayload({ notice_text: text(stored, 'notice_text') });
+    case 'ticket_created':
+      return new E.TicketCreatedEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        title: text(stored, 'title'),
+      });
     case 'command_reply':
       return new E.CommandReplyEventPayload({ reply_text: text(stored, 'reply_text') });
     case 'turn_ended': {
@@ -622,6 +627,8 @@ export function conversation_event_payload_json_object(
         tool_name: payload.tool_name,
         reason: payload.reason,
       };
+    case 'ticket_created':
+      return { ticket_id: payload.ticket_id, title: payload.title };
     case 'system_notice':
       return { notice_text: payload.notice_text };
     case 'command_reply':

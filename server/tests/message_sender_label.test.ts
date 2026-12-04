@@ -36,13 +36,7 @@ test('a Worker and a Manager label themselves by title and Manager, and may mess
     `Manager "Growth" (manager ${manager.id})`,
   );
   // Ticket to Ticket and Manager to a Ticket outside its chain were refused before.
-  db.read((sql) => {
-    admitMessage(
-      sql,
-      { kind: 'ticket', id: under_manager.id },
-      { kind: 'ticket', id: under_chief.id },
-    );
-    admitMessage(sql, { kind: 'manager', id: manager.id }, { kind: 'ticket', id: under_chief.id });
-    admitMessage(sql, { kind: 'ticket', id: under_chief.id }, { kind: 'manager', id: manager.id });
-  });
+  admitMessage({ kind: 'ticket', id: under_manager.id }, { kind: 'ticket', id: under_chief.id });
+  admitMessage({ kind: 'manager', id: manager.id }, { kind: 'ticket', id: under_chief.id });
+  admitMessage({ kind: 'ticket', id: under_chief.id }, { kind: 'manager', id: manager.id });
 });

@@ -3,8 +3,8 @@
   import { activity_holds_work } from "../../../server/conversation/activity.ts";
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../lib/conversation/transcript";
-  import ManagerGoalPreview from "./goals/ManagerGoalPreview.svelte";
-  import type {GoalResponse} from "../lib/goals/contracts";
+  import HeadlinePreview from "./pageKit/HeadlinePreview.svelte";
+  import type {HolderHeadline} from "../lib/pageKit/contracts";
   import { skipPreviewTabStops } from "../lib/previewTabOrder";
   import MachineActivityMark from "./machines/MachineActivityMark.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";
@@ -14,20 +14,19 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { RAIL_HOVER_RECAP_MAX_LINES } from "../lib/workspaceRailInteraction";
-  import { workspaceWorkerStageSentence } from "../lib/workspaceRail";
+  import { workspaceWorkerStage } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
-  import RequestRecapAction from "./RequestRecapAction.svelte";
-  import RecapSlot from "./RecapSlot.svelte";
+  import HoverRecap from "./HoverRecap.svelte";
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { goals = [], visible, instant, target, title, kicker, recap = "", worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, element = $bindable<HTMLDivElement | null>(null) }: {
-    goals?: GoalResponse[]; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
-    recap?: string; worker?: WorkItemTicketFacts | null;
+  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, element = $bindable<HTMLDivElement | null>(null) }: {
+    headline?: HolderHeadline | null; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
+    recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     rail: HTMLElement | null; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
-    onKeepOpen?: () => void; onLeave?: () => void; onDismiss?: () => void;
+    onKeepOpen?: () => void; onLeave?: () => void;
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
@@ -44,25 +43,27 @@
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
   let unknownMachine = $derived(worker?.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
   let externalMachineHealth = $derived(health.isError ? undefined : health.data);
-  let stageSentence = $derived(unknownMachine ? (worker ? machineTicketActivityLabel(externalMachineHealth, worker, machineName) : null) ?? machinePresenceLabel(externalMachineHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`
-    : currentWorker ? workspaceWorkerStageSentence(currentWorker) : "");
+  let stage = $derived(unknownMachine ? { current: (worker ? machineTicketActivityLabel(externalMachineHealth, worker, machineName) : null) ?? machinePresenceLabel(externalMachineHealth, undefined, undefined, machineName) ?? `${unknownActivityText(machineName)} Last progress remains available.`, approval: "" }
+    : currentWorker ? workspaceWorkerStage(currentWorker) : { current: "", approval: "" });
   let recapText = $derived(currentWorker ? currentWorker.recap ?? "" : recap);
   let recapIdentity = $derived(recapTarget ? `${recapTarget.kind}:${recapTarget.id}` : null);
   let pointerVisit = $state<{ target: HTMLElement | null; recapIdentity: string | null } | null>(null);
-  let holdRecapHeight = $derived(visible && pointerVisit !== null && pointerVisit.target === target && pointerVisit.recapIdentity === recapIdentity);
+  let focusVisit = $state(false);
+  let holdRecapHeight = $derived(visible && (focusVisit || (pointerVisit !== null && pointerVisit.target === target && pointerVisit.recapIdentity === recapIdentity)));
   $effect(() => {
-    if (!visible || (pointerVisit && (pointerVisit.target !== target || pointerVisit.recapIdentity !== recapIdentity))) pointerVisit = null;
+    if (!visible || (pointerVisit && (pointerVisit.target !== target || pointerVisit.recapIdentity !== recapIdentity))) { pointerVisit = null; focusVisit = false; }
   });
   let recapElement = $state<HTMLDivElement | null>(null);
   let recapLines = $state(1);
-  let goalsMaxHeight = $state<number | null>(null);
+  let headlineMaxHeight = $state<number | null>(null);
   // Measure the fixed content, never the clamped recap. This keeps the budget
   // independent of the height that the budget itself produces.
   $effect(() => {
-    recapText; stageSentence; title; preview.modelLabel; activity; goals; holdRecapHeight;
+    recapText; stage; title; preview.modelLabel; activity; headline; holdRecapHeight;
     if (!visible || !element) return;
     const panel = element;
-    const recapBox = recapElement;
+    const recapBox = recapElement?.querySelector<HTMLElement>("[data-recap-box]") ?? null;
+    const recapFrame = recapElement;
     const budget = () => {
       const css = getComputedStyle(panel);
       const recapCss = recapBox ? getComputedStyle(recapBox) : null;
@@ -72,21 +73,18 @@
         const style = getComputedStyle(child);
         return child.getBoundingClientRect().height + px(style.marginTop) + px(style.marginBottom);
       };
-      // The ask shares the recessed block with the recap, so it is fixed content that
-      // happens to sit inside the box being measured.
-      const ask = recapBox?.querySelector("[data-request-recap]");
-      const fixed = [...panel.children].filter(child => child !== recapBox);
-      if (ask) fixed.push(ask);
+      // Budget the recap after the other card content and its own padding.
+      const fixed = [...panel.children].filter(child => child !== recapFrame);
       const fixedHeight = fixed.reduce((height, child) => height + outerHeight(child), 0);
-      const recapEdges = recapCss ? edges(recapCss) + px(recapCss.marginTop) + px(recapCss.marginBottom) : 0;
-      const goalsBox=panel.querySelector<HTMLElement>('[data-manager-goals]');
-      if(goalsBox){
-        const goalsCss=getComputedStyle(goalsBox);
-        const otherFixedHeight=fixedHeight-outerHeight(goalsBox);
-        // Keep the Ask action still while the pointer is inside. The recap slot
-        // retains its visit height, so an expanded chart scrolls in the room left.
-        const heldRecapHeight=holdRecapHeight?(recapBox?.querySelector('[data-recap-slot]')?.getBoundingClientRect().height??0):0;
-        goalsMaxHeight=Math.max(0,px(css.maxHeight)-edges(css)-otherFixedHeight-recapEdges-px(goalsCss.marginTop)-px(goalsCss.marginBottom)-heldRecapHeight);
+      const recapContent = recapBox?.querySelector<HTMLElement>(".action, .static-content");
+      const recapEdges = recapCss ? edges(recapCss) + px(recapCss.marginTop) + px(recapCss.marginBottom) + (recapContent ? edges(getComputedStyle(recapContent)) : 0) : 0;
+      const headlineBox=panel.querySelector<HTMLElement>('[data-holder-headline]');
+      if(headlineBox){
+        const headlineCss=getComputedStyle(headlineBox);
+        const otherFixedHeight=fixedHeight-outerHeight(headlineBox);
+        // Reserve the held recap box while the pointer or focus is inside the card.
+        const heldRecapHeight=holdRecapHeight?(recapBox?.getBoundingClientRect().height??0):0;
+        headlineMaxHeight=Math.max(0,px(css.maxHeight)-edges(css)-otherFixedHeight-(holdRecapHeight ? px(recapCss?.marginTop ?? "0") : recapEdges)-px(headlineCss.marginTop)-px(headlineCss.marginBottom)-heldRecapHeight);
       }
       if (recapCss) {
         const available = px(css.maxHeight) - edges(css) - fixedHeight - recapEdges;
@@ -94,7 +92,7 @@
       }
     };
     const observer = new ResizeObserver(budget);
-    for (const child of panel.children) if (child !== recapBox) observer.observe(child);
+    for (const child of panel.children) if (child !== recapFrame) observer.observe(child);
     void tick().then(budget);
     window.addEventListener("resize", budget);
     return () => { observer.disconnect(); window.removeEventListener("resize", budget); };
@@ -155,32 +153,27 @@
   onpointerleave={(event) => {
     pointerVisit = null;
     // A finger lifting off a control inside is not leaving. The screen dismisses a
-    // touch preview on an outside press or a scroll, as it does for goal previews.
+    // touch preview on an outside press or a scroll, as it does for any row preview.
     if (event.pointerType !== "touch") onLeave?.();
   }}
-  onfocusin={() => onKeepOpen?.()}
+  onfocusin={() => { focusVisit = true; onKeepOpen?.(); }}
   onfocusout={(event) => {
     // Focus landing somewhere outside is someone leaving. Focus landing nowhere is the
     // control they just pressed being replaced by what it did, and they are still here.
     const moved = event.relatedTarget as Node | null;
-    if (moved !== null && !element?.contains(moved)) onLeave?.();
+    if (moved !== null && !element?.contains(moved)) { focusVisit = false; onLeave?.(); }
   }}>
   <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{activity ?? ""}</span></div>
   <div class="title"><span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} /></div>
-  <!-- The box stays while there is an ask to hold, so pressing it leaves the recessed
-       block where it is and the budget above keeps measuring. -->
   {#if recapText || recapTarget}
-    <div bind:this={recapElement} class="recap" class:no-space={recapLines === 0 && !recapTarget}>
+    <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
-        <RecapSlot holdHeight={holdRecapHeight}>
-          {#snippet children()}{#if recapText}<div class="recap-text" class:no-room={recapLines === 0} data-recap-text style:--recap-lines={recapLines}>{recapText}</div>{/if}{/snippet}
-        </RecapSlot>
+        <HoverRecap recap={recapText} updatedAt={currentWorker ? currentWorker.recap_updated_at ?? null : recapUpdatedAt ?? null} lines={recapLines} target={recapTarget} hold={holdRecapHeight} />
       {/key}
-      {#if recapTarget}<RequestRecapAction kind={recapTarget.kind} id={recapTarget.id} variant="ghost" class="recap-ask" />{/if}
     </div>
   {/if}
-  {#if !worker && goals.length}<div class="manager-goals" style:max-height={goalsMaxHeight===null?undefined:`${goalsMaxHeight}px`} data-manager-goals><ManagerGoalPreview {goals} {onDismiss}/></div>{/if}
-  {#if worker && stageSentence}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}>{stageSentence}</div>{/if}
+  {#if !worker && headline}<div class="holder-headline" style:max-height={headlineMaxHeight===null?undefined:`${headlineMaxHeight}px`} data-holder-headline>{#key `${headline.holder_kind}:${headline.holder_id}`}<HeadlinePreview {headline}/>{/key}</div>{/if}
+  {#if worker && stage.current}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}><div class="current">{stage.current}</div>{#if stage.approval}<div class="approval">{stage.approval}</div>{/if}</div>{/if}
 </div>
 <style>
   /* Staging's preview, on the rail's float surface (a fill and a soft shadow, no ring): where it
@@ -196,15 +189,10 @@
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
-  /* Staging's recessed field (owner), one softer step deep: #161616 under the #202020 preview, and
-     its 'Ask for a recap' a quiet text action, so the preview stays light (round 17). */
-  .recap { margin-top:var(--space-3); padding:var(--space-3); background:var(--rail-preview-well); border-radius:var(--radius-md); font-size:var(--rail-preview-recap-size); line-height:1.5; color:var(--tone-primary); }
-  .recap-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--recap-lines); line-clamp:var(--recap-lines); overflow:hidden; overflow-wrap:anywhere; }
-  /* Nowhere to put a recap. The box goes with it unless it is also holding the ask. */
-  .recap.no-space, .recap-text.no-room { display:none; }
-  /* The ask lives inside the recessed block, under the line it replaces, at the right. */
-  .recap :global(.recap-ask) { display:flex; justify-content:flex-end; margin-top:var(--space-2); font-size:var(--type-small); }
-  .manager-goals { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-  .doing { margin-top:var(--space-3); font-size:var(--type-small); color:var(--tone-secondary); }
+  .holder-headline { margin-top:var(--space-3); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  .doing { margin-top:var(--space-3); font-size:var(--type-small); line-height:1.45; overflow-wrap:anywhere; }
+  .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }
+  .doing[data-machine-stage-unknown] .current { color:var(--tone-secondary); font-weight:normal; }
+  .doing .approval { color:var(--tone-secondary); margin-top:4px; }
   @media (prefers-reduced-motion:reduce) { .rail-hover-panel { transition:none; transform:none; } }
 </style>

@@ -81,7 +81,7 @@ export type PendingTicketProposal = {
 
 export type Principal = {
   // The server's full caller set. It never stores or returns "unidentified".
-  kind: "owner" | "chief" | "manager" | "ticket" | "goal" | "unidentified";
+  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
   id: string;
 };
 
@@ -150,11 +150,19 @@ export type WorkersResponse = {
   chief_of_staff: ChiefManagementSettings;
 };
 
+/** What the Chief's page reads: the settings, with the recap's times and the Chief's machine. */
+export type ChiefPageSettings = Pick<ChiefManagementSettings, "employee_id" | "label" | "recap" | "skill" | "launch_defaults"> & {
+  recap_updated_at: number | null;
+  recap_requested_at: number | null;
+  machine_id: string;
+};
+
 export type ChiefManagementSettings = {
   conversation_signal?: ConversationSignal;
   employee_id: string;
   label: string;
   recap: string;
+  recap_updated_at: number | null;
   skill: ManagedSkill;
   launch_defaults: EmployeeConfigurationSnapshot;
   conversation_id: string | null;
@@ -206,6 +214,7 @@ export type TicketDetail = LaunchConfiguration<string, string | null> & {
   ceiling: string;
   ceiling_holder: Principal;
   deadline?: string | null;
+  starting_branch?: string | null;
   project_id?: string | null;
   project?: string | null;
   manager_id?: string | null;
@@ -216,6 +225,9 @@ export type TicketDetail = LaunchConfiguration<string, string | null> & {
   blocked?: boolean;
   blocker_summary?: BlockerSummary;
   recap?: string | null;
+  recap_updated_at?: number | null;
+  recap_stage_changed?: boolean;
+  recap_requested_at?: number | null;
   field_values: TicketFieldValues;
   field_approvals?: Record<string, TicketFieldApproval>;
   pending_proposal: PendingTicketProposal | null;
@@ -379,5 +391,7 @@ export type WorkspaceMessageConversation = {
 
 /** Exact detail-only reply, independent of shared navigation facts. */
 export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> & {
-  goals: import("./goals/contracts").GoalResponse[];
+  recap_updated_at: number | null;
+  recap_requested_at: number | null;
+  machine_id: string;
 };

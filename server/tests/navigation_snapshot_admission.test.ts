@@ -9,6 +9,8 @@ import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 import { review_body } from '../navigation/views/review_cards.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
+import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
+import { write_review_skips } from '../review_skips/data.ts';
 
 const view = encodeURIComponent(
   JSON.stringify({
@@ -368,6 +370,39 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     );
     expect(blocked.pending_proposal).not.toBeNull();
     expect(blocked.ticket_status).toBe('blocked');
+    // The stored sidebar membership and count must change when the blocker finishes,
+    // while the holder's page retains the Ticket throughout.
+    const windows = ['rail_tickets', 'children'].map((section) => ({
+      section,
+      owner: { kind: 'chief', id: 'chief' },
+      group: 'all',
+      child_filter: section === 'children' ? 'active' : 'all',
+      anchor: null,
+      direction: 'after',
+      limit: 30,
+    }));
+    const memberships = async () => {
+      const request = encodeURIComponent(
+        JSON.stringify({
+          projection_version: 7,
+          scope_generation: 1,
+          locale: 'en-US',
+          selected: null,
+          selected_conversation_id: null,
+          review_conversation_ids: [],
+          review_skipped_keys: [],
+          review_priority_keys: [],
+          windows,
+        }),
+      );
+      const response = await f.app.inject(`/api/navigation/view/snapshot?view=${request}`);
+      expect(response.statusCode).toBe(200);
+      return (response.json() as CurrentViewSnapshot).content.windows;
+    };
+    const before = await memberships();
+    expect(before[0].total).toBe(1);
+    expect(before[0].members).not.toContainEqual({ kind: 'ticket', id: blocked.id });
+    expect(before[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(f.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
     const flag = () =>
       f.database.read(
@@ -379,6 +414,10 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
       );
     expect(flag()).toBe(0);
     advance(f.database, blocker);
+    const after = await memberships();
+    expect(after[0].total).toBe(1);
+    expect(after[0].members).toContainEqual({ kind: 'ticket', id: blocked.id });
+    expect(after[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(f.database.read(review_body)).toMatchObject({
       available: true,
       total: 1,
@@ -410,8 +449,8 @@ test('the Live Activity counts one entry per Review card and treats an unavailab
     expect(cards).toHaveLength(2);
     expect(cards).toEqual(
       expect.arrayContaining([
-        { key: `ticket:${ticket.id}:proposal`, title: 'Parked' },
-        { key: 'chief:chief:question', title: 'Chief of Staff' },
+        { key: `ticket:${ticket.id}:proposal`, title: 'Parked', skipped: false },
+        { key: 'chief:chief:question', title: 'Chief of Staff', skipped: false },
       ]),
     );
     expect(fixture().read(read_review_cards)).toBeNull();
@@ -468,4 +507,84 @@ test('a Ticket goes out with the group its conversation decides in the same read
   expect(await sent(true)).toMatchObject({ group: 'awaiting_answer', needs: 'owner_answer' });
   // The same Ticket ready for its next step, with no ask: it is its Worker's, never Empty.
   expect(await sent(false)).toMatchObject({ group: 'agent', needs: 'working' });
+});
+
+// Distinct risk: the activity marks each card from the stored queue, so only the real projection
+// proves that its parts (proposal place, message sequence, ask time) match what Review stores
+// when the owner skips, per card: a partly skipped entry is part new, and a newer part is new.
+test('the Live Activity counts each Review card new or skipped by the shared skips', async () => {
+  const f = await setup(true, [
+    [1, 'message_to_owner', { text: 'Done' }],
+    [2, 'permission_asked', { ask_id: 'ask', title: 'Run', detail: 'ls', options: [] }],
+  ]);
+  try {
+    const ticket = propose(
+      f.database,
+      create(f.database, {
+        title: 'Parked',
+        settle_kickoff: false,
+        stated_ceiling: 'needs_what_changes',
+      }),
+      'Success proposal',
+    );
+    const state = () =>
+      Object.fromEntries(
+        f.database.read(read_review_cards)!.map((card) => [card.key, card.skipped]),
+      );
+    const skip = (entries: ReviewSkipEntry[]) =>
+      f.database.write((tx) => write_review_skips(tx, entries));
+    const proposal = (order: [number, number]): ReviewSkipEntry => ({
+      kind: 'ticket',
+      id: ticket.id,
+      marks: { proposal: { identity: 'from a phone', order }, messages: {}, asks: {} },
+      at: 1,
+      whole: true,
+    });
+    const chief = (marks: Partial<ReviewSkipEntry['marks']>, at: number): ReviewSkipEntry => ({
+      kind: 'conversation',
+      id: 'actual',
+      marks: { proposal: null, messages: {}, asks: {}, ...marks },
+      at,
+      whole: false,
+    });
+    const placed: [number, number] = [
+      ticket.pending_proposal!.created_at,
+      ticket.pending_proposal_revision,
+    ];
+    const proposalKey = `ticket:${ticket.id}:proposal`;
+    // No skips: every card is new.
+    expect(state()).toEqual({
+      [proposalKey]: false,
+      'chief:chief:message:': false,
+      'chief:chief:question': false,
+    });
+    // One device skips the Chief's message only: that entry is part new, part skipped.
+    skip([chief({ messages: { actual: 1 } }, 2)]);
+    expect(state()).toMatchObject({ 'chief:chief:message:': true, 'chief:chief:question': false });
+    // Another device skips the ask and an older proposal. The skips converge, and the proposal
+    // that arrived since is new.
+    skip([chief({ asks: { actual: Number.MAX_SAFE_INTEGER } }, 3), proposal([placed[0] - 1, 0])]);
+    expect(state()).toEqual({
+      [proposalKey]: false,
+      'chief:chief:message:': true,
+      'chief:chief:question': true,
+    });
+    // The proposal skipped where it stands: everything is skipped.
+    skip([proposal(placed)]);
+    expect(Object.values(state())).toEqual([true, true, true]);
+    // A newer message to the owner makes its card new again; the others stay skipped.
+    f.database.write((tx) =>
+      tx.run(
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',9,'message_to_owner','{}',0)",
+      ),
+    );
+    expect(state()).toEqual({
+      [proposalKey]: true,
+      'chief:chief:message:': false,
+      'chief:chief:question': true,
+    });
+  } finally {
+    await f.app.close();
+    f.navigation.close();
+  }
 });

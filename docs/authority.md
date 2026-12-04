@@ -6,7 +6,7 @@ The owner, Chief, Managers, and Workers all call the same routes. There is no se
 
 ## Who can call
 
-The server knows four kinds of caller: the **owner**, **Chief**, a **Manager**, and a **Ticket** (its Worker). A call that is none of these is unidentified. Goals have no agent. Old goal transcripts remain stored without a goal conversation interface. An agent's `panels` calls carry its identity, set by the conversation that launched it.
+The server knows four kinds of caller: the **owner**, **Chief**, a **Manager**, and a **Ticket** (its Worker). A call that is none of these is unidentified. An agent's `panels` calls carry its identity, set by the conversation that launched it.
 
 Each agent conversation receives a private launch credential. The CLI sends it automatically. The server checks its hash and resolves the caller from the conversation’s current Ticket, Chief or Manager association. Role names, ids and `X-Plan-*` headers grant no authority. A missing, invalid or revoked agent credential never makes an agent the owner.
 
@@ -30,7 +30,7 @@ This catches accidents, not deliberate impersonation by a process running as the
 Owner ───┬─ everything
 Chief ───┘
 
-Manager ─ its held goals and current child Tickets
+Manager ─ its current child Tickets
 
 Ticket ─── nothing
 ```
@@ -41,7 +41,7 @@ The same rule covers owner-level configuration: skills, Worker types, and projec
 
 ## Your own record
 
-Acting as yourself is a different question from standing above something. A Worker files proposals, writes its recap, and asks for help on its own Ticket. A Manager writes its own goal, recap, and artifacts. Chief or the holding Manager edits a goal and its page through the same chain. The chain does not decide these.
+Acting as yourself is a different question from standing above something. A Worker files proposals, writes its recap, and asks for help on its own Ticket. A Manager writes its own goal, recap, page, and artifacts. The chain does not decide these.
 
 Proposing is the Ticket speaking about its own work, so nobody, including the owner, proposes on a Ticket's behalf.
 

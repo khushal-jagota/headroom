@@ -86,15 +86,33 @@ export function server_files_folder(data_folder: string): string {
 export function served_files_root(data_folder: string, kind: OwnerKind): string {
   return join(
     server_files_folder(data_folder),
-    { ticket: 'tickets', manager: 'sprint-items', goal: 'goals' }[kind],
+    { ticket: 'tickets', manager: 'sprint-items' }[kind],
   );
 }
 export function filesRoot(db: string, kind: OwnerKind): string {
   return served_files_root(dirname(db), kind);
 }
-/** The Chief's home has no served root. It sits beside the served roots. */
+/** The Chief's home sits beside the served roots. It is served read-only at `/files/chief/`. */
 export function chief_home_folder(data_folder: string): string {
   return join(server_files_folder(data_folder), 'chief');
+}
+/** The folders of the Chief's home that are never served. */
+const PRIVATE_CHIEF_NAMES = new Set(['.claude', 'tmp']);
+export function is_private_chief_name(name: string): boolean {
+  return PRIVATE_CHIEF_NAMES.has(name);
+}
+export function resolveChiefFile(db: string, path: string): string {
+  safeRelative(path);
+  const rootPath = chief_home_folder(dirname(db));
+  if (symlink(rootPath)) throw new Error('managed file root is a symlink');
+  const root = realpathSync.native(rootPath);
+  const target = realpathSync.native(join(root, path));
+  inside(root, target);
+  // The requested name and the real name both count, so no link opens a private folder.
+  for (const name of [path, relative(root, target)])
+    if (is_private_chief_name(name.split('/')[0]!)) throw new Error('private Chief folder');
+  if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
+  return target;
 }
 export function resolveFile(db: string, kind: OwnerKind, owner: string, path: string): string {
   safeId(owner);

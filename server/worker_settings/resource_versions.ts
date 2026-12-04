@@ -4,6 +4,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { agent_resolve_from_sql } from '../runtime/conversation_start.ts';
 import { read_chief_settings } from './service.ts';
+import { chosen_agent_machine_id } from '../machines/conversation_machine.ts';
 let context: Pick<Config, 'db_path' | 'workspace_root'>;
 export function configure_chief_resources(config: Config): void {
   context = { db_path: config.db_path, workspace_root: config.workspace_root };
@@ -25,7 +26,10 @@ export class ChiefResources implements ResourceProvider {
         revision:
           revision(sql, 'chief-settings', 'chief_of_staff') +
           ':' +
-          revision(sql, 'skill-body', 'panels-chief-of-staff'),
+          revision(sql, 'skill-body', 'panels-chief-of-staff') +
+          // A move changes the Chief's machine without a write to its settings.
+          ':' +
+          chosen_agent_machine_id(sql, 'chief_of_staff'),
         read: () => read_chief_settings(sql),
       };
     }

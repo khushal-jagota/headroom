@@ -138,7 +138,6 @@ struct ArtifactViewerView: View {
                 switch activeConversationOwner {
                 case .ticket(let id): resolved = try await store.resources.read(TicketResources.detail(id)).detail.conversationId
                 case .manager(let id): resolved = try await store.resources.read(ManagerResources.detail(id)).manager.conversationId
-                case .goal: return
                 case .chief: resolved = try await store.client.chiefConversation().conversationId
                 }
                 guard !Task.isCancelled, generation == store.resources.admissionGeneration else { return }
@@ -211,12 +210,10 @@ struct ArtifactViewerView: View {
     /// the artifact, so Back returns to it. A Review link, with or without a Ticket, opens Review.
     private func follow(_ url: URL, textEntry: ScreenTextEntryContext) {
         let url = url.absoluteURL, baseURL = store.baseURL
-        if ArtifactTarget.isRetiredGoalURL(url, baseURL: baseURL) { return }
         if let screen = ArtifactLink.screen(url, baseURL: baseURL) {
             let route: AppRoute
             switch screen {
             case .ticket(let id): route = .ticket(id)
-            case .goal(let id): route = .goal(id)
             case .orchestrator(let id): route = .orchestrator(id)
             case .chief: route = .chief
             case .review:

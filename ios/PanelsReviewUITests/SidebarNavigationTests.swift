@@ -36,6 +36,41 @@ final class SidebarNavigationTests: XCTestCase {
         capture("machine-name-conversation-renamed-studio")
     }
 
+    /// One-off capture of Usage › Limits on the existing loopback host (PANELS_USAGE_CARDS_SMOKE):
+    /// each machine's card line, a failed card read, and a refresh that asks every available machine.
+    /// The wording and the refresh fan-out have model tests; this shows the real screen.
+    @MainActor func testUsageLimitsShowEveryMachinesCard() async throws {
+        continueAfterFailure = false
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
+        let app = XCUIApplication()
+        app.launchArguments = ["--conversation-stub", base]
+        app.launch()
+        defer { app.terminate() }
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+        }
+        func shown(_ prefix: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        app.openDestination("sidebar-settings")
+        XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 10)); app.buttons["Usage"].tap()
+        XCTAssertTrue(shown("Codex on Mac 1 could not be read just now.").waitForExistence(timeout: 15))
+        XCTAssertTrue(shown("Claude on Mac 1: not signed in.").exists)
+        capture("usage-cards-1-stale")
+        app.swipeUp()
+        capture("usage-cards-2-stale-scrolled")
+        app.buttons["usage.refresh"].tap()
+        XCTAssertTrue(shown("Mac 2 is unavailable").waitForExistence(timeout: 15))
+        XCTAssertFalse(shown("Codex on Mac 1 could not be read just now.").exists)
+        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/usage-cards/refreshed")!)
+        let asked = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: [String]])["machines"] ?? []
+        XCTAssertEqual(Set(asked), ["home", "mac-1"], "Refresh asks every available machine")
+        app.swipeDown()
+        capture("usage-cards-3-refreshed")
+    }
+
     /// A notification leaves Review's artifact path retained behind Chief. This one-off
     /// walk proves that the real Sidebar selection discards it, which a queue test cannot.
     /// It reuses the split fixture and host; no production notification service is involved.
@@ -112,7 +147,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         capture(app, "sidebar-01-review-root")
 
-        // Cards: Chief first, active Managers with their goal tag, Settled collapsed, no ticket rows.
+        // Cards: Chief first, active Managers with their headline tag, Settled collapsed, no ticket rows.
         app.openSidebar()
         let wren = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sidebar-manager-' AND label CONTAINS %@", "Wren release")).firstMatch
         let science = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sidebar-manager-' AND label CONTAINS %@", "Science site")).firstMatch
@@ -169,21 +204,21 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["sidebar-review"].waitForExistence(timeout: 5), "The edge swipe did not open the Sidebar")
         capture(app, "sidebar-06-edge-open")
 
-        // A Manager destination shows its page with its sole goal inline.
+        // A Manager destination shows its page with its headline checklist.
         wren.tap()
         XCTAssertTrue(app.descendants(matching: .any)["orchestrator-screen"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["goal-check-first"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["page-check-first"].waitForExistence(timeout: 8))
         capture(app, "sidebar-07-manager")
 
         // Settings holds the old More places; a pushed place keeps native Back.
         app.openDestination("sidebar-settings")
-        for place in ["All goals", "Usage", "Diagnostics"] {
+        for place in ["Usage", "Diagnostics"] {
             XCTAssertTrue(app.buttons[place].waitForExistence(timeout: 8), "Settings has no \(place)")
         }
         XCTAssertFalse(app.buttons["Feedback"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["settings.deployment"].exists)
         capture(app, "sidebar-08-settings")
-        app.buttons["All goals"].tap()
+        app.buttons["Usage"].tap()
         XCTAssertTrue(app.backButton.waitForExistence(timeout: 8))
         app.backButton.tap()
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
@@ -340,7 +375,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(wren.waitForExistence(timeout: 8)); wren.tap()
         XCTAssertTrue(managerScreen.waitForExistence(timeout: 8))
         app.openDestination("sidebar-settings")
-        XCTAssertTrue(app.buttons["All goals"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 8))
 
         // Bad connection: every request now drops.
         try await proof("offline")
@@ -364,7 +399,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(managerScreen.waitForExistence(timeout: 8), "The Manager page shows its saved copy offline")
         noCover("Manager"); capture(app, "offline-05-manager")
         app.openDestination("sidebar-settings")
-        XCTAssertTrue(app.buttons["All goals"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 8))
         // The Panels server row reports the connection in place, as the design asks.
         let server = app.descendants(matching: .any).matching(identifier: "settings.deployment").firstMatch
         XCTAssertTrue(server.waitForExistence(timeout: 5))

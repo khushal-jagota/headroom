@@ -1,5 +1,8 @@
 /** Antigravity's tunables and where agy keeps its state. */
 
+/** Shared by full-access Workers, Managers, and Chief, including resumed sessions. */
+export const ANTIGRAVITY_SKIP_PERMISSIONS = true;
+
 /**
  * agy's default `--app-data-dir` inside the home, which Panels leaves as it is: Panels shares the
  * CLI's own login, conversations and brain.

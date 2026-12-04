@@ -208,7 +208,6 @@ struct ReviewCardExit: Equatable {
             return false
         }
         let body = ReviewApproval(expectedProposalRevision: proposal.revision,
-                                  editedBody: nil,
                                   nextCeiling: finalApproval ? nil : ceiling, nextHolder: finalApproval ? nil : holder)
         guard let attachments = await preparedAttachments(), ready else { return false }
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,

@@ -333,6 +333,19 @@ import XCTest
         XCTAssertFalse(shown.loaded)
         XCTAssertTrue(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").isEmpty, "Nothing was saved to send")
     }
+    /// Risk: a key request waits outside the conversation read. A card that takes a read with
+    /// no ask as answered removes itself, so the screen shows fewer cards than the badge.
+    func testReadWithNoAskLeavesTheCardWaiting() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        defer { clean(api) }
+        let item = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+        let decision = ReviewAskDecision()
+        await decision.load(item: item, api: api, viewFreshAt: Date())
+        XCTAssertTrue(decision.foundNoAsk)
+        XCTAssertFalse(decision.available)
+        XCTAssertNil(decision.error)
+    }
     func testHistoricalConversationCannotSendAndKeepsExactID() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -471,7 +484,7 @@ private final class ReviewMessageState: @unchecked Sendable {
                     "request_id": "request-1", "questions": [["question_id": "colour", "header": "", "question": "Which colour?",
                     "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": false]]]])
             }
-            return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "content": [["piece": "text", "text": "Queued once"]]] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
+            return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "content": [["piece": "text", "text": "Queued once"]]] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
         }
     }
 }

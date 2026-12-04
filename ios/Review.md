@@ -1,6 +1,6 @@
 # Review on iOS
 
-Review is the root at launch and opens on its summary screen. Each card has one
+Review is the root at launch and opens on the first waiting card. Each card has one
 purpose: a proposal, one conversation's unread run, or an agent's ask.
 
 ## The queue
@@ -34,8 +34,8 @@ never shows again before then; a refusal brings it back. A refusal or a move tha
 happens while the owner is elsewhere just waits for the summary screen.
 
 Skip follows the web's rule (see [Review](../docs/review.md)), with the differences
-below. A skip is saved on the phone, one list per server installation, and survives a
-relaunch. The server never hears of it. Review has two passes. Review new shows the
+below. The server keeps one list of skips that the web, the desktop and the phone share
+(`/api/review-skips`), so a skip here skips the same card everywhere. Review has two passes. Review new shows the
 cards that are not skipped. Review skipped shows the cards that were skipped when the
 pass began. A skip remembers the part of its card: the proposal revision, the newest
 message in the conversation, or the ask's time. It ends only when that part is newer.
@@ -58,28 +58,29 @@ message in the conversation, or the ask's time. It ends only when that part is n
   put every entry with a skipped card last, also one whose other cards are new. The new
   pass puts only the wholly skipped entries last. Until the window a pass asked for
   arrives, the pass shows no card and no summary, for at most 3 seconds.
-- **Removal.** The skips of entries that left the queue go when a fresh window from the
-  top holds the whole queue and the server counted fewer skips than the phone sent.
-  Otherwise the cap of 500 removes unseen entries first. A list untouched for 30 days is
-  removed. A saved view never changes the list.
-- **Stored lists.** A stored row that does not read is dropped and the rest are kept. A
-  list written by a later build reads as no skips, and this build never writes over it.
-  When the server's installation changes during a run, Review returns to its summary
-  and starts over with that installation's list.
+- **Sharing.** The phone keeps the server's last list and the skips it has not sent,
+  per server installation. A skip waits on the phone and goes to the server at once; offline
+  it waits through a relaunch and goes when the view follows changes again. The server
+  merges what it is sent and never makes a skip older; a skip it refuses is dropped. The
+  change signal reads the list again, so another device's skip reaches the queue during a
+  pass without ending it. The list an earlier build kept on the phone only is sent once.
+- **Removal.** Only the server removes skips: those of entries that left Review, and past
+  its cap of 500. The phone never does. Unsent skips of another server or installation
+  go after 30 days untouched.
+- **Installations.** When the server's installation changes during a run, Review returns
+  to its summary and starts over with that installation's list.
 - **Counts.** A card counts as skipped by its saved skip alone. A card skipped in this
   pass that then gains a newer part counts as new, though the pass still hides it.
 
 ## Summary screen
 
-The summary shows at launch, after the last card, and after every tap on Sidebar
-Review. The tap clears Review’s pushed page path and shown card, including a card
-whose exit runs. It does not refresh, change skip history or priority keys, or open
-a card. A notification addressed to Review itself also opens the summary.
-Only Review new or Review skipped opens the cards. The summary also
-shows on a return to the app when the card that was open left the window meanwhile.
-Otherwise leaving and returning to the app keeps the owner on the same card,
-and a page or artifact opened from a card returns to it. Offline, nothing fresh
-arrives, so he stays where he was.
+At launch and when Sidebar Review, a Review notification or the Live Activity opens Review,
+the first new card shows. If only skipped cards wait, the skipped pass opens. If nothing
+waits, the summary shows. A Sidebar selection clears Review’s pushed page path and starts
+a fresh pass. Ticket-specific links still open the Ticket. The summary also shows after
+the last card and when a card left the window while the app was away. Otherwise leaving
+and returning to the app keeps the same card, and a page or artifact opened from a card
+returns to it. Offline, nothing fresh arrives, so the card stays in place.
 
 Its counts come from the phone's own cards in the loaded window. Entries beyond the
 window count by the server's skipped count (`review_summary`), less the skipped entries
@@ -105,7 +106,7 @@ conversation or starts one, and a resend with the same ID lands there once. Only
 refusal shows; a refused photo message puts its draft back. Pull down to refresh
 works on the summary and on every card.
 
-The same two lines appear outside the app as the Review Live Activity, with the count of every entry that the server holds. It does not know skips, so skipped cards count as new there. See [Notifications](NOTIFICATIONS.md#review-live-activity).
+The same two lines appear outside the app as the Review Live Activity. The server counts the cards new and skipped from the shared skips, and the activity says them in the same words (`ReviewCountWording`). See [Notifications](NOTIFICATIONS.md#review-live-activity).
 
 ## Cards
 
@@ -223,8 +224,16 @@ too, and words replace a one-answer choice. A permission ask shows its request a
 which answer with the ask's own reject and allow options. The answer is saved through
 `Outbox.enqueueAskAnswer` and the card leaves at once, and stays hidden while the
 answer waits to be sent, even after a relaunch; the outbox checks the answer's
-receipt and, if the ask is gone, sends it as an ordinary message. An ask answered
-elsewhere just leaves.
+receipt and, if the ask is gone, sends it as an ordinary message.
+
+A [key request](../docs/credentials.md) is drawn from the view's record, with the
+form Chat shows (see [README](README.md)) and "From" with the card's title. It docks
+only Skip, because the form has Save and Decline. Both go straight to the server, so
+they need the connection. A key request larger than 4 KB is not on the record.
+
+An ask card leaves when its own answer closes the ask, or when the queue drops it.
+It never leaves because its read finds no ask. With nothing to show, it says that
+the sender waits and docks only Skip.
 
 ## Saved work
 
@@ -280,16 +289,15 @@ Simulator.
 Simulator checks reuse the offline stub (`ios/scripts/test-offline-simulator.py`) on
 an already booted lane under its lock; `PANELS_OFFLINE_DEVICE` names the lane's UDID.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
-tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
+tests cannot: on the real SwiftUI host the app opens on the first card, the proposal and
 its Ticket's message are separate cards, Skip is per card, the top bar offers
-`Review skipped (1)`, the summary offers both passes and Review new leaves the skipped
-card out, an artifact opened from a card docks its reply with the card's draft and
+`Review skipped (1)`, a new entry leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
-from Chief with a card retained, and from the summary itself. Its writes change the fixture, so it runs alone on a fresh
+and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
 stub with `PANELS_REVIEW_MESSAGES=1`, `PANELS_REVIEW_SPLIT=1` and
 `PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn`.
 `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` reaches
-Review through the Sidebar and its summary, replies through a refusal and follows the
+Review through the Sidebar, replies through a refusal and follows the
 conversation route. `ReviewQueueScreensTests/testCardsNeverReadActOffline` runs alone
 with `PANELS_REVIEW_QUEUE=1` and `--review`. The stub fails every card's conversation
 read, then drops every connection and adds a message. Mark read, a question and a

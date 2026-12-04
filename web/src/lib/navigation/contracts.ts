@@ -7,10 +7,10 @@ export const VIEW_WIRE_VERSION = 3;
 export const VIEW_PROJECTION_VERSION = 7;
 export const SCHEMA_VERSION = 11;
 export const SUPPORTED_SEMANTICS = "attention-knowledge-v11-recap-freshness";
-export type RecordKind = "ticket" | "manager" | "chief" | "goal" | "conversation" | "address" | "totals" | "project";
+export type RecordKind = "ticket" | "manager" | "chief" | "conversation" | "address" | "totals" | "project";
 
 export interface RecordKey {
-  kind: "ticket" | "manager" | "chief" | "goal" | "conversation" | "address" | "totals" | "project";
+  kind: "ticket" | "manager" | "chief" | "conversation" | "address" | "totals" | "project";
   id: string;
 }
 
@@ -35,6 +35,7 @@ export interface TicketValue {
   recap_stage_changed: boolean;
   worker_type: string | null;
   stage_label: string;
+  ceiling_label?: string;
   workflow_label: string;
   stage: string;
   ticket_status: string;
@@ -89,6 +90,7 @@ export interface BrokenTicketValue {
 }
 
 export interface ManagerValue {
+  sidebar_position: number;
   updated_at: number;
   title: string;
   recap: string;
@@ -98,22 +100,6 @@ export interface ManagerValue {
   project_id: string;
   settled: boolean;
   conversation_id: string | null;
-}
-
-export interface GoalValue {
-  holder_kind: "chief" | "manager";
-  holder_id: string | null;
-  title: string;
-  active: boolean;
-  completed: boolean;
-  created_at: number;
-  updated_at: number;
-}
-
-export interface GoalRecord {
-  kind: "goal";
-  id: string;
-  value: GoalValue;
 }
 
 export interface ChiefValue {
@@ -279,7 +265,7 @@ export interface ProjectRecord {
   value: ProjectValue;
 }
 
-export type NavigationRecord = TicketRecord | ManagerRecord | ChiefRecord | GoalRecord | ConversationRecord | AddressRecord | TotalsRecord | ProjectRecord;
+export type NavigationRecord = TicketRecord | ManagerRecord | ChiefRecord | ConversationRecord | AddressRecord | TotalsRecord | ProjectRecord;
 
 export interface Continuity {
   scope: string;
@@ -376,17 +362,17 @@ export interface ReplayPage {
   has_more: boolean;
 }
 
-export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread" | "review" | "goals";
+export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread" | "review";
 
 export type ViewGroup = "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
 
 export interface ViewOwner {
-  kind: "chief" | "manager" | "ticket" | "goal";
+  kind: "chief" | "manager" | "ticket";
   id: string;
 }
 
 export interface ViewWindowRequest {
-  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread" | "review" | "goals";
+  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread" | "review";
   owner: ViewOwner | null;
   group: "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
   child_filter: "all" | "active" | "backlogged" | "done";
@@ -432,6 +418,7 @@ export interface ViewTicketValue extends TicketPresentation {
   recap_stage_changed: boolean;
   worker_type: string | null;
   stage_label: string;
+  ceiling_label?: string;
   workflow_label: string;
   stage: string;
   ticket_status: string;
@@ -482,6 +469,7 @@ export interface ViewBrokenTicketValue extends TicketPresentation {
 }
 
 export interface ViewManagerValue {
+  sidebar_position: number;
   updated_at: number;
   title: string;
   recap: string;
@@ -536,7 +524,7 @@ export interface ViewConversationRecord {
   value: ViewConversationValue;
 }
 
-export type ViewRecord = ViewTicketRecord | ViewManagerRecord | ViewSettledManagerRecord | ViewConversationRecord | ChiefRecord | GoalRecord | AddressRecord | ProjectRecord;
+export type ViewRecord = ViewTicketRecord | ViewManagerRecord | ViewSettledManagerRecord | ViewConversationRecord | ChiefRecord | AddressRecord | ProjectRecord;
 
 export interface ViewWindow {
   window_id: string;

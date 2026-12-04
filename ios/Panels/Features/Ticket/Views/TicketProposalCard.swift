@@ -92,7 +92,7 @@ import Observation
 
     func approve(_ snapshot: Snapshot, ceiling: String? = nil, holder: Principal? = nil) async throws {
         let approval = ReviewApproval(expectedProposalRevision: snapshot.proposal.revision,
-            editedBody: nil, nextCeiling: snapshot.presentation.finalApproval ? nil : ceiling,
+            nextCeiling: snapshot.presentation.finalApproval ? nil : ceiling,
             nextHolder: snapshot.presentation.finalApproval ? nil : holder)
         let attachments = try await preparedAttachments(snapshot, action: "approve")
         // The draft identity goes with pictures and files even without words, so an

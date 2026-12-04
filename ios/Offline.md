@@ -221,15 +221,15 @@ the words and the finished item commit together before the file is deleted.
 Explicit discard removes the audio. Conversation dictation uses the separate Speech
 path.
 
-## Goal pages
+## Chief and Manager pages
 
-Goal pages retain accepted readings and unfinished text or manual commands while
-the app runs. These edits use the Goal and measure APIs directly, outside the
+Chief and Manager pages retain accepted readings and unfinished text or manual commands while
+the app runs. These edits use the holder page and measure APIs directly, outside the
 outbox, and never replay by themselves. A failed manual write keeps its exact
 request identity and payload for an explicit retry. Conflicts load the accepted
 reading and require discarding the old edit before a new write. A failed page edit
 keeps its captured revision; Retry save cannot overwrite a newer server page.
-Messages from goal pages go through their holder's conversation.
+Messages from these pages go through their holder's conversation.
 
 ## Verification
 

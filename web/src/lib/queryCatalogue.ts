@@ -14,7 +14,7 @@ import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
 import type {
-  ChiefManagementSettings,
+  ChiefPageSettings,
   EmployeeConfigurationSnapshot,
   NotificationSettingsResponse,
   ProjectsResponse,
@@ -111,6 +111,7 @@ export const queries = {
     refetchOnReconnect: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
+  reviewSkips: () => versionedJsonQuery<import("../../../server/review_skips/contracts").ReviewSkipsResponse>(["review-skips"], "/api/review-skips"),
   managers: () => jsonQuery<ManagersResponse>(["managers"], "/api/managers?detail=full"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(
@@ -147,7 +148,7 @@ export const queries = {
       `/api/tickets/${encodeURIComponent(ticketId)}/conversation/start-values`
     ),
   chiefSettings: () =>
-    versionedJsonQuery<Pick<ChiefManagementSettings, "employee_id" | "label" | "recap" | "skill" | "launch_defaults">>(
+    versionedJsonQuery<ChiefPageSettings>(
       ["chief", "settings"], "/api/workers/chief-of-staff/settings"
     ),
   chiefConversationStartValues: () =>
