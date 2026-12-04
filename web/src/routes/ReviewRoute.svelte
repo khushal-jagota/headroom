@@ -553,7 +553,7 @@
 
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       // The decision is the one in front: the artifact's bar, else the item that is not leaving.
-      const scope = artifact.shown && layerElement ? layerElement : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
+      const scope = artifact.shown && artifact.revealed && layerElement ? layerElement : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
       const button = scope?.querySelector<HTMLButtonElement>(
         item.review_item_type === "ticket" && item.proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]"
       );
@@ -624,8 +624,8 @@
   <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- The card stays drawn under an artifact, so the artifact can drop onto it. It takes no input meanwhile. -->
-    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
+    <!-- The card stays drawn under an artifact, so the artifact can drop onto it. It takes no input meanwhile, except while the file is still being waited for. -->
+    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
       <ResourceState shape="block" layout={showFinal ? "fill" : "flow"} loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>

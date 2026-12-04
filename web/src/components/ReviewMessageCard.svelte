@@ -1,8 +1,10 @@
 <script module lang="ts">
-  import { SvelteSet } from "svelte/reactivity";
-  /** The conversations being marked read. A card and the bar under its artifact are two copies
-   *  of one message, so both show it busy, whichever of them pressed Mark read. */
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  /** The conversations being marked read, and why the last try failed. A card and the bar under
+   *  its artifact are two copies of one message, so both show it, whichever of them pressed Mark
+   *  read, and the card still shows it after the artifact closed. */
   const markingReadConversations = new SvelteSet<string>();
+  const markReadFailures = new SvelteMap<string, unknown>();
 </script>
 
 <script lang="ts">
@@ -54,6 +56,7 @@
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
   let markingRead = $derived(markingReadConversations.has(conversationId));
+  let markReadFailure = $derived(markReadFailures.get(conversationId) ?? null);
   let leaving = $state(false);
   let destroyed = false;
   let voiceActive = $state(false);
@@ -99,7 +102,9 @@
   onMount(() => {
     const unmount = composer.mount();
     void load();
-    return () => { destroyed = true; unmount(); onBusy?.(false, conversationId); };
+    // The other copy of this message still reports work that both share, such as a Mark read
+    // sent from the bar under an artifact that closed meanwhile.
+    return () => { destroyed = true; unmount(); if (!markingReadConversations.has(conversationId) && !composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
   });
 
   function resolve(bound: number): void {
@@ -112,13 +117,13 @@
   async function markRead(): Promise<void> {
     if (busy || !loaded || !through || voiceActive) return;
     markingReadConversations.add(conversationId);
-    error = null;
+    markReadFailures.delete(conversationId);
     try {
       const bound = through;
       await advanceOwnerRead(conversationId, bound);
       // The copy that was pressed answers for it, even when its artifact closed meanwhile.
       if (!leaving) { leaving = true; onResolved(bound); }
-    } catch (problem) { if (!destroyed) error = problem; }
+    } catch (problem) { markReadFailures.set(conversationId, problem); }
     finally { markingReadConversations.delete(conversationId); }
   }
 </script>
@@ -159,7 +164,7 @@
           sendDisabled={markingRead || !composer.ready || !through}
           sending={composer.sending} note={recovery.note ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
-        {#if error || composer.error}<ErrorLine error={error ?? composer.error}/>{/if}
+        {#if error || markReadFailure || composer.error}<ErrorLine error={error ?? markReadFailure ?? composer.error}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
   </SkeletonRegion>

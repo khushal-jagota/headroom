@@ -72,8 +72,10 @@ function holdLayoutJump(): () => void {
 }
 
 /** Long enough for the layout change in this task to be styled and drawn. */
+/** A phone keeps its own motion: its file is a layer that rises and drops, and the page
+ *  under it does not lay out again. */
 function holdLayoutJumpBriefly(): void {
-  if (typeof requestAnimationFrame === "undefined") return;
+  if (typeof requestAnimationFrame === "undefined" || !wide()) return;
   const release = holdLayoutJump();
   requestAnimationFrame(() => requestAnimationFrame(release));
 }
@@ -83,11 +85,16 @@ export function layoutChangesJump(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute(LAYOUT_JUMP);
 }
 
-/** Whether the viewer fades here: wider than a phone, without reduced motion. */
-export function viewerFades(): boolean {
+function wide(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(min-width: 721px)").matches
-    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    && window.matchMedia("(min-width: 721px)").matches;
+}
+
+/** Whether the viewer fades here: wider than a phone, without reduced motion, in a browser
+ *  that can fade the whole screen. Elsewhere the viewer moves as it did before the fade. */
+export function viewerFades(): boolean {
+  return wide() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    && typeof (document as DocumentWithTransitions).startViewTransition === "function";
 }
 
 /** The file's opacity at a point of a fade that runs from `from` to `to`, given the fade's
@@ -179,8 +186,9 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
     update();
     return Promise.resolve();
   }
-  // A fade that is turned around starts from where the file is now.
-  const from = runningFade ? fileOpacityNow(runningFade) : direction === "in" ? 0 : 1;
+  // A close that turns an opening around starts from where the file is now. An opening always
+  // starts from nothing, even over a file that is still fading out.
+  const from = direction === "out" && runningFade?.direction === "in" ? fileOpacityNow(runningFade) : direction === "in" ? 0 : 1;
   const fade: ViewerFade = { direction, from, to: direction === "in" ? 1 : 0, animation: null };
   runningFade = fade;
   const release = holdLayoutJump();

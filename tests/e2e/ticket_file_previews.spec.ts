@@ -55,7 +55,8 @@ async function settleArtifactDock(page: Page): Promise<void> {
   }, WAIT_MS);
 }
 
-const CURRENT_HTML_FILE = '[data-artifact-file]:not([data-artifact-file-leaving]) iframe[data-file-preview-html]';
+const CURRENT_FILE = '[data-artifact-file]:not([data-artifact-file-leaving])';
+const CURRENT_HTML_FILE = `${CURRENT_FILE} iframe[data-file-preview-html]`;
 
 /** Production hosts retain page state while conversation covers it. */
 async function proveDockArtifactRetention(page: Page, label: string, evidence: string | undefined): Promise<void> {
@@ -672,23 +673,25 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
     `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
   const location = page.url();
   const viewer = page.locator('[data-ticket-artifact]');
+  // While the next file loads, the one before it stays under it. The newest is the file.
+  const file = viewer.locator(CURRENT_FILE);
   for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
-    await viewer.getByRole('link', { name: label, exact: true }).click();
-    await expect(viewer).toContainText(text);
+    await file.getByRole('link', { name: label, exact: true }).click();
+    await expect(file).toContainText(text);
     expect(page.url()).toBe(location);
     await viewer.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(viewer.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
+    await expect(file.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
   }
-  await viewer.getByRole('link', { name: 'Refused', exact: true }).click();
-  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  await file.getByRole('link', { name: 'Refused', exact: true }).click();
+  await expect(file.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
-  await viewer.getByRole('link', { name: 'HTML', exact: true }).click();
-  await page.frameLocator('[data-file-preview-html]').getByRole('link', { name: 'Missing HTML' }).click();
-  await expect(viewer.locator('[data-file-unavailable]')).toContainText('This file is not available');
+  await file.getByRole('link', { name: 'HTML', exact: true }).click();
+  await viewer.frameLocator(CURRENT_HTML_FILE).getByRole('link', { name: 'Missing HTML' }).click();
+  await expect(file.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.frameLocator('[data-file-preview-html]').getByRole('heading', { name: 'HTML source' })).toBeVisible();
+  await expect(viewer.frameLocator(CURRENT_HTML_FILE).getByRole('heading', { name: 'HTML source' })).toBeVisible();
   await viewer.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(viewer).toHaveCount(0);
   console.log(`RELATIVE_ARTIFACT_LINKS seconds=${((performance.now() - started) / 1000).toFixed(3)}`);

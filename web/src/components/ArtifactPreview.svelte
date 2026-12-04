@@ -132,12 +132,15 @@
   let bodies = $state<FileBody[]>(untrack(() => [{ id: nextBodyId++, key: bodyKey, target, reloadSignal, containedHref: null, kind: resolved.kind, first: true }]));
   $effect(() => {
     const key = bodyKey;
+    const next = target;
     untrack(() => {
       const current = bodies.at(-1);
-      if (current?.key === key) return;
-      const body: FileBody = { id: nextBodyId++, key, target, reloadSignal, containedHref,
-        kind: containedHref ? "html" : resolved.kind, first: !current };
-      bodies = current && viewerFades() ? [...bodies, body] : [body];
+      const kind = containedHref ? "html" : resolved.kind;
+      if (current?.key === key) { if (current.target !== next) current.target = next; return; }
+      // Where the viewer does not fade, the file changes in place, as it always did.
+      if (current && !viewerFades()) { Object.assign(current, { key, target: next, reloadSignal, containedHref, kind }); return; }
+      const body: FileBody = { id: nextBodyId++, key, target: next, reloadSignal, containedHref, kind, first: !current };
+      bodies = current ? [...bodies, body] : [body];
     });
   });
 
@@ -217,7 +220,7 @@
   bind:this={element}
   data-artifact-with-bar={bar ? "" : undefined}
   data-artifact-waiting={revealed ? undefined : ""}
-  aria-hidden={revealed ? undefined : "true"}
+  inert={!revealed}
 >
   <div class="ticket-artifact-bar">
     <div class="ticket-artifact-history">

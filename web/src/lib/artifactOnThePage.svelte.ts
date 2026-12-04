@@ -121,6 +121,9 @@ export function createArtifactOnThePage(host: {
     places = file ? [file] : [];
     placeIndex = 0;
     if (!file || !host.shown()) revealed = false;
+    // A file chosen in a conversation that is open over the viewer shows at once: the
+    // conversation returns to rest over it, as it does with no file under it.
+    else if (revealed && host.conversationState() === "opened") host.dismissConversation();
     host.keep(file);
     if (!file) {
       const had = whatHadFocus;
@@ -238,10 +241,13 @@ export function createArtifactOnThePage(host: {
     /** Escape closes the artifact, unless the conversation is open over it.
      *
      * One press to one thing, and the thing on top answers for it. A full conversation
-     * covers the artifact, and Escape returns that conversation to its dock. */
+     * covers the artifact, and Escape returns that conversation to its dock. A file still
+     * being waited for is under nothing yet, so Escape cancels its opening, whatever else
+     * the same press does. */
     closeOnEscape(event: KeyboardEvent): void {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (!host.shown() || host.conversationState() === "opened") return;
+      if (event.key !== "Escape" || !host.shown()) return;
+      if (!revealed) { void close(); return; }
+      if (event.defaultPrevented || host.conversationState() === "opened") return;
       event.preventDefault();
       void close();
     }
