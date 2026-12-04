@@ -13,7 +13,7 @@ import {
 export type WorkspaceTicket = WorkItemTicketFacts & Pick<BoardCard, 'manager' | 'manager_id' | 'manager_title'>;
 export type WorkspaceManager = Pick<BoardManager,
   'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
-  & WorkItemAttentionFacts & {recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
+  & WorkItemAttentionFacts & {recap_updated_at?: number | null; recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
 /** Settled-only membership never fabricates full recap or Project facts. */
 export type WorkspaceSettledManager = Pick<WorkspaceManager,
   'id' | 'title' | 'created_at' | 'updated_at' | 'conversation_id' | 'conversation_signal' | 'tickets'>
@@ -43,6 +43,7 @@ export type WorkspaceRailItem = {
   projectId?: string | null;
   tickets: WorkItemTicketFacts[];
   recap?: string;
+  recap_updated_at?: number | null;
   recap_reference?:import("./navigation/contracts").ViewContentReference|null;
 };
 
@@ -144,7 +145,7 @@ export function buildWorkspaceRail(
     conversationSignal: item.conversation_signal,
     conversationId: item.conversation_id,
     groups: workspaceAttentionGroups(item.tickets),
-    ...("recap" in item ? {recap:item.recap,recap_reference:item.recap_reference,
+    ...("recap" in item ? {recap:item.recap,recap_updated_at:item.recap_updated_at,recap_reference:item.recap_reference,
       project:item.project ?? null,projectId:item.project_id ?? null} : {}),
     tickets: [...item.tickets],
     settled: item.settled === true,

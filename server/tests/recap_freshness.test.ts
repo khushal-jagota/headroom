@@ -59,8 +59,26 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     expect(() => validate_recap(recap)).not.toThrow();
   expect(read(db, ticket.id).recap).toBe('');
   expect(update({ title: 'Still empty' }, now).recap).toBe('');
-  expect(update_chief_recap(db, { recap: '🧭'.repeat(80) }, now).recap).toBe('🧭'.repeat(80));
-  expect(update_chief_recap(db, { recap: '' }, now).recap).toBe('');
+  expect(update_chief_recap(db, { recap: '🧭'.repeat(80) }, now)).toMatchObject({
+    recap: '🧭'.repeat(80),
+    recap_updated_at: now,
+  });
+  const chiefRevision = () =>
+    db.read(
+      (sql) =>
+        sql.get<{ revision: number }>(
+          "SELECT revision FROM resource_source_versions WHERE source_kind='chief-settings' AND source_id='chief_of_staff'",
+        )!.revision,
+    );
+  const previousRevision = chiefRevision();
+  expect(update_chief_recap(db, { recap: '🧭'.repeat(80) }, now + 1).recap_updated_at).toBe(
+    now + 1,
+  );
+  expect(chiefRevision()).toBeGreaterThan(previousRevision);
+  expect(update_chief_recap(db, { recap: '' }, now + 2)).toMatchObject({
+    recap: '',
+    recap_updated_at: null,
+  });
 });
 
 // HTTP parity proves delivered prompt content. This direct seam also proves that
