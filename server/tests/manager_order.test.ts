@@ -45,14 +45,11 @@ test('one committed Manager order survives reopen and owns the navigation window
   navigation = createSignalNavigationRuntime(producer);
   navigation.attach();
   const request: ViewRequest = {
-    projection_version: 7,
+    projection_version: 8,
     scope_generation: 0,
     locale: 'en-US',
     selected: null,
     selected_conversation_id: null,
-    review_conversation_ids: [],
-    review_skipped_keys: [],
-    review_priority_keys: [],
     windows: [
       {
         section: 'rail_parents',

@@ -6,8 +6,8 @@ An open Headroom screen moves when the record moves, without a manual refresh. T
 
 Three channels bring data to the screen, and the live ones share one WebSocket. Each one fits a different shape of data.
 
-- **Ordinary reads.** Ticket pages, settings, and Chief and Manager pages. The app asks for a body and keeps it in a cache. A body and its revision enter the cache together, from one read.
-- **The navigation index.** The rail, Review membership and order, attention marks, and masthead signals are a derived index with its own feed. The index is stored and kept current by each write. A start updates only what changed while the server was down. It builds the index again from nothing only when the navigation code or the database schema changed. The app requests the scope that it shows and follows the snapshots and changes for it. The sidebar asks for Ticket rows from every Manager on the rail, so offscreen cards retain their rows. Each Ticket goes out with its group and flags, which the server decides from the Ticket and its conversation in the same read. Screens show them as sent. When the live link drops, a screen keeps the last group that the server sent.
+- **Ordinary reads.** Ticket pages, settings, the server-owned Review queue (`/api/review/queue`), and Chief and Manager pages. The app asks for a body and keeps it in a cache. A body and its revision enter the cache together, from one read.
+- **The navigation index.** The rail, Review badge count (`counts.review`), attention marks, and masthead signals are a derived index with its own feed. The index is stored and kept current by each write. A start updates only what changed while the server was down. It builds the index again from nothing only when the navigation code or the database schema changed. The app requests the scope that it shows and follows the snapshots and changes for it. The sidebar asks for Ticket rows from every Manager on the rail, so offscreen cards retain their rows. Each Ticket goes out with its group and flags, which the server decides from the Ticket and its conversation in the same read. Screens show them as sent. When the live link drops, a screen keeps the last group that the server sent.
 - **The conversation tail.** Each open conversation pane has its own feed of the running turn's text and new rows.
 
 Two things tell the ordinary reads that the record moved.
@@ -100,4 +100,4 @@ Inactive ordinary responses remain only within the cache budget. A screen reconc
 
 An owner update or a server move pauses the whole app. The server's update status owns the pause. A refused write also pauses the app until the next status read, and the status polls while the app is paused. The pause remains until the server admits writes and compatible screens open. A write that the server explicitly refuses before admission retains its input through screen replacement. A lost reply never triggers an automatic retry. Conversation drafts keep their own storage. Other edited text remains readable after replacement for review, rather than a synthetic edit that can trigger an unintended save. Desktop recovery belongs to the native shell, so failed screens cannot hide its retry action.
 
-_Last verified: 2026-11-30._
+_Last verified: 2026-12-04._

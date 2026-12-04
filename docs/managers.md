@@ -59,7 +59,7 @@ Owner events reach the owner through [Review](review.md) and [notifications](not
 
 ## Settlement
 
-Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, their approvals stay in Review, and messages still work. Settled means "don't put new work here", not "stop". Each rail card carries its background and headline tint with its words through movement, size changes, and fades.
+Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background and headline tint with its words through movement, size changes, and fades.
 
 ## Launch setup
 

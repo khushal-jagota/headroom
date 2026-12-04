@@ -111,7 +111,7 @@ export const queries = {
     refetchOnReconnect: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
-  reviewSkips: () => versionedJsonQuery<import("../../../server/review_skips/contracts").ReviewSkipsResponse>(["review-skips"], "/api/review-skips"),
+  reviewQueue: () => versionedJsonQuery<import("../../../server/navigation/views/review_queue_contracts").ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
   managers: () => jsonQuery<ManagersResponse>(["managers"], "/api/managers?detail=full"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(

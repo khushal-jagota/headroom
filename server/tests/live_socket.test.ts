@@ -21,14 +21,11 @@ import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts
 const LOGIN = 'owner@example.test';
 const WEB_ORIGIN = 'https://panels.example.test';
 const view = JSON.stringify({
-  projection_version: 7,
+  projection_version: 8,
   scope_generation: 1,
   locale: 'en-US',
   selected: { kind: 'chief', id: 'chief' },
   selected_conversation_id: null,
-  review_conversation_ids: [],
-  review_skipped_keys: [],
-  review_priority_keys: [],
   windows: [],
 });
 const browser = { kind: 'browser', device_id: 'tab-one', version: '1' };

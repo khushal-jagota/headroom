@@ -7,8 +7,8 @@ struct ReviewSummaryView: View {
     /// Agents working right now; the line is left out at zero, with no layout shift.
     let workingCount: Int
     let isActive: Bool
-    /// A pass is starting: its buttons wait.
-    var starting = false
+    /// True when the server reported the Review queue unavailable (fail closed).
+    var unavailable = false
     let onPass: (ReviewPass) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.screenTextEntry) private var textEntry
@@ -17,18 +17,17 @@ struct ReviewSummaryView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(summary.headline).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
+                    Text(unavailable ? "Unavailable." : summary.headline).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
                         .foregroundStyle(PanelsTheme.Web.strong)
                         .accessibilityIdentifier("review.summary.headline")
-                    Text(summary.detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
+                    Text(unavailable ? "Review can’t load right now." : summary.detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
                         .foregroundStyle(PanelsTheme.Web.heroMuted).padding(.top, 2)
                         .accessibilityIdentifier("review.summary.detail")
-                    if !summary.passes.isEmpty {
+                    if !unavailable && !summary.passes.isEmpty {
                         HStack(spacing: 12) {
                             ForEach(summary.passes, id: \.self) { pass in
                                 Button(pass == .new ? ReviewSummary.newPassTitle : ReviewSummary.skippedPassTitle) { textEntry?.endEditing(); onPass(pass) }
                                     .buttonStyle(ReviewQuietButtonStyle())
-                                    .disabled(starting)
                                     .accessibilityIdentifier(Self.identifier(pass, in: summary))
                             }
                         }

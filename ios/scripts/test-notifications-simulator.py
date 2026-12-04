@@ -111,13 +111,11 @@ def main():
                 for window in request["windows"]
             ],
             counts=dict(running_conversations=0, out_claims=0, review=0, unread=0, settled=0),
-            review_context=[],
-            review_summary=dict(skipped=0, new=0),
         )
         return dict(
             event="snapshot",
             wire_version=3,
-            projection_version=7,
+            projection_version=8,
             view_id="notification-fixture",
             scope_generation=request["scope_generation"],
             ordering_generation="fixture",

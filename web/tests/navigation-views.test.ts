@@ -1,20 +1,20 @@
 import {describe,it,expect,vi} from 'vitest';
 import {applyFrame} from '../src/lib/navigation/views/applyFrame';
 import {rescopeFromSnapshots} from '../src/lib/navigation/views/rescopeFrame';
-import {createNavigationPresentationCache,navigationReviewPresentation,navigationWorkingAgentCount} from '../src/lib/navigation/presentation';
+import {createNavigationPresentationCache,navigationWorkingAgentCount} from '../src/lib/navigation/presentation';
 import {WORK_ITEM_TICKET_GROUPS} from '../src/lib/workItemPresentation';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
 import type {CurrentViewSnapshot,ViewFrame,ViewRequest} from '../src/lib/navigation/contracts';
 import type {ViewTransport} from '../src/lib/navigation/views/transport';
-import {currentReviewSummary,remainingReviewSummary,reviewFinalStatus} from '../src/lib/review/return';
+import {remainingReviewSummary,reviewFinalStatus} from '../src/lib/review/return';
 import {authority,continuity,conversation} from './support/navigation/fixtures';
 
 function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapshot {
   const source=conversation('c');
-  return {event:'snapshot',wire_version:3,projection_version:7,view_id:`view-${request.scope_generation}`,
+  return {event:'snapshot',wire_version:3,projection_version:8,view_id:`view-${request.scope_generation}`,
     scope_generation:request.scope_generation,ordering_generation:'fixture',coverage:{...continuity,revision},
     content_version:name,mode:'current',authority:authority(),
-    content:{review_context:[],review_summary:{skipped:0,new:0},records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0,error_acknowledged_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0}}};
+    content:{records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0,error_acknowledged_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0}}};
 }
 function fixture(options:{reconnectDelayMs?:number}={reconnectDelayMs:100000}) {
   const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void;error:()=>void;dropped:()=>void;signal:AbortSignal;closed:boolean}[]=[];
@@ -63,23 +63,20 @@ describe('bounded navigation owner',()=>{
       source.send(initial);await started;
       const count=()=>navigationWorkingAgentCount(owner.getState().effective);
       expect(count()).toBe(7);
-      expect(navigationReviewPresentation(owner.getState().effective!)).toMatchObject({runningConversationCount:7,currentConversationIds:new Set(['c'])});
       let revision=0;
       for(const total of [9,0,6]) {
         const previous=owner.getState().publication!;
-        source.send({event:'patch',wire_version:3,projection_version:7,view_id:initial.view_id,
+        source.send({event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
           scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
           coverage:{...continuity,revision:String(++revision)},previous_coverage:previous.continuity,
           content_version:`count-${revision}`,previous_content_version:previous.view!.contentVersion,
-          upserts:[],evictions:[],windows:[],review_context:[],review_summary:{skipped:0,new:0},counts:{...initial.content.counts,running_conversations:total}});
+          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total}});
         expect(count()).toBe(total);
-        expect(navigationReviewPresentation(owner.getState().effective!).runningConversationCount).toBe(total);
         expect(owner.getState().publication!.records).toEqual(initial.content.records);
       }
       source.error();
       expect(count()).toBeNull();
       expect(owner.getState().effective!.runtimeCurrent).toBe(false);
-      expect(navigationReviewPresentation(owner.getState().effective!).runningConversationCount).toBeNull();
       expect(owner.getState().publication!.view!.counts.running_conversations).toBe(6);
       const recovering=owner.recover();
       expect(count()).toBeNull();
@@ -111,7 +108,7 @@ describe('bounded navigation owner',()=>{
       const checkpoint={...initial,event:'checkpoint' as const,previous_coverage:initial.coverage,coverage:{...continuity,revision:'1'}};
       source.send(checkpoint);
       expect(notifications).toBe(before);expect(owner.getState().publication!.continuity.revision).toBe('1');
-      source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],review_context:[],review_summary:{skipped:0,new:0},counts:initial.content.counts});
+      source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],counts:initial.content.counts});
       expect(owner.getState().publication!.continuity.revision).toBe('2');
     }finally{stop();owner.dispose();}
   });
@@ -163,8 +160,8 @@ describe('bounded navigation owner',()=>{
       initial.content.windows=[window('held')];connections[0].send(initial);await started;
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
-      const base={wire_version:3 as const,projection_version:7 as const,ordering_generation:initial.ordering_generation,authority:initial.authority,
-        windows:[window('held')],review_context:[],review_summary:{skipped:0,new:0},counts:initial.content.counts,evictions:[]};
+      const base={wire_version:3 as const,projection_version:8 as const,ordering_generation:initial.ordering_generation,authority:initial.authority,
+        windows:[window('held')],counts:initial.content.counts,evictions:[]};
       connections[0].send({...base,event:'patch',view_id:initial.view_id,scope_generation:initial.scope_generation,
         coverage:{...continuity,revision:'2'},previous_coverage:initial.coverage,content_version:'old-scope',previous_content_version:initial.content_version,
         upserts:[{kind:'project',id:'p',value:{name:'renamed'}}]});
@@ -184,28 +181,25 @@ describe('bounded navigation owner',()=>{
     const {owner,connections}=fixture();
     const presentationFor=createNavigationPresentationCache();
     try {
-      expect(defaultViewRequest().projection_version).toBe(7);
+      expect(defaultViewRequest().projection_version).toBe(8);
       const started=owner.start();
       const initial=snapshot(connections[0].request);
       const lean={kind:'manager' as const,id:'settled',value:{title:'Settled',created_at:1,updated_at:1,settled:true as const,conversation_id:'c'}};
       initial.content.records.push(lean);
-      initial.content.review_context=[{conversation_id:'gone',canonical_address_id:null}];
       connections[0].send(initial);await started;
       const first=presentationFor(owner.getState().effective!);
-      expect(owner.getState().publication!.view!.reviewContext).toEqual(initial.content.review_context);
       expect(first.settledManagers.map(item=>item.id)).toEqual(['settled']);
       expect(first.rawManagersById.has('settled')).toBe(false);
       expect(first.managersById.has('settled')).toBe(false);
       expect(first.settledManagers[0]).not.toHaveProperty('recap');
       expect(first.settledManagers[0].updated_at).toBe(1);
       const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p',recap_reference:null}};
-      const patch:ViewFrame={event:'patch',wire_version:3,projection_version:7,view_id:initial.view_id,
+      const patch:ViewFrame={event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
         scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
         coverage:{...continuity,revision:'1'},previous_coverage:initial.coverage,content_version:'full',previous_content_version:initial.content_version,
-        upserts:[full],evictions:[],windows:[],review_context:[],review_summary:{skipped:0,new:0},counts:initial.content.counts};
+        upserts:[full],evictions:[],windows:[],counts:initial.content.counts};
       connections[0].send(patch);
       const promoted=presentationFor(owner.getState().effective!);
-      expect(owner.getState().publication!.view!.reviewContext).toEqual([]);
       expect(promoted.rawManagersById.get('settled')?.value.recap).toBe('Retained for selection');
       expect(promoted.managersById.get('settled')?.project).toBe('one');
       expect(promoted.settledManagers).toHaveLength(0);
@@ -217,52 +211,13 @@ describe('bounded navigation owner',()=>{
       expect(demoted.settledManagers).toHaveLength(1);
     } finally {owner.dispose();}
   });
-  it('tells a view that is one request behind from a queue that cannot load',async()=>{
-    const {owner,connections}=fixture();
-    const history=[{kind:'ticket' as const,id:'skipped'}];
-    try {
-      owner.setDemand('review',{review_skipped_keys:history,windows:[viewWindow('review')]});
-      const started=owner.start();const initial=snapshot(connections[0].request);
-      initial.content.counts.review=1;initial.content.review_summary={skipped:1,new:0};
-      connections[0].send(initial);await started;
-      const summary=()=>currentReviewSummary(owner.getState().effective!,owner.getRequest(),history);
-      expect(summary()).toEqual({kind:'known',summary:{new:0,skipped:1}});
-      expect(currentReviewSummary(owner.getState().effective!,owner.getRequest(),[{kind:'ticket',id:'different'}])).toEqual({kind:'pending'});
-      // The same lag is unavailable once the owner reports that its replacement read failed.
-      expect(currentReviewSummary(owner.getState().effective!,owner.getRequest(),[{kind:'ticket',id:'different'}],0,true)).toEqual({kind:'unavailable'});
-      owner.setDemand('review',{review_skipped_keys:history,review_priority_keys:history,windows:[viewWindow('review')]});
-      await flush();expect(owner.getState().effective!.runtimeCurrent).toBe(true);
-      expect(summary()).toEqual({kind:'pending'});
-      // A local completion plus a trusted global total proves clear even during handover.
-      expect(currentReviewSummary(owner.getState().effective!,owner.getRequest(),history,1)).toEqual({kind:'known',summary:{new:0,skipped:0}});
-      const next=snapshot(connections[1].request,'1','next');next.content.counts.review=2;
-      next.content.review_summary={skipped:1,new:1};connections[1].send(next);
-      expect(summary()).toEqual({kind:'known',summary:{new:1,skipped:1}});
-      const previous=owner.getState().publication!;
-      connections[1].send({event:'patch',wire_version:3,projection_version:7,view_id:next.view_id,
-        scope_generation:next.scope_generation,ordering_generation:next.ordering_generation,authority:next.authority,
-        coverage:{...continuity,revision:'2'},previous_coverage:previous.continuity,
-        content_version:'removed-new',previous_content_version:previous.view!.contentVersion,
-        upserts:[],evictions:[],windows:[],review_context:[],review_summary:{skipped:1,new:0},counts:{...next.content.counts,review:1}});
-      expect(summary()).toEqual({kind:'known',summary:{new:0,skipped:1}});
-      // A connection that failed is unavailable, not pending.
-      connections[1].error();expect(summary()).toEqual({kind:'unavailable'});
-      expect(currentReviewSummary(owner.getState().effective!,owner.getRequest(),history,1)).toEqual({kind:'unavailable'});
-    }finally{owner.dispose();}
-  });
-  it('keeps history hints outside hydrated demand and rejects excess request bytes without retaining the bad demand',()=>{
+  it('rejects excess request bytes without retaining the bad demand',()=>{
     const {owner}=fixture();
     try {
       const before=owner.getRequest();
-      const history=Array.from({length:300},(_,i)=>({kind:'ticket' as const,id:`skipped-${i}`}));
-      owner.setDemand('review',{review_skipped_keys:history,review_priority_keys:history,windows:[]});
-      const hints=owner.getRequest();
-      expect(hints.review_skipped_keys).toHaveLength(300);
-      expect(hints.review_priority_keys).toHaveLength(300);
-      expect(hints.windows.reduce((sum,w)=>sum+w.limit,0)).toBe(before.windows.reduce((sum,w)=>sum+w.limit,0));
-      expect(()=>owner.setDemand('review',{review_skipped_keys:[{kind:'ticket',id:'x'.repeat(128*1024)}],windows:[]})).toThrow('request is too large');
-      expect(owner.getRequest()).toBe(hints);
-      owner.setDemand('other',{windows:[]});expect(owner.getRequest()).toBe(hints);
+      expect(()=>owner.setDemand('bad',{selected:{kind:'ticket',id:'x'.repeat(128*1024)},windows:[]})).toThrow('request is too large');
+      expect(owner.getRequest()).toBe(before);
+      owner.setDemand('other',{windows:[]});expect(owner.getRequest()).toBe(before);
     }finally{owner.dispose();}
   });
   it('bounds combined open surfaces without mutating demand or changing Chief page size',()=>{
@@ -273,17 +228,6 @@ describe('bounded navigation owner',()=>{
       expect(request.windows.reduce((total,row)=>total+row.limit,0)).toBeLessThanOrEqual(256);
       expect(request.windows.filter(row=>row.section==='children').every(row=>row.limit===30)).toBe(true);
       expect(JSON.stringify(windows)).toBe(before);expect(defaultViewRequest().windows).toHaveLength(3);
-      owner.setDemand('held-review',{windows:[],review_conversation_ids:['b','a','b']});
-      const held=owner.getRequest();
-      expect(held.review_conversation_ids).toEqual(['a','b']);
-      expect(held.windows.reduce((total,row)=>total+row.limit,0)+held.review_conversation_ids.length).toBeLessThanOrEqual(256);
-      const many=Array.from({length:197},(_,index)=>`held-${index}`);
-      owner.setDemand('held-review',{windows:[],review_conversation_ids:many});
-      const bounded=owner.getRequest();
-      expect(bounded.review_conversation_ids).toEqual(many.slice().sort());
-      expect(bounded.windows.reduce((total,row)=>total+row.limit,0)+bounded.review_conversation_ids.length).toBeLessThanOrEqual(256);
-      expect(bounded.windows.map(window=>window.section)).toEqual(held.windows.map(window=>window.section));
-      owner.setDemand('held-review',undefined);
       owner.setDemand('rail',undefined);
       const ordinary={kind:'manager' as const,id:'ordinary'};
       const full=[viewWindow('children',ordinary,{child_filter:'active',limit:0}),...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',ordinary,{child_filter:'active',group:g.key,limit:60})),...(['backlogged','done'] as const).map(child_filter=>viewWindow('children',ordinary,{child_filter,limit:60})),...Array.from({length:60},(_,i)=>viewWindow('rail_tickets',{kind:'manager',id:`parent${i}`},{limit:60})),viewWindow('settled',null,{limit:60}),...Array.from({length:60},(_,i)=>viewWindow('unread',{kind:'manager',id:`settled${i}`},{limit:60}))];
@@ -343,7 +287,7 @@ describe('navigation scope deadlines',()=>{
     const owner=createScopedNavigationOwner({transport});
     try {
       const started=owner.start();connections[0].send(snapshot(connections[0].request,'1'));await started;
-      owner.setDemand('review',{review_skipped_keys:[{kind:'ticket',id:'s'}],windows:[]});await flush();
+      owner.setDemand('selected',{selected:{kind:'ticket',id:'s'},windows:[]});await flush();
       const recovery=owner.recover();const scope=owner.getRequest();
       expect(owner.getState().publication!.view!.scopeGeneration).not.toBe(scope.scope_generation);
       await vi.advanceTimersByTimeAsync(15000);await recovery;

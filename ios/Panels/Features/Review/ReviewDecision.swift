@@ -274,11 +274,17 @@ struct ReviewCardExit: Equatable {
         ["approval", "sendBack"].contains(saved.kind) && item.proposalRevision != nil && saved.proposalRevision == item.proposalRevision
             && saved.ticketID == item.ticketId && saved.proposalField == item.field && saved.proposalCreatedAt == item.waitingSince
     }
-    /// A saved mark read or reply covers the messages read before it, until the server's
-    /// own read point catches up. A newer message then shows again.
+    /// A saved mark read or reply covers the unread run only while its read bound covers the
+    /// server's newest owner message sequence. If a newer message arrived (or the server's newest
+    /// sequence is unknown), the card stays visible so newer unread messages are never hidden.
     private static func covers(_ saved: OutgoingStore.Summary, _ item: ReviewItem) -> Bool {
-        ["markRead", "message"].contains(saved.kind) && saved.conversationID != nil && saved.conversationID == item.conversationId
-            && (saved.ownerReadThroughSequence ?? 0) > item.ownerReadThroughSequence
+        guard ["markRead", "message"].contains(saved.kind),
+              saved.conversationID != nil,
+              saved.conversationID == item.conversationId,
+              let bound = saved.ownerReadThroughSequence,
+              bound > item.ownerReadThroughSequence,
+              let latest = item.latestOwnerMessageSequence else { return false }
+        return bound >= latest
     }
     /// Decided proposals, handled messages and answered asks leave Review at once. A
     /// refusal brings them back. An ask stays hidden while its saved answer waits to be

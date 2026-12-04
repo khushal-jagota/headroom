@@ -11,7 +11,7 @@ import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 
 const SCOPE_RESPONSE_TIMEOUT_MS=15_000;
 
-export type ViewDemand={review_skipped_keys?:readonly import("../contracts").ReviewHistoryKey[];review_priority_keys?:readonly import("../contracts").ReviewHistoryKey[];selected?:ViewOwner|null;selected_conversation_id?:string|null;review_conversation_ids?:readonly string[];windows:readonly ViewWindowRequest[]};
+export type ViewDemand={selected?:ViewOwner|null;selected_conversation_id?:string|null;windows:readonly ViewWindowRequest[]};
 export function viewWindow(section:ViewWindowRequest['section'],owner:ViewOwner|null=null,options:Partial<Omit<ViewWindowRequest,'section'|'owner'>>={}):ViewWindowRequest {
   return {section,owner,group:'all',child_filter:'all',anchor:null,direction:'after',limit:30,...options};
 }
@@ -19,7 +19,7 @@ export function windowIdentity(window:ViewWindowRequest):string {
   return JSON.stringify([window.section,window.owner,window.group,window.child_filter]);
 }
 export function defaultViewRequest(locale='en-US'):ViewRequest {
-  return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,review_conversation_ids:[],review_skipped_keys:[],review_priority_keys:[],windows:[
+  return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,windows:[
     viewWindow('rail_parents',null,{limit:60}),
     viewWindow('rail_tickets',{kind:'chief',id:'chief'}),
     viewWindow('unread',null,{limit:20}),
@@ -55,7 +55,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   if(options.saved){knowledge.accept(options.saved);state={...state,publication:options.saved,effective:knowledge.loseRuntime()};}
   function emit(){for(const listener of listeners)listener(state);}
   function publication(value:ViewSnapshot):NavigationPublication {
-    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts),reviewContext:Object.freeze(value.content.review_context),reviewSummary:Object.freeze(value.content.review_summary)})});
+    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts)})});
   }
   function rememberAuthority(authority:CurrentAuthority) {
     if(lastAuthority && lastAuthority.delivery_session_id!==authority.delivery_session_id) {
@@ -237,22 +237,11 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   }
   function refreshDemand() {
     const base=defaultViewRequest(request.locale);
-    const reviewConversationIds=new Set<string>();
-    const skippedKeys=new Map<string,import("../contracts").ReviewHistoryKey>();
-    const priorityKeys=new Map<string,import("../contracts").ReviewHistoryKey>();
     const windows=new Map(base.windows.map(window=>[windowIdentity(window),window]));
     for(const entry of demands.values()) {
       if(entry.selected!==undefined){base.selected=entry.selected;base.selected_conversation_id=entry.selected_conversation_id??null;}
-      for(const id of entry.review_conversation_ids ?? [])reviewConversationIds.add(id);
-      for(const key of entry.review_skipped_keys ?? [])skippedKeys.set(JSON.stringify(key),key);
-      for(const key of entry.review_priority_keys ?? [])priorityKeys.set(JSON.stringify(key),key);
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
-    if(reviewConversationIds.size>256)throw new Error('Review conversation context exceeds its budget');
-    base.review_conversation_ids=[...reviewConversationIds].sort();
-    const compareKey=(a:import("../contracts").ReviewHistoryKey,b:import("../contracts").ReviewHistoryKey)=>a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id);
-    base.review_skipped_keys=[...skippedKeys.values()].sort(compareKey);
-    base.review_priority_keys=[...priorityKeys.values()].sort(compareKey);
     base.windows=[...windows.values()];
     // Parent pages define the visible child surfaces. Shrinking these in response
     // to child demand would repeatedly mount/unmount that same demand. Keep them
@@ -260,10 +249,10 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const stable=(window:ViewWindowRequest)=>window.section==='rail_parents'||window.section==='settled'||((window.section==='children'||window.section==='rail_tickets')&&window.owner?.kind==='chief');
     const stableWindows=base.windows.filter(stable);
     let fixed=stableWindows.reduce((sum,window)=>sum+window.limit,0);
-    if(fixed+reviewConversationIds.size>256) {
+    if(fixed>256) {
       const desiredStable=new Map(stableWindows.map(window=>[window,window.limit]));
       for(const window of stableWindows)window.limit=0;
-      let available=Math.max(0,256-reviewConversationIds.size);
+      let available=256;
       for(let position=0;available>0&&position<60;position++)for(const window of stableWindows) {
         if(available>0 && window.limit<(desiredStable.get(window) ?? 0)){window.limit++;available--;}
       }
@@ -273,7 +262,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const desired=new Map(elastic.map(window=>[window,window.limit]));
     elastic.sort((a,b)=>Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow));
     for(const window of elastic)window.limit=0;
-    let remaining=Math.max(0,256-fixed-reviewConversationIds.size);
+    let remaining=Math.max(0,256-fixed);
     // One row per nonempty intent before another round; no two-row floor can
     // overrun the global budget. Count-only identities are never discarded.
     for(let position=0;remaining>0&&position<60;position++)for(const window of elastic){

@@ -387,7 +387,7 @@ describe("manager rail projection", () => {
 // Shared-publication adoption: these are browser adapters, not a new Signal policy.
 import { createNavigationCollection } from './support/navigation/collection';
 import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
-import { navigationWorkspacePresentation, navigationTicketMasthead, navigationReviewPresentation, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
+import { navigationWorkspacePresentation, navigationTicketMasthead, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
 import { currentSnapshot, conversation, continuity, envelope } from './support/navigation/fixtures';
 import { encodeCursor } from './support/navigation/fixtures';
 import type { TicketRecord, NavigationRecord } from '../src/lib/navigation/contracts';
@@ -552,8 +552,8 @@ describe('canonical navigation workspace presentation',()=>{
 });
 
 
-describe('shared Review and runtime counts',()=>{
-  it('keeps canonical queue ordering, current-pointer union and all outclaims independent through atomic loss and replacement',()=>{
+describe('shared runtime counts and proposal identity',()=>{
+  it('keeps working counts exact through atomic loss and replacement, and rejects stale proposal bodies',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     const ask=(id:string,stamp:number,changes:Partial<import('../src/lib/navigation/contracts').TicketValue>={}):(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})=>({kind:'ticket',id,value:{...sourceTicket.value,
       ticket_status:'awaiting_approval',proposal_field:'plan',gating_field:'implementation',proposal_created_at:stamp,proposal_revision:1,...changes}});
@@ -571,23 +571,15 @@ describe('shared Review and runtime counts',()=>{
       adapter.publishSnapshot(currentSnapshot({...continuity,records}),'counts');
       let view=knowledge.accept(adapter.getPublication()!);
       expect(navigationWorkingAgentCount(view)).toBe(0);
-      expect(navigationReviewPresentation(view)).toMatchObject({runningConversationCount:0,exactOutClaimCount:2,
-        items:[{review_item_type:'ticket',ticket_id:'a',messages:[{conversation_id:'historical'}]},{ticket_id:'earliest',proposal:{field:'implementation',proposal_field:'plan'}},{ticket_id:'c'}]});
       const active=conversation('conversation',0,false);active.value.attention.current!.signal.working=true;active.value.attention.current!.awaiting_answer=false;
       const historical=conversation('historical');historical.value.attention.current!.signal.working=true;
       adapter.publishBatch(envelope({...continuity,base_revision:'0',revision:'1',upserts:[active,historical,conversation('manager-current')],deletes:[]}),encodeCursor({...continuity,revision:'1'}),'counts-batch');
       view=knowledge.accept(adapter.getPublication()!);
       expect(navigationWorkingAgentCount(view)).toBe(2);
-      expect(navigationReviewPresentation(view).runningConversationCount).toBe(2);
-      expect(navigationReviewPresentation(view).currentConversationIds).toEqual(new Set(['conversation','manager-current']));
       const lost=knowledge.loseRuntime()!;
       expect(navigationWorkingAgentCount(lost)).toBeNull();
-      expect(navigationReviewPresentation(lost)).toMatchObject({runningConversationCount:null,exactOutClaimCount:2});
-      // Backlogged b stays outside Review but still contributes its outclaim.
-      expect(navigationReviewPresentation(lost).items.map(item=>item.review_item_type==='ticket' ? item.ticket_id : item.conversation_id)).toEqual(['a','earliest','c']);
       const missing={...view,conversations:new Map([...view.conversations].filter(([id])=>id!=='conversation'))};
       expect(navigationWorkingAgentCount(missing)).toBeNull();
-      expect(navigationReviewPresentation(missing).runningConversationCount).toBeNull();
       const staleConversations=new Map(view.conversations);
       const current=staleConversations.get('conversation')!;
       if(current.working.state!=='fresh')throw new Error('Expected current working fact');
@@ -597,10 +589,9 @@ describe('shared Review and runtime counts',()=>{
       expect(navigationWorkingAgentCount({...view,conversations:staleConversations})).toBeNull();
       const empty={...view,publication:{...view.publication,records:[]}};
       expect(navigationWorkingAgentCount(empty)).toBe(0);
-      expect(navigationReviewPresentation(empty).runningConversationCount).toBe(0);
       // Identity is stricter than same-field membership; a newer body cannot wear an older stamp.
-      const item=navigationReviewPresentation(view).items.find(item=>item.review_item_type==='ticket')!.proposal!;
-      const detail={id:item.ticket_id,pending_proposal:{field:'plan',created_at:1,revision:2,body:'replacement',proposed_by:'agent'}};
+      const item={review_item_type:'proposal' as const,ticket_id:'earliest',field:'implementation',title:'Earliest',waiting_since:1,proposal_field:'plan',proposal_revision:1};
+      const detail={id:'earliest',pending_proposal:{field:'plan',created_at:1,revision:2,body:'replacement',proposed_by:'agent'}};
       expect(reviewProposalDetailMatches(item,detail)).toBe(false);
     } finally {adapter.destroy();}
   });

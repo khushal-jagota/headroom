@@ -16,7 +16,7 @@ export function snapshot(
   return {
     event: 'snapshot',
     wire_version: 3,
-    projection_version: 7,
+    projection_version: 8,
     view_id: viewIdentity(value),
     scope_generation: value.scope_generation,
     ordering_generation: ORDERING_GENERATION,

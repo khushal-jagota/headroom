@@ -53,8 +53,7 @@ final class NavigationViewTests: XCTestCase {
         full["value"] = ["title": "Settled", "created_at": 1, "updated_at": 1, "settled": true, "conversation_id": "c", "recap": "Retained for selection", "recap_preview": "Retained", "project_id": "p", "recap_reference": NSNull()]
         let window = viewWindow("rail_parents", members: [["kind": "manager", "id": "settled"]])
         let patch = try frame(["event": "patch", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "full", "previous_content_version": "one",
-                               "upserts": [full], "evictions": [["kind": "conversation", "id": "c"]], "windows": [window], "counts": counts(review: 3),
-                               "review_context": [], "review_summary": ["skipped": 0, "new": 0]])
+                               "upserts": [full], "evictions": [["kind": "conversation", "id": "c"]], "windows": [window], "counts": counts(review: 3)])
         let promoted = try NavigationViewFrames.apply(advanced, patch).get()
         XCTAssertEqual(promoted.content.records.map(\.key.kind), ["project", "manager"], "Eviction removes; an upsert replaces its key in place")
         XCTAssertEqual(promoted.content.counts.review, 3)
@@ -67,7 +66,7 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(refusal(NavigationViewFrames.apply(advanced, try frame(["event": "checkpoint", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "other"]))), .checkpointChangedContent)
         XCTAssertEqual(refusal(NavigationViewFrames.apply(promoted, patch)), .obsolete, "A patch from an older coverage revision")
         let gap = try frame(["event": "patch", "previous_coverage": coverage("2"), "coverage": coverage("3"), "content_version": "later", "previous_content_version": "missed",
-                             "upserts": [], "evictions": [], "windows": [], "counts": counts(), "review_context": [], "review_summary": ["skipped": 0, "new": 0]])
+                             "upserts": [], "evictions": [], "windows": [], "counts": counts()])
         XCTAssertEqual(refusal(NavigationViewFrames.apply(promoted, gap)), .contentGap)
         var foreign = try frame(["event": "checkpoint", "previous_coverage": coverage("2"), "coverage": coverage("3"), "content_version": "full"], session: "replaced")
         XCTAssertEqual(refusal(NavigationViewFrames.apply(promoted, foreign)), .obsolete, "Another delivery authority")
@@ -181,172 +180,98 @@ final class NavigationViewTests: XCTestCase {
         }
     }
 
-    // MARK: Review queue (presentation.ts, ReviewRoute.svelte)
+    // MARK: Server-owned Review queue (/api/review/queue)
 
-    func testReviewQueueUsesCanonicalAddressesOldestWaitAndWindowOrder() throws {
-        let pending = ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "recap": "Worker recap", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2])
-        let historical = conversation("historical", unreadAt: 2, awaiting: false)
-        let current = conversation("a-conversation", unreadAt: 1, awaiting: false)
-        let addresses = [
-            address("old-worker", owner: ("ticket", "a"), conversation: "historical", current: false, parent: ("manager", "parent")),
-            address("current-manager", owner: ("manager", "parent"), conversation: "historical", current: true, parent: nil),
-            address("current-worker", owner: ("ticket", "a"), conversation: "a-conversation", current: true, parent: ("manager", "parent")),
+    /// Distinct risk: decoding `/api/review/queue` with `.convertFromSnakeCase` would mangle
+    /// underscore conversation IDs in `skip_mark.messages` / `skip_mark.asks`, while plain JSON
+    /// decoding must still decode `pending_ask` (both `user_input` and `credential_request`) and
+    /// fail closed when `available` is false.
+    func testReviewQueueDecodesServerOwnedCardsPreservesUnderscoreSkipKeysAndFailsClosed() throws {
+        let userInputAsk: [String: Any] = [
+            "kind": "user_input", "request_id": "request-1",
+            "questions": [["question_id": "colour", "header": "Colour", "question": "Which colour?",
+                           "options": [["label": "Blue", "description": "Calm"]], "multi_select": false, "allow_other": true]]
         ]
-        let source = [pending, current, historical, parentManager(), project("p", "Project")] + addresses
-        let entries = NavigationPresentation(try snapshot(source).content.records).review
-        let nativeSnapshot = try snapshot(source)
-        let nativePart = try XCTUnwrap(NavigationPresentation(nativeSnapshot.content.records).reviewQueue(in: nativeSnapshot).items.first { $0.isProposal })
-        XCTAssertEqual(nativePart.proposalRevision, 1)
-        let newerSource = source.map { $0["kind"] as? String == "ticket" ? ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "proposal_field": "plan", "proposal_revision": 2, "proposal_created_at": 2]) : $0 }
-        let newerSnapshot = try snapshot(newerSource)
-        let newerPart = try XCTUnwrap(NavigationPresentation(newerSnapshot.content.records).reviewQueue(in: newerSnapshot).items.first { $0.isProposal })
-        XCTAssertEqual(newerPart.waitingSince, nativePart.waitingSince)
-        XCTAssertEqual(newerPart.proposalRevision, 2)
-        XCTAssertNotEqual(newerPart.id, nativePart.id)
-        let message = NavigationReviewMessage(conversationId: "a-conversation", addressId: "current-worker", addressCurrent: true, ownerKind: "ticket", ownerId: "a", title: "A", waitingSince: 1, recap: "Worker recap", ownerReadThroughSequence: 0)
-        XCTAssertEqual(entries, [
-            NavigationReviewEntry(member: RecordKey(kind: "ticket", id: "a"), waitingSince: 1,
-                proposal: NavigationReviewProposal(ticketId: "a", field: "plan", title: "A", waitingSince: 2, proposalField: "plan", proposalRevision: 1), messages: [message]),
-            NavigationReviewEntry(member: RecordKey(kind: "address", id: "current-manager"), waitingSince: 2,
-                messages: [NavigationReviewMessage(conversationId: "historical", addressId: "current-manager", addressCurrent: true, ownerKind: "manager", ownerId: "parent", title: "Parent", waitingSince: 2, recap: "", ownerReadThroughSequence: 0)]),
+        let credentialAsk: [String: Any] = [
+            "kind": "credential_request",
+            "request": ["kind": "credential_request", "request_id": "cred-1", "name": "Panels_posthog",
+                        "provider": "PostHog", "use": "Read usage.", "auth_kind": "fields", "header_name": NSNull(),
+                        "fields": [["name": "API_KEY", "file": false]], "help": "Project settings.", "help_url": "https://posthog.com/docs",
+                        "replacement": NSNull(), "state": "pending", "credential": NSNull(), "delivery": NSNull()]
+        ]
+        let payload: [String: Any] = [
+            "available": true,
+            "installation_id": "install-1",
+            "running_worker_count": 2,
+            "counts": ["new_entries": 2, "skipped_entries": 0, "new_cards": 3, "skipped_cards": 1],
+            "entries": [
+                [
+                    "kind": "ticket", "id": "t_1", "title": "Ticket One", "stage": "needs_plan",
+                    "waiting_since": 1, "skipped": false,
+                    "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]],
+                                  "messages": ["conv_worker_1": 7], "asks": ["conv_worker_1": 3]],
+                    "proposal": [
+                        "ticket_id": "t_1", "field": "plan", "title": "Ticket One", "waiting_since": 2,
+                        "proposal_field": "plan", "proposal_revision": 1,
+                        "identity": #"["t_1","plan","plan",2,1]"#, "skipped": true,
+                        "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]], "messages": [:], "asks": [:]]
+                    ],
+                    "messages": [[
+                        "conversation_id": "conv_worker_1", "address_id": "addr_1", "address_current": true,
+                        "owner_kind": "ticket", "owner_id": "t_1", "title": "Ticket One",
+                        "waiting_since": 1, "latest_sequence": 7, "owner_read_through_sequence": 2,
+                        "recap": "Worker recap", "skipped": false,
+                        "skip_mark": ["proposal": NSNull(), "messages": ["conv_worker_1": 7], "asks": [:]]
+                    ]],
+                    "ask": [
+                        "conversation_id": "conv_worker_1", "address_id": "addr_1",
+                        "owner_kind": "ticket", "owner_id": "t_1", "title": "Ticket One",
+                        "waiting_since": 3, "recap": "Worker recap", "pending_ask": userInputAsk,
+                        "skipped": false,
+                        "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_worker_1": 3]]
+                    ]
+                ],
+                [
+                    "kind": "conversation", "id": "conv_chief_1", "address_id": "addr_chief",
+                    "owner_kind": "chief", "owner_id": "chief", "title": "Chief of Staff",
+                    "waiting_since": 4, "skipped": false,
+                    "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_chief_1": 4]],
+                    "message": NSNull(),
+                    "ask": [
+                        "conversation_id": "conv_chief_1", "address_id": "addr_chief",
+                        "owner_kind": "chief", "owner_id": "chief", "title": "Chief of Staff",
+                        "waiting_since": 4, "recap": "", "pending_ask": credentialAsk,
+                        "skipped": false,
+                        "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_chief_1": 4]]
+                    ]
+                ]
+            ]
+        ]
+        let decoded = try ReviewQueueResponse.decode(JSONSerialization.data(withJSONObject: payload))
+        let review = try XCTUnwrap(decoded.reviewResponse(current: true))
+        XCTAssertEqual(review.runningWorkerCount, 2)
+        XCTAssertEqual(review.entryTotal, 2)
+        XCTAssertEqual(review.items.map(\.reviewItemType), ["proposal", "message", "ask", "ask"])
+        XCTAssertEqual(review.items.map(\.serverSkipped), [true, false, false, false])
+        XCTAssertEqual(review.items[0].proposalIdentity, #"["t_1","plan","plan",2,1]"#)
+        XCTAssertEqual(review.items[1].skipMark?.messages["conv_worker_1"] ?? nil, 7, "Underscore conversation key must survive decode")
+        XCTAssertEqual(review.items[2].skipMark?.asks["conv_worker_1"], 3)
+        XCTAssertEqual(review.items[2].pendingAsk?.pendingUserInput?.requestId, "request-1")
+        XCTAssertEqual(review.items[2].pendingAsk?.pendingUserInput?.questions.first?.options.map(\.label), ["Blue"])
+        XCTAssertNil(review.items[3].pendingAsk, "Credential request is not a turn ask")
+        XCTAssertEqual(review.items[3].keyRequest?.requestId, "cred-1")
+        XCTAssertEqual(review.items[3].keyRequest?.helpUrl, "https://posthog.com/docs")
+        // Badge subtracts a pending decision only when the Ticket has no other waiting message or ask.
+        XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_1"]), 2)
+        XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_other"]), 1)
+
+        // Fail closed when the server says the queue is unavailable.
+        let unavailableData = try JSONSerialization.data(withJSONObject: [
+            "available": false, "installation_id": NSNull(), "running_worker_count": NSNull(), "counts": NSNull(), "entries": []
         ])
-        // Without the Manager's address, the historical Ticket address is canonical and read only.
-        let replaced = NavigationPresentation(try snapshot(source.filter { $0["id"] as? String != "current-manager" }).content.records).review
-        XCTAssertEqual(replaced.count, 1)
-        XCTAssertEqual(replaced[0].messages.map(\.conversationId), ["a-conversation", "historical"])
-        XCTAssertEqual(replaced[0].messages.last?.addressCurrent, false)
-        XCTAssertEqual(replaced[0].messages.last?.recap, "Worker recap")
-        // A settled canonical Manager excludes its message and never falls back to the former Ticket.
-        let settled = source.map { $0["id"] as? String == "parent" ? parentManager(settled: true) : $0 }
-        let liveChild = NavigationPresentation(try snapshot(settled).content.records).review
-        XCTAssertEqual(liveChild.count, 1)
-        XCTAssertEqual(liveChild[0].messages.map(\.conversationId), ["a-conversation"])
-        func with(_ changes: [String: Any]) throws -> [NavigationReviewEntry] {
-            NavigationPresentation(try snapshot(settled.map { $0["kind"] as? String == "ticket" ? ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "recap": "Worker recap", "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2].merging(changes) { $1 }) : $0 }).content.records).review
-        }
-        XCTAssertEqual(try with(["is_backlogged": true, "awaiting_approval": false]), [])
-        XCTAssertEqual(try with(["stage": "done", "ticket_status": "empty", "awaiting_approval": false]), [])
-        let messageOnly = try with(["ticket_status": "empty", "awaiting_approval": false, "proposal_field": NSNull(), "proposal_created_at": NSNull()])
-        XCTAssertNil(messageOnly.first?.proposal); XCTAssertEqual(messageOnly.first?.messages.map(\.conversationId), ["a-conversation"])
-
-        // Server window order wins, and each entry splits into one card per purpose,
-        // proposal first, each keeping the native identity that saved decisions use.
-        let window = viewWindow("review", members: [["kind": "address", "id": "current-manager"], ["kind": "ticket", "id": "a"]], total: 3)
-        let queue = NavigationPresentation(try snapshot(source).content.records).reviewQueue(in: try snapshot(source, windows: [window]))
-        XCTAssertEqual(queue.items.map(\.id), ["message:historical:2.0", "a:plan:2.0:revision:1", "message:a-conversation:1.0"])
-        XCTAssertEqual(queue.items.map(\.historyKey), [RecordKey(kind: "conversation", id: "historical"), RecordKey(kind: "ticket", id: "a"), RecordKey(kind: "ticket", id: "a")])
-        XCTAssertEqual(queue.items[0].owner, .manager("parent"))
-        XCTAssertEqual(queue.unloadedCount, 1)
-        XCTAssertEqual(queue.runningWorkerCount, 1)
-
-        // A decided proposal clears its entry from the badge only when nothing else waits on it.
-        let withMessage = NavigationPresentation(try snapshot(source).content.records)
-        XCTAssertEqual(withMessage.reviewBadge(count: 2, pendingDecisionTickets: ["a"]), 2, "The Ticket entry still holds a message")
-        XCTAssertEqual(withMessage.reviewBadge(count: 2, pendingDecisionTickets: ["outside"]), 1, "An entry outside the view clears")
-        let proposalOnly = NavigationPresentation(try snapshot([pending, parentManager(), project("p", "Project")]).content.records)
-        XCTAssertEqual(proposalOnly.reviewBadge(count: 1, pendingDecisionTickets: ["a"]), 0)
-    }
-
-    func testReviewOrderExcludesBackloggedAndAgentHeldProposals() throws {
-        func ask(_ id: String, _ stamp: Int, _ changes: [String: Any] = [:]) -> [String: Any] {
-            sourceTicket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "proposal_field": "plan", "gating_field": "implementation", "proposal_created_at": stamp, "proposal_revision": 1].merging(changes) { $1 }, id: id)
-        }
-        var manager = sourceManager
-        manager["value"] = (sourceManager["value"] as! [String: Any]).merging(["conversation_id": "manager-current"]) { $1 }
-        let records: [[String: Any]] = [
-            // The server's flag already leaves out backlogged and agent-held proposals.
-            ask("b", 2, ["is_backlogged": true, "blocked": true, "terminal": true, "worker_step_claim_out": true, "awaiting_approval": false]),
-            ask("c", 2), ask("a", 2), ask("earliest", 1), ask("manager", 0, ["ceiling_holder": ["kind": "chief", "id": "chief"], "awaiting_approval": false, "awaiting_agent_approval": true]),
-            ask("claim-only", 0, ["ticket_status": "empty", "worker_step_claim_out": true, "conversation_id": NSNull(), "awaiting_approval": false]),
-            conversation("conversation", awaiting: false), manager, project("project", "Project"), sourceAddress,
-            conversation("historical"), conversation("unlinked"), conversation("manager-current"), chiefRecord("conversation"),
-            address("history", owner: ("ticket", "a"), conversation: "historical", current: false, parent: ("chief", "chief")),
-        ]
-        let cards = NavigationPresentation(try snapshot(records).content.records).review
-        XCTAssertEqual(cards.map(\.member.id), ["a", "earliest", "c"])
-        XCTAssertEqual(cards[1].proposal?.field, "implementation", "The Review field is the gating field")
-        XCTAssertEqual(cards[1].proposal?.proposalField, "plan")
-    }
-
-    /// Risk: an ask the server admits to the review window never reaches the phone, so the
-    /// badge counts work the queue cannot show. A Ticket's ask is its own card after its
-    /// proposal and messages; a Manager's or the Chief's joins its conversation's address.
-    /// A saved view keeps no runtime facts, so there a member with nothing else waiting
-    /// is shown as its owner's ask.
-    func testEveryEntrySplitsIntoOneCardPerPurposeIncludingAskOnlyMembers() throws {
-        let worker = address("worker", owner: ("ticket", "a"), conversation: "a-conversation", current: true, parent: ("manager", "parent"))
-        let chiefAddress = address("chief-address", owner: ("chief", "chief"), conversation: "chief-conversation", current: true, parent: nil)
-        let records = [ticket(["ticket_status": "awaiting_approval", "awaiting_approval": true, "proposal_field": "plan", "proposal_revision": 1, "proposal_created_at": 2]),
-                       conversation("a-conversation", unreadAt: 1, askAt: 3), worker, parentManager(), project("p", "Project"),
-                       chiefRecord("chief-conversation"), conversation("chief-conversation", message: false, askAt: 4), chiefAddress]
-        let window = viewWindow("review", members: [["kind": "ticket", "id": "a"], ["kind": "address", "id": "chief-address"]])
-        let live = try snapshot(records, windows: [window])
-        let queue = NavigationPresentation(live.content.records).reviewQueue(in: live)
-        XCTAssertEqual(queue.items.map(\.reviewItemType), ["proposal", "message", "ask", "ask"])
-        XCTAssertEqual(queue.items.map(\.id), ["a:plan:2.0:revision:1", "message:a-conversation:1.0", "ask:a-conversation:3.0", "ask:chief-conversation:4.0"])
-        XCTAssertEqual(queue.items[2].owner, .ticket("a"))
-        XCTAssertEqual(queue.items[3].owner, .chief)
-        XCTAssertEqual(queue.items[3].historyKey, RecordKey(kind: "conversation", id: "chief-conversation"))
-
-        // Answered: the live view knows no ask waits, and a member alone shows nothing.
-        let answered = try snapshot(records.map { $0["id"] as? String == "chief-conversation" ? conversation("chief-conversation", message: false, awaiting: false, askAt: 4) : $0 }, windows: [window])
-        XCTAssertEqual(NavigationPresentation(answered.content.records).reviewQueue(in: answered).items.map(\.reviewItemType), ["proposal", "message", "ask"])
-
-        // The saved copy at launch: no runtime facts, so only the ask-only member shows its ask.
-        let saved = live.savedDisplay
-        let restored = NavigationPresentation(saved.content.records).reviewQueue(in: saved)
-        XCTAssertEqual(restored.items.map(\.id), ["a:plan:2.0:revision:1", "message:a-conversation:1.0", "ask:chief-conversation:4.0"])
-    }
-
-    /// Risk: offline, a card the phone never read can act only on what the saved view kept.
-    /// The Mark read bound and the waiting ask must survive the saved copy's encode, its
-    /// runtime-fact strip and its decode at launch, and reach each card. A record without
-    /// them, from an older server, decodes as before.
-    func testSavedViewKeepsTheReadBoundAndTheAskForUnreadCards() throws {
-        let ask: [String: Any] = ["kind": "user_input", "request_id": "request-1", "questions": [["question_id": "colour", "header": "", "question": "Which colour?",
-            "options": [["label": "Blue", "description": "Calm"]], "multi_select": false, "allow_other": true]]]
-        let worker = address("worker", owner: ("ticket", "a"), conversation: "a-conversation", current: true, parent: ("manager", "parent"))
-        let chiefAddress = address("chief-address", owner: ("chief", "chief"), conversation: "chief-conversation", current: true, parent: nil)
-        let records = [ticket([:]), conversation("a-conversation", unreadAt: 1, latestOwnerMessage: 7), worker, parentManager(), project("p", "Project"),
-                       chiefRecord("chief-conversation"), conversation("chief-conversation", message: false, askAt: 4, pendingAsk: ask), chiefAddress]
-        let window = viewWindow("review", members: [["kind": "ticket", "id": "a"], ["kind": "address", "id": "chief-address"]])
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        let saved = try APIClient.decoder().decode(ViewSnapshot.self, from: encoder.encode(try snapshot(records, windows: [window]).savedDisplay)).savedDisplay
-        let items = NavigationPresentation(saved.content.records).reviewQueue(in: saved).items
-        XCTAssertEqual(items.map(\.id), ["message:a-conversation:1.0", "ask:chief-conversation:4.0"])
-        XCTAssertEqual(items[0].latestOwnerMessageSequence, 7)
-        let question = try XCTUnwrap(items[1].pendingAsk?.pendingUserInput?.questions.first)
-        XCTAssertEqual(items[1].pendingAsk?.pendingUserInput?.requestId, "request-1")
-        XCTAssertEqual(question.options.map(\.label), ["Blue"])
-        XCTAssertTrue(question.allowOther)
-        XCTAssertEqual(items[1].pendingAsk?.isRunning, true)
-        XCTAssertNil(try conversationValue("a-conversation").latestOwnerMessageSequence)
-        XCTAssertNil(try conversationValue("a-conversation").pendingAsk)
-
-    }
-
-    /// Risk: the record's pending key request is dropped when the view is read or saved, so
-    /// the Review card has nothing to draw. It reaches the card, also from the saved copy.
-    func testViewKeyRequestReachesTheAskCard() throws {
-        let request: [String: Any] = ["kind": "credential_request", "request_id": "request-1", "name": "Panels_posthog",
-            "provider": "PostHog", "use": "Read usage.", "auth_kind": "fields", "header_name": NSNull(),
-            "fields": [["name": "API_KEY", "file": false]], "help": "Project settings.", "help_url": "https://posthog.com/docs",
-            "replacement": NSNull(), "state": "pending", "credential": NSNull(), "delivery": NSNull()]
-        let chiefAddress = address("chief-address", owner: ("chief", "chief"), conversation: "chief-conversation", current: true, parent: nil)
-        let records = [chiefRecord("chief-conversation"), conversation("chief-conversation", message: false, askAt: 4,
-                       pendingAsk: ["kind": "credential_request", "request": request]), chiefAddress]
-        let live = try snapshot(records, windows: [viewWindow("review", members: [["kind": "address", "id": "chief-address"]])])
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        let saved = try APIClient.decoder().decode(ViewSnapshot.self, from: encoder.encode(live.savedDisplay)).savedDisplay
-        for view in [live, saved] {
-            let item = try XCTUnwrap(NavigationPresentation(view.content.records).reviewQueue(in: view).items.first)
-            XCTAssertNil(item.pendingAsk, "A key request is no turn's ask")
-            let drawn = try XCTUnwrap(item.keyRequest)
-            XCTAssertEqual(drawn.requestId, "request-1")
-            XCTAssertEqual(drawn.state, "pending")
-            XCTAssertEqual(drawn.helpUrl, "https://posthog.com/docs")
-            XCTAssertEqual(drawn.fields?.map(\.name), ["API_KEY"])
-        }
+        let unavailable = try ReviewQueueResponse.decode(unavailableData)
+        XCTAssertFalse(unavailable.available)
+        XCTAssertNil(unavailable.reviewResponse(current: true))
     }
 
     // MARK: Request (owner.ts refreshDemand, read.py request)
@@ -358,27 +283,20 @@ final class NavigationViewTests: XCTestCase {
         let windows = [ViewWindowRequest(section: "settled", limit: 60)] + chiefChildren
             + (0..<8).map { ViewWindowRequest(section: "rail_tickets", owner: .manager("o\($0)"), limit: 60) }
         let initial = ViewRequest(windows: NavigationScope.baseWindows)
-        let history = ReviewHistory(skipped: [RecordKey(kind: "ticket", id: "a"), RecordKey(kind: "conversation", id: "c")], priority: [RecordKey(kind: "ticket", id: "a")])
-        let request = NavigationScope.request(demands: ["rail": windows], reviewHistory: history, previous: initial)
+        let request = NavigationScope.request(demands: ["rail": windows], previous: initial)
         XCTAssertLessThanOrEqual(request.windows.reduce(0) { $0 + $1.limit }, 256)
-        XCTAssertTrue(request.reviewConversationIds.isEmpty)
         XCTAssertEqual(request.windows.filter { $0.section == "children" }.map(\.limit), [30, 30, 30])
         XCTAssertEqual(request.windows.first { $0.section == "settled" }?.limit, 60)
         XCTAssertEqual(request.scopeGeneration, 1)
-        XCTAssertEqual(NavigationScope.request(demands: ["rail": windows], reviewHistory: history, previous: request).scopeGeneration, 1, "An unchanged scope keeps its generation")
+        XCTAssertEqual(NavigationScope.request(demands: ["rail": windows], previous: request).scopeGeneration, 1, "An unchanged scope keeps its generation")
 
         let json = try JSONSerialization.jsonObject(with: Data(try request.encoded().utf8)) as! [String: Any]
-        XCTAssertEqual(Set(json.keys), ["projection_version", "scope_generation", "locale", "selected", "selected_conversation_id", "review_conversation_ids", "review_skipped_keys", "review_priority_keys", "windows"])
-        XCTAssertEqual(json["review_skipped_keys"] as? [[String: String]], [["kind": "ticket", "id": "a"], ["kind": "conversation", "id": "c"]])
-        XCTAssertEqual(json["review_priority_keys"] as? [[String: String]], [["kind": "ticket", "id": "a"]])
-        let released = NavigationScope.request(demands: ["rail": windows], previous: request)
-        XCTAssertTrue(released.reviewSkippedKeys.isEmpty && released.reviewPriorityKeys.isEmpty)
-        XCTAssertEqual(released.scopeGeneration, 2)
+        XCTAssertEqual(Set(json.keys), ["projection_version", "scope_generation", "locale", "selected", "selected_conversation_id", "windows"])
         XCTAssertTrue(json["selected"] is NSNull)
-        XCTAssertEqual(json["projection_version"] as? Int, 7)
-        let review = try XCTUnwrap((json["windows"] as! [[String: Any]]).first)
-        XCTAssertEqual(Set(review.keys), ["section", "owner", "group", "child_filter", "anchor", "direction", "limit"])
-        XCTAssertTrue(review["owner"] is NSNull); XCTAssertTrue(review["anchor"] is NSNull)
+        XCTAssertEqual(json["projection_version"] as? Int, 8)
+        let first = try XCTUnwrap((json["windows"] as! [[String: Any]]).first)
+        XCTAssertEqual(Set(first.keys), ["section", "owner", "group", "child_filter", "anchor", "direction", "limit"])
+        XCTAssertTrue(first["owner"] is NSNull); XCTAssertTrue(first["anchor"] is NSNull)
     }
 
     // MARK: Fixtures
@@ -391,11 +309,11 @@ final class NavigationViewTests: XCTestCase {
     private func counts(review: Int = 0) -> [String: Any] { ["running_conversations": 1, "out_claims": 0, "review": review, "unread": 0, "settled": 0] }
     private func identity(_ event: String, session: String = "delivery") -> [String: Any] {
         var authority = self.authority; authority["delivery_session_id"] = session
-        return ["event": event, "wire_version": 3, "projection_version": 7, "view_id": "view-0", "scope_generation": 0, "ordering_generation": "fixture", "authority": authority]
+        return ["event": event, "wire_version": 3, "projection_version": 8, "view_id": "view-0", "scope_generation": 0, "ordering_generation": "fixture", "authority": authority]
     }
-    private func snapshot(_ records: [[String: Any]], windows: [[String: Any]] = [], reviewContext: [[String: Any]] = []) throws -> ViewSnapshot {
+    private func snapshot(_ records: [[String: Any]], windows: [[String: Any]] = []) throws -> ViewSnapshot {
         let value = identity("snapshot").merging(["coverage": coverage("0"), "content_version": "one", "mode": "current",
-            "content": ["records": records, "windows": windows, "counts": counts(), "review_context": reviewContext, "review_summary": ["skipped": 0, "new": 0]]]) { $1 }
+            "content": ["records": records, "windows": windows, "counts": counts()]]) { $1 }
         guard case .snapshot(let snapshot) = try frame(value) else { throw URLError(.cannotDecodeContentData) }
         return snapshot
     }

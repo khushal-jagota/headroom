@@ -877,7 +877,7 @@ A different server or a new installed build has a separate compatibility state.
 Connection failures do not set this state.
 
 The app reads each ticket’s saved workflow for its fields, stages, and approval
-choices. Review cards come from the view's review window. The phone splits each
+choices. Review cards come from the server's Review queue (`GET /api/review/queue`). The phone splits each
 entry into one card per purpose, its proposal, each unread run and its ask, each
 with its own identity and timestamp.
 

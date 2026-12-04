@@ -46,7 +46,7 @@ REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
 # Review's other card kinds beside the message fixture: a worker question, a permission
 # ask, a refused decision and a reviewer move, for the one-off Review screen walk.
 REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
-# A queue longer than one Review window of 30, for the walk over skips that sit at its end:
+# A long queue, for the walk over many skipped cards:
 # 35 Tickets beside the message fixture, the history message later than 19 of them.
 REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 # The docks under an opened artifact, and the one Markdown display, for the one-off walk:
@@ -862,8 +862,8 @@ def main() -> int:
             },
         }
 
-    def view_snapshot(request: dict[str, Any]) -> dict[str, Any]:
-        """The server's scoped view for this fixture: Review cards, owners, counts."""
+    def review_fixture() -> tuple[dict[tuple[str, str], dict[str, Any]], list[tuple[str, str]], dict[tuple[str, str], dict[str, Any]]]:
+        """This fixture's records, its Review entries in queue order, and the waiting parts of each entry."""
         records = {
             ("chief", "chief"): {
                 "kind": "chief",
@@ -890,6 +890,11 @@ def main() -> int:
                     ),
                 )
         cards: dict[tuple[str, str], int] = {}
+        parts: dict[tuple[str, str], dict[str, Any]] = {}
+
+        def part(key: tuple[str, str]) -> dict[str, Any]:
+            return parts.setdefault(key, {"proposal": False, "messages": [], "ask": None})
+
         owner = state["review_owner"] if REVIEW_MESSAGES else None
         for ticket in tickets.values():
             # A Ticket that owns the unread conversation is a message-only card here,
@@ -903,6 +908,7 @@ def main() -> int:
             if (proposal and (not PAGES_SMOKE or TABLE_SCROLL_SMOKE)
                     and ticket.get("ceiling_holder", {}).get("kind", "owner") == "owner"):
                 cards[("ticket", ticket["id"])] = proposal["created_at"]
+                part(("ticket", ticket["id"]))["proposal"] = True
         conversations = [("stub", state["read_through"], None)]
         if REVIEW_MESSAGES:
             unread = state["read_through"] < (4 if state["new_message"] else 3)
@@ -972,6 +978,7 @@ def main() -> int:
                     continue
                 key = ("ticket", identity) if kind == "ticket" else ("address", address_id)
                 cards[key] = min(cards.get(key, waiting), waiting)
+                part(key)["messages"].append(conversation)
         for identity, read, unread_at in conversations:
             records[("conversation", identity)] = conversation_record(identity, read, unread_at)
             if REVIEW_MESSAGES:
@@ -1006,39 +1013,158 @@ def main() -> int:
                     parent_kind=None, parent_id=None))
                 if waiting:
                     cards[("address", identity + "-address")] = ask["at"]
+                    part(("address", identity + "-address"))["ask"] = identity
             elif waiting:
                 cards[("ticket", owner_id)] = min(cards.get(("ticket", owner_id), ask["at"]), ask["at"])
+                part(("ticket", owner_id))["ask"] = identity
         if state.get("workspace_fixture"):
             records = workspace_records()
             cards = {}
+            parts = {}
         order = sorted(
             cards,
             key=lambda key: (cards[key], "message" if key[0] == "address" else "ticket", key[1]),
         )
+        return records, order, parts
 
-        def history_members(keys: list[dict[str, str]]) -> set[tuple[str, str]]:
-            # As the server keys Review history: a Ticket, or a conversation's address.
-            found = set()
-            for key in keys:
-                if key["kind"] == "ticket":
-                    found.add(("ticket", key["id"]))
-                    continue
-                for record in records.values():
-                    if record["kind"] == "address" and record["value"]["conversation_id"] == key["id"]:
-                        found.add(("address", record["id"]))
-            return found & set(order)
+    def shows_newer(marks: dict[str, Any], card: dict[str, Any]) -> bool:
+        """The server's one skip rule (server/review_skips/logic/marks.ts)."""
+        def later(left: Any, right: Any) -> bool:
+            return left is not None and (right is None or left > right)
+        if card["proposal"]:
+            held = marks.get("proposal")
+            if not held or (card["proposal"]["identity"] != held["identity"]
+                            and tuple(card["proposal"]["order"]) > tuple(held["order"])):
+                return True
+        held_messages = marks.get("messages", {})
+        for conversation, sequence in card["messages"].items():
+            if conversation not in held_messages or later(sequence, held_messages[conversation]):
+                return True
+        held_asks = marks.get("asks", {})
+        return any(conversation not in held_asks or raised > held_asks[conversation]
+                   for conversation, raised in card["asks"].items())
 
-        # The server puts the skipped entries the phone names last, and counts the skipped ones.
-        last = history_members(request.get("review_priority_keys") or [])
-        order = [key for key in order if key not in last] + [key for key in order if key in last]
-        review_skipped = len(history_members(request.get("review_skipped_keys") or []))
+    def review_queue() -> dict[str, Any]:
+        """`GET /api/review/queue` for this fixture: entries in order, skips evaluated, exact counts."""
+        records, order, parts = review_fixture()
+        counts = {"new_entries": 0, "skipped_entries": 0, "new_cards": 0, "skipped_cards": 0}
+
+        def mark(proposal: Any = None, messages: Any = None, asks: Any = None) -> dict[str, Any]:
+            return {"proposal": proposal, "messages": messages or {}, "asks": asks or {}}
+
+        def skipped(skip_key: tuple[str, str], card: dict[str, Any]) -> bool:
+            skip = state["review_skips"].get(skip_key)
+            return skip is not None and not shows_newer(skip["marks"], card)
+
+        def count(is_skipped: bool, entry: bool) -> None:
+            counts["skipped_cards" if is_skipped else "new_cards"] += 1
+            if entry:
+                counts["skipped_entries" if is_skipped else "new_entries"] += 1
+
+        def message(skip_key: tuple[str, str], conversation: str, address_id: str,
+                    owner_kind: str, owner_id: str, title: str, recap: str) -> dict[str, Any]:
+            value = records[("conversation", conversation)]["value"]
+            sequence = value.get("latest_owner_message_sequence")
+            skip_mark = mark(messages={conversation: sequence})
+            return dict(conversation_id=conversation, address_id=address_id,
+                        address_current=bool(records[("address", address_id)]["value"]["current"]),
+                        owner_kind=owner_kind, owner_id=owner_id, title=title,
+                        waiting_since=value["first_unread_owner_message_at"],
+                        owner_read_through_sequence=value["owner_read_through_sequence"],
+                        latest_sequence=sequence, recap=recap, recap_reference=None,
+                        skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
+
+        def ask(skip_key: tuple[str, str], conversation: str, address_id: str | None,
+                owner_kind: str, owner_id: str, title: str, recap: str) -> dict[str, Any]:
+            value = records[("conversation", conversation)]["value"]
+            raised = value["latest_ask_at"]
+            skip_mark = mark(asks={conversation: raised})
+            return dict(conversation_id=conversation, address_id=address_id, owner_kind=owner_kind,
+                        owner_id=owner_id, title=title, waiting_since=raised, recap=recap,
+                        recap_reference=None, pending_ask=value.get("pending_ask"),
+                        skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
+
+        def address_of(conversation: str, owner_kind: str, owner_id: str) -> str:
+            return next(record["id"] for record in records.values()
+                        if record["kind"] == "address"
+                        and record["value"]["conversation_id"] == conversation
+                        and record["value"]["owner_kind"] == owner_kind
+                        and record["value"]["owner_id"] == owner_id)
+
+        entries = []
+        for key in order:
+            waiting = parts[key]
+            if key[0] == "ticket":
+                value = records[key]["value"]
+                skip_key = ("ticket", key[1])
+                title, recap = value["title"], value["recap"]
+                proposal = None
+                if waiting["proposal"]:
+                    identity = json.dumps([key[1], value["gating_field"], value["proposal_field"],
+                                           value["proposal_created_at"], value["proposal_revision"]],
+                                          separators=(",", ":"))
+                    skip_mark = mark(proposal={"identity": identity, "order": [
+                        value["proposal_created_at"], value["proposal_revision"]]})
+                    proposal = dict(identity=identity, ticket_id=key[1], field=value["gating_field"],
+                                    proposal_field=value["proposal_field"], title=title,
+                                    waiting_since=value["proposal_created_at"],
+                                    proposal_revision=value["proposal_revision"],
+                                    skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
+                messages = [message(skip_key, conversation, address_of(conversation, "ticket", key[1]),
+                                    "ticket", key[1], title, recap)
+                            for conversation in waiting["messages"]]
+                question = (ask(skip_key, waiting["ask"], None, "ticket", key[1], title, recap)
+                            if waiting["ask"] else None)
+                held = ([proposal] if proposal else []) + messages + ([question] if question else [])
+                for item in held:
+                    count(item["skipped"], False)
+                entry_skipped = all(item["skipped"] for item in held)
+                counts["skipped_entries" if entry_skipped else "new_entries"] += 1
+                combined = mark()
+                for item in held:
+                    held_mark = item["skip_mark"]
+                    combined["proposal"] = held_mark["proposal"] or combined["proposal"]
+                    combined["messages"].update(held_mark["messages"])
+                    combined["asks"].update(held_mark["asks"])
+                entries.append(dict(kind="ticket", id=key[1], title=title, stage=value["stage"],
+                                    waiting_since=min(item["waiting_since"] for item in held),
+                                    skipped=entry_skipped, skip_mark=combined, proposal=proposal,
+                                    messages=messages, ask=question))
+                continue
+            address = records[key]["value"]
+            conversation = address["conversation_id"]
+            owner_kind, owner_id = address["owner_kind"], address["owner_id"]
+            owner_value = records[(owner_kind, owner_id)]["value"]
+            title = owner_value.get("title") or owner_value.get("label") or ""
+            recap = owner_value.get("recap", "") if owner_kind != "chief" else ""
+            skip_key = ("conversation", conversation)
+            unread = (message(skip_key, conversation, key[1], owner_kind, owner_id, title, recap)
+                      if waiting["messages"] else None)
+            question = (ask(skip_key, conversation, key[1], owner_kind, owner_id, title, recap)
+                        if waiting["ask"] else None)
+            held = ([unread] if unread else []) + ([question] if question else [])
+            for item in held:
+                count(item["skipped"], True)
+            combined = mark()
+            for item in held:
+                combined["messages"].update(item["skip_mark"]["messages"])
+                combined["asks"].update(item["skip_mark"]["asks"])
+            entries.append(dict(kind="conversation", id=conversation, address_id=key[1],
+                                owner_kind=owner_kind, owner_id=owner_id, title=title,
+                                waiting_since=min(item["waiting_since"] for item in held),
+                                skipped=all(item["skipped"] for item in held), skip_mark=combined,
+                                message=unread, ask=question))
+        return dict(available=True, installation_id="fixture",
+                    running_worker_count=7 if REVIEW_COMPLETION else 4 if REVIEW_QUEUE else 0,
+                    counts=counts, entries=entries)
+
+    def view_snapshot(request: dict[str, Any]) -> dict[str, Any]:
+        """The server's scoped view for this fixture: owners, rail windows, counts."""
+        records, order, _ = review_fixture()
+
         windows = []
         for window in request["windows"]:
             members = []
-            if window["section"] == "review":
-                # A window from the end holds the last rows, in queue order.
-                members = (order[-window["limit"]:] if window["limit"] else []) \
-                    if window.get("direction") == "before" else order[: window["limit"]]
             if (
                 DESIGN_REVIEW and window["section"] == "rail_tickets"
                 and window["owner"]["kind"] == "chief"
@@ -1049,11 +1175,7 @@ def main() -> int:
                     ("manager", key) for key in ["design-panels", "design-wren", "design-write"]
                 ]
             previous_anchor = next_anchor = None
-            total = (
-                len(members)
-                if DESIGN_REVIEW
-                else (len(order) if window["section"] == "review" else 0)
-            )
+            total = len(members) if DESIGN_REVIEW else 0
             if state.get("workspace_fixture"):
                 section = window["section"]
                 owner_id = (window.get("owner") or {}).get("id")
@@ -1099,19 +1221,6 @@ def main() -> int:
                     "backward_overlap": None,
                 }
             )
-        review_context = []
-        for conversation_id in request["review_conversation_ids"]:
-            candidates = [
-                row for row in records.values()
-                if row["kind"] == "address"
-                and row["value"]["conversation_id"] == conversation_id
-                and (row["value"]["owner_kind"], row["value"]["owner_id"]) in records
-            ]
-            candidates.sort(key=lambda row: (-int(row["value"]["current"]), row["id"]))
-            review_context.append({
-                "conversation_id": conversation_id,
-                "canonical_address_id": candidates[0]["id"] if candidates else None,
-            })
         content = {
             "records": list(records.values()),
             "windows": windows,
@@ -1124,14 +1233,12 @@ def main() -> int:
                 if state.get("workspace_fixture")
                 else 0,
             },
-            "review_context": review_context,
-            "review_summary": {"skipped": review_skipped, "new": len(order) - review_skipped},
         }
         version = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
         return {
             "event": "snapshot",
             "wire_version": 3,
-            "projection_version": 7,
+            "projection_version": 8,
             "view_id": "fixture",
             "scope_generation": request["scope_generation"],
             "ordering_generation": "fixture",
@@ -1308,6 +1415,10 @@ def main() -> int:
             query = parse_qs(urlparse(self.path).query)
             if path == "/api/review-skips":
                 self.respond({"entries": list(state["review_skips"].values())})
+                return
+            if path == "/api/review/queue":
+                with lock:
+                    self.respond(review_queue())
                 return
             if MACHINE_NAMES_SMOKE and path == "/api/machines":
                 self.respond({"machines": [{"machine_id": "mac-names-proof", "name": state.get("machine_name", "Mac 1")}]})

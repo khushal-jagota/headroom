@@ -3,7 +3,7 @@ import type { ViewRequest, ViewWindowRequest } from '../../../web/src/lib/naviga
 import { compact, digest } from './json.ts';
 import { VIEW_CONFIG } from '../views/configuration.ts';
 import { binaryCompare } from '../views/ordering.ts';
-const sections = ['rail_parents', 'rail_tickets', 'children', 'settled', 'unread', 'review'];
+const sections = ['rail_parents', 'rail_tickets', 'children', 'settled', 'unread'];
 const groups = [
   'all',
   'awaiting_approval',
@@ -60,15 +60,12 @@ export function parseView(input: unknown): ViewRequest {
       'locale',
       'selected',
       'selected_conversation_id',
-      'review_conversation_ids',
-      'review_skipped_keys',
-      'review_priority_keys',
       'windows',
     ])
   )
     fail('invalid view request fields');
   if (
-    input.projection_version !== 7 ||
+    input.projection_version !== 8 ||
     !Number.isSafeInteger(input.scope_generation) ||
     Number(input.scope_generation) < 0
   )
@@ -80,33 +77,10 @@ export function parseView(input: unknown): ViewRequest {
     (input.selected_conversation_id !== null && !text(input.selected_conversation_id))
   )
     fail('invalid selected owner');
-  if (
-    !Array.isArray(input.review_conversation_ids) ||
-    input.review_conversation_ids.length > VIEW_CONFIG.maximum_requested_rows ||
-    input.review_conversation_ids.some((item) => !text(item)) ||
-    new Set(input.review_conversation_ids).size !== input.review_conversation_ids.length
-  )
-    fail('invalid Review conversation context');
-  for (const name of ['review_skipped_keys', 'review_priority_keys']) {
-    const items = input[name];
-    if (
-      !Array.isArray(items) ||
-      items.some(
-        (item) =>
-          !fields(item, ['kind', 'id']) ||
-          typeof item.kind !== 'string' ||
-          !['ticket', 'conversation'].includes(item.kind) ||
-          !text(item.id),
-      )
-    )
-      fail('invalid Review history');
-    if (new Set(items.map((item) => compact(item))).size !== items.length)
-      fail('duplicate Review history key');
-  }
   if (!Array.isArray(input.windows) || input.windows.length > VIEW_CONFIG.maximum_windows)
     fail('invalid view windows');
   const seen = new Set<string>();
-  let total = input.review_conversation_ids.length;
+  let total = 0;
   for (const window of input.windows) {
     if (
       !fields(window, ['section', 'owner', 'group', 'child_filter', 'anchor', 'direction', 'limit'])
@@ -142,7 +116,7 @@ export function parseView(input: unknown): ViewRequest {
         !['chief', 'manager'].includes(window.owner.kind))
     )
       fail('window requires a parent');
-    if (['rail_parents', 'settled', 'review'].includes(window.section) && window.owner !== null)
+    if (['rail_parents', 'settled'].includes(window.section) && window.owner !== null)
       fail('global window has no parent');
     if (
       (!['children', 'rail_tickets'].includes(window.section) && window.group !== 'all') ||
