@@ -227,9 +227,7 @@ strong {
    the rail's own 8px). Each destination is staging's 32px square; the first glyph (2px inside
    its 18px box, 7px inside its button) stands on the names' text edge. */
 .rail-foot { position:relative; flex:none; container:rail-foot / inline-size; padding:var(--space-2) var(--rail-edge) var(--space-1) calc(var(--rail-edge) + var(--rail-pad) - 9px); }
-/* The destinations: one row of quiet icons. A destination's name floats 8px above its icon as a
-   tooltip the moment the pointer is on it, as on staging: centred, the first one's name starting
-   at its icon and the last one's ending at it, so no name runs out of the rail. */
+/* The destinations share the link pop-up. The Focus switch has its own label. */
 .rail-utilities { display:flex; align-items:center; gap:var(--space-1); }
 /* A destination's hit and hover shape: staging's 32px square around its 18px icon. */
 .utility { position:relative; display:flex; flex:0 1 32px; align-items:center; justify-content:center; gap:6px; min-width:28px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); text-decoration:none; cursor:pointer; transition:color var(--motion-fast) var(--motion-ease),background var(--motion-fast) var(--motion-ease); }
@@ -257,9 +255,6 @@ strong {
   .rail-utilities .count-badge { display:none; }
 }
 .utility-label { position:absolute; bottom:calc(100% + var(--space-2)); left:50%; z-index:6; padding:2px var(--space-2); border:0; border-radius:6px; background:var(--rail-float-surface); box-shadow:var(--rail-preview-shadow); color:var(--tone-primary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:16px; white-space:nowrap; pointer-events:none; opacity:0; transform:translateX(-50%); transition:opacity var(--motion-fast) var(--motion-ease); }
-.utility:nth-child(1 of .utility) .utility-label { left:0; transform:none; }
-.utility:nth-last-child(1 of .utility) .utility-label { left:auto; right:0; transform:none; }
-.utility:hover .utility-label,.utility:focus-visible .utility-label { opacity:1; }
 /* FOCUS (owner): a switch at the end of the dock's icon row. Off, a grey knob on a dark track;
    on, the knob slides right and both take the accent. 44x32 target, 34x20 track. */
 .rail-foot { display:flex; align-items:center; gap:var(--space-2); }

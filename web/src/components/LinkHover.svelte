@@ -60,8 +60,9 @@
       });
     }
     const switching = wasShown || Date.now() - lastShownAt < SWITCH_GRACE_MS;
-    if (switching) show();
-    const timer = switching ? null : setTimeout(show, LINK_HOVER_DELAY_MS);
+    const immediate = link.immediate || switching;
+    if (immediate) show();
+    const timer = immediate ? null : setTimeout(show, LINK_HOVER_DELAY_MS);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
@@ -98,7 +99,7 @@
     <div class="link-hover-what">{shown.title ?? shown.description.what}</div>
     {#if shown.description.detail}<div class="link-hover-detail">{shown.description.detail}</div>{/if}
     {#if shown.description.address}<div class="link-hover-address">{shown.description.address}</div>{/if}
-    <div class="link-hover-where">{shown.description.where}</div>
+    {#if shown.description.where}<div class="link-hover-where">{shown.description.where}</div>{/if}
   </div>
 {/if}
 
