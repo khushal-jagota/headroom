@@ -173,7 +173,7 @@ extension APIClient {
 
 extension APIClient {
     /// The one refresh, as on the web: every machine and account. A second caller joins the run
-    /// under way. The server keeps what it read, so the answer itself is not needed.
+    /// under way. It answers as the run starts; the accounts read follows the run.
     func refreshUsageAccounts() async throws {
         let (data, response) = try await usageRefreshRequest("/api/conversation/usage/refresh")
         try Self.validate(response, data: data)
@@ -213,14 +213,14 @@ enum UsagePresentation {
     static func resetsIn(_ text: String?, now: Date = .now) -> String? {
         guard let text, let date = date(text) else { return nil }
         let left = max(0, date.timeIntervalSince(now))
-        let day = 86_400.0, hour = 3_600.0
-        if left >= day {
-            let days = Int(left / day), hours = Int((left.truncatingRemainder(dividingBy: day) / hour).rounded())
-            return hours > 0 ? "\(days)d \(hours)h" : "\(days)d"
+        // Round once, then split, so a reset never reads "20h 60m".
+        if left >= 86_400 {
+            let hours = Int((left / 3_600).rounded())
+            return hours % 24 > 0 ? "\(hours / 24)d \(hours % 24)h" : "\(hours / 24)d"
         }
-        let hours = Int(left / hour), minutes = Int((left.truncatingRemainder(dividingBy: hour) / 60).rounded())
-        if hours == 0 { return "\(minutes)m" }
-        return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+        let minutes = Int((left / 60).rounded())
+        if minutes < 60 { return "\(minutes)m" }
+        return minutes % 60 > 0 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes / 60)h"
     }
     /// "just now", "12 min ago", "3 h ago", "2 d ago".
     static func ago(_ text: String, now: Date = .now) -> String {

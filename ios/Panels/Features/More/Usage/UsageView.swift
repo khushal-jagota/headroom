@@ -176,8 +176,8 @@ struct UsageView: View {
         var failures: [String] = []
         do {
             if metric == "Limits" {
-                // The one refresh, as on the web. Each account settles on the ledger as its
-                // machines answer, through the change signal, while this waits for the run.
+                // The one refresh, as on the web. It answers as the run starts. Each account
+                // then settles on the ledger as its machines answer, through the change signal.
                 try await client.refreshUsageAccounts()
             } else {
                 try await client.refreshRecordedUsage()

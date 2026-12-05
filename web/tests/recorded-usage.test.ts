@@ -13,7 +13,7 @@ import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
 import { buildChartDays } from "../src/lib/usage/usageChartData";
 import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../src/lib/usage/usageProviders";
 import { DRIVERS } from "./support/drivers";
-import { observedLine, readUsageAccounts, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
+import { observedLine, readUsageAccounts, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
 
 /** One account as the accounts read returns it. */
 function account(backend_key: string, extra: Partial<UsageAccount> = {}): UsageAccount {
@@ -92,6 +92,8 @@ describe("T3 Svelte presentation", () => {
     expect(body).toContain("No figures for this account yet.");
     const value = { observed_at: "2026-11-26T11:48:00Z", accounts: [], refresh: { running: true, accounts_checking: 2, accounts_in_run: 3 } };
     expect(observedLine(value, now)).toBe("Checking 2 of 3 accounts…");
+    expect(resetsIn("2026-11-27T08:59:50Z", now)).toBe("21h");
+    expect(resetsIn("2026-11-27T08:59:20Z", now)).toBe("20h 59m");
     expect(observedLine({ ...value, refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 12 min ago");
   });
   // Distinct risk: the popover ring follows the same run. While its account is checked it shows

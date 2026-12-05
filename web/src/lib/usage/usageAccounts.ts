@@ -3,7 +3,6 @@
  * and the iPhone read the same server reading and start the same refresh.
  */
 import { fetchJson } from "../api";
-import { BACKEND_READ_LIMIT_MS } from "../requestLimit/config";
 
 export type UsageAccountFailure = {
   readonly outcome: "unavailable" | "unauthenticated" | "failed";
@@ -43,9 +42,9 @@ export type UsageAccounts = {
 export function readUsageAccounts(): Promise<UsageAccounts> {
   return fetchJson("/api/conversation/usage/accounts");
 }
-/** Start the one refresh, or join the run under way. It answers when the run ends. */
+/** Start the one refresh, or join the run under way. It answers at once, as the run starts. */
 export function refreshUsageAccounts(): Promise<UsageAccounts> {
-  return fetchJson("/api/conversation/usage/refresh", { method: "POST", limitMs: BACKEND_READ_LIMIT_MS });
+  return fetchJson("/api/conversation/usage/refresh", { method: "POST" });
 }
 
 const MINUTE = 60_000;
@@ -56,13 +55,14 @@ export function resetsIn(resetsAt: string | null, now: number): string {
   if (resetsAt === null) return "";
   const left = Math.max(0, Date.parse(resetsAt) - now);
   if (Number.isNaN(left)) return "";
+  // Round once, then split, so a reset never reads "20h 60m".
   if (left >= DAY) {
-    const days = Math.floor(left / DAY), hours = Math.round((left % DAY) / HOUR);
-    return hours ? `${days}d ${hours}h` : `${days}d`;
+    const hours = Math.round(left / HOUR);
+    return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours / 24}d`;
   }
-  const hours = Math.floor(left / HOUR), minutes = Math.round((left % HOUR) / MINUTE);
-  if (hours === 0) return `${minutes}m`;
-  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  const minutes = Math.round(left / MINUTE);
+  if (minutes < 60) return `${minutes}m`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
 }
 /** "just now", "12 min ago", "3 h ago", "2 d ago". */
 export function ago(at: string, now: number): string {

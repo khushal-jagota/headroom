@@ -142,8 +142,8 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
     });
     /**
      * The one refresh: every machine, every backend that reports allowance. A second call joins
-     * the run under way. It answers when the run ends. Screens follow the run through the change
-     * signal and the accounts read meanwhile.
+     * the run under way. It answers at once, with each account it asks marked as checking.
+     * Screens follow the run through the change signal and the accounts read.
      */
     app.post('/refresh', async () => {
       const refresh = runtime.allowance_refresh;
@@ -164,6 +164,9 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       }));
       for (const machine of machines.list)
         for (const backend_key of runtime.backend_ids) {
+          // Without machine controls only this server's own backends can be asked.
+          if (backends.machine_backends === undefined && machine.machine_id !== HOME_MACHINE_ID)
+            continue;
           const saved = machines.saved.has(JSON.stringify([machine.machine_id, backend_key]));
           const reports =
             backends.machine_backends === undefined
@@ -173,19 +176,22 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
                   ?.reports_allowance_usage === true;
           if (saved || reports) pairs.push({ machine_id: machine.machine_id, backend_key });
         }
-      await refresh.run(() =>
-        state.usage_refresh.start(
-          pairs,
-          async (pair) => {
-            await refresh_backend_usage(
-              backends,
-              pair.machine_id,
-              pair.backend_key as BackendInstanceId,
-            );
-          },
-          refresh.announce,
-        ),
-      );
+      // Shutdown waits for the run. The request does not.
+      void refresh
+        .run(() =>
+          state.usage_refresh.start(
+            pairs,
+            async (pair) => {
+              await refresh_backend_usage(
+                backends,
+                pair.machine_id,
+                pair.backend_key as BackendInstanceId,
+              );
+            },
+            refresh.announce,
+          ),
+        )
+        .catch((error: unknown) => console.error('usage refresh run failed', error));
       return accounts();
     });
     app.get('/limits', async (request) => {
