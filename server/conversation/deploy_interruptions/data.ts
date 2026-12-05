@@ -272,41 +272,119 @@ export function bind_delivery(
   turn_number: number,
   references?: readonly DeploymentRecoveryReference[] | null,
   recovery_sender_message_ids?: ReadonlyMap<string, string>,
-): string | null {
-  let rows = tx.all<{ interruption_id: string; detail: string }>(
-    'SELECT d.interruption_id,d.detail FROM deploy_interruptions d WHERE ' +
-      "d.recovery_state IN ('awaiting_action','unable_to_resume') AND d.exact_match=1 " +
-      "AND (d.source_conversation_id=? OR (d.owner_kind='ticket' AND EXISTS (SELECT 1 " +
-      'FROM tickets t WHERE t.id=d.owner_id AND t.conversation_id=? AND ' +
-      "t.stage!='done'))) ORDER BY d.interruption_id",
-    [conversation_id, conversation_id],
+): void {
+  record_delivery_intents(
+    tx,
+    conversation_id,
+    turn_number,
+    eligible_references(
+      tx,
+      conversation_id,
+      turn_number,
+      references ?? recovery_candidates(tx, conversation_id),
+    ),
+    recovery_sender_message_ids,
   );
-  if (references != null) {
-    const selected = new Set(references.map((ref) => ref.interruption_id));
-    rows = rows.filter((row) => selected.has(row.interruption_id));
-  }
-  if (!rows.length) return null;
-  for (const row of rows) {
+}
+function eligible_references(
+  tx: TransactionSql,
+  conversation_id: string,
+  turn_number: number,
+  references: readonly DeploymentRecoveryReference[],
+): readonly DeploymentRecoveryReference[] {
+  return references.filter(
+    (reference) =>
+      recovery_blocker(tx, conversation_id, reference, { delivery_turn_number: turn_number }) ===
+      null,
+  );
+}
+function record_delivery_intents(
+  tx: TransactionSql,
+  conversation_id: string,
+  turn_number: number,
+  admitted: readonly DeploymentRecoveryReference[],
+  recovery_sender_message_ids?: ReadonlyMap<string, string>,
+): void {
+  for (const reference of admitted) {
     tx.run(
       'INSERT OR IGNORE INTO deploy_interruption_deliveries ' +
-        "(interruption_id,conversation_id,turn_number,status) VALUES (?,?,?,'intent')",
-      [row.interruption_id, conversation_id, turn_number],
+        '(interruption_id,conversation_id,turn_number,status,recovery_sender_message_id) ' +
+        "VALUES (?,?,?,'intent',?)",
+      [
+        reference.interruption_id,
+        conversation_id,
+        turn_number,
+        recovery_sender_message_ids?.get(reference.interruption_id) ?? null,
+      ],
     );
-    if (recovery_sender_message_ids)
-      tx.run(
-        'UPDATE deploy_interruption_deliveries SET recovery_sender_message_id=? WHERE ' +
-          'interruption_id=? AND conversation_id=? AND turn_number=?',
-        [
-          recovery_sender_message_ids.get(row.interruption_id)!,
-          row.interruption_id,
-          conversation_id,
-          turn_number,
-        ],
-      );
   }
+}
+function recovery_candidates(
+  sql: ReadSql,
+  conversation_id: string,
+): readonly DeploymentRecoveryReference[] {
+  return sql.all<DeploymentRecoveryReference>(
+    'SELECT d.interruption_id,t.stage AS expected_stage FROM deploy_interruptions d ' +
+      "LEFT JOIN tickets t ON d.owner_kind='ticket' AND t.id=d.owner_id " +
+      "WHERE d.source_conversation_id=? AND d.recovery_state='awaiting_action' " +
+      'AND d.exact_match=1 ORDER BY d.interruption_id',
+    [conversation_id],
+  );
+}
+export function admit_bound_delivery(
+  tx: TransactionSql,
+  conversation_id: string,
+  turn_number: number,
+  explicit_admissions: readonly DeploymentRecoveryReference[] | null,
+  now: number,
+): string | null {
+  const admitted =
+    explicit_admissions ??
+    eligible_references(tx, conversation_id, turn_number, recovery_candidates(tx, conversation_id));
+  if (explicit_admissions === null) admit_recovery(tx, conversation_id, admitted, now, turn_number);
+  const admitted_ids = new Set(admitted.map((reference) => reference.interruption_id));
+  const details: string[] = [];
+  for (const row of tx.all<{
+    interruption_id: string;
+    detail: string;
+    owner_kind: OwnerKind;
+    owner_id: string | null;
+    restored_claim_revision: number | null;
+  }>(
+    'SELECT d.interruption_id,d.detail,d.owner_kind,d.owner_id,x.restored_claim_revision ' +
+      'FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
+      "WHERE x.conversation_id=? AND x.turn_number=? AND x.status='intent' ORDER BY d.interruption_id",
+    [conversation_id, turn_number],
+  )) {
+    if (
+      admitted_ids.has(row.interruption_id) &&
+      (row.owner_kind !== 'ticket' || row.restored_claim_revision !== null)
+    ) {
+      details.push(row.detail);
+    } else {
+      if (row.owner_id !== null && row.restored_claim_revision !== null)
+        apply_worker_step_event(
+          tx,
+          row.owner_id,
+          {
+            kind: 'failed',
+            expected: { claim: 'out', revision: row.restored_claim_revision },
+            reason:
+              'Panels restart interrupted this Worker; recovery was suppressed. Inspect its conversation before restarting it',
+            notify_supervisor: false,
+          },
+          now,
+        );
+      tx.run(
+        'DELETE FROM deploy_interruption_deliveries WHERE interruption_id=? AND conversation_id=? AND turn_number=?',
+        [row.interruption_id, conversation_id, turn_number],
+      );
+    }
+  }
+  if (!details.length) return null;
   return (
     '[Panels deployment interruption context]\n' +
-    rows.map((row) => row.detail).join('\n') +
+    details.join('\n') +
     '\nThe previous work did not resume automatically. Inspect current work before repeating any external action. Do not replay unknown prompts or permission answers.'
   );
 }
@@ -368,45 +446,58 @@ export function settle_delivery(
       continue;
     }
     if (!['started', 'refused', 'unknown'].includes(fact.status)) continue;
-    const status =
-      options.composed_content_delivered === false ? 'context_not_delivered' : fact.status;
-    const state = status === 'started' ? 'resumed' : 'unable_to_resume';
-    if (state === 'resumed') {
-      for (const claim of tx.all<{ owner_id: string; restored_claim_revision: number }>(
-        'SELECT d.owner_id,x.restored_claim_revision,t.stage FROM ' +
-          'deploy_interruption_deliveries x JOIN deploy_interruptions d ' +
-          'USING(interruption_id) JOIN tickets t ON t.id=d.owner_id JOIN ' +
-          'ticket_paired_stage_openers p ON p.ticket_id=t.id AND p.stage=t.stage WHERE ' +
-          "x.conversation_id=? AND x.turn_number=? AND x.status='intent' AND " +
-          "d.owner_kind='ticket' AND x.restored_claim_revision IS NOT NULL",
-        [conversation_id, fact.turn_number],
-      ))
-        apply_worker_step_event(
-          tx,
-          claim.owner_id,
-          { kind: 'recovery_resumed_user_stage', claim_revision: claim.restored_claim_revision },
-          options.now,
-        );
-    } else
+    if (fact.status === 'started' && options.composed_content_delivered === false)
       fail_recovery_claims(tx, conversation_id, fact.turn_number, {
         now: options.now,
-        error_reason: `Panels restart interrupted this Worker; recovery could not resume (${status}). Inspect its conversation before restarting it`,
+        error_reason:
+          'Panels restart interrupted this Worker; recovery could not resume (context_not_delivered). Inspect its conversation before restarting it',
       });
-    const detail =
-      state === 'resumed'
-        ? ' Recovery started with this notice in its backend prompt.'
-        : ` Recovery delivery: ${status}. No automatic retry occurred.`;
-    tx.run(
-      'UPDATE deploy_interruptions SET recovery_state=?,detail=detail || ? WHERE ' +
-        'interruption_id IN (SELECT interruption_id FROM deploy_interruption_deliveries ' +
-        "WHERE conversation_id=? AND turn_number=? AND status='intent')",
-      [state, detail, conversation_id, fact.turn_number],
-    );
-    tx.run(
-      'UPDATE deploy_interruption_deliveries SET status=? WHERE conversation_id=? AND ' +
-        "turn_number=? AND status='intent'",
-      [status, conversation_id, fact.turn_number],
-    );
+    for (const delivery of tx.all<{
+      interruption_id: string;
+      owner_id: string | null;
+      owner_kind: OwnerKind;
+      restored_claim_revision: number | null;
+      user_stage_opened: number;
+    }>(
+      'SELECT d.interruption_id,d.owner_id,d.owner_kind,x.restored_claim_revision,' +
+        'EXISTS (SELECT 1 FROM tickets t JOIN ticket_paired_stage_openers p ' +
+        'ON p.ticket_id=t.id AND p.stage=t.stage WHERE t.id=d.owner_id) AS user_stage_opened ' +
+        'FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
+        "WHERE x.conversation_id=? AND x.turn_number=? AND x.status='intent'",
+      [conversation_id, fact.turn_number],
+    )) {
+      const status =
+        options.composed_content_delivered === false ||
+        (fact.status === 'started' &&
+          delivery.owner_kind === 'ticket' &&
+          delivery.restored_claim_revision === null)
+          ? 'context_not_delivered'
+          : fact.status;
+      if (
+        status === 'started' &&
+        delivery.owner_kind === 'ticket' &&
+        delivery.user_stage_opened &&
+        delivery.restored_claim_revision !== null
+      )
+        apply_worker_step_event(
+          tx,
+          delivery.owner_id!,
+          { kind: 'recovery_resumed_user_stage', claim_revision: delivery.restored_claim_revision },
+          options.now,
+        );
+      const detail =
+        status === 'started'
+          ? ' Recovery started with this notice in its backend prompt.'
+          : ` Recovery delivery: ${status}. No automatic retry occurred.`;
+      tx.run(
+        'UPDATE deploy_interruptions SET recovery_state=?,detail=detail || ? WHERE interruption_id=?',
+        [status === 'started' ? 'resumed' : 'unable_to_resume', detail, delivery.interruption_id],
+      );
+      tx.run(
+        'UPDATE deploy_interruption_deliveries SET status=? WHERE interruption_id=? AND conversation_id=? AND turn_number=?',
+        [status, delivery.interruption_id, conversation_id, fact.turn_number],
+      );
+    }
   }
 }
 function owner_blocker(sql: ReadSql, row: InterruptionRow): string | null {
@@ -448,12 +539,12 @@ export function recovery_blocker(
   sql: ReadSql,
   conversation_id: string,
   reference: DeploymentRecoveryReference,
-  options: { allow_restored?: boolean } = {},
+  options: { delivery_turn_number?: number } = {},
 ): string | null {
   if (
     retained_run_is_unresolved(sql, conversation_id) &&
     !(
-      options.allow_restored &&
+      options.delivery_turn_number !== undefined &&
       !sql.get(
         'SELECT 1 FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id ' +
           "WHERE r.conversation_id=? AND r.stop_state!='closed' AND r.executor_incarnation " +
@@ -496,12 +587,12 @@ export function recovery_blocker(
   if (row.claim_revision === null) return 'the captured Ticket claim is unavailable';
   const restored = sql.get<{ restored_claim_revision: number }>(
     'SELECT restored_claim_revision FROM deploy_interruption_deliveries WHERE ' +
-      "interruption_id=? AND conversation_id=? AND status='intent' AND " +
+      "interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent' AND " +
       'restored_claim_revision IS NOT NULL',
-    [reference.interruption_id, conversation_id],
+    [reference.interruption_id, conversation_id, options.delivery_turn_number ?? null],
   );
   if (
-    options.allow_restored &&
+    options.delivery_turn_number !== undefined &&
     restored &&
     ticket.worker_step_claim === 'out' &&
     ticket.worker_step_claim_revision === restored.restored_claim_revision
@@ -605,9 +696,13 @@ export function admit_recovery(
   conversation_id: string,
   references: readonly DeploymentRecoveryReference[],
   now: number,
+  turn_number?: number,
+  sender_message_id?: string | null,
 ): string | null {
   for (const reference of references) {
-    const reason = recovery_blocker(tx, conversation_id, reference, { allow_restored: true });
+    const reason = recovery_blocker(tx, conversation_id, reference, {
+      delivery_turn_number: turn_number,
+    });
     if (reason !== null) {
       tx.run('UPDATE deploy_interruptions SET detail=detail || ? WHERE interruption_id=?', [
         ' Recovery suppressed: ' + reason + '.',
@@ -616,6 +711,16 @@ export function admit_recovery(
       return reason;
     }
   }
+  if (turn_number === undefined) return null;
+  record_delivery_intents(
+    tx,
+    conversation_id,
+    turn_number,
+    references,
+    sender_message_id == null
+      ? undefined
+      : new Map(references.map((ref) => [ref.interruption_id, sender_message_id])),
+  );
   for (const reference of references) {
     const row = tx.get<InterruptionRow>(
       'SELECT * FROM deploy_interruptions WHERE interruption_id=?',
@@ -624,8 +729,8 @@ export function admit_recovery(
     if (row.owner_kind !== 'ticket') continue;
     const restored = tx.get<{ restored_claim_revision: number | null }>(
       'SELECT restored_claim_revision FROM deploy_interruption_deliveries WHERE ' +
-        "interruption_id=? AND conversation_id=? AND status='intent'",
-      [reference.interruption_id, conversation_id],
+        "interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent'",
+      [reference.interruption_id, conversation_id, turn_number],
     );
     if (!restored || restored.restored_claim_revision !== null) continue;
     let revision = apply_worker_step_event(
@@ -642,9 +747,9 @@ export function admit_recovery(
       const prior = tx.get<{ restored_claim_revision: number }>(
         'SELECT x.restored_claim_revision FROM deploy_interruption_deliveries x JOIN ' +
           'deploy_interruptions d USING(interruption_id) WHERE x.conversation_id=? AND ' +
-          "x.status='intent' AND d.owner_id=? AND d.claim_revision=? AND " +
+          "x.status='intent' AND x.turn_number=? AND d.owner_id=? AND d.claim_revision=? AND " +
           'x.restored_claim_revision IS NOT NULL',
-        [conversation_id, row.owner_id, row.claim_revision],
+        [conversation_id, turn_number, row.owner_id, row.claim_revision],
       );
       const current = tickets.read_ticket(tx, row.owner_id!);
       if (
@@ -657,8 +762,8 @@ export function admit_recovery(
     }
     tx.run(
       'UPDATE deploy_interruption_deliveries SET restored_claim_revision=? WHERE ' +
-        "interruption_id=? AND conversation_id=? AND status='intent'",
-      [revision, reference.interruption_id, conversation_id],
+        "interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent'",
+      [revision, reference.interruption_id, conversation_id, turn_number],
     );
   }
   return null;
