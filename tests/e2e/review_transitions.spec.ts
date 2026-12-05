@@ -13,7 +13,7 @@ import {
   bindConversation,
   connectedMessage,
   expect,
-  openPage,
+  openReviewPass,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -129,7 +129,7 @@ for (const delay of [0, 400]) {
         await route.continue();
       });
     }
-    const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(800);
@@ -172,7 +172,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phon
       await new Promise((resolve) => setTimeout(resolve, 250));
       await route.continue();
     });
-    const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     await page.setViewportSize({ width: size.width, height: size.height });
     await page.waitForTimeout(800);
@@ -220,7 +220,7 @@ test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load',
   const server = signalServer;
   await waitingMessages(server, 1);
   const context = await newContext();
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.waitForTimeout(800);
   // Review reads one server queue. Refuse every later read of it, direct or versioned.

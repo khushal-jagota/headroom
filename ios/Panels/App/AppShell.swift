@@ -67,7 +67,6 @@ struct AppShell: View {
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
-        .task { reviewSession.openReview() }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -93,7 +92,6 @@ struct AppShell: View {
         .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.light() } }
         .onChange(of: store.baseURL) { _, _ in
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
-            reviewSession.openReview()
             if destination != .review { showDestination(.review) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -167,7 +165,7 @@ struct AppShell: View {
 
     private func select(_ next: AppDestination) {
         if next == .review {
-            reviewSession.openReview()
+            reviewSession.showSummary()
             paths[.review] = []
         }
         showDestination(next)
@@ -220,7 +218,7 @@ struct AppShell: View {
         sidebar.reset()
         switch destination {
         case .review(let ticketID):
-            if ticketID == nil { reviewSession.openReview() }
+            if ticketID == nil { reviewSession.showSummary() }
             paths[.review] = ticketID.map { [.ticket($0)] } ?? []
             showDestination(.review)
         case .ticket(let id): paths[.review] = [.ticket(id)]; showDestination(.review)

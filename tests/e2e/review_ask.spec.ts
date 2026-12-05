@@ -11,7 +11,7 @@ import {
   api,
   bindConversation,
   expect,
-  openPage,
+  openReviewPass,
   proposeAsWorker,
   test,
   WAIT_MS,
@@ -60,7 +60,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     ],
   });
 
-  const page = await openPage(await newContext(), server, '#/review', '[data-review-ticket-card]');
+  const page = await openReviewPass(await newContext(), server, '[data-review-ticket-card]');
   page.setDefaultTimeout(WAIT_MS);
   await expect(page.locator('[data-review-badge]').first()).toHaveText('2');
 

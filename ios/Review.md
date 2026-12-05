@@ -1,6 +1,6 @@
 # Review on iOS
 
-Review is the root at launch and opens on the first waiting card. Each card has one
+Review is the root at launch and opens on its summary. Each card has one
 purpose: a proposal, one conversation's unread run, or an agent's ask.
 
 ## The queue
@@ -54,9 +54,8 @@ cards that were skipped when the pass began.
 ## Summary screen
 
 At launch and when Sidebar Review, a Review notification or the Live Activity opens Review,
-the first new card shows. If only skipped cards wait, the skipped pass opens. If nothing
-waits, the summary shows. A Sidebar selection clears Review’s pushed page path and starts
-a fresh pass. Ticket-specific links still open the Ticket. The summary also shows after
+the summary shows. Select Review new or Review skipped to start a pass.
+A Sidebar selection clears Review’s pushed page path. Ticket-specific links still open the Ticket. The summary also shows after
 the last card and when a card left the queue while the app was away. Otherwise leaving
 and returning to the app keeps the same card, and a page or artifact opened from a card
 returns to it. Offline, nothing fresh arrives, so the card stays in place.
@@ -261,9 +260,9 @@ Simulator.
 Simulator checks reuse the offline stub (`ios/scripts/test-offline-simulator.py`) on
 an already booted lane under its lock; `PANELS_OFFLINE_DEVICE` names the lane's UDID.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
-tests cannot: on the real SwiftUI host the app opens on the first card, the proposal and
+tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
 its Ticket's message are separate cards, Skip is per card, the top bar offers
-`Review skipped (1)`, a new entry leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
+`Review skipped (1)`, Review new leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
 and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
 stub with `PANELS_REVIEW_MESSAGES=1`, `PANELS_REVIEW_SPLIT=1` and

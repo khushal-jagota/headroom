@@ -148,6 +148,7 @@
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
     macAvailable, success: updateSession.success, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
+  let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
     switch (route.name) {
       case "review": return cachedImport("./ReviewRoute.svelte", () => import("./routes/ReviewRoute.svelte"));
@@ -167,6 +168,12 @@
     if (destination.hash !== window.location.hash) window.location.replace(destination.hash);
     rememberPlace(destination.hash);
     return destination;
+  }
+  function selectReview(event: MouseEvent): void {
+    if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    closeMore();
+    reviewSelection += 1;
   }
   const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, view: "managers", openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
@@ -291,7 +298,7 @@
 <div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
   <main class="shell-content" class:update-dimmed={update.dimmed}>
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
-      {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {settingsSection} />
+      {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
   {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
@@ -308,7 +315,7 @@
     {/if}
     {@render updateCard()}
     <div class="compact-bar-row">
-      <a href="#/review" class="bar-item" data-screen="review" aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
+      <a href="#/review" class="bar-item" data-screen="review" onclick={selectReview} aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
       <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}>Workspace</a>
       <button type="button" class="bar-item" data-screen="more" bind:this={moreButtonElement} aria-expanded={moreOpen} aria-controls="destination-sheet" onclick={toggleMore}>More <span class="bar-caret" aria-hidden="true">▾</span></button>
     </div>
@@ -342,7 +349,7 @@
     <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await import("./routes/ReviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
+          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />

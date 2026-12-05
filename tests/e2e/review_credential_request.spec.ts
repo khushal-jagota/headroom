@@ -14,7 +14,7 @@ import {
   captureSuccess,
   connectedMessage,
   expect,
-  openPage,
+  openReviewPass,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -72,7 +72,7 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await post(server, '/api/test/signals/review-key-message/finish');
   await connectedMessage(server, 'review-key-message', ticketPrincipal(messaged), 'A question for you?');
 
-  const page = await openPage(await newContext(), server, '#/review', '[data-review-card]');
+  const page = await openReviewPass(await newContext(), server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   const badge = page.locator('[data-review-badge]').first();
   const form = page.locator(`${FRONT} [data-review-ask="credential"] [data-credential-request="${requestId}"]`);
@@ -106,7 +106,7 @@ test('test_a_tickets_only_waiting_item_can_be_a_key_request', async ({ signalSer
   const id = await ticket(server, String(project.id), 'Measure weekly sign-ups', 'review-key-ticket');
   const requestId = await keyRequest(server, await agentHeaders(server, 'worker', id, { conversationId: 'review-key-ticket' }), 'review-key-ticket');
 
-  const page = await openPage(await newContext(), server, '#/review', '[data-review-card]');
+  const page = await openReviewPass(await newContext(), server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
   const form = page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${id}"] [data-credential-request="${requestId}"]`);

@@ -4,7 +4,7 @@
  * The server keeps the skips and marks each card skipped or new in its Review queue. Only a real browser (its reload and
  * its live revision check) against a real server (its skip list and queue read) shows them together.
  */
-import { api, bindConversation, captureSuccess, connectedMessage, expect, openPage, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
@@ -36,7 +36,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   const server = signalServer;
   const tickets = await waitingMessages(server, 3);
   const context = await newContext();
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1280, height: 800 });
   const title = () => page.locator(`${CARD} .review-ticket-title`).first();
@@ -55,6 +55,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
 
   // Reload: the skipped Ticket stays out of the main pass.
   await page.reload();
+  await expect(page.locator('[data-review-final-status]')).toContainText('2 new, 1 skipped');
+  await startReviewNew(page);
   await expect(title()).toHaveText(second);
   await skip();
   const third = await text();
@@ -78,6 +80,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'A second question?');
   await page.goto(`${server.base}/#/review`);
   await page.reload();
+  await startReviewNew(page);
   await expect(title()).toHaveText(first);
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
   await shot('4-changed-item-is-new-again');
@@ -100,6 +103,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   // A second tab skips the card this tab is showing. This tab keeps the card on screen, and its count follows.
   const other = await context.newPage();
   await other.goto(`${server.base}/#/review`);
+  await startReviewNew(other);
   await other.locator(`${CARD} .review-ticket-title`).first().waitFor();
   await other.waitForTimeout(500);
   await other.keyboard.press('s');
@@ -115,7 +119,7 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   const server = signalServer;
   const tickets = await waitingMessages(server, 2);
   const open = async () => {
-    const page = await openPage(await newContext(), server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     return page;
   };
@@ -129,6 +133,7 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   // The other device keeps the card it shows, and its count follows without a reload.
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
   await desk.reload();
+  await startReviewNew(desk);
   await expect(title(desk)).not.toHaveText(first);
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
 
@@ -137,6 +142,7 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'Another question?');
   for (const page of [phone, desk]) {
     await page.reload();
+    await startReviewNew(page);
     await expect(title(page)).toHaveText(first);
     await expect(band(page)).toHaveCount(0);
   }

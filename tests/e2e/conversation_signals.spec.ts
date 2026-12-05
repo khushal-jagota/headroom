@@ -20,6 +20,8 @@ import {
   connectedMessage,
   expect,
   openPage,
+  openReviewPass,
+  startReviewNew,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -294,7 +296,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     `Please answer this displayed message about ${noteLink}.`,
   );
   const context = await newContext();
-  const page = await openPage(context, server, '#/review', '[data-review-card]');
+  const page = await openReviewPass(context, server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1440, height: 1000 });
   const ticketCard = page.locator(`[data-review-ticket-card][data-ticket-id="${identity}"]`);
@@ -491,6 +493,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await bindConversation(server, 'ticket', identity, replacement);
   await connectedMessage(server, conversation, sender, 'An unread message in the earlier conversation.');
   await page.reload();
+  await startReviewNew(page);
   const historical = page.locator('[data-review-item-type="message"]');
   await expect(historical).toHaveAttribute('data-conversation-id', conversation);
   // A card of its own lifts Open conversation onto the Stage's top line; inside a Ticket card it stays inline.

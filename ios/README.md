@@ -11,12 +11,11 @@ The app icon uses the Chief of Staff portrait from
 Its opaque 1024×1024 PNG lives in `Panels/Assets.xcassets/AppIcon.appiconset`;
 `project.yml` selects `AppIcon` for the Panels target.
 
-Review opens on its first waiting card once the app has a home address. There is no tab bar. The destinations are Review,
+Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen and
 mounted, in its own navigation stack. The shell keeps each destination's page path,
 so you can return to the page you left, for example after a notification opens another
-page. A tap on Sidebar Review clears Review’s page path and opens its first waiting card,
-even when Review is already selected or a card’s exit runs. It does not refresh the view. Ordinary Back from a page or artifact still returns to its card.
+page. A tap on Sidebar Review clears Review’s page path and opens the summary, even when a card is on screen. Select Review new or Review skipped to start a pass. Ordinary Back from a page or artifact still returns to its card.
 Drafts survive every switch because they are saved per owner and reload
 when a page mounts. Scroll position and a view's in-memory state do not.
 
@@ -295,7 +294,7 @@ with Reduce Motion on), and a live read-only review. The live walk
 contains historical selectors; review its comments before use. A one-off walk is a
 review tool, not a permanent gate. Record its result and diagnose failures.
 
-Review opens on its first waiting card. A walk can call `openReviewCards()` to enter a pass from the end page. Each walk names the stub flag its proofs need in the stub
+A walk can call `openReviewCards()` to enter a pass from the summary. Each walk names the stub flag its proofs need in the stub
 (`ios/scripts/test-offline-simulator.py`). The bad-connection walks read each screen
 once online, then the stub drops every connection: `SidebarNavigationTests/testDestinationsOnABadConnection`
 (`PANELS_DESIGN_REVIEW=1`), `ReviewFinalPageTests/testCardsSheetsAndTicketOnABadConnection`

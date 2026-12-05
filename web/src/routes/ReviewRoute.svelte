@@ -29,6 +29,8 @@
   import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
   import { isPageBox, pageBox } from "../lib/keyboard/pageBox";
 
+  let { selection }: { selection: number } = $props();
+
   /** How long the next card's note is awaited after a decision made from the note. */
   const NOTE_FOLLOW_WAIT_MS = 3000;
 
@@ -111,9 +113,13 @@
       : [...messagesOf(item).map((message) => message.conversation_id), ...(item.review_item_type === 'ticket' && item.ask ? [item.ask.conversation_id] : [])];
   }
 
-  // What Review shows: a card, or the end screen. Only the owner's actions choose it, through
-  // `chooseNext`. A queue change never chooses, except when the shown card left the queue.
-  let shown = $state.raw<ReviewShown>({ kind: 'choosing' });
+  // Review opens on its summary. Only a pass selection starts the queue.
+  let shown = $state.raw<ReviewShown>({ kind: 'end' });
+  $effect(() => {
+    void selection;
+    shown = { kind: 'end' };
+    returnError = null;
+  });
   // The card a file is fading back to, while it holds still (see afterTheFile).
   let landingCard = $state.raw<ReviewItem | null>(null);
   const landing = $derived(landingCard !== null);
@@ -124,7 +130,7 @@
   });
   const currentItem = $derived<ReviewItem | null>(landingCard ?? currentCard?.item ?? null);
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
-  const showFinal = $derived(shown.kind === 'end' || (queueLoaded && !queueAvailable));
+  const showFinal = $derived(queueLoaded && (shown.kind === 'end' || !queueAvailable));
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
@@ -155,8 +161,8 @@
     };
   }
 
-  function chooseNext(leaving: string | null): void {
-    shown = chooseShown(choiceQueue(), leaving);
+  function chooseNext(leaving: string): void {
+    if (shown.kind === 'card' && shown.key === leaving) shown = chooseShown(choiceQueue(), leaving);
   }
 
   // Reconcile shown card against the server queue. A card that left the server queue (read,
@@ -177,9 +183,10 @@
     if (returning) return;
     returning = true;
     returnError = null;
-    const previous = { pass, passKeys, skippedInVisit };
+    const selectedAt = selection;
     try {
       const result = await reviewQueueQuery.refetch();
+      if (selection !== selectedAt) return;
       if (result.error) throw result.error;
       const fresh = projectWebReviewQueue(result.data, {
         decidedProposals,
@@ -194,10 +201,7 @@
       const waiting = fresh.cards.filter((card) => (next === 'skipped' ? passKeys.has(card.key) : !card.skipped));
       shown = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
     } catch (error) {
-      pass = previous.pass;
-      passKeys = previous.passKeys;
-      skippedInVisit = previous.skippedInVisit;
-      returnError = error;
+      if (selection === selectedAt) returnError = error;
     } finally {
       returning = false;
     }

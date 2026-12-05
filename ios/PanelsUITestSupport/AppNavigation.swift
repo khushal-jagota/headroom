@@ -32,13 +32,16 @@ extension XCUIApplication {
         XCTAssertTrue(card.waitForNonExistence(timeout: timeout), "The Sidebar did not close", file: file, line: line)
     }
 
-    /// Wait for Review's first card; an end page can still offer a pass.
+    /// Enter the available pass from the summary, or wait for the card already on screen.
     func openReviewCards(timeout: TimeInterval = 12, file: StaticString = #filePath, line: UInt = #line) {
         let skip = buttons["review.skip"]
-        if skip.waitForExistence(timeout: timeout) { return }
         let back = buttons["review.return"]
-        XCTAssertTrue(back.waitForExistence(timeout: timeout), "Review has no cards to return to", file: file, line: line)
-        back.tap()
+        let ready = buttons.matching(NSPredicate(format: "identifier IN %@", ["review.skip", "review.return"])).firstMatch
+        guard ready.waitForExistence(timeout: timeout) else {
+            XCTFail("Review has no cards to return to", file: file, line: line)
+            return
+        }
+        if back.exists { back.tap() }
         XCTAssertTrue(skip.waitForExistence(timeout: timeout), "Review stayed on its summary", file: file, line: line)
     }
 

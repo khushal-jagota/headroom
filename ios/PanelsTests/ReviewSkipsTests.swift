@@ -110,37 +110,32 @@ final class ReviewSkipsTests: XCTestCase {
         ReviewResponse(items: items, runningWorkerCount: 0, installationId: installation, current: true, entryTotal: Set(items.map(\.historyKey)).count)
     }
 
-    /// Distinct risk: Review opens on an unavailable queue and misreports "All clear", or picks the
-    /// wrong pass when server-marked skipped items coexist with new work.
-    @MainActor func testReviewEntryChoosesNewBeforeSkippedAndFailsClosedWhenUnavailable() {
+    /// Recovery from an unavailable queue must update the summary without starting a pass.
+    @MainActor func testReviewSummaryStaysUntilAnExplicitPassStarts() {
         let saved = Saved()
         let skippedProposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 1, serverSkipped: true)
         let chief = message("chief", owner: "x", since: 3, latest: 1, skipped: false)
         let session = makeSession(saved)
         let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
 
-        // Fail closed when server reports unavailable.
-        session.openReview()
         session.update(review: nil, unavailable: true, store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         XCTAssertTrue(session.unavailable)
         XCTAssertFalse(session.loaded)
-        XCTAssertTrue(session.opening, "The open waits for the queue to return")
         XCTAssertNil(session.shown)
 
-        // The queue returns: the waiting open starts, and new work opens before skipped work.
-        session.update(review: review([skippedProposal, chief]), unavailable: false, store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        session.update(review: review([skippedProposal, chief]), store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        XCTAssertNil(session.shown)
+        XCTAssertEqual(session.summary.passes, [.new, .skipped])
+        session.startPass(.new)
         XCTAssertEqual(session.shown?.id, chief.id)
-        XCTAssertEqual(session.pass, .new)
 
-        // Only skipped items left -> opens skipped pass directly.
-        session.update(review: review([skippedProposal]), unavailable: false, store: app, savedWork: ReviewSavedWork(), freshSession: 1)
-        session.openReview()
+        session.showSummary()
+        XCTAssertNil(session.shown)
+        session.startPass(.skipped)
         XCTAssertEqual(session.shown?.id, skippedProposal.id)
-        XCTAssertEqual(session.pass, .skipped)
 
-        // Empty available queue -> "All clear." summary.
-        session.update(review: review([]), unavailable: false, store: app, savedWork: ReviewSavedWork(), freshSession: 1)
-        session.openReview()
+        session.showSummary()
+        session.update(review: review([]), store: app, savedWork: ReviewSavedWork(), freshSession: 1)
         XCTAssertNil(session.shown)
         XCTAssertEqual(session.summary.headline, "All clear.")
     }

@@ -15,12 +15,13 @@
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
   import KeyCaps from "../keyboard/KeyCaps.svelte";
 
-  let { place, reviewCount, onReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
+  let { place, reviewCount, onReview, selectReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
     /** The address on screen. A new one closes Settled and Usage. */
     place: string;
     reviewCount: number;
     /** Whether Review is the page on screen. */
     onReview: boolean;
+    selectReview: (event: MouseEvent) => void;
     /** The Settings section on screen, or null away from Settings. */
     settingsSection: SettingsSection | null;
     /** Null until the workspace has loaded. */
@@ -96,7 +97,7 @@
     </div>
   </div>
   <div class="stage-bottom-row" data-stage-bottom-row>
-    <a href="#/review" class="stage-review" class:stage-review--waiting={reviewCount > 0} data-screen="review" aria-current={onReview ? "page" : undefined}
+    <a href="#/review" class="stage-review" class:stage-review--waiting={reviewCount > 0} data-screen="review" onclick={selectReview} aria-current={onReview ? "page" : undefined}
       aria-keyshortcuts={shortcutAttributes("review")["aria-keyshortcuts"]}>
       <DestinationIcon name="review" /><span>Review</span>
       {#if reviewCount > 0}<span class="stage-review-count" data-review-badge>{reviewCount}</span>{/if}

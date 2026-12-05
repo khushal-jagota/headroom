@@ -2,13 +2,13 @@
  * What Review shows: one card, or the end screen. This module is the one owner of that choice.
  *
  * Only the owner's actions choose: Skip, a decision, reply or answer that finishes the card,
- * Review new or Review skipped, and opening Review. A change of the queue never chooses. It
+ * Review new or Review skipped. A change of the queue never chooses. It
  * changes the counts and what the card on screen holds. The one exception is a card that is gone
  * from the queue, for example decided on another device: then the next card is chosen, as if the
  * owner had finished it.
  */
 export type ReviewShown =
-  /** Review is choosing: on opening, or while the walk through the queue's windows looks for a card.
+  /** Review is choosing: while the walk through the queue's windows looks for a card.
    *  `leaving` is the card the owner just finished: the walk never chooses it again. */
   | { kind: "choosing"; leaving?: string | null }
   | { kind: "end" }
