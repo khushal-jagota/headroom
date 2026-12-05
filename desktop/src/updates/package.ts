@@ -92,7 +92,9 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
     const requirement = (stdout + stderr).match(/^designated => (.+)$/m)?.[1];
     if (!requirement) throw new Error('The running Mac app has no signing requirement.');
     const bundle = join(unpacked, 'Panels.app');
-    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', requirement, bundle]);
+    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
+    // The equals prefix tells codesign to parse an inline requirement instead of opening a file.
+    await run('/usr/bin/codesign', ['--verify', '-R', `=${requirement}`, bundle]);
     const { stdout: bundleVersion } = await run('/usr/bin/plutil', [
       '-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]);
