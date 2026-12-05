@@ -39,6 +39,8 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     if (answerAfterMs > 0) await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
     await field.click();
     await field.fill('Okay, I will do that.');
+    // Let the draft finish resizing the composer before measuring the send itself.
+    await page.waitForTimeout(600);
     await page.evaluate(() => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
       const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
