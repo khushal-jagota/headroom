@@ -6,7 +6,11 @@ export type PageMenuEntry = {
   value?: string;
   disabled?: boolean;
 } & (
-  | { run: () => void }
+  | {
+    run: () => void;
+    /** Asked before it runs: the first press turns the row into this question, the second runs it. */
+    confirm?: string;
+  }
   /** A value that is edited in place, inside the menu. */
   | { field: { value: string; placeholder: string; save: (value: string) => void } }
 );
