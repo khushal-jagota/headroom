@@ -28,17 +28,17 @@ struct SettingsPlaces: View {
         }
     }
 
-    /// The one place that tells of a server update: a short line while one is offered or running.
+    /// The one Settings row that tells of an offer or a failed update.
     private var updatesRow: some View {
         let status = store.updateStatus
-        let detail = status?.card.map(\.title).flatMap { $0 == "Up to date" ? nil : $0 }
+        let detail = status?.settingsDetail
         return NavigationLink(value: AppRoute.updates) {
             HStack(spacing: PanelsTheme.Space.md) {
                 Label("Updates", systemImage: "arrow.triangle.2.circlepath")
                 Spacer(minLength: PanelsTheme.Space.sm)
                 if let detail {
                     Text(detail).font(PanelsTheme.TypeScale.small)
-                        .foregroundStyle(status?.needsAttention == true ? PanelsTheme.error : PanelsTheme.faint)
+                        .foregroundStyle(status?.settingsNeedsAttention == true ? PanelsTheme.error : PanelsTheme.faint)
                 }
             }.padding(.vertical, PanelsTheme.Space.xs)
         }

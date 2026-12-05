@@ -52,7 +52,15 @@ struct AppShell: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
-        .background(ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired))
+        .background {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired,
+                    update: store.updateActions.cover(store.updateStatus, connected: store.updateConnected, now: context.date))
+            }
+        }
+        .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in
+            store.updateActions.observe(store.updateStatus)
+        }
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         // An artifact opened from a Review card docks that card's own controls, on the

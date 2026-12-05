@@ -34,6 +34,8 @@ export interface UpdateAttemptView {
   detail: string | null;
   deadline_at: string | null;
   interruption: UpdateInterruption | null;
+  /** The installer tried to restore the previous release and could not verify it. */
+  rollback_failed?: boolean;
 }
 
 /** One machine row on the update card, with the words for its state. */
@@ -54,6 +56,32 @@ export interface UpdateCardView {
   /** Devices that need their own update first. */
   warnings: readonly string[];
   machines: readonly UpdateCardMachine[];
+  /** The redesigned views. Older clients still draw the fields above. */
+  experience?: UpdateCardExperience;
+}
+export interface UpdateCardExperience {
+  copy: {
+    confirm: { title: string; lead: string; interruption: string; cancel: string; action: string };
+    updating: { title: string; lead: string };
+    late: { title: string; lead: string };
+    failed: {
+      title: string;
+      restored: string;
+      retry: string;
+      continue: string;
+      card: string;
+      row: string;
+    };
+    current: string;
+    phone: { update: string; behind: string; testflight: string };
+  };
+  failure: { detail: string | null; previous_version_available: boolean } | null;
+  machine_failure: {
+    title: string;
+    phone_title: string;
+    phone_lead: string;
+    can_retry: boolean;
+  } | null;
 }
 /** The facts the card is built from: the `GET /api/updates` body without its card. */
 export interface UpdateCardFacts {
@@ -67,6 +95,7 @@ export interface UpdateCardFacts {
   machines: readonly MachineUpdateState[];
   available_machines: readonly MachineUpdateState[];
   client_versions: readonly ClientIdentity[];
+  writes_admitted?: boolean;
 }
 /** The `GET /api/updates` body. */
 export interface UpdateStatusView extends UpdateCardFacts {

@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
-import { render } from "svelte/server";
-import { performUpdateAction, settleUpdateStarting, updateStarting, updateActionRoute } from "../src/lib/updates/api";
+import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting, updateActionRoute } from "../src/lib/updates/api";
 import { UPDATE_CONFIRMATION_MS } from "../src/lib/updates/config";
 import { atUpdateDeadline } from "../src/lib/updates/deadline";
-import { updateCard, updatePresentation, type UpdatePresentationInput } from "../src/lib/updates/logic/presentation";
+import { updateCard, updatePresentation, updateSuccess, type UpdatePresentationInput } from "../src/lib/updates/logic/presentation";
 import { update_card } from "../../server/environments/updates/logic/card";
 import type { UpdateStatus, MachineUpdateState } from "../src/lib/updates/contracts";
-import MachineRows from "../src/lib/updates/MachineRows.svelte";
+import { updateCoverView, type UpdateSession } from "../src/lib/updates/cover";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
   state: "failed" as const, completed_at: new Date(0).toISOString(), detail: null, deadline_at: null, interruption: null };
@@ -20,151 +19,88 @@ const machine = (name: string, state: MachineUpdateState["state"]): MachineUpdat
   machine_id: name, name, platform: "linux", present: state !== "waiting", build_id: "old", target_build_id: "new",
   changed: true, state, attempt_id: "old", request_id: name, detail: null, can_retry: state === "failed",
 });
-const base: UpdatePresentationInput = { status, connection: "connected", pageIsBehind: false, starting: false, now: 1000 };
+const base: UpdatePresentationInput = { status, connection: "connected", pageIsBehind: false, covered: false, success: null, now: 1000 };
 const at = (state: UpdateStatus["state"], extra: Partial<UpdateStatus> = {}) => withCard({ ...status, state, ...extra });
+const session: UpdateSession = { progress: null, observedAttempt: null, success: null, continued: null };
+const cover = { status, connection: "connected", starting: false, accepted: null, pause: null, behind: false,
+  session, now: 1000 } as const;
 
-// The resolver is the one place that turns a server answer, the connection and this
-// page's version into the card. Each state needs its own proof because the card has
-// no other source, and a wrong answer either hides an action or claims a finished update.
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); updateStarting.set(null); });
-
-describe("the update card resolver", () => {
-  it("shows each server state on a connected page", () => {
-    expect(updatePresentation({ ...base, status: at("up_to_date") })).toEqual({ state: null, dimmed: false });
-    const complete = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
-    expect(updatePresentation({ ...base, status: complete }).state).toBe("machines");
-    expect(updateCard("machines", complete).word).toBe("Up to date");
-    expect(updatePresentation({ ...base, status: undefined })).toEqual({ state: null, dimmed: false });
-    for (const state of ["available", "updating", "failed"] as const) {
-      expect(updatePresentation({ ...base, status: at(state) })).toEqual({ state, dimmed: false });
-    }
-  });
-
-  it("keeps an unchecked catalog quiet without losing refresh, installation, or machine failure", () => {
-    const unchecked = at("not_checked");
-    expect(updatePresentation({ ...base, status: unchecked }).state).toBeNull();
-    expect(updatePresentation({ ...base, status: unchecked, pageIsBehind: true }).state).toBe("refresh_needed");
-    const recent = withCard({ ...unchecked, attempt: { ...attempt, state: "done" as const }, app_sha: attempt.to_sha });
-    expect(updatePresentation({ ...base, status: recent }).state).toBe("machines");
-    expect(updateCard("machines", recent)).toMatchObject({ word: "Update installed", tone: "done" });
-    expect(updateCard("machines", recent).detail).toBeUndefined();
-    const failed = withCard({ ...unchecked, machines: [machine("Home", "failed")] });
-    expect(updatePresentation({ ...base, status: failed }).state).toBe("machines");
-    expect(updateCard("machines", failed).word).toBe("Machine update needs attention");
-  });
-
-  it("shows the saved install independently of whether the latest release can be checked", () => {
-    const saved = at("check_unavailable", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
-    expect(updatePresentation({ ...base, status: saved }).state).toBe("machines");
-    // A failed check stays a problem after an install. The words come from the server's card.
-    expect(updateCard("machines", saved)).toMatchObject({ word: "Couldn’t check for updates", tone: "wrong" });
-    expect(updatePresentation({ ...base, status: { ...saved, app_sha: "different" } }).state).toBe("check_unavailable");
-    const unknown = { ...saved, app_sha: "", attempt: { ...attempt, state: "done" as const, to_sha: "" } };
-    expect(updatePresentation({ ...base, status: unknown }).state).toBe("check_unavailable");
-    const failing = withCard({ ...saved, machines: [machine("Desk", "failed")] });
-    expect(updateCard("machines", failing)).toMatchObject({ word: "Machine update needs attention", detail: "Couldn’t confirm the latest version." });
-  });
-
-  it("expires the same receipt on a quiet sidebar and after reloading, while retaining outstanding work", () => {
-    const row = machine("Desk", "current");
-    const complete = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha, machines: [row] });
-    const show = (value: UpdateStatus, now: number, pageIsBehind = false) =>
-      updatePresentation({ ...base, status: value, now, pageIsBehind }).state;
-    expect(show(complete, UPDATE_CONFIRMATION_MS - 1)).toBe("machines");
-    expect(show(complete, UPDATE_CONFIRMATION_MS)).toBeNull();
-    expect(show(structuredClone(complete), 60_000)).toBeNull();
-    expect(show(complete, 60_000, true)).toBe("refresh_needed");
-    expect(show({ ...complete, attempt: { ...complete.attempt!, completed_at: undefined } }, 1000)).toBeNull();
-    expect(show({ ...complete, state: "check_unavailable" }, 60_000)).toBe("check_unavailable");
-    for (const state of ["failed", "waiting", "updating", "unavailable"] as const)
-      expect(show({ ...complete, machines: [machine("Desk", state)] }, 60_000)).toBe("machines");
-  });
-
-  it("shows Updating… at once after a press, before the server answers", () => {
-    for (const state of ["available", "failed"] as const) {
-      expect(updatePresentation({ ...base, status: at(state), starting: true }).state).toBe("updating");
-    }
-  });
-
-  it("offers Refresh once the server is no longer updating and the running version moved", () => {
-    expect(updatePresentation({ ...base, status: at("up_to_date"), pageIsBehind: true }).state).toBe("refresh_needed");
-    for (const state of ["available", "check_unavailable"] as const) {
-      expect(updatePresentation({ ...base, status: at(state), pageIsBehind: true }).state).toBe(state);
-    }
-    const failedMachine = at("up_to_date", { machines: [machine("Mac 1", "failed")] });
-    for (const pageIsBehind of [false, true]) {
-      expect(updatePresentation({ ...base, status: failedMachine, pageIsBehind }).state).toBe("machines");
-      expect(updateCard("machines", failedMachine).word).toBe("Machine update needs attention");
-    }
-    // Panels rolled back, so its failure is the news.
-    expect(updatePresentation({ ...base, status: at("failed"), pageIsBehind: true }).state).toBe("failed");
-    // The new server answers while the Mac still updates. That is still one update.
-    expect(updatePresentation({ ...base, status: at("updating"), pageIsBehind: true }).state).toBe("updating");
-  });
-
-  it("keeps a lost connection inside the update until the deadline, then says Panels is unreachable", () => {
-    // The page's last read before the stop is usually from preparing. The press set this deadline.
-    const updating = at("updating", { attempt: { ...attempt, state: "preparing", completed_at: null },
-      deadline_at: new Date(5000).toISOString() });
-    const lost = { ...base, connection: "unreachable" as const };
-    expect(updatePresentation({ ...lost, status: updating, now: 4999 })).toEqual({ state: "updating", dimmed: true });
-    expect(updatePresentation({ ...lost, status: updating, now: 5000 })).toEqual({ state: "unreachable", dimmed: true });
-    expect(updatePresentation({ ...lost, status: at("updating") })).toEqual({ state: "unreachable", dimmed: true });
-    expect(updatePresentation({ ...lost, status: at("available", { deadline_at: new Date(5000).toISOString() }) }))
-      .toEqual({ state: "unreachable", dimmed: true });
-    expect(updatePresentation({ ...lost, status: undefined })).toEqual({ state: "unreachable", dimmed: true });
-  });
-
-  it("shows no card while the first stream is still opening", () => {
-    expect(updatePresentation({ ...base, connection: "connecting", status: undefined })).toEqual({ state: null, dimmed: false });
-  });
-
-  it("says the Mac is offline, not that Panels is unreachable, when the network is gone", () => {
-    expect(updatePresentation({ ...base, connection: "offline", status: at("updating") })).toEqual({ state: "offline", dimmed: true });
-    expect(updateCard("offline", undefined).word).toBe("This device is offline");
-  });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  updateStarting.set(null);
+  updateAccepted.set(null);
 });
 
-describe("the update card", () => {
-  it("uses the approved words and only offers what the server allows", () => {
+describe("the update cover and sidebar", () => {
+  it("shows a single offer or retry in the sidebar and keeps ordinary reachability copy", () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
-    const cards = {
-      available: updateCard("available", status),
-      updating: updateCard("updating", at("updating")),
-      refresh_needed: updateCard("refresh_needed", status),
-      failed: updateCard("failed", failed),
-      unreachable: updateCard("unreachable", undefined),
-    };
-    expect(Object.fromEntries(Object.entries(cards).map(([state, card]) =>
-      [state, [card.word, card.action?.label ?? null, card.action?.does ?? null, card.detail ?? null, Boolean(card.track)]]))).toEqual({
-      available: ["Update available", "Update", "install", null, false],
-      updating: ["Updating…", null, null, null, true],
-      refresh_needed: ["Refresh to load this version", "Refresh", "refresh", null, false],
-      failed: ["Update didn't install", "Try again", "retry", null, false],
-      unreachable: ["Can't reach Panels", "Try now", "reconnect", "Trying again every few seconds", false],
-    });
-    // A failure the server will not retry keeps its details, without a dead button.
-    expect(updateCard("failed", withCard({ ...failed, detail: "The previous release is running.", allowed_actions: [] }))).toMatchObject({ action: undefined, detail: "The previous release is running." });
-    expect(updateCard("available", withCard({ ...status, allowed_actions: [] })).action).toBeUndefined();
-    // The press is updating before the server says so.
-    expect(updateCard("updating", status)).toMatchObject({ word: "Updating…", track: true });
-  });
-
-  it("asks for a reload when an older server sends no card", () => {
+    expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();
+    expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
+    expect(updatePresentation({ ...base, pageIsBehind: true }).state).toBe("refresh_needed");
+    expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
+    expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable", dimmed: true });
+    expect(updateCard("offline", undefined).word).toBe("This device is offline");
+    expect(updateCard("available", status)).toMatchObject({ word: "Update available", action: { label: "Update" }, detail: undefined });
+    expect(updateCard("failed", failed)).toMatchObject({ word: "Update didn't install", action: { label: "Try again" }, detail: undefined });
+    expect(updateCard("failed", withCard({ ...failed, allowed_actions: [] })).action).toBeUndefined();
     const { card: _card, ...older } = status;
     expect(updateCard("available", older)).toMatchObject({ word: "Refresh to load this version", action: { does: "refresh" } });
   });
 
-  it("draws each machine row with the server's words and offers Try again where allowed", () => {
-    const rows = [machine("desk", "failed"), machine("server", "updating"), machine("away", "waiting"),
-      { ...machine("done", "current"), detail: "Allow Panels to access Files and Folders." }, machine("unsupported", "unavailable")];
-    const mixed = at("up_to_date", { available: null, machines: rows });
-    expect(updatePresentation({ ...base, status: mixed }).state).toBe("machines");
-    const body = render(MachineRows, { props: { machines: mixed.card!.machines, retry: () => {} } }).body;
-    for (const word of ["Update failed", "Updating…", "Updates when it is back", "Done", "Needs an update to continue"])
-      expect(body).toContain(word);
-    expect(body).toContain('aria-label="Try again for desk"');
-    expect(body).toContain("Allow Panels to access Files and Folders.");
+  it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {
+    const active = at("updating", { attempt: { ...attempt, state: "preparing" }, deadline_at: new Date(5000).toISOString() });
+    expect(updateCoverView({ ...cover, starting: true })?.phase).toBe("updating");
+    const lost = { ...cover, connection: "unreachable" as const };
+    expect(updateCoverView({ ...lost, status: active, now: 4999 })?.phase).toBe("updating");
+    const late = updateCoverView({ ...lost, status: active, now: 5000 });
+    expect(late).toMatchObject({ phase: "late", title: "Panels isn't back yet" });
+    expect(updateCoverView({ ...lost, status: active, pause: "move" })).toBeNull();
+    expect(updateCoverView({ ...lost, status })).toBeNull();
+    const recovered = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
+    const handoff = { ...session, observedAttempt: attempt.attempt_id, progress: { deadlineAt: active.deadline_at, view: late! } };
+    expect(updateCoverView({ ...lost, session: handoff, status: undefined, now: 5000 })).toEqual(late);
+    expect(updateCoverView({ ...cover, session: handoff, status: undefined, now: 4999 })?.phase).toBe("updating");
+    expect(updateCoverView({ ...cover, session: handoff, status: recovered, behind: true })?.phase).toBe("updating");
+    expect(updateCoverView({ ...cover, session: handoff, status: recovered })).toBeNull();
+  });
+
+  it("uses the settled failure and suppresses it only for the continued attempt", () => {
+    const failed = at("failed", { attempt: { ...attempt, detail: "Health check failed" }, allowed_actions: ["retry"] });
+    expect(updateCoverView({ ...cover, status: failed })).toMatchObject({
+      phase: "failed", lead: "Panels is back on the version you had.", detail: "Health check failed", retry: "Try again", continue: "Continue",
+    });
+    expect(updateCoverView({ ...cover, status: failed, session: { ...session, continued: attempt.attempt_id } })).toBeNull();
+    const superseded = withCard({ ...failed, state: "available", allowed_actions: ["update"] });
+    expect(updateCoverView({ ...cover, status: superseded, session: { ...session, observedAttempt: attempt.attempt_id } }))
+      .toMatchObject({ phase: "failed", retry: undefined, continue: "Continue" });
+    const unresolved = withCard({ ...failed, writes_admitted: false, attempt: { ...failed.attempt!, rollback_failed: true } });
+    expect(updateCoverView({ ...cover, status: unresolved })).toMatchObject({ phase: "failed", lead: "", retry: undefined, continue: undefined });
+  });
+
+  it("starts the eight-second notice after the last machine becomes current, including across a reload", () => {
+    const complete = at("up_to_date", { attempt: { ...attempt, state: "done" }, app_sha: attempt.to_sha });
+    const working = at("up_to_date", { ...complete, machines: [machine("Desk", "waiting")] });
+    const pending = updateSuccess(working, null, null, 60_000);
+    expect(updatePresentation({ ...base, status: working, success: pending, now: 60_000 }).state).toBe("done");
+    const current = updateSuccess(complete, structuredClone(pending), null, 61_000);
+    const nextRead = updateSuccess(complete, structuredClone(current), null, 62_000);
+    const expires = 61_000 + UPDATE_CONFIRMATION_MS;
+    expect(updatePresentation({ ...base, status: complete, success: nextRead, now: expires - 1 }).state).toBe("done");
+    expect(updatePresentation({ ...base, status: complete, success: nextRead, now: expires }).state).toBeNull();
+    expect(updateCard("done", complete).word).toBe("Panels is up to date");
+  });
+
+  it("only gives failed machines a card and groups their names for the rail", () => {
+    const failed = machine("Desk", "failed");
+    const working = machine("Server", "updating");
+    const unavailable = machine("Away", "waiting");
+    const mixed = at("up_to_date", { machines: [working, unavailable, failed] });
+    expect(updatePresentation({ ...base, status: mixed }).state).toBe("machine_failed");
+    expect(updateCard("machine_failed", mixed)).toMatchObject({ word: "Desk didn't update", action: { does: "retry_machines" } });
+    const multiple = at("up_to_date", { machines: [failed, machine("Office", "failed")] });
+    expect(updateCard("machine_failed", multiple).word).toBe("2 machines didn't update");
+    expect(updatePresentation({ ...base, status: at("up_to_date", { machines: [working, unavailable] }) }).state).toBeNull();
   });
 });
 
@@ -174,6 +110,7 @@ describe("owner update actions", () => {
     vi.stubGlobal("fetch", fetch);
     const withAttempt = { ...status, attempt };
     await performUpdateAction(status, { action: "install" });
+    settleUpdateStarting(withAttempt);
     await performUpdateAction(withAttempt, { action: "retry" });
 
     expect(fetch.mock.calls.map(([path, init]) => [path, init?.body ? JSON.parse(String(init.body)) : null])).toEqual([
@@ -185,11 +122,16 @@ describe("owner update actions", () => {
 
   it("retries a retained machine target rather than the latest server attempt, without a global restart", async () => {
     const retained = machine("desk/one", "failed");
-    const current = { ...status, attempt: { ...attempt, attempt_id: "new" }, machines: [retained] };
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("{}"));
+    const second = { ...machine("office", "failed"), attempt_id: "other" };
+    const current = { ...status, attempt: { ...attempt, attempt_id: "new" }, machines: [retained, second, machine("away", "waiting")] };
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Desk already changed" }), { status: 409 }))
+      .mockResolvedValueOnce(new Response("{}"));
     vi.stubGlobal("fetch", fetch);
-    await performUpdateAction(current, { action: "retry_machine", machine_id: retained.machine_id });
-    expect(fetch.mock.calls[0][0]).toBe("/api/updates/attempts/old/machines/desk%2Fone/retry");
+    await expect(performUpdateAction(current, { action: "retry_machines" })).rejects.toThrow("Desk already changed");
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      "/api/updates/attempts/old/machines/desk%2Fone/retry", "/api/updates/attempts/other/machines/office/retry",
+    ]);
     expect(get(updateStarting)).toBeNull();
     expect(() => updateActionRoute({ ...current, machines: [{ ...retained, can_retry: false }] },
       { action: "retry_machine", machine_id: retained.machine_id })).toThrow("no longer available");

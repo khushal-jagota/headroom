@@ -452,7 +452,7 @@ def main() -> int:
     def update_status() -> dict[str, Any]:
         # One-off native review data only. These are the existing update API fields.
         phase = state.get("update_phase", "offer")
-        offer = phase in ("offer", "refused")
+        offer = phase in ("offer", "behind", "refused")
         updating = phase in ("updating", "restart")
         failed = phase == "failed"
         snapshot = dict(stops_agents=True, agents=["Release reviewer"], machine_ids=["machine-active"])
@@ -467,7 +467,8 @@ def main() -> int:
         machines = [
             machine("machine-active", "Office", "updating" if updating else "current", attempt="server-attempt" if updating else None),
             machine("machine-away", "Travel", "waiting", present=False, attempt="previous-attempt"),
-            machine("machine-failed", "Studio", "updating" if retried else "failed", attempt="previous-attempt", retry=not retried),
+            machine("machine-failed", "Studio", ("updating" if retried else "failed") if phase == "machines" else "current",
+                    attempt="previous-attempt" if phase == "machines" else None, retry=phase == "machines" and not retried),
             machine("machine-current", "Home", "current"),
             machine("machine-unavailable", "Workshop", "unavailable"),
         ]
@@ -489,10 +490,11 @@ def main() -> int:
             state="available" if offer else "updating" if updating else "failed" if failed else "up_to_date",
             allowed_actions=["update"] if offer else ["retry"] if failed else [],
             available=dict(app_sha="offered-release", compatibility=dict(
-                ios=dict(minimum_build=10), desktop_shell=dict(minimum_bridge_version=3),
+                ios=dict(minimum_build=10_000_000 if phase == "behind" else 1), desktop_shell=dict(minimum_bridge_version=3),
                 machine=dict(minimum_protocol_version=3, maximum_protocol_version=5), outbox_format=2
             )) if offer else None,
-            attempt=attempt, app_sha="running-release", detail=attempt["detail"],
+            attempt=attempt, app_sha="offered-release" if phase == "complete" else "running-release", detail=attempt["detail"],
+            writes_admitted=not updating, write_pause_reason="update" if updating else None,
             deadline_at=attempt["deadline_at"],
             machines=machines, available_machines=available if offer else [],
             # Progress must use the retained press snapshot, not a later candidate.
@@ -1463,15 +1465,12 @@ def main() -> int:
                     return
                 if UPDATES_SMOKE and name.startswith("updates/"):
                     phase = name.removeprefix("updates/")
-                    if phase not in ("offer", "updating", "restart", "failed", "refused", "complete"):
+                    if phase not in ("offer", "behind", "updating", "restart", "failed", "machines", "refused", "complete"):
                         self.respond({"error": "Unknown update fixture phase"}, 400)
                         return
                     with lock:
                         state["update_phase"] = phase
-                        if phase == "restart":
-                            state["update_deadline"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 15))
-                        else:
-                            state.pop("update_deadline", None)
+                        state.pop("update_deadline", None)
                     self.respond({"phase": phase})
                     return
                 if UPDATES_SMOKE and name == "update-state":
@@ -2166,6 +2165,8 @@ def main() -> int:
             elif UPDATES_SMOKE and path == "/api/updates":
                 with lock:
                     state["update_reads"] += 1
+                    if state["update_phase"] == "restart" and "update_deadline" not in state:
+                        state["update_deadline"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 12))
                     value = update_status()
             elif path == "/api/updates":
                 value = dict(state="up_to_date", app_sha="running", allowed_actions=[], machines=[], available_machines=[],
