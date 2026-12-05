@@ -200,6 +200,13 @@ export interface RecordParticipants {
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null,
+  ) => void;
+  readonly admit_bound_recovery?: (
+    tx: TransactionSql,
+    conversation_id: string,
+    turn_number: number,
+    explicit_admissions: readonly DeploymentRecoveryReference[] | null,
+    now: number,
   ) => string | null;
   readonly fail_recovery_claims?: (
     tx: TransactionSql,
@@ -247,6 +254,8 @@ export interface RecordParticipants {
     conversation_id: string,
     references: readonly DeploymentRecoveryReference[],
     now: number,
+    turn_number?: number,
+    sender_message_id?: string | null,
   ) => string | null;
   readonly mark_notices_leaving_queue?: (
     tx: TransactionSql,
@@ -301,6 +310,11 @@ export interface WorkerStepMemoryNote {
   readonly text: string;
 }
 
+export interface PromptAdmission {
+  readonly decisions: readonly PromptDispatchDecision[];
+  readonly interruption_notice: string | null;
+}
+
 /** One append owner, synchronous source effects, and publication after successful return. */
 export interface ConversationRecordStore {
   readonly blocked_local_conversations: Set<string>;
@@ -328,7 +342,7 @@ export interface ConversationRecordStore {
     turn_number: number,
     references?: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids?: ReadonlyMap<string, string> | null,
-  ): string | null;
+  ): void;
   fail_recovery_claims(conversation_id: string, turn_number: number): void;
   settle_recording<T>(
     conversation_id: string,
@@ -424,8 +438,10 @@ export interface ConversationRecordStore {
     options?: {
       lifecycle_if_all_suppressed?: readonly LifecycleFact[];
       automatic_compaction?: boolean;
+      recovery_turn_number?: number;
     },
-  ): readonly PromptDispatchDecision[];
+  ): PromptAdmission;
+
   mark_held_sender_messages_leaving_queue(
     conversation_id: string,
     sender_message_ids: readonly string[],
