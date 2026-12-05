@@ -1499,9 +1499,12 @@
      nothing beyond the edge and it stands sharp. At the bottom, only while newer content is
      below the view, the last 16px above the composer dissolve. The thread reaches over its
      scrollbar's gutter so the column's text stays put (the gutter is measured into
-     --cv-scrollbar-gutter). */
+     --cv-scrollbar-gutter). It also reaches 8px past each side of the column and pads the same
+     back, because a row's hover fill stands that far outside the column and the thread cuts
+     what is outside itself. */
   .chat-thread {
-    margin-inline-end: calc(-1 * var(--cv-scrollbar-gutter, 0px));
+    margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
+    padding-inline: var(--cv-s2);
     /* A thread that a dock has just started to open is only a few lines high, and the whole
        fade would hide the words in it. The fade grows from nothing at 60px to whole at 160px. */
     --c2-top-fade: transparent 0, rgb(0 0 0 / 0.35) min(16px, 16% - 9.6px), #000 min(40px, 40% - 24px);
