@@ -15,8 +15,9 @@
     type LinkNames
   } from "../lib/linkHover.svelte";
 
-  /** The link pop-up for the whole window. It listens to the Panels page here; the artifact
-   *  viewer reports the links inside an artifact. A screen without hover has no pop-up. */
+  /** The link pop-up for the whole window. It listens to the Panels page here, for written
+   *  links only; the artifact viewer reports the links inside an artifact. A screen without
+   *  hover has no pop-up. */
   const navigation = navigationApplication();
   const desktop = isDesktopWindow();
 
@@ -90,7 +91,7 @@
 
   // The Panels page itself. The artifact viewer watches the links inside an artifact.
   $effect(() => {
-    if (linkHoverAvailable()) return watchLinkHover(window);
+    if (linkHoverAvailable()) return watchLinkHover(window, "written");
   });
 </script>
 
