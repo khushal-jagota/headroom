@@ -98,11 +98,10 @@ export const queries = {
     ...jsonQuery<import("./updates/contracts").UpdateStatus>(["updates"], "/api/updates"),
     meta: { resourceBody: true, savedForNextLaunch: false }
   }),
-  // Usage by account. No revision: each account's refresh state lives in the server's running
-  // refresh, which the revision check's read cannot see. The change check reads it again after
-  // each change, so each account settles as its machines answer.
+  // Usage by account. Its revision covers the running refresh, so each account settles on screen
+  // as its machines answer.
   usageAccounts: () => ({
-    ...jsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
+    ...versionedJsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
     retry: false
   }),
   recordedUsage: (input: UsageSummaryInput, machineId?: string) => ({

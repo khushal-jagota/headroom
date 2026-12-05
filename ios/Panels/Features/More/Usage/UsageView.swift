@@ -6,21 +6,27 @@ struct UsageView: View {
     @State private var metric = "Limits"
     @State private var days = 1
     @State private var provider = "All"
-    private var limitsResource: ResourceHandle<MachineUsageLimits> { store.resources.handle(UsageResources.limits) }
+    private var accountsResource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
     private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(UsageResources.summary(days: days)) }
     private var summary: UsageSummary? { summaryResource.value.map { UsageSummary($0, days: days) } }
-    private var machineLimits: MachineUsageLimits? { limitsResource.value }
-    /// Providers with limits on any machine, then providers with recorded use.
+    private var accounts: UsageAccounts? { accountsResource.value }
+    /// Providers with recorded use. Limits shows every account, with no filter.
     private var providers: [String] {
         var seen = Set<String>()
-        return ((machineLimits?.backendKeys ?? []) + (summary?.providers.compactMap(\.provider) ?? [])).filter { seen.insert($0).inserted }
+        return (summary?.providers.compactMap(\.provider) ?? []).filter { seen.insert($0).inserted }
     }
     @State private var refreshError: String?
-    /// Machines this refresh could not ask, named so their last figures are not taken as new.
-    @State private var machineNotices: [String] = []
-    private var error: String? { refreshError ?? (metric == "Limits" ? limitsResource.error : summaryResource.error) }
-    private var loading: Bool { metric == "Limits" ? machineLimits == nil : summary == nil }
+    private var error: String? { refreshError ?? (metric == "Limits" ? accountsResource.error : summaryResource.error) }
+    private var loading: Bool { metric == "Limits" ? accounts == nil : summary == nil }
     @State private var refreshing = false
+    /// The refresh runs here, or one started anywhere else is still running.
+    private var busy: Bool { refreshing || (metric == "Limits" && accounts?.refresh.running == true) }
+    /// Accounts that just answered say "Updated" for a moment. This follows the server's answers.
+    @State private var updatedAccounts: Set<String> = []
+    @State private var checkingAccounts: [String: Bool] = [:]
+    private var checkingNow: [String: Bool] {
+        Dictionary((accounts?.accounts ?? []).map { ($0.accountKey, $0.checking) }, uniquingKeysWith: { first, _ in first })
+    }
     private let metrics = ["Limits", "Tokens", "Cost"]
     private var selectedMetrics: UsageMetrics? {
         provider == "All" ? summary?.totals : summary?.providers.first { $0.provider == provider }
@@ -30,9 +36,11 @@ struct UsageView: View {
         List {
             Section {
                 Picker("Usage", selection: $metric) { ForEach(metrics, id: \.self) { Text($0) } }.accessibleSegmentedPicker().disabled(refreshing)
-                Picker("Provider", selection: $provider) {
-                    Text("All").tag("All")
-                    ForEach(providers, id: \.self) { Text(store.backendLabel($0)).tag($0) }
+                if metric != "Limits" {
+                    Picker("Provider", selection: $provider) {
+                        Text("All").tag("All")
+                        ForEach(providers, id: \.self) { Text(store.backendLabel($0)).tag($0) }
+                    }
                 }
             }.listRowBackground(PanelsTheme.raised)
             if loading { RingSpinner("Reading usage…") }
@@ -40,64 +48,57 @@ struct UsageView: View {
             if let error { Section { LoadErrorView(message: error) { await refresh() } } }
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
-        .resourceDemand(limitsResource, active: metric == "Limits")
+        .resourceDemand(accountsResource, active: metric == "Limits")
         .resourceDemand(summaryResource, active: metric != "Limits")
         .panelsRefreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await refresh() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .opacity(refreshing ? 0 : 1)
-                        .overlay { if refreshing { RingSpinner() } }
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .labelStyle(.titleAndIcon)
+                        .symbolEffect(.rotate, isActive: busy)
                 }
-                .accessibilityLabel(refreshing ? "Refreshing usage and limits" : "Refresh usage and limits")
+                .accessibilityLabel("Refresh")
                 .accessibilityIdentifier("usage.refresh")
-                .disabled(refreshing)
+                .disabled(busy)
             }
         }
         .onChange(of: metric) { _, _ in Haptics.selection() }
         .onChange(of: days) { _, _ in Haptics.selection() }
         .onChange(of: provider) { _, _ in Haptics.selection() }
+        .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
 
     private var limits: some View {
-        let readings = (machineLimits?.readings ?? []).filter { provider == "All" || $0.backendKey == provider }
-        let failures = (machineLimits?.failures ?? []).filter { provider == "All" || $0.backendKey == provider }
+        let now = Date.now
         return Group {
-            let notices = machineNotices + failures.map { BackendCardLine.failure($0, backend: store.backendLabel($0.backendKey), readings: machineLimits?.readings ?? []) }
-            if !notices.isEmpty {
+            if let accounts {
                 Section {
-                    ForEach(notices, id: \.self) { MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted) }
-                }.listRowBackground(PanelsTheme.raised)
-            }
-            ForEach(readings) { reading in
-                let backend = store.backendLabel(reading.backendKey)
-                Section {
-                    let line = BackendCardLine.line(reading)
-                    if !line.isEmpty { MoreSelectableText(line, style: .footnote, color: PanelsTheme.muted) }
-                    ForEach(BackendCardLine.notices(reading, backend: backend), id: \.self) {
-                        MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted)
+                    ForEach(accounts.accounts) { account in
+                        UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
+                                           updated: updatedAccounts.contains(account.accountKey), now: now)
                     }
-                    ForEach(reading.limits.windows, id: \.id) { window in
-                        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                            HStack {
-                                MoreSelectableText(window.label, weight: .medium)
-                                Spacer()
-                                MoreSelectableText("\(window.usedPercent.formatted(.number.precision(.fractionLength(0))))% used", weight: .semibold, monospacedDigits: true)
-                            }
-                            ProgressView(value: UsagePresentation.fraction(window.usedPercent)).tint(PanelsTheme.accent)
-                            if let reset = window.resetsAt.flatMap(UsagePresentation.date) {
-                                MoreSelectableText("Resets \(reset.formatted(date: .abbreviated, time: .shortened))", style: .footnote, color: PanelsTheme.muted)
-                            }
-                        }.padding(.vertical, PanelsTheme.Space.xs)
+                    if accounts.accounts.isEmpty {
+                        MoreSelectableText("No account reports limits yet. Refresh to read them.", color: PanelsTheme.muted)
                     }
-                    if reading.limits.windows.isEmpty { MoreSelectableText("No recorded allowance", color: PanelsTheme.muted) }
-                    if let date = UsagePresentation.date(reading.limits.checkedAt) {
-                        MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: PanelsTheme.faint)
-                    }
-                } header: { MoreSelectableText("\(backend) on \(reading.machineName)", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }
+                } header: {
+                    MoreSelectableText(UsagePresentation.observedLine(accounts, now: now), style: .footnote, color: PanelsTheme.muted, monospacedDigits: true)
+                }
                 .listRowBackground(PanelsTheme.raised)
             }
+        }
+    }
+    /// An account whose check ended without a failure says "Updated" for a moment.
+    private func noteAnswers(_ now: [String: Bool]) {
+        let answered = Set(now.filter { checkingAccounts[$0.key] == true && !$0.value }.keys)
+        let fine = answered.filter { key in accounts?.accounts.first { $0.accountKey == key }?.failure == nil }
+        checkingAccounts = now
+        guard !fine.isEmpty else { return }
+        withAnimation { updatedAccounts.formUnion(fine) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1800))
+            withAnimation { updatedAccounts.subtract(fine) }
         }
     }
 
@@ -167,34 +168,119 @@ struct UsageView: View {
         return metric == "Cost" ? value?.costUsd : value?.totalTokens
     }
     @MainActor private func refresh() async {
-        guard !refreshing else { return }
+        guard !busy else { return }
         refreshing = true
         Haptics.light()
         defer { refreshing = false }
         let client = store.client
-        // Every available machine refreshes at once, as on the web. One that fails keeps its last card.
-        async let allowanceRead = client.refreshEveryMachine()
-        async let recordedRead: Void = client.refreshRecordedUsage()
         var failures: [String] = []
-        let notices = await allowanceRead
-        guard store.baseURL == client.baseURL else { return }
         do {
-            try await recordedRead
+            if metric == "Limits" {
+                // The one refresh, as on the web. Each account settles on the ledger as its
+                // machines answer, through the change signal, while this waits for the run.
+                try await client.refreshUsageAccounts()
+            } else {
+                try await client.refreshRecordedUsage()
+            }
         } catch { if let note = ServerReadFailure.note(error) { failures.append(note) } }
         guard store.baseURL == client.baseURL else { return }
-        store.resources.invalidate([limitsResource.key, summaryResource.key])
-        async let limits: Void = limitsResource.refresh()
-        async let summary: Void = summaryResource.refresh()
-        _ = await (limits, summary)
-        if let failure = limitsResource.error ?? summaryResource.error { failures.append(failure) }
+        if metric == "Limits" {
+            store.resources.invalidate([accountsResource.key])
+            await accountsResource.refresh()
+            if let failure = accountsResource.error { failures.append(failure) }
+        } else {
+            store.resources.invalidate([summaryResource.key])
+            await summaryResource.refresh()
+            if let failure = summaryResource.error { failures.append(failure) }
+        }
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
-        machineNotices = notices
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
-        if failures.isEmpty && notices.isEmpty { Haptics.success() } else { Haptics.error() }
+        if failures.isEmpty { Haptics.success() } else { Haptics.error() }
     }
     @MainActor private func load() async {
-        if metric == "Limits" { await limitsResource.refresh() }
+        if metric == "Limits" { await accountsResource.refresh() }
         else { await summaryResource.refresh() }
-        refreshError = limitsResource.error ?? summaryResource.error
+        refreshError = accountsResource.error ?? summaryResource.error
+    }
+}
+
+/// One account of the ledger, as on the web: a header, then each window with its bar, the
+/// percent left and the reset. While its account is checked, the bars are empty and the old
+/// numbers are dimmed. When it answers, each bar appears once at its value.
+private struct UsageLedgerAccount: View {
+    let account: UsageAccounts.Account
+    let backend: String
+    let color: Color
+    let updated: Bool
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            HStack(spacing: PanelsTheme.Space.sm) {
+                ConversationBackendMark(backend: account.backendKey)
+                Text(backend).font(.body.weight(.semibold)).lineLimit(1)
+                if let label = account.accountLabel {
+                    Text(label).font(.subheadline).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+                }
+                if let plan = account.plan { Text(plan).font(.footnote).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
+                Spacer(minLength: PanelsTheme.Space.sm)
+                if account.checking {
+                    RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
+                } else if let note = UsagePresentation.failureNote(account, now: now) {
+                    Text(note).font(.footnote).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
+                } else if updated {
+                    Text("Updated").font(.footnote).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+                }
+            }
+            if account.observedAt == nil && account.checking {
+                HStack(spacing: PanelsTheme.Space.md) {
+                    RoundedRectangle(cornerRadius: PanelsTheme.Radius.sm).fill(PanelsTheme.recessed).frame(width: 64, height: 10)
+                    Spacer()
+                    bar(nil)
+                    Text("—").font(.subheadline).foregroundStyle(PanelsTheme.faint).frame(width: 68, alignment: .trailing)
+                }
+            } else if account.observedAt == nil || account.windows.isEmpty {
+                Text("No figures for this account yet.").font(.subheadline).foregroundStyle(PanelsTheme.faint)
+            } else {
+                ForEach(account.windows, id: \.id) { window in row(window) }
+            }
+        }
+        .padding(.vertical, PanelsTheme.Space.xs)
+        .animation(.easeOut(duration: 0.35), value: account.checking)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ window: UsageAccounts.Window) -> some View {
+        let left = UsagePresentation.left(window.usedPercent)
+        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        return HStack(spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(window.label).font(.subheadline).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+                if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
+                    Text("resets \(reset)").font(.footnote).foregroundStyle(PanelsTheme.faint).monospacedDigit()
+                }
+            }
+            Spacer(minLength: PanelsTheme.Space.sm)
+            bar(account.checking ? nil : (fraction: Double(left) / 100, spent: spent))
+            Text("\(left)% left")
+                .font(.subheadline.weight(.medium)).monospacedDigit()
+                .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
+                .frame(width: 68, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(window.label), \(left)% left")
+    }
+
+    /// The track, and the fill once the account has answered.
+    private func bar(_ value: (fraction: Double, spent: Bool)?) -> some View {
+        Capsule().fill(PanelsTheme.recessed)
+            .frame(width: 56, height: 4)
+            .overlay(alignment: .leading) {
+                if let value {
+                    Capsule().fill(value.spent ? PanelsTheme.error : color)
+                        .frame(width: 56 * value.fraction, height: 4)
+                        .transition(.opacity)
+                }
+            }
     }
 }

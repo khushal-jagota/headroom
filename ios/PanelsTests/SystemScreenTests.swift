@@ -103,29 +103,27 @@ final class SystemScreenTests: XCTestCase {
         let minimal = try APIClient.decoder().decode(DriverCatalog.self, from: Data(#"{"drivers":[]}"#.utf8))
         XCTAssertNil(minimal.defaultBackendInstanceId)
     }
-    // Risk: the phone refreshes only the home machine, or presents an old card as fresh.
-    // Gap: nothing on the phone read the card's read time, failure or previous account.
-    func testLimitsReadEveryMachineAndSayWhenACardIsOld() async throws {
+    // Risk: the phone keeps its own per-machine refresh, or words an account differently from
+    // the web: "% left", the reset, a failed refresh with its figures' age, and the run's progress.
+    func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         MachineContractStub.refreshed.removeAll()
-        let notices = await client.refreshEveryMachine()
-        XCTAssertEqual(Set(MachineContractStub.refreshed), ["home", "mac-1"], "Every available machine is asked, not only the home one")
-        XCTAssertEqual(notices, ["Mac 2 is unavailable, so its last observation stays."])
-        let limits = try await client.usageLimits()
-        XCTAssertEqual(limits.backendKeys, ["codex", "claude"])
+        try await client.refreshUsageAccounts()
+        XCTAssertEqual(MachineContractStub.refreshed, ["usage"], "One refresh for every machine, as on the web")
+        let value = try await client.usageAccounts()
         let now = try XCTUnwrap(UsagePresentation.date("2026-11-30T15:00:00Z"))
-        let stale = try XCTUnwrap(limits.readings.first)
-        let readAt = BackendCardLine.readTime("2026-11-30T14:02:00Z", now: now)
-        XCTAssertEqual(BackendCardLine.line(stale, now: now), "new@example.com · Read at \(readAt)")
-        XCTAssertEqual(BackendCardLine.notices(stale, backend: "Codex", now: now), [
-            "Codex on Mac 1 could not be read just now. Showing the reading from \(readAt).",
-            "Codex on Mac 1 now signs in as new@example.com. These figures are from old@example.com.",
-        ])
-        XCTAssertEqual(BackendCardLine.notices(limits.readings[1], backend: "Codex", now: now), [], "A fresh card says nothing more")
-        XCTAssertEqual(BackendCardLine.failure(try XCTUnwrap(limits.failures.first), backend: "Claude", readings: limits.readings, now: now),
-                       "Claude on Mac 1: not signed in. No figures yet.")
+        XCTAssertEqual(value.accounts.map(\.backendKey), ["claude", "antigravity"])
+        let claude = try XCTUnwrap(value.accounts.first), antigravity = try XCTUnwrap(value.accounts.last)
+        XCTAssertEqual(claude.plan, "Max")
+        XCTAssertEqual(UsagePresentation.left(claude.windows[0].usedPercent), 54)
+        XCTAssertEqual(UsagePresentation.resetsIn(claude.windows[0].resetsAt, now: now), "5d 8h")
+        XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))
+        XCTAssertNil(UsagePresentation.failureNote(claude, now: now))
+        XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh · figures from 3 h ago")
+        XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")
+        XCTAssertEqual(UsagePresentation.hexColor("#d97757"), 0xd97757)
     }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
         let signal = ConversationSignal(activity: .working, messageForOwner: true)
@@ -264,7 +262,8 @@ private let currentUsageJSON = #"{"contractVersion":5,"readAt":"2026-10-26T00:30
 
 // The server's every-machine limits read: one card whose last read failed after an account
 // switch, one fresh card, and one backend that has no figures.
-private let machineLimitsJSON = #"{"readings":[{"machine_id":"mac-1","machine_name":"Mac 1","backend_key":"codex","account_label":"new@example.com","account_detail":null,"previous_account_label":"old@example.com","card_read_at":"2026-11-30T14:02:00Z","card_refresh_failure":{"failed_at":"2026-11-30T14:59:00Z","reason":"timed out"},"limits":{"checkedAt":"2026-11-30T13:00:00Z","windows":[{"id":"five_hour","kind":"session","label":"5 hours","usedPercent":40,"resetsAt":"2026-11-30T17:00:00Z"}]}},{"machine_id":"home","machine_name":"VPS 1","backend_key":"codex","account_label":"me@example.com","account_detail":null,"previous_account_label":null,"card_read_at":"2026-11-30T14:58:00Z","card_refresh_failure":null,"limits":{"checkedAt":"2026-11-30T14:58:00Z","windows":[]}}],"failures":[{"machine_id":"mac-1","machine_name":"Mac 1","backend_key":"claude","outcome":"unauthenticated","detail":null,"failed_at":"2026-11-30T14:59:00Z"}]}"#
+// Two accounts: one Claude account mid-refresh, and an Antigravity account whose refresh failed.
+private let usageAccountsJSON = #"{"refresh":{"running":true,"accounts_checking":1,"accounts_in_run":2},"observed_at":"2026-11-30T14:48:00Z","accounts":[{"account_key":"claude:me","backend_key":"claude","account_label":"me@example.com","plan":"Max","observed_at":"2026-11-30T14:48:00Z","windows":[{"id":"seven_day","kind":"seven_day","label":"7 days","used_percent":46,"resets_at":"2026-12-05T23:00:00Z","model_scope":null},{"id":"seven_day_fable","kind":"seven_day","label":"7 days · Fable","used_percent":91,"resets_at":null,"model_scope":"Fable"}],"checking":true,"failure":null},{"account_key":"antigravity:me","backend_key":"antigravity","account_label":"me@example.com","plan":null,"observed_at":"2026-11-30T12:00:00Z","windows":[],"checking":false,"failure":{"outcome":"failed","reason":"the provider did not answer","detail":null,"failed_at":"2026-11-30T14:59:00Z"}}]}"#
 
 private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
@@ -289,13 +288,12 @@ private final class MachineContractStub: URLProtocol, @unchecked Sendable {
             body = remote ? #"{"backends":[{"backend_key":"codex","installed":true,"available_models":[],"reasoning_effort_options":[],"default_model_id":"mac-model"}]}"# : currentBackendsJSON
         case "/api/machines":
             body = #"{"machines":[{"machine_id":"home","name":"VPS 1","available":true},{"machine_id":"mac-1","name":"Mac 1","available":true},{"machine_id":"mac-2","name":"Mac 2","available":false}]}"#
-        case "/api/conversation/backends/refresh":
+        case "/api/conversation/usage/refresh":
             XCTAssertEqual(request.httpMethod, "POST")
-            let machine = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems?.first { $0.name == "machine_id" }?.value
-            Self.lock.withLock { Self.refreshed.append(machine ?? "") }
-            body = #"{"backends":[],"usage_outcomes":[]}"#
-        case "/api/conversation/usage/limits":
-            body = machineLimitsJSON
+            Self.lock.withLock { Self.refreshed.append("usage") }
+            body = usageAccountsJSON
+        case "/api/conversation/usage/accounts":
+            body = usageAccountsJSON
         case "/api/conversation/usage/summary":
             XCTAssertEqual(request.httpMethod, "GET")
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
