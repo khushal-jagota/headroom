@@ -117,90 +117,39 @@ struct UsageSource: Sendable {
     let state: String
     let issues: [String]
 }
-/// `GET /api/conversation/usage/limits`: every machine's saved allowance figures, each with the
-/// card it belongs to, and each machine's last allowance read that did not succeed.
-struct MachineUsageLimits: Decodable, Sendable {
-    let readings: [Reading]
-    let failures: [Failure]
-    struct Reading: Decodable, Sendable, Identifiable {
-        var id: String { machineId + ":" + backendKey }
-        let machineId: String
-        let machineName: String
+/// `GET /api/conversation/usage/accounts`: usage by account, the same reading as the web page
+/// and the model popover. Machines never appear.
+struct UsageAccounts: Decodable, Sendable {
+    let refresh: Refresh
+    /// The freshest figures of any account.
+    let observedAt: String?
+    let accounts: [Account]
+    struct Refresh: Decodable, Sendable { let running: Bool; let accountsChecking: Int; let accountsInRun: Int }
+    struct Account: Decodable, Sendable, Identifiable {
+        var id: String { accountKey }
+        let accountKey: String
         let backendKey: String
-        /// The account the machine's card names now.
         let accountLabel: String?
-        /// The account the figures were read for, when the card now names another.
-        let previousAccountLabel: String?
-        /// When the machine last answered for the card.
-        let cardReadAt: String?
-        /// The last card read since then that the machine did not answer.
-        let cardRefreshFailure: CardRefreshFailure?
-        let limits: Limits
+        let plan: String?
+        /// Nil: no figures yet.
+        let observedAt: String?
+        let windows: [Window]
+        /// A refresh is asking for this account now.
+        let checking: Bool
+        /// Every machine's newest refresh for this account failed.
+        let failure: Failure?
     }
-    struct CardRefreshFailure: Decodable, Sendable { let failedAt: String; let reason: String }
-    struct Limits: Decodable, Sendable { let checkedAt: String; let windows: [Window] }
     struct Window: Decodable, Sendable {
         let id: String
         let label: String
         let usedPercent: Double
         let resetsAt: String?
     }
-    struct Failure: Decodable, Sendable, Identifiable {
-        var id: String { machineId + ":" + backendKey }
-        let machineId: String
-        let machineName: String
-        let backendKey: String
+    struct Failure: Decodable, Sendable {
         /// `unavailable`, `unauthenticated` or `failed`.
         let outcome: String
-    }
-    var backendKeys: [String] {
-        var seen = Set<String>()
-        return (readings.map(\.backendKey) + failures.map(\.backendKey)).filter { seen.insert($0).inserted }
-    }
-}
-
-/// The one line every screen says about a backend card, worded as on the web
-/// (`web/src/lib/conversation/backendCardLine.ts` and `web/src/lib/usage/machineLimits.ts`).
-enum BackendCardLine {
-    /// "14:02" today, "Nov 29, 14:02" before today, in the phone's time zone.
-    static func readTime(_ text: String, now: Date = .now, calendar: Calendar = .current) -> String {
-        guard let date = UsagePresentation.date(text) else { return text }
-        return calendar.isDate(date, inSameDayAs: now)
-            ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
-    }
-    /// "new@example.com · Read at 14:02", leaving out what the card does not know.
-    static func line(_ reading: MachineUsageLimits.Reading, now: Date = .now) -> String {
-        [reading.accountLabel, reading.cardReadAt.map { "Read at \(readTime($0, now: now))" }]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-    /// A sentence when the last card read failed, and one when the figures are the previous account's.
-    static func notices(_ reading: MachineUsageLimits.Reading, backend: String, now: Date = .now) -> [String] {
-        var notices: [String] = []
-        if reading.cardRefreshFailure != nil {
-            let shown = reading.cardReadAt.map { "Showing the reading from \(readTime($0, now: now))." } ?? "No reading yet."
-            notices.append("\(backend) on \(reading.machineName) could not be read just now. \(shown)")
-        }
-        if let previous = reading.previousAccountLabel {
-            notices.append("\(backend) on \(reading.machineName) now signs in as \(reading.accountLabel ?? "another account"). These figures are from \(previous).")
-        }
-        return notices
-    }
-    /// "Codex on Mac 1: not signed in. Showing figures from 2h 5m ago."
-    static func failure(_ failure: MachineUsageLimits.Failure, backend: String, readings: [MachineUsageLimits.Reading], now: Date = .now) -> String {
-        let words = ["unauthenticated": "not signed in", "failed": "could not reach the provider"][failure.outcome] ?? "limits are not available"
-        let good = readings.first { $0.machineId == failure.machineId && $0.backendKey == failure.backendKey }
-        let figures = good == nil ? "No figures yet."
-            : UsagePresentation.date(good!.limits.checkedAt).map { "Showing figures from \(duration(now.timeIntervalSince($0))) ago." } ?? "Showing its last figures."
-        return "\(backend) on \(failure.machineName): \(words). \(figures)"
-    }
-    /// "2d 3h", "4h 5m" or "6m", as on the web.
-    static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = Int(max(0, seconds) / 60)
-        let days = minutes / 1440, hours = minutes % 1440 / 60, rest = minutes % 60
-        if days > 0 { return "\(days)d \(hours)h" }
-        if hours > 0 { return "\(hours)h \(rest)m" }
-        return "\(rest)m"
+        /// "not signed in".
+        let reason: String
     }
 }
 
@@ -219,37 +168,15 @@ extension APIClient {
         guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
         return UsageSummary(wire, days: days)
     }
-    func usageLimits() async throws -> MachineUsageLimits { try await get("/api/conversation/usage/limits") }
+    func usageAccounts() async throws -> UsageAccounts { try await get("/api/conversation/usage/accounts") }
 }
 
 extension APIClient {
-    /// Asks one machine for fresh cards and allowance figures. The server keeps what it read,
-    /// and a backend that failed shows in the limits read, so the answer itself is not needed.
-    func refreshUsageBackends(machineId: String) async throws {
-        let (data, response) = try await usageRefreshRequest("/api/conversation/backends/refresh", query: [.init(name: "machine_id", value: machineId)])
+    /// The one refresh, as on the web: every machine and account. A second caller joins the run
+    /// under way. It answers as the run starts; the accounts read follows the run.
+    func refreshUsageAccounts() async throws {
+        let (data, response) = try await usageRefreshRequest("/api/conversation/usage/refresh")
         try Self.validate(response, data: data)
-    }
-    /// Refreshes every available machine at once. An unavailable machine is not asked and keeps
-    /// its last figures, so it is only named. Returns one notice per machine that was not read.
-    func refreshEveryMachine() async -> [String] {
-        let machines: [MachineCatalog.Machine]
-        do { machines = (try await get("/api/machines") as MachineCatalog).machines }
-        catch { return [ServerReadFailure.note(error) ?? error.localizedDescription] }
-        let asked = machines.filter { $0.available ?? true }
-        var notices = machines.filter { !($0.available ?? true) }.map { "\($0.name) is unavailable, so its last observation stays." }
-        let errors = await withTaskGroup(of: (Int, String?).self) { group in
-            for (index, machine) in asked.enumerated() {
-                group.addTask {
-                    do { try await self.refreshUsageBackends(machineId: machine.machineId); return (index, nil) }
-                    catch { return (index, "\(machine.name): \(ServerReadFailure.note(error) ?? error.localizedDescription)") }
-                }
-            }
-            var errors: [(Int, String?)] = []
-            for await result in group { errors.append(result) }
-            return errors.sorted { $0.0 < $1.0 }.compactMap(\.1)
-        }
-        notices += errors
-        return notices
     }
     func refreshRecordedUsage() async throws {
         let (data, response) = try await usageRefreshRequest("/api/conversation/usage/rates/refresh")
@@ -278,10 +205,52 @@ enum UsagePresentation {
         return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
     static func fraction(_ percent: Double) -> Double { min(1, max(0, percent / 100)) }
+    /// Percent left, as on the web: 100 less the clamped use.
+    static func left(_ usedPercent: Double) -> Int { Int((100 - min(100, max(0, usedPercent))).rounded()) }
+    /// The web's warning threshold: 10% or less left.
+    static func nearlySpent(_ usedPercent: Double) -> Bool { usedPercent >= 90 }
+    /// "5d 8h", "2h 44m", "44m". Nil when the provider names no reset.
+    static func resetsIn(_ text: String?, now: Date = .now) -> String? {
+        guard let text, let date = date(text) else { return nil }
+        let left = max(0, date.timeIntervalSince(now))
+        // Round once, then split, so a reset never reads "20h 60m".
+        if left >= 86_400 {
+            let hours = Int((left / 3_600).rounded())
+            return hours % 24 > 0 ? "\(hours / 24)d \(hours % 24)h" : "\(hours / 24)d"
+        }
+        let minutes = Int((left / 60).rounded())
+        if minutes < 60 { return "\(minutes)m" }
+        return minutes % 60 > 0 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes / 60)h"
+    }
+    /// "just now", "12 min ago", "3 h ago", "2 d ago".
+    static func ago(_ text: String, now: Date = .now) -> String {
+        guard let date = date(text) else { return "" }
+        let minutes = Int((now.timeIntervalSince(date) / 60).rounded())
+        if minutes < 1 { return "just now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        let hours = Int((Double(minutes) / 60).rounded())
+        return hours < 48 ? "\(hours) h ago" : "\(Int((Double(hours) / 24).rounded())) d ago"
+    }
+    /// "Couldn’t refresh · figures from 3 h ago", or the reason when there are no figures.
+    static func failureNote(_ account: UsageAccounts.Account, now: Date = .now) -> String? {
+        guard let failure = account.failure else { return nil }
+        return account.observedAt.map { "Couldn’t refresh · figures from \(ago($0, now: now))" } ?? "Couldn’t refresh · \(failure.reason)"
+    }
+    /// The line above the ledger: progress while a refresh runs, else the one observed time.
+    static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
+        if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }
+        return value.observedAt.map { "Observed \(ago($0, now: now))" } ?? ""
+    }
+    /// "#d97757" as a number. Nil for anything else.
+    static func hexColor(_ hex: String?) -> UInt32? {
+        guard let hex, hex.hasPrefix("#"), hex.count == 7 else { return nil }
+        return UInt32(hex.dropFirst(), radix: 16)
+    }
 }
 
 enum UsageResources {
-    static let limits = ResourceRegistration<MachineUsageLimits>(key: "/api/conversation/usage/limits", versioned: false)
+    /// Its revision covers the running refresh, so each account settles as its machines answer.
+    static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")
     // Only the current selection is retained. A local day can be 23 or 25 hours.
     final class CachedSummary {
         let days: Int

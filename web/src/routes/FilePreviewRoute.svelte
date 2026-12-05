@@ -3,7 +3,6 @@
   /** A managed file outside an existing conversation pane belongs beside its owner's
    * current conversation. Opening the file leaves that conversation at rest. */
   import { createQuery } from "@tanstack/svelte-query";
-  import { onMount } from "svelte";
   import ManagerFrame from "../components/ManagerFrame.svelte";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
@@ -12,7 +11,7 @@
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
 
   import type { ConversationState } from "../lib/conversation/conversationState";
-  import { readBackends, type BackendSnapshot, type DeliveredMessage, type OwnerSendBody } from "../lib/conversation/wire";
+  import { type BackendSnapshot, type DeliveredMessage, type OwnerSendBody } from "../lib/conversation/wire";
 
   let { target: suppliedTarget = null, onClose }: {
     target?: ManagedFileTarget | null;
@@ -53,7 +52,9 @@
   });
   let identity = $derived(target ? previewHashHref(target) : "");
   $effect(() => { identity; shownFile = target; conversationState = "rest"; });
-  onMount(() => { void readBackends().then(value => backends = value).catch(() => undefined); });
+  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
+  const backendCards = createQuery(() => queries.backends());
+  $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   function close(): void {
     if (onClose) onClose();

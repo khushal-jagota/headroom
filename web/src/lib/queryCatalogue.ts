@@ -9,7 +9,7 @@ import { resourceQuery } from "./resourceVersions/query";
 import { USAGE_SCAN_LIMIT_MS } from "./requestLimit/config";
 import type { ConversationStartValues } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
-import { readUsageLimits, usageSummaryPath, type UsageSummaryInput, type UsageSummary } from "./conversation/recordedUsageWire";
+import { usageSummaryPath, type UsageSummaryInput, type UsageSummary } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
@@ -98,8 +98,11 @@ export const queries = {
     ...jsonQuery<import("./updates/contracts").UpdateStatus>(["updates"], "/api/updates"),
     meta: { resourceBody: true, savedForNextLaunch: false }
   }),
-  usageLimits: () => queryOptions({
-    queryKey: ["usage-limits"], queryFn: () => readUsageLimits(), retry: false
+  // Usage by account. Its revision covers the running refresh, so each account settles on screen
+  // as its machines answer.
+  usageAccounts: () => ({
+    ...versionedJsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
+    retry: false
   }),
   recordedUsage: (input: UsageSummaryInput, machineId?: string) => ({
     ...resourceQuery<UsageSummary>(["recorded-usage", input, machineId ?? null], usageSummaryPath(input, machineId), false, USAGE_SCAN_LIMIT_MS),

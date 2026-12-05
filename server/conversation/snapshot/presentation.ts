@@ -4,6 +4,7 @@ import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
 import type { BackendStateStore } from '../backend_state.ts';
 import type { BackendUsageWindow } from '../backend_usage/contracts.ts';
 import { usage_window_model_ids } from '../backend_usage/logic/scopes.ts';
+import { usage_failure_json } from '../backend_usage/accounts.ts';
 import type { SignInSession } from '../../drivers/core/sign_in.ts';
 export function datetime_json(value: Date): string {
   const iso = value.toISOString();
@@ -81,14 +82,15 @@ export function snapshot_json(
   snapshot: BackendSnapshot,
   backend_state: Pick<
     BackendStateStore,
-    'read_usage' | 'read_disabled_models' | 'read_card'
+    'read_account_usage' | 'read_disabled_models' | 'read_card'
   > | null,
   facts: CardFacts,
   machine_id?: string,
 ) {
   const identity = snapshot.identity;
   const advisory = snapshot.update_advisory;
-  const cached_usage = backend_state?.read_usage(snapshot.backend_key, machine_id) ?? null;
+  // The account this machine signs in to, as the Usage page shows it.
+  const account = backend_state?.read_account_usage(snapshot.backend_key, machine_id) ?? null;
   const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
   let default_model_id = snapshot.default_model_id;
@@ -150,11 +152,14 @@ export function snapshot_json(
         }
       : null,
     cached_usage:
-      cached_usage === null
+      account === null
         ? null
         : {
-            observed_at: datetime_json(cached_usage.observed_at),
-            windows: card_usage_windows(cached_usage.windows, snapshot.available_models),
+            observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
+            windows: card_usage_windows(account.windows, snapshot.available_models),
+            /** A refresh is asking for this account now. */
+            checking: account.checking,
+            failure: account.failure === null ? null : usage_failure_json(account.failure),
           },
     can_sign_in: facts.can_sign_in,
     reports_allowance_usage: facts.reports_allowance_usage,

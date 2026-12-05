@@ -50,7 +50,7 @@ export class BackendPickerResources implements ResourceProvider {
     read_machine(sql, machine_id);
     const present =
       judge_presence(read_presence(sql, machine_id), Date.now()).presence === 'present';
-    const state = backend_card_state(sql);
+    const state = backend_card_state(sql, this.runtime.backend_state?.usage_refresh.view() ?? null);
     const sources: string[] = [];
     const backends = this.runtime.backend_ids.map((backend_key) => {
       const row = sql.get<{ snapshot_json: string }>(

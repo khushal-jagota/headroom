@@ -3,26 +3,25 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "../src/lib/usage/contracts";
 import RecordedUsage from "../src/components/usage/RecordedUsage.svelte";
-import UsageLimits from "../src/components/usage/UsageLimits.svelte";
+import UsageLedger from "../src/components/usage/UsageLedger.svelte";
+import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import UsageHeader from "../src/components/usage/UsageHeader.svelte";
 import { prefixHref } from "../src/lib/utilityAddress";
 import * as wire from "../src/lib/conversation/recordedUsageWire";
 import { refreshUsage } from "../src/lib/usage/usage";
-import { backendUsageOutcomeLabel, refreshBackendSnapshots } from "../src/lib/conversation/backendRefresh";
-import type { BackendUsageRefreshOutcome } from "../src/lib/conversation/wire";
-import { readUsageSummary, readUsageLimits } from "../src/lib/conversation/recordedUsageWire";
+import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
 import { buildChartDays } from "../src/lib/usage/usageChartData";
 import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../src/lib/usage/usageProviders";
 import { DRIVERS } from "./support/drivers";
-import type { ServerProviderUsageLimits } from "../src/lib/usage/contracts";
-import { refreshMachineLimits, type MachineUsageLimits } from "../src/lib/usage/machineLimits";
-import type { Machine } from "../src/lib/machines/contracts";
+import { observedLine, readUsageAccounts, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
 
-/** One machine's saved reading for one backend, as the limits read returns it. */
-function reading(backend_key: string, limits: ServerProviderUsageLimits, machine_name = "VPS 1", account_label: string | null = null, card: Partial<MachineUsageLimits> = {}): MachineUsageLimits {
-  return { machine_id: machine_name, machine_name, backend_key, account_label, account_detail: null,
-    previous_account_label: null, card_read_at: null, card_refresh_failure: null, limits, ...card };
+/** One account as the accounts read returns it. */
+function account(backend_key: string, extra: Partial<UsageAccount> = {}): UsageAccount {
+  return { account_key: `${backend_key}:owner`, backend_key, account_label: "owner@example.com", plan: null,
+    observed_at: "2026-11-26T11:48:00Z", windows: [], checking: false, failure: null, ...extra };
 }
+const weekly = (used_percent: number, id = "seven_day", label = "7 days") =>
+  ({ id, kind: "seven_day" as const, label, used_percent, resets_at: "2026-12-01T20:00:00Z", model_scope: null });
 
 const input: UsageSummaryInput = {
   sinceDay: UsageDay.make("2026-10-28"), untilDay: UsageDay.make("2026-10-29"), timeZone: "UTC", resolution: "hour",
@@ -61,62 +60,63 @@ describe("T3 Svelte presentation", () => {
     expect(body).not.toContain("example-model");
     expect(body).toContain("Across 0 sessions");
   });
-  it("renders actual zero allowance, observation and reset without a credit-balance conversion", () => {
-    const body = render(UsageLimits, { props: { providers: ["codex", "claude"], drivers: DRIVERS, now: Date.parse("2026-10-29T12:00:00Z"), readings: [
-      reading("codex", { checkedAt: "2026-10-29T11:59:00Z", windows: [{ id: "secondary", kind: "weekly", label: "Weekly", usedPercent: 100, windowDurationMins: 10080, resetsAt: "2026-11-04T06:35:00Z" }] }),
-      reading("claude", { checkedAt: "2026-10-29T11:59:00Z", windows: [], unavailable: { reason: "probeFailed", message: "No valid local allowance observation." } }),
-    ] } }).body;
-    expect(body).toContain("0%");
-    expect(body).toContain("Weekly");
-    expect(body).toContain('datetime="2026-10-29T11:59:00Z"');
-    expect(body).toContain("Oct 29, 2026, 11:59 AM UTC");
-    expect(body).toContain("2026-11-04T06:35:00Z");
-    expect(body).toContain("No valid local allowance observation.");
-    expect(body).not.toContain("reset credits banked");
-    expect(body.indexOf('datetime="2026-10-29T11:59:00Z"')).toBeLessThan(body.indexOf('data-allowance-window='));
-  });
-  // Distinct risk: limits belong to the provider account. Before this, the page showed one machine
-  // at a time, so the same account looked like two quotas, or one hid behind a machine picker.
-  it("merges one account signed in on two machines and pools different accounts", () => {
-    const weekly = (checkedAt: string, usedPercent: number): ServerProviderUsageLimits =>
-      ({ checkedAt, windows: [{ id: "seven_day", kind: "weekly", label: "7 days", usedPercent, windowDurationMins: 10080 }] });
+  // Distinct risk: the ledger is the whole Limits page. One account per entry, its windows in one
+  // column, % left, the reset, the driver's accent, and the nearly-spent warning at 10% left.
+  it("draws each account's windows as % left with its reset, plan and driver accent", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
-    const shared = render(UsageLimits, { props: { providers: ["claude"], drivers: DRIVERS, now, readings: [
-      reading("claude", weekly("2026-11-26T10:00:00Z", 50), "VPS 1", "owner@example.com"),
-      reading("claude", weekly("2026-11-26T11:00:00Z", 79), "Mac 1", "Owner@Example.com "),
+    const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
+      account("claude", { plan: "Max", windows: [weekly(46), weekly(91, "seven_day_fable", "7 days · Fable")] }),
     ] } }).body;
-    expect(shared.match(/class="segment[ "]/g)).toHaveLength(1);
-    expect(shared).toContain("21%");
-    expect(shared).not.toContain("50%");
-    expect(shared).toContain("Signed in: VPS 1, Mac 1");
-    const distinct = render(UsageLimits, { props: { providers: ["claude"], drivers: DRIVERS, now, readings: [
-      reading("claude", weekly("2026-11-26T10:00:00Z", 50), "VPS 1", "owner@example.com"),
-      reading("claude", weekly("2026-11-26T11:00:00Z", 79), "Mac 1", "other@example.com"),
-    ] } }).body;
-    expect(distinct.match(/class="segment[ "]/g)).toHaveLength(2);
-    for (const text of ["owner@example.com", "other@example.com", "Signed in: VPS 1", "Signed in: Mac 1"]) expect(distinct).toContain(text);
+    for (const text of ["Claude", "owner@example.com", "Max", "54% left", "9% left", "resets 5d 8h", "7 days · Fable", "--account-color: #d97757"])
+      expect(body).toContain(text);
+    expect(body.match(/class="window[^"]*is-spent/g)).toHaveLength(1);
+    expect(body).not.toContain("VPS 1");
   });
-  // Distinct risk: Limits named the account saved with old figures and hid a failed card read.
-  // The account now comes from the card, and figures from before a switch keep their own account.
-  it("says each card's account and read time, a failed read, and figures from a previous account", () => {
-    const weekly: ServerProviderUsageLimits = { checkedAt: "2026-11-26T10:00:00Z", windows: [{ id: "seven_day", kind: "weekly", label: "7 days", usedPercent: 50, windowDurationMins: 10080 }] };
-    const body = render(UsageLimits, { props: { providers: ["codex"], drivers: DRIVERS, now: Date.parse("2026-11-26T12:00:00Z"), readings: [
-      reading("codex", weekly, "Mac 1", "new@example.com", { previous_account_label: "old@example.com", card_read_at: "2026-11-26T11:30:00Z",
-        card_refresh_failure: { failed_at: "2026-11-26T11:59:00Z", reason: "The machine did not answer in time." } }),
+  // Distinct risk: each account's state comes from the server's run. A checked account empties its
+  // bars and keeps its old numbers; a failed one keeps its figures and says how old they are.
+  it("shows checking, a first reading, no figures, and a failed refresh with its figures' age", () => {
+    const now = Date.parse("2026-11-26T12:00:00Z");
+    const failure = { outcome: "failed" as const, reason: "the provider did not answer", detail: null, failed_at: "2026-11-26T11:59:00Z" };
+    const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
+      account("codex", { checking: true, windows: [weekly(46)] }),
+      account("claude", { checking: true, observed_at: null }),
+      account("antigravity", { observed_at: "2026-11-26T09:00:00Z", windows: [weekly(50)], failure }),
+      account("hermes", { observed_at: null, failure: { ...failure, outcome: "unauthenticated", reason: "not signed in" } }),
     ] } }).body;
-    expect(body).toMatch(/Codex on Mac 1 · new@example.com · Read at [^<]+</);
-    expect(body).toMatch(/Codex on Mac 1 could not be read just now\. Showing the reading from [^<]+\./);
-    expect(body).toContain("Codex on Mac 1 now signs in as new@example.com. These figures are from old@example.com.");
-    // The figures stay under the account they were read for.
-    expect(body).toMatch(/class="account-name[^"]*">old@example.com</);
+    expect(body.match(/data-usage-account-state="checking"/g)).toHaveLength(2);
+    expect(body).toContain("data-usage-placeholder");
+    expect(body.match(/class="fill/g)).toHaveLength(1);
+    expect(body).toContain("54% left");
+    expect(body).toContain("Couldn’t refresh · figures from 3 h ago");
+    expect(body).toContain("Couldn’t refresh · not signed in");
+    expect(body).toContain("No figures for this account yet.");
+    const value = { observed_at: "2026-11-26T11:48:00Z", accounts: [], refresh: { running: true, accounts_checking: 2, accounts_in_run: 3 } };
+    expect(observedLine(value, now)).toBe("Checking 2 of 3 accounts…");
+    expect(resetsIn("2026-11-27T08:59:50Z", now)).toBe("21h");
+    expect(resetsIn("2026-11-27T08:59:20Z", now)).toBe("20h 59m");
+    expect(observedLine({ ...value, refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 12 min ago");
   });
-  it("offers no Config tab, which moved to Settings, and disables the period only on Limits", () => {
-    const body = render(UsageHeader, { props: { tab: "limits", href: prefixHref("#/backends"), days: 1,
-      providerKeys: ["codex"], selectedProviders: ["codex"], busy: false, drivers: DRIVERS, onDays: () => {}, onProviders: () => {}, onRefresh: () => {} } }).body;
+  // Distinct risk: the popover ring follows the same run. While its account is checked it shows
+  // only the track, never an old arc, so it cannot read as a current figure.
+  it("draws a popover ring's arc only once its account answers", () => {
+    const windows = [{ kind: "seven_day" as const, used_percent: 46, resets_at: "2026-12-01T20:00:00Z", model_id: null, model_ids: [] }];
+    const answered = render(UsageRings, { props: { windows, compact: true } }).body;
+    const checking = render(UsageRings, { props: { windows, compact: true, checking: true } }).body;
+    expect(answered.match(/<circle/g)).toHaveLength(2);
+    expect(checking.match(/<circle/g)).toHaveLength(1);
+    expect(checking).toContain("week: checking");
+  });
+  it("offers no Config tab, and on Limits one Refresh button with no provider filter or period", () => {
+    const props = { href: prefixHref("#/backends"), days: 1 as const, providerKeys: ["codex"], selectedProviders: ["codex"], busy: true,
+      drivers: DRIVERS, onDays: () => {}, onProviders: () => {}, onRefresh: () => {} };
+    const body = render(UsageHeader, { props: { ...props, tab: "limits" } }).body;
     expect(body).toContain('href="#/backends/tokens"');
     expect(body).not.toContain('href="#/backends/config"');
-    expect(body).toContain("24h");
-    expect(body).toContain("disabled");
+    expect(body).not.toContain("24h");
+    expect(body).not.toContain("All providers");
+    expect(body).toMatch(/<button[^>]*disabled[^>]*aria-busy="true"[^>]*><svg[^>]*spinning[^>]*>.*?<\/svg>(<!---->)?<span>Refresh<\/span>/s);
+    const tokens = render(UsageHeader, { props: { ...props, tab: "tokens" } }).body;
+    for (const text of ["24h", "All providers", "<span>Refresh</span>"]) expect(tokens).toContain(text);
   });
 });
 
@@ -138,14 +138,6 @@ describe("usage names and colours come from the drivers", () => {
     expect(body).toMatch(/<i[^>]*style="background: #a1a1aa;"[^>]*><\/i>Antigravity<\/span>/);
     expect(body).toMatch(/<i[^>]*style="background: #d97757;"[^>]*><\/i>Claude<\/span>/);
   });
-  it("colours an allowance pool with its driver's accent", () => {
-    const body = render(UsageLimits, { props: { providers: ["claude"], drivers: DRIVERS, now: Date.parse("2026-10-29T12:00:00Z"), readings: [
-      reading("claude", { checkedAt: "2026-10-29T11:59:00Z", windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 10, windowDurationMins: 300 }] }),
-    ] } }).body;
-    expect(body).toContain("<h2 class=");
-    expect(body).toMatch(/<h2[^>]*>Claude<\/h2>/);
-    expect(body).toContain("--provider-color: #d97757");
-  });
   it("names a source in the provider filter by its driver label", () => {
     const body = render(UsageHeader, { props: { tab: "tokens", href: prefixHref("#/backends"), days: 1,
       providerKeys: ["codex", "claude", "grok"], selectedProviders: ["codex"], busy: false, drivers: DRIVERS, onDays: () => {}, onProviders: () => {}, onRefresh: () => {} } }).body;
@@ -163,16 +155,17 @@ describe("usage names and colours come from the drivers", () => {
 });
 
 describe("local usage HTTP boundary", () => {
-  it("uses exact T3 window query fields and GET-only local limits", async () => {
+  it("uses exact T3 window query fields, reads accounts, and posts the one refresh", async () => {
     const fetch = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     await readUsageSummary(input);
-    await readUsageLimits();
+    await readUsageAccounts();
+    await refreshUsageAccounts();
     const url = new URL(fetch.mock.calls[0][0], "http://test.local");
     expect(url.pathname).toBe("/api/conversation/usage/summary");
     expect(Object.fromEntries(url.searchParams)).toEqual(input);
-    expect(fetch.mock.calls[1][0]).toBe("/api/conversation/usage/limits");
-    for (const call of fetch.mock.calls) expect(call[1]?.method ?? "GET").toBe("GET");
+    expect(fetch.mock.calls.map(call => [call[0], call[1]?.method ?? "GET"]).slice(1)).toEqual([
+      ["/api/conversation/usage/accounts", "GET"], ["/api/conversation/usage/refresh", "POST"]]);
   });
   it("still invalidates and rescans after a pricing refresh failure, in T3 order", async () => {
     const calls: string[] = [];
@@ -184,46 +177,4 @@ describe("local usage HTTP boundary", () => {
     expect(calls).toEqual(["rates", "summary"]);
   });
 
-});
-
-describe("explicit provider refresh", () => {
-  it("retains every provider outcome with null detail and keeps saved allowance cards", async () => {
-    const outcomes: BackendUsageRefreshOutcome[] = [
-      { backend_key: "codex", outcome: "failed", detail: null },
-      { backend_key: "claude", outcome: "unauthenticated", detail: null },
-      { backend_key: "hermes", outcome: "unavailable", detail: null },
-    ];
-    const result = await refreshBackendSnapshots(async () => ({ backends: [], usage_outcomes: outcomes }));
-    expect(result.outcomes).toEqual(outcomes);
-    expect(result.error).toBeNull();
-    // Saved failures show in plain words beside the last good figures, with their age. A provider
-    // that never had a good reading says so.
-    const failure = (backend_key: string, outcome: "failed" | "unauthenticated" | "unavailable") =>
-      ({ machine_id: "mac", machine_name: "Mac 1", backend_key, outcome, detail: null, failed_at: "2026-10-30T11:00:00Z" });
-    const body = render(UsageLimits, { props: { providers: ["codex", "claude", "hermes"], drivers: DRIVERS, now: Date.parse("2026-10-30T12:00:00Z"),
-      failures: [failure("codex", "failed"), failure("claude", "unauthenticated"), failure("hermes", "unavailable")], readings: [
-        { ...reading("codex", { checkedAt: "2026-10-30T09:00:00Z", windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 35, windowDurationMins: 300 }] }), machine_id: "mac", machine_name: "Mac 1" },
-      ] } }).body;
-    for (const label of ["Codex on Mac 1: could not reach the provider. Showing figures from 3h 0m ago.", "Claude on Mac 1: not signed in. No figures yet.", "Hermes on Mac 1: limits are not available. No figures yet.", "65%"])
-      expect(body).toContain(label);
-    expect(backendUsageOutcomeLabel("succeeded")).toBeNull();
-  });
-  it("keeps transport errors separate from provider outcomes", async () => {
-    const result = await refreshBackendSnapshots(async () => { throw new Error("Transport failed"); });
-    expect(result).toEqual({ snapshots: null, outcomes: [], error: "Transport failed" });
-  });
-  // Distinct risk: Refresh now covers every machine. An unavailable machine must not be asked,
-  // so its saved reading stays, and one machine's outcomes must name that machine.
-  it("refreshes every available machine and names an unavailable one", async () => {
-    const machine = (machine_id: string, name: string, available: boolean) =>
-      ({ machine_id, name, available, icon: "server", color: "jade", is_home: false, running_workers: null, waiting_tickets: 0 }) as Machine;
-    const asked: string[] = [];
-    const result = await refreshMachineLimits([machine("vps", "VPS 1", true), machine("mac", "Mac 1", false)], async machineId => {
-      asked.push(machineId);
-      return { snapshots: [], error: null, outcomes: [{ backend_key: "claude", outcome: "succeeded", detail: null }] };
-    });
-    expect(asked).toEqual(["vps"]);
-    expect(result.outcomes).toEqual([{ backend_key: "claude", outcome: "succeeded", detail: null, machine_id: "vps", machine_name: "VPS 1" }]);
-    expect(result.notices).toEqual(["Mac 1 is unavailable, so its last observation stays."]);
-  });
 });
