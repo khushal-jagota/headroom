@@ -43,7 +43,7 @@ struct ReviewView: View {
         else if let item = session.shown {
             ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight)
                 .id("\(item.id)#\(session.exits)").transition(.identity)
-        } else if session.unavailable || (session.loaded && !session.opening) {
+        } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: session.runningWorkerCount, isActive: active,
                               unavailable: session.unavailable) { pass in
                 Haptics.selection()

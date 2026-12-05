@@ -20,6 +20,7 @@ import {
   connectedMessage,
   expect,
   openPage,
+  openReviewPass,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -294,7 +295,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     `Please answer this displayed message about ${noteLink}.`,
   );
   const context = await newContext();
-  const page = await openPage(context, server, '#/review', '[data-review-card]');
+  const page = await openReviewPass(context, server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1440, height: 1000 });
   const ticketCard = page.locator(`[data-review-ticket-card][data-ticket-id="${identity}"]`);

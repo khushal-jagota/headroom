@@ -11,7 +11,7 @@ import {
   bindConversation,
   connectedMessage,
   expect,
-  openPage,
+  openReviewPass,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -54,7 +54,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   await waitingTicket(server, String(project.id), 'Card A', LONG_PROPOSAL);
   await waitingTicket(server, String(project.id), 'Card B', LONG_PROPOSAL);
 
-  const page = await openPage(await newContext(), server, '#/review', '[data-review-ticket-card]');
+  const page = await openReviewPass(await newContext(), server, '[data-review-ticket-card]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1280, height: 720 });
   const scroller = page.locator('[data-deck-scroll]');
@@ -182,7 +182,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await bindConversation(server, 'ticket', id, 'deck-part');
   await connectedMessage(server, 'deck-part', ticketPrincipal(id), 'A message that waits for the owner.');
 
-  const page = await openPage(await newContext(), server, '#/review', '[data-review-item-type="message"]');
+  const page = await openReviewPass(await newContext(), server, '[data-review-item-type="message"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1280, height: 720 });
   const part = page.locator('[data-deck-part]:has([data-review-item-type="message"])');
@@ -274,7 +274,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
-    const page = await openPage(context, railServer, '#/review', '[data-review-ticket-card]');
+    const page = await openReviewPass(context, railServer, '[data-review-ticket-card]');
     await page.locator('a[href*="proof.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-revision-input]');
     await input.waitFor();

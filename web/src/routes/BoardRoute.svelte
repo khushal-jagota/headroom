@@ -40,7 +40,7 @@
   import type { Snippet } from "svelte";
   // The Stage: the sidebar's two cards and the list between them, and the page panel. A page
   // outside the workspace (Review, Settings, a file) comes in as `externalPane`.
-  let { address, place, externalPane, railStatus, reviewCount, unreachable = false, onReview = false, settingsSection = null }: {
+  let { address, place, externalPane, railStatus, reviewCount, unreachable = false, onReview = false, selectReview, settingsSection = null }: {
     address: WorkspaceAddress;
     /** The address on screen. */
     place: string;
@@ -50,6 +50,7 @@
     /** Panels cannot be reached: the hidden sidebar's button says so. */
     unreachable?: boolean;
     onReview?: boolean;
+    selectReview: (event: MouseEvent) => void;
     /** The Settings section on screen, or null away from Settings. */
     settingsSection?: SettingsSection | null;
   } = $props();
@@ -341,7 +342,7 @@
           <!-- Outside the loading region, so the one card never remounts and shows while the workspace cannot load. -->
           {#if railStatus}<div class="rail-status">{@render railStatus()}</div>{/if}
           </div>
-          <StageBottomCard {place} {reviewCount} {onReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
+          <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
             {#snippet settled()}
               <div class="settled" data-rail-motion="settled-section">
                 {#if rail.settledItems.length}

@@ -18,6 +18,7 @@ import {
   connectedMessage,
   expect,
   openPage,
+  openReviewPass,
   test,
   WAIT_MS,
   ticketPrincipal,
@@ -73,8 +74,13 @@ test('test_review_reply_keeps_one_steady_result_while_a_slow_send_arrives', asyn
     await new Promise((done) => setTimeout(done, 1200));
     await route.continue();
   });
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
+  await page.evaluate(() => {
+    const seen = (window as unknown as { __seen: { finalTexts: Set<string>; finals: Set<Element> } }).__seen;
+    seen.finalTexts.clear();
+    seen.finals.clear();
+  });
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   // Enter sends with the cursor still in the box, and a key follows at once, as by accident.
   // The words stay greyed in a box that cannot take the key, so no new draft holds the card.
@@ -113,7 +119,7 @@ test('test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_tu
     modes.push(route.request().postDataJSON().mode);
     await route.continue();
   });
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
@@ -134,7 +140,7 @@ test('test_review_reply_that_queues_behind_a_busy_agent_leaves_at_acceptance_wit
   const context = await newContext();
   await context.addInitScript(WATCH);
   await context.route(/\/conversation\/send$/, sendAsQueue);
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
@@ -169,7 +175,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await context.addInitScript(WATCH);
   await context.route(/\/conversation\/send$/, (route) =>
     route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'The agent is not taking messages.' }) }));
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
@@ -229,7 +235,7 @@ test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sen
 test('an artifact reply reveals the next actionable review card', async ({ signalServer, newContext }) => {
   await ticketMessage(signalServer, true, true, 'artifact-next');
   await ticketMessage(signalServer, true, true, 'artifact-first');
-  const page = await openPage(await newContext(), signalServer, '#/review', '[data-review-loaded="true"]');
+  const page = await openReviewPass(await newContext(), signalServer, '[data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   const first = await page.locator('[data-review-card][data-review-loaded="true"]').first().getAttribute('data-conversation-id');
   const nextId = first === 'artifact-first' ? 'artifact-next' : 'artifact-first';
@@ -265,7 +271,7 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
   await ticketMessage(signalServer, true, true);
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
-    const page = await openPage(context, signalServer, '#/review', '[data-review-reply]');
+    const page = await openReviewPass(context, signalServer, '[data-review-reply]');
     await page.locator('a[href*="reply.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-reply]');
     await input.waitFor();
@@ -316,8 +322,9 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
     await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
     await route.continue();
   });
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
+  await page.evaluate(() => { (window as unknown as { __shows: string[] }).__shows.length = 0; });
   await page.locator('[data-review-reply]').fill('Go ahead.');
   await page.locator('[data-review-send]').click();
   // The newer message waits as new work: the end screen counts it and stays.

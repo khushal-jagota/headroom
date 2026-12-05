@@ -4,15 +4,17 @@
  * Review draws its deck before its data arrives. If the deck shows a placeholder view first,
  * the real view arrives as a move and both copies stand on screen together. That is a matter
  * of timing between data, layout and animation, so it needs a real browser. The test counts
- * the deck items on every animation frame from the route change from another page. A fresh load and the items case also pass on the old
- * code, so only the move from another page is kept: with an empty queue the old code drew three.
+ * the deck items on every animation frame from the route change from another page. With an empty queue the old code drew three.
+ * With waiting work, the same browser journey also checks the actual Review link, including reselection on the same hash.
  */
 import { mkdirSync } from 'node:fs';
 import {
   api,
+  captureSuccess,
   expect,
   openPage,
   proposeAsWorker,
+  startReviewNew,
   test,
   WAIT_MS,
   type ServerHandle,
@@ -63,7 +65,8 @@ for (const queue of ['empty', 'items'] as const) {
       const page = await openPage(context, server, '#/usage', 'body');
       page.setDefaultTimeout(WAIT_MS);
       await page.evaluate(() => { (window as unknown as { __shown: Shown[] }).__shown.length = 0; });
-      await page.evaluate(() => { window.location.hash = '#/review'; });
+      const review = page.locator('a[data-screen="review"]:visible');
+      await review.click();
       await page.waitForSelector('[data-screen="review"] [data-deck-item]');
       const frames = process.env.FRAMES_DIR ? `${process.env.FRAMES_DIR}/${queue}-${entry.replace(/ /g, '-')}` : null;
       if (frames) mkdirSync(frames, { recursive: true });
@@ -75,6 +78,15 @@ for (const queue of ['empty', 'items'] as const) {
       const recorded = await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown);
       expect(recorded.some((frame) => frame.ready), 'the screen is drawn').toBe(true);
       expect(Math.max(...recorded.map((frame) => frame.items)), 'one deck item on every frame').toBe(1);
+      if (queue === 'items') {
+        const summary = page.locator('[data-review-final-status]');
+        await expect(summary).toHaveText('2 new. Ready to review.');
+        await captureSuccess(page, 'review-summary-desktop.png');
+        await startReviewNew(page);
+        await expect(page.locator('[data-review-ticket-card]')).toContainText('Card A');
+        await review.click();
+        await expect(summary).toHaveText('2 new. Ready to review.');
+      }
     });
   }
 }

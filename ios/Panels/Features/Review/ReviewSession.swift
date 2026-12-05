@@ -236,7 +236,6 @@ struct ReviewQueue: Equatable, Sendable {
     @ObservationIgnored private let skipStores: (AppStore) -> ReviewSkipStore
     @ObservationIgnored private var skipStore: ReviewSkipStore?
     @ObservationIgnored private var skipScope: (server: String, installation: String)?
-    private(set) var opening = false
 
     init(skipStores: @escaping (AppStore) -> ReviewSkipStore = { ReviewSkipStore.shared($0) }) {
         self.skipStores = skipStores
@@ -279,7 +278,6 @@ struct ReviewQueue: Equatable, Sendable {
         // A refused decision's card acts again on a fresh read of its proposal.
         for refusal in refusals { decisions.dropResolved(refusal.item.id) }
         reconcile(freshSession: freshSession)
-        beginOpeningIfReady()
         // When following changes, flush any offline skips waiting in the store.
         if freshSession != nil { sendSkips(store: store) }
     }
@@ -350,20 +348,6 @@ struct ReviewQueue: Equatable, Sendable {
         exits += 1
         for item in cards where item.isMessage { messageDecisions.drop(item.id) }
         reconcile()
-    }
-
-    /// Open a fresh pass when Review itself is selected.
-    func openReview() {
-        showSummary()
-        opening = true
-        beginOpeningIfReady()
-    }
-
-    private func beginOpeningIfReady() {
-        // An open waits while the queue is unavailable, and starts when the queue returns.
-        guard opening, !unavailable, loaded else { return }
-        opening = false
-        if let pass = summary.passes.first { startPass(pass) }
     }
 
     func showSummary() {
