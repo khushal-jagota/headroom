@@ -10,6 +10,7 @@ import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { StreamCloseRecord } from '../core/http/live_streams/records.ts';
+import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
@@ -154,7 +155,7 @@ test('compression is offered to a client that asks, and a client that does not a
   plain.close();
 });
 
-test('the first frame decides: a bad one and an old desktop get their named closes', async () => {
+test('the first frame refuses invalid identities and outdated desktop and iPhone clients', async () => {
   const bad = connect();
   await once(bad.socket, 'open');
   bad.socket.send('{"op":"subscribe"}');
@@ -167,6 +168,18 @@ test('the first frame decides: a bad one and an old desktop get their named clos
   });
   await old.hello();
   expect(await old.closed).toBe(4001);
+
+  const iphone = { kind: 'ios', device_id: 'phone', version: '1' };
+  const outdated = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD - 1 });
+  await outdated.hello();
+  expect(await outdated.closed).toBe(4001);
+  expect(outdated.frames).toEqual([]);
+
+  const supported = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
+  await supported.hello();
+  expect((await supported.next(0)).kind).toBe('ready');
+  supported.socket.close();
+  await supported.closed;
 });
 
 test('a subscription carries the snapshot, a failed one leaves the socket open, and the close is recorded', async () => {
