@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
-import ConversationRestBar from "../src/components/conversation/ConversationRestBar.svelte";
+import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 
 const quiet: ConversationStateFacts = { readOnly: false, activityUncertain: false, activity: "idle", workerSetup: false, elapsed: null };
@@ -95,7 +95,7 @@ describe("the dock's status line", () => {
     expect(status({ activityUncertain: true, activity: "working" }, true)).toEqual({ kind: "offline", clock: null });
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
-    render(ConversationRestBar, { props: { onOpen: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");
+    render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");
   // Risk: a running turn with an open ask read "Working" in the dock and on its turn line while
   // the rest of the app said it waits. Every reader draws the server's one activity.
   it("says a running turn with an open ask waits, in the dock line, the conversation state and the turn line", () => {
@@ -134,8 +134,8 @@ describe("the dock's status line", () => {
     const line = working.slice(working.indexOf("<div class=\"cv-system-line"), working.indexOf("</div></div>") + 12).replace(/<[^>]+>/g, "");
     expect(line).toBe("Working for 29h 28m");
     const open = rest({ kind: "idle", clock: null });
-    expect(open).toMatch(/<button[^>]*data-conversation-rest-bar/);
-    expect(open).toMatch(/c2-rest-control-label[^>]*>Open<\/span>[\s\S]*?<svg class="c2-rest-control-arrow[^"]*" viewBox="0 0 16 16" data-conversation-open-arrow=""><path d="m4 10 4-4 4 4"><\/path><\/svg>/);
+    expect(open).toMatch(/<div[^>]*data-conversation-rest-bar/);
+    expect(open).toMatch(/c2-rest-control-label[^>]*>Open<\/span>[\s\S]*?<svg class="c2-rest-control-arrow[^"]*" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow=""><path d="m4 10 4-4 4 4"><\/path><\/svg>/);
   });
   it("keeps the state while an ask is the composer under it, and gives the ask the preview's room", () => {
     const html = rest({ kind: "idle", clock: null }, { askBelow: true, preview: "Ready for review." });

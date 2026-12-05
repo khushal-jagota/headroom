@@ -1,15 +1,5 @@
 import Foundation
 
-struct APIError: LocalizedError, Sendable {
-    let status: Int
-    let message: String
-    var isUpdateRequired: Bool { status == 426 && message == NativeBuildGate.message }
-    var isChangedProposal: Bool {
-        status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
-    }
-    var errorDescription: String? { isChangedProposal ? "This changed, review again" : message }
-}
-
 /// A failed request is not proof that the server itself cannot be reached.
 struct ServerReadFailure: LocalizedError, Sendable {
     let isServerUnreachable: Bool
@@ -45,42 +35,12 @@ struct ServerReadFailure: LocalizedError, Sendable {
 }
 
 /// Shared reads and Ticket machine catalogue transport.
-struct APIClient: Sendable {
+struct APIClient: MessageTransport {
     let baseURL: URL
     var session: URLSession = .shared
     var serverConnection: ServerConnection? = nil
     /// The one live socket of this server. Nil where a client never follows live updates.
     var live: LiveSocket? = nil
-
-    static func decoder() -> JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return decoder
-    }
-
-    func url(_ path: String, query: [URLQueryItem] = []) throws -> URL {
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
-              ["https", "http"].contains(components.scheme), components.host != nil else {
-            throw APIError(status: 0, message: "Enter a valid server URL in Settings.")
-        }
-        components.path = path
-        components.queryItems = query.isEmpty ? nil : query
-        components.fragment = nil
-        guard let url = components.url else { throw URLError(.badURL) }
-        return url
-    }
-
-    /// Every native transport goes through this factory, including uploads and streams.
-    func request(_ target: URL) throws -> URLRequest {
-        guard !NativeBuildGate.requiresUpdate(baseURL) else {
-            throw APIError(status: 426, message: NativeBuildGate.message)
-        }
-        var request = URLRequest(url: target)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue(NativeBuildGate.build, forHTTPHeaderField: "X-Panels-iOS-Build")
-        request.setValue(try NativeClientIdentity.header(), forHTTPHeaderField: "X-Panels-Client")
-        return request
-    }
 
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, url) = try await responseData(path, query: query)
@@ -135,25 +95,6 @@ struct APIClient: Sendable {
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return (data, request.url!)
-    }
-
-    static func validate(_ response: URLResponse, data: Data = Data()) throws {
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if http.statusCode == 426 {
-            struct Envelope: Decodable { struct Detail: Decodable { let code: String }; let error: Detail }
-            let code = (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code
-            // Streaming transports have no error body until after headers. 426 is reserved
-            // for the native gate on this server, including stream admission.
-            if code == "ios_update_required" || data.isEmpty {
-                if let url = http.url { NativeBuildGate.requireUpdate(url) }
-                throw APIError(status: 426, message: NativeBuildGate.message)
-            }
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            struct Envelope: Decodable { struct Detail: Decodable { let message: String }; let error: Detail }
-            let message = (try? JSONDecoder().decode(Envelope.self, from: data))?.error.message
-            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).")
-        }
     }
 
     func managers(offset: Int = 0, settled: Bool? = false) async throws -> ManagersResponse {
@@ -247,39 +188,4 @@ extension APIClient {
 
 extension APIClient {
     func executorHealth() async throws -> ExecutorHealth { try await get("/api/executor/health") }
-}
-
-/// A server-scoped latch survives relaunch. A new build automatically gets a fresh key.
-/// UserDefaults is thread-safe, so API adapters can use this outside the main actor.
-enum NativeBuildGate {
-    static let message = "Update Panels from TestFlight"
-    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-    private static func key(_ url: URL) -> String {
-        "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
-    }
-    static func requiresUpdate(_ url: URL) -> Bool { UserDefaults.standard.bool(forKey: key(url)) }
-    static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
-}
-
-/// An installation identifier, independent of notification permission and credentials.
-enum NativeClientIdentity {
-    private static let deviceID: String = {
-        let key = "panels.client.deviceID"
-        if let saved = UserDefaults.standard.string(forKey: key) { return saved }
-        let created = UUID().uuidString
-        UserDefaults.standard.set(created, forKey: key)
-        return created
-    }()
-
-    private struct Identity: Encodable {
-        let kind = "ios"
-        let device_id: String
-        let version: String
-        let build: Int?
-    }
-
-    static func header() throws -> String {
-        let identity = Identity(device_id: deviceID, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
-        return String(decoding: try JSONEncoder().encode(identity), as: UTF8.self)
-    }
 }

@@ -221,7 +221,7 @@ import XCTest
         let paths = RefreshProtocol.state.withLock { $0.paths }
         XCTAssertEqual(paths.filter { $0 == "/api/navigation/view/snapshot" }.count, 1)
         XCTAssertTrue(Set(paths).isDisjoint(with: ["/api/review", "/api/managers", "/api/tickets", "/api/workers"]))
-        XCTAssertEqual(RefreshProtocol.state.withLock { $0.sections }, ["review", "rail_parents", "rail_tickets"])
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.sections }, ["rail_parents", "rail_tickets"])
         XCTAssertTrue(store.workspaceLoaded)
         XCTAssertNotNil(store.review)
         // A change wake probes versions: unchanged versions read no body.
@@ -382,22 +382,12 @@ import XCTest
         XCTAssertEqual(store.view?.contentVersion, "3")
         try await until { open() == 1 }
 
-        // A new return order changes what the review window holds, so it opens a stream at
-        // once; a skipped key alone only feeds the server's summary and waits for the next.
-        let skipped = RecordKey(kind: "ticket", id: "a")
-        store.setReviewHistory(ReviewHistory(skipped: [skipped], priority: [skipped]))
-        try await until { store.view?.contentVersion == "4" }
-        store.setReviewHistory(ReviewHistory(skipped: [skipped, RecordKey(kind: "conversation", id: "c")], priority: [skipped]))
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(opened(), 4)
-        try await until { open() == 1 }
-
         // Offline, the new stream fails at once: the pull ends then, and the followed stream stays.
         RefreshProtocol.state.withLock { $0.failStreams = true; $0.failure = .cannotFindHost }
         let started = ContinuousClock.now
         await store.pull()
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
-        XCTAssertEqual(store.view?.contentVersion, "4")
+        XCTAssertEqual(store.view?.contentVersion, "3")
         XCTAssertEqual(open(), 1)
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 2)
         XCTAssertEqual(store.connection, "Following changes")
@@ -518,20 +508,20 @@ private struct RefreshFixture {
         let windowRequests = (request["windows"] as! [[String: Any]]) + [["section": "children", "owner": ["kind": "manager", "id": "m"], "group": "all", "child_filter": "all", "anchor": NSNull(), "direction": "after", "limit": 60]]
         let members: [[String: Any]] = [["kind": "ticket", "id": "A"], ["kind": "ticket", "id": "B"]]
         func snapshot(_ version: String, working: Bool, updated: Double) -> [String: Any] {
-            ["event": "snapshot", "wire_version": 3, "projection_version": 7, "view_id": "v", "scope_generation": generation, "ordering_generation": "o",
+            ["event": "snapshot", "wire_version": 3, "projection_version": 8, "view_id": "v", "scope_generation": generation, "ordering_generation": "o",
              "coverage": Self.coverage(version), "content_version": version, "mode": "current", "authority": Self.authority,
              "content": ["records": Self.recordValues(working: working, ticketBUpdated: updated), "windows": Self.windows(windowRequests, members: members),
-                         "counts": Self.counts, "review_context": [], "review_summary": ["skipped": 0, "new": 0]] as [String: Any]]
+                         "counts": Self.counts] as [String: Any]]
         }
         func patch(from: String, to: String, upserts: [[String: Any]], evictions: [[String: Any]] = [], members: [[String: Any]] = members) -> [String: Any] {
-            ["event": "patch", "wire_version": 3, "projection_version": 7, "view_id": "v", "scope_generation": generation, "ordering_generation": "o",
+            ["event": "patch", "wire_version": 3, "projection_version": 8, "view_id": "v", "scope_generation": generation, "ordering_generation": "o",
              "coverage": Self.coverage(to), "previous_coverage": Self.coverage(from), "content_version": to, "previous_content_version": from,
              "authority": Self.authority, "upserts": upserts, "evictions": evictions, "windows": Self.windows(windowRequests, members: members),
-             "counts": Self.counts, "review_context": [], "review_summary": ["skipped": 0, "new": 0]]
+             "counts": Self.counts]
         }
         if failStreams { throw URLError(.notConnectedToInternet) }
         if checkpointStreams {
-            let checkpoint: [String: Any] = ["event": "checkpoint", "wire_version": 3, "projection_version": 7, "view_id": "v", "scope_generation": generation,
+            let checkpoint: [String: Any] = ["event": "checkpoint", "wire_version": 3, "projection_version": 8, "view_id": "v", "scope_generation": generation,
                 "ordering_generation": "o", "coverage": Self.coverage("2"), "previous_coverage": Self.coverage("1"), "content_version": "1", "authority": Self.authority]
             return ([(0, [try Self.frame(snapshot("1", working: false, updated: 1))]), (0.5, [try Self.frame(checkpoint)])], false)
         }
@@ -570,10 +560,10 @@ private struct RefreshFixture {
             let windows = request["windows"] as! [[String: Any]]
             sections = windows.map { $0["section"] as! String }
             return try JSONSerialization.data(withJSONObject: [
-                "event": "snapshot", "wire_version": 3, "projection_version": 7, "view_id": "v", "scope_generation": request["scope_generation"]!, "ordering_generation": "o",
+                "event": "snapshot", "wire_version": 3, "projection_version": 8, "view_id": "v", "scope_generation": request["scope_generation"]!, "ordering_generation": "o",
                 "coverage": Self.coverage(revision), "content_version": revision, "mode": "current", "authority": Self.authority,
                 "content": ["records": [["kind": "chief", "id": "chief", "value": ["label": "Chief", "conversation_id": NSNull()]]],
-                            "windows": Self.windows(windows), "counts": Self.counts, "review_context": [], "review_summary": ["skipped": 0, "new": 0]]] as [String: Any])
+                            "windows": Self.windows(windows), "counts": Self.counts]] as [String: Any])
         }
         if url.path == "/api/resource-versions" {
             if !supportsVersions { throw APIError(status: 404, message: "Not Found") }
@@ -589,6 +579,9 @@ private struct RefreshFixture {
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
         case "/api/executor/health": body = ["mode": "remote", "connection_state": "ready"]
+        case "/api/review/queue": body = ["available": true, "installation_id": "installed", "running_worker_count": 0,
+                                          "counts": ["new_entries": 0, "skipped_entries": 0, "new_cards": 0, "skipped_cards": 0],
+                                          "entries": []] as [String: Any]
         default: throw URLError(.unsupportedURL)
         }
         return try JSONSerialization.data(withJSONObject: url.path == "/api/resource-body" ? ["epoch": epoch, "key": key, "revision": revision, "body": body] : body)

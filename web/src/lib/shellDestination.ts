@@ -1,9 +1,8 @@
 import { canonicalShellHash } from "./shellRouting";
 import { impliedWorkspaceView, parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "./workspaceAddress";
-import { parseUtilityPath } from "./utilityAddress";
 import { parseSettingsPath } from "./settings/address";
 
-type DestinationName = "workspace" | "review" | "settings" | "backends" | "preview" | "unknown";
+type DestinationName = "workspace" | "review" | "settings" | "preview" | "unknown";
 /** One parsed address for the persistent shell. Pane keys never key the shell itself. */
 export type ShellDestination = {
   [Name in DestinationName]: { name: Name; params: Record<string, string>; key: string; hash: string; workspace?: WorkspaceAddress }
@@ -41,11 +40,7 @@ export function parseShellDestination(incoming: string): ShellDestination {
     params.section = place.section;
     if (place.detail !== null) params.detail = place.detail;
     if (place.chosen) params.chosen = "true";
-  } else if (name === "backends") {
-    const placement = parseUtilityPath("usage", segments.slice(1));
-    if (!placement || placement.utility !== "usage") return unknown();
-    params.tab = placement.usage.tab;
   } else if (!["review", "preview"].includes(name) || segments.length > 1) return unknown();
-  const key = name === "backends" ? "backends" : `${segments.join("/")}${query}`;
+  const key = `${segments.join("/")}${query}`;
   return { name: name as Exclude<DestinationName, "workspace">, params, key, hash };
 }

@@ -87,8 +87,6 @@ export function difference(
       .map(({ kind, id }) => ({ kind, id })),
     ...(rescope ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
-    review_context: content.review_context,
-    review_summary: content.review_summary,
   };
 }
 /** A rescope sends only the windows the client lacks, and the order of all of them. */
@@ -117,7 +115,6 @@ class ScopedStream {
   private previous: CurrentViewSnapshot;
   private keys: Set<string>;
   private sections = new Set<string>();
-  private reviewContext = false;
   private nextScope: { request: ViewRequest; snapshot: () => CurrentViewSnapshot } | undefined;
   private closed = false;
   private sending = true;
@@ -168,13 +165,6 @@ class ScopedStream {
   }
   private scope(request: ViewRequest): void {
     this.sections = new Set(request.windows.map(windowKey));
-    this.reviewContext = !!(
-      request.review_conversation_ids.length ||
-      request.review_skipped_keys.length ||
-      request.review_priority_keys.length
-    );
-    if (request.review_skipped_keys.length || request.review_priority_keys.length)
-      this.sections.add(compact(['review', null, 'all', 'all']));
   }
   /** The client changed its scope. The next send compares the new view with what this stream sent. */
   rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void {
@@ -209,9 +199,7 @@ class ScopedStream {
     this.dirty ||=
       value.aggregate ||
       [...value.keys].some((item) => this.keys.has(item)) ||
-      [...value.sections].some((item) => this.sections.has(item)) ||
-      (this.reviewContext &&
-        [...value.keys].some((item) => (JSON.parse(item) as string[])[0] === 'address'));
+      [...value.sections].some((item) => this.sections.has(item));
     void this.flush();
   }
   private flush(): Promise<void> {

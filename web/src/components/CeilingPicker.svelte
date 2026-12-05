@@ -41,7 +41,8 @@
     approvalCeiling?: string | null;
     externalTrigger?: boolean;
     document?: boolean;
-    controller?: { openApproval: (anchor?: HTMLElement) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined };
+    /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
+    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined };
     triggerLabel?: string | null;
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
@@ -63,15 +64,15 @@
   let intent = $state<PendingCeilingIntent>("scope");
   let approvalAnchor = $state<HTMLElement | null>(null);
   let requestedPart: "ceiling" | "holder" | null = null;
-  function openAt(part: "ceiling" | "holder", approval: boolean, anchor?: HTMLElement): void {
+  function openAt(part: "ceiling" | "holder", approval: boolean, anchor?: HTMLElement, returnFocus?: HTMLElement | null): void {
     picker.close(false);
     approvalAnchor = anchor ?? null;
     requestedApproval = approval;
     requestedPart = part;
-    picker.open();
+    picker.open(returnFocus === undefined ? undefined : { returnFocus });
   }
   controller = {
-    openApproval: (anchor?: HTMLElement) => openAt("ceiling",true,anchor),
+    openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => openAt("ceiling",true,anchor,returnFocus),
     openReviewer: (anchor?: HTMLElement) => openAt("holder",false,anchor),
     get expanded() { return picker?.expanded ?? false; },
     get controls() { return picker?.controls; }
@@ -139,6 +140,18 @@
     picker.close();
   }
 
+  // ←→ and Tab move between the two lists, How far and Who reviews.
+  function switchList(event: KeyboardEvent): void {
+    if (!(event.target instanceof Element) || event.target.getAttribute("role") !== "listbox") return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const toHolder = event.key === "ArrowRight" || (event.key === "Tab" && !event.shiftKey);
+    const toCeiling = event.key === "ArrowLeft" || (event.key === "Tab" && event.shiftKey);
+    if (!toHolder && !toCeiling) return;
+    event.preventDefault();
+    event.stopPropagation();
+    show(toHolder ? "holder" : "ceiling");
+  }
+
   function choose(value: string): void {
     if (showing === "ceiling") {
       draftCeiling = value;
@@ -156,7 +169,7 @@
   }
 </script>
 
-<div class:document>
+<div class:document onkeydowncapture={switchList} role="presentation">
 <ListboxPicker
   items={rows}
   {selectedValue}

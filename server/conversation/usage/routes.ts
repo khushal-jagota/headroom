@@ -14,6 +14,10 @@ import { datetime_json } from '../snapshot/presentation.ts';
 import { list_machines } from '../../machines/data.ts';
 import { is_record as object } from '../../core/records.ts';
 import { read_backend_card, read_card_account } from '../backend_state.ts';
+import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
+import type { UsageRefreshPair } from '../backend_usage/refresh_run.ts';
+import { refresh_backend_usage } from '../snapshot/routes.ts';
+import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 
 interface QueryIssue {
   type: string;
@@ -122,6 +126,85 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
           throw new HttpError(422, error.message);
         throw error;
       }
+    });
+    // Usage by account: the Usage page, the model popover and the iPhone read this.
+    const accounts = () => {
+      const state = runtime.backend_state;
+      const value = services.database.read((sql) =>
+        read_usage_accounts(sql, state?.usage_refresh.view() ?? null),
+      );
+      return usage_accounts_json(value, runtime.backend_ids);
+    };
+    app.get('/accounts', async () => {
+      if (!runtime.conversation_runtime_available)
+        throw new HttpError(503, 'the conversation system is unavailable');
+      return accounts();
+    });
+    /**
+     * The one refresh: every machine, every backend that reports allowance. A second call joins
+     * the run under way. It answers at once, with each account it asks marked as checking.
+     * Screens follow the run through the change signal and the accounts read.
+     */
+    app.post('/refresh', async () => {
+      const refresh = runtime.allowance_refresh;
+      const state = runtime.backend_state;
+      if (!runtime.conversation_runtime_available || refresh === undefined || state === null)
+        throw new HttpError(503, 'the conversation system is unavailable');
+      const backends = refresh.backends;
+      const pairs: UsageRefreshPair[] = [];
+      const machines = services.database.read((sql) => ({
+        list: list_machines(sql),
+        saved: new Set(
+          sql
+            .all<{ machine_id: string; backend_key: string }>(
+              'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
+            )
+            .map((pair) => JSON.stringify([pair.machine_id, pair.backend_key])),
+        ),
+      }));
+      for (const machine of machines.list)
+        for (const backend_key of runtime.backend_ids) {
+          // Without machine controls only this server's own backends can be asked.
+          if (backends.machine_backends === undefined && machine.machine_id !== HOME_MACHINE_ID)
+            continue;
+          const saved = machines.saved.has(JSON.stringify([machine.machine_id, backend_key]));
+          const reports =
+            backends.machine_backends === undefined
+              ? machine.machine_id === HOME_MACHINE_ID &&
+                backends.reports_allowance_usage(backend_key)
+              : state.read_machine_capabilities(machine.machine_id, backend_key)
+                  ?.reports_allowance_usage === true;
+          if (saved || reports) pairs.push({ machine_id: machine.machine_id, backend_key });
+        }
+      // Shutdown waits for the run. The request does not.
+      void refresh
+        .run(() =>
+          state.usage_refresh.start(
+            pairs,
+            async (pair) => {
+              const backend_key = pair.backend_key as BackendInstanceId;
+              try {
+                await refresh_backend_usage(backends, pair.machine_id, backend_key);
+              } catch (error) {
+                // A refresh that throws read nothing. Keep it as a failure, so no screen calls it new.
+                state.keep_failed_usage(
+                  {
+                    backend_key,
+                    outcome: 'failed',
+                    detail: error instanceof Error ? error.message : String(error),
+                    observed_at: null,
+                    windows: [],
+                  },
+                  pair.machine_id,
+                );
+                throw error;
+              }
+            },
+            refresh.announce,
+          ),
+        )
+        .catch((error: unknown) => console.error('usage refresh run failed', error));
+      return accounts();
     });
     app.get('/limits', async (request) => {
       const every_machine =

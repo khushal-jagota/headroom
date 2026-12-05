@@ -11,7 +11,7 @@ import {
   api,
   bindConversation,
   expect,
-  openPage,
+  openReviewPass,
   proposeAsWorker,
   test,
   WAIT_MS,
@@ -60,7 +60,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     ],
   });
 
-  const page = await openPage(await newContext(), server, '#/review', '[data-review-ticket-card]');
+  const page = await openReviewPass(await newContext(), server, '[data-review-ticket-card]');
   page.setDefaultTimeout(WAIT_MS);
   await expect(page.locator('[data-review-badge]').first()).toHaveText('2');
 
@@ -78,9 +78,20 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
     // Answering the question does not decide the proposal: the card stays for it.
     await expect(shown.locator('[data-accept]')).toBeVisible();
-    await shown.locator('[data-accept]').click();
-    await page.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
-    await page.locator('[data-scope-holder]').first().click();
+    // Approve from inside the note, by keys alone. Only a real browser carries the press
+    // from the note's text box, through the stage picker, to the server's approval. Esc
+    // leaves the picker with the caret back in the note, never on Approve.
+    const note = shown.locator('[data-review-revision-input]');
+    await note.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(page.locator('[data-ceiling-picker-panel]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-ceiling-picker-panel]')).toHaveCount(0);
+    await expect(note).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-ceiling-part="holder"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Enter');
   };
   const answerPermission = async () => {
     const shown = card(permissionTicket);

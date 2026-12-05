@@ -411,19 +411,28 @@ import UniformTypeIdentifiers
             catch { self.error = "Attachments could not be saved: \(error.localizedDescription)" }
         }
     }
-    /// The one way a picked, pasted, dragged or photographed file joins the message.
-    /// Images become image pieces; anything else is a file piece.
-    /// Camera encoding also runs outside the main actor, before ordinary image intake.
     @discardableResult func attachPhoto(fileName: String, data: @escaping @Sendable () -> Data?) async -> Bool {
+        await attachPhoto(fileName: fileName, type: .jpeg) {
+            await Task.detached(priority: .userInitiated, operation: data).value
+        }
+    }
+
+    /// Keep the draft busy while the picker or camera supplies the photo.
+    @discardableResult func attachPhoto(fileName: String, type: UTType, load: () async throws -> Data?) async -> Bool {
         let generation = composerConfigurationGeneration
         let identity = UUID()
         preparingPhotos[identity] = fileName
         defer { preparingPhotos.removeValue(forKey: identity) }
-        let bytes = await Task.detached(priority: .userInitiated, operation: data).value
-        guard generation == composerConfigurationGeneration else { return false }
-        guard let bytes else { error = ConversationImagePreparation.Failure.unreadable.localizedDescription; return false }
-        preparingPhotos.removeValue(forKey: identity)
-        return await attach(bytes, type: .jpeg, fileName: fileName)
+        do {
+            let bytes = try await load()
+            guard generation == composerConfigurationGeneration else { return false }
+            guard let bytes else { throw ConversationImagePreparation.Failure.unreadable }
+            preparingPhotos.removeValue(forKey: identity)
+            return await attach(bytes, type: type, fileName: fileName)
+        } catch {
+            if generation == composerConfigurationGeneration { self.error = error.localizedDescription }
+            return false
+        }
     }
     /// The source stays alive until its file is copied into the persistent video store.
     @discardableResult func attachVideo(fileName: String, load: () async throws -> URL,
@@ -497,15 +506,7 @@ import UniformTypeIdentifiers
                 try retainAttachment(prepared, originServer: originServer, originDraft: originDraft)
             } else {
                 let piece = try await Task.detached(priority: .userInitiated) {
-                    if let size = try fileSize(url), size > 20_000_000 {
-                        throw APIError(status: 413, message: "Choose a file smaller than 20 MB.")
-                    }
-                    let data = try read(url)
-                    guard data.count <= 20_000_000 else {
-                        throw APIError(status: 413, message: "Choose a file smaller than 20 MB.")
-                    }
-                    return ConversationSend.Piece(piece: "file", data: data.base64EncodedString(),
-                        mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: url.lastPathComponent)
+                    try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
                 }.value
                 try retainAttachment(piece, originServer: originServer, originDraft: originDraft)
             }
@@ -521,7 +522,7 @@ import UniformTypeIdentifiers
     }
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
         let image = type?.conforms(to: .image) == true
-        guard image || data.count <= 20_000_000 else { error = "Choose a file smaller than 20 MB."; return false }
+        guard image || data.count <= FileAttachments.maximumBytes else { error = FileAttachments.tooLarge; return false }
         guard image else {
             attachments.append(.init(piece: "file", data: data.base64EncodedString(),
                 mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))

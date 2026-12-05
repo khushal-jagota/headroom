@@ -5,6 +5,7 @@
 set -eu
 ACT=$1 R=$2
 L=${LIVE_SHA:?set LIVE_SHA to the full live SHA}
+SOCKET=${REHEARSAL_EXECUTOR_SOCKET:-"$R/data/executor-link/server.sock"}
 UNIT="panels-rehearsal-$(basename "$R")-mach.service"
 case "$ACT" in
 start)
@@ -15,7 +16,7 @@ start)
     -p ProtectHome=read-only -p ReadWritePaths="$R" \
     /usr/bin/env -i HOME="$R/mhome" PLAN_EXECUTOR_ROOT="$R/mdata" PLAN_APP_ROOT="$R/.release-$L" PLAN_APP_SHA=$L \
     LANG=C.UTF-8 PATH="$R/.release-$L/bin:/usr/bin:/bin" TMPDIR="$R/tmp" \
-    /bin/bash -c 'echo $$$$ > "$0/machine.pid"; exec /usr/bin/node "$0/.release-'$L'/server/executor/mac/entrypoint.ts" executor run --executor-id 75a49e78-97de-4e28-8dc5-79646761c46f --application-revision '${MACH_REV:-$L}' --panels-server-url "$0/data/executor-link/server.sock" >>"$0/machine.log" 2>&1 </dev/null' "$R"
+    /bin/bash -c 'echo $$$$ > "$0/machine.pid"; exec /usr/bin/node "$0/.release-'$L'/server/executor/mac/entrypoint.ts" executor run --executor-id 75a49e78-97de-4e28-8dc5-79646761c46f --application-revision '${MACH_REV:-$L}' --panels-server-url "$1" >>"$0/machine.log" 2>&1 </dev/null' "$R" "$SOCKET"
   sleep 1; echo "machine pid $(cat "$R/machine.pid")";;
 stop)
   pid=$(cat "$R/machine.pid"); grep -q "executor-id" /proc/$pid/cmdline && kill -TERM "$pid"

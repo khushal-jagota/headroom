@@ -19,6 +19,7 @@ export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
     to_sha: attempt.to_sha,
     state: attempt.state,
     ...(attempt.state === 'done' && { completed_at: attempt.steps.done ?? null }),
+    ...(attempt.steps.rollback_failed !== undefined && { rollback_failed: true }),
     detail: attempt.detail,
     deadline_at: attempt.deadline_at,
   };

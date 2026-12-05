@@ -1,55 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { correctedWorkspaceAddress, parseWorkspaceAddress, whatTheAddressOpens, workspaceAddress } from "../src/lib/workspaceAddress";
 
-describe("workspace utility addresses", () => {
-  it.each(["usage"] as const)(
-    "round trips %s as a selected workspace utility",
-    (utility) => {
-      const href = workspaceAddress({ kind: "utility", utility, path: [] });
-      const address = parseWorkspaceAddress(href);
-      expect(address?.selection).toEqual({ kind: "utility", utility, path: [] });
-      expect(whatTheAddressOpens(address!).markedUtility).toBe(utility);
-      expect(whatTheAddressOpens(address!).markedUtilityPath).toEqual([]);
-      expect(workspaceAddress(address!.selection, address!.view, address!.openFile)).toBe(href);
-    }
-  );
-
-  it("keeps unsupported utility names out of the workspace selection", () => {
-    expect(parseWorkspaceAddress("#/workspace/utility/unknown")).toBeNull();
-  });
-});
-
-describe("a position inside a utility the pane is showing", () => {
-  it.each([
-    ["#/workspace/utility/usage/tokens", "usage", ["tokens"]],
-    ["#/workspace/utility/usage/cost", "usage", ["cost"]]
-  ] as const)("round trips %s, so a reload or a paste lands where the click did", (href, utility, path) => {
-    const address = parseWorkspaceAddress(href);
-    expect(address?.selection).toEqual({ kind: "utility", utility, path: [...path] });
-    expect(whatTheAddressOpens(address!).markedUtilityPath).toEqual([...path]);
-    expect(workspaceAddress(address!.selection, address!.view, address!.openFile)).toBe(href);
-  });
-
-  it("keeps the rail on the list the reader was using", () => {
-    const href = workspaceAddress(
-      { kind: "utility", utility: "usage", path: ["tokens"] },
-      "managers"
-    );
-    expect(href).toBe("#/workspace/utility/usage/tokens?view=managers");
-    const address = parseWorkspaceAddress(href);
-    expect(address?.view).toBe("managers");
-    expect(whatTheAddressOpens(address!).markedUtilityPath).toEqual(["tokens"]);
-  });
-
-  it.each([
-    "#/workspace/utility/usage/unknown",
-    "#/workspace/utility/usage/tokens/detail",
-    "#/workspace/utility/settings",
-    "#/workspace/utility/usage/config",
-    "#/workspace/utility/ideas",
-    "#/workspace/utility/feedback/anything"
-  ])("refuses an address no screen has a position for: %s", (href) => {
-    expect(parseWorkspaceAddress(href)).toBeNull();
+describe("the old Usage utility address", () => {
+  it("is no workspace address: Settings › Usage redirects it", () => {
+    expect(parseWorkspaceAddress("#/workspace/utility/usage")).toBeNull();
+    expect(parseWorkspaceAddress("#/workspace/utility/usage/tokens")).toBeNull();
   });
 });
 
@@ -73,8 +28,7 @@ describe("a bare id that turns out to name a manager", () => {
       // Unambiguous: the trailing id is a Ticket inside a named Item.
       "#/workspace/manager/item_abc/t_abc",
       "#/workspace",
-      "#/workspace/chief-of-staff",
-      "#/workspace/utility/usage"
+      "#/workspace/chief-of-staff"
     ];
     for (const hash of cases) {
       const address = parseWorkspaceAddress(hash);

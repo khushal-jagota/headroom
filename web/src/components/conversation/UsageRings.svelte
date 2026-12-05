@@ -6,9 +6,12 @@
     windows,
     modelId = null,
     label = "Usage allowances",
-    compact = false
+    compact = false,
+    checking = false
   }: {
     windows: readonly BackendUsageWindow[];
+    /** A refresh is asking for this account: the ring shows only its track until it answers. */
+    checking?: boolean;
     modelId?: string | null;
     label?: string;
     compact?: boolean;
@@ -33,6 +36,7 @@
   }
 
   function ringLabel(label: string, window: BackendUsageWindow | null): string {
+    if (checking) return `${label}: checking`;
     if (window === null) return `${label}: nothing reported`;
     const reset = new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
@@ -49,7 +53,8 @@
     <span
       class="usage-ring"
       class:absent={value.window === null}
-      class:spent={value.window !== null && usageIsNearlySpent(value.window.used_percent)}
+      class:spent={!checking && value.window !== null && usageIsNearlySpent(value.window.used_percent)}
+      class:checking
       title={ringLabel(value.label, value.window)}
       aria-label={ringLabel(value.label, value.window)}
       data-usage-window={value.kind}
@@ -72,8 +77,9 @@
             stroke-width={compact ? 2 : 2.5}
             stroke-dasharray={value.window === null ? "2 3" : undefined}
           />
-          {#if value.window !== null}
+          {#if value.window !== null && !checking}
             <circle
+              class="usage-ring-arc"
               cx={compact ? 9 : 17}
               cy={compact ? 9 : 17}
               r={compact ? 7 : 14}
@@ -86,7 +92,7 @@
           {/if}
         </svg>
         {#if !compact}
-          <span class="usage-ring-percent" aria-hidden="true">{value.window === null ? "—" : remainingPercent(value.window.used_percent)}</span>
+          <span class="usage-ring-percent" aria-hidden="true">{value.window === null || checking ? "—" : remainingPercent(value.window.used_percent)}</span>
         {/if}
       </span>
       {#if !compact}<span class="usage-ring-label" aria-hidden="true">{value.label}</span>{/if}
@@ -113,6 +119,12 @@
   .usage-ring-label { color: var(--text-faintest); font-family: var(--font-mono); font-size: var(--type-xs); line-height: 1; }
   .usage-ring.absent .usage-ring-percent { color: var(--text-faintest); }
   .usage-ring.spent .usage-ring-percent { color: var(--accent-error); }
+  /* An answer draws the arc once at its value. While checked, the track breathes. */
+  .usage-ring-arc { animation: usage-ring-appear .35s var(--motion-ease); }
+  @keyframes usage-ring-appear { from { opacity: 0; } }
+  .usage-ring.checking circle { animation: usage-ring-pulse 1.2s ease-in-out infinite; }
+  @keyframes usage-ring-pulse { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .usage-ring-arc, .usage-ring.checking circle { animation: none; } }
   /* In the composer's picker: the conversation's tones, and numbers in the interface face. */
   :global([data-conversation-composer]) .usage-rings { --usage-ring-track: rgb(255 255 255 / 14%); }
   :global([data-conversation-composer]) .usage-ring-percent,

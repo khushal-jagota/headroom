@@ -114,6 +114,19 @@ export async function openPage(
   return page;
 }
 
+/** Enter the new pass through the same summary control as the owner. */
+export async function startReviewNew(page: Page): Promise<void> {
+  await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-return="new"]').click({ timeout: WAIT_MS });
+  await page.locator('[data-review-empty]').waitFor({ state: 'detached', timeout: WAIT_MS });
+}
+
+export async function openReviewPass(context: BrowserContext, server: ServerHandle, readySelector: string): Promise<Page> {
+  const page = await openPage(context, server, '#/review', '[data-review-return="new"]');
+  await startReviewNew(page);
+  await page.waitForSelector(readySelector, { timeout: WAIT_MS });
+  return page;
+}
+
 /** Open the Workspace status group named by `key`. */
 export async function openStatusGroup(page: Page, key: string): Promise<void> {
   const group = `[data-bucket-key="${key}"]`;

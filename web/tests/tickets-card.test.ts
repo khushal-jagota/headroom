@@ -19,10 +19,11 @@ it("draws the sidebar's groups in its order, then Backlogged and Done, and hides
   expect(ticketsCardGroups([group("agent", [])], none, none)).toEqual([]);
 });
 
-it("starts with only Needs your approval open, and the reader's choice wins", () => {
+it("starts with Needs your approval and Yours open, and the reader's choice wins", () => {
   for (const key of ["awaiting_approval", "awaiting_answer", "assigned", "agent", "backlog", "done"])
-    expect([key, ticketsCardGroupOpen(key, {})]).toEqual([key, key === "awaiting_approval"]);
+    expect([key, ticketsCardGroupOpen(key, {})]).toEqual([key, key === "awaiting_approval" || key === "assigned"]);
   expect(ticketsCardGroupOpen("awaiting_approval", { awaiting_approval: false })).toBe(false);
+  expect(ticketsCardGroupOpen("assigned", { assigned: false })).toBe(false);
   expect(ticketsCardGroupOpen("done", { done: true })).toBe(true);
 });
 

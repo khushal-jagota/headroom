@@ -1,8 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import PhotosUI
 import ImageIO
-import CoreTransferable
 
 struct ConversationComposer: View {
     @Bindable var model: ConversationModel
@@ -24,7 +22,6 @@ struct ConversationComposer: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
     @State private var modelSheet = false
-    @State private var attachOpen = false
     @State private var dropTargeted = false
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
@@ -36,9 +33,6 @@ struct ConversationComposer: View {
     var body: some View {
         composer
         .sheet(isPresented: $modelSheet) { ConversationModelSheet(model: model, owner: owner) }
-        .attachmentPickers(isPresented: $attachOpen, model: model) {
-            model.draft = "/"; textEntry?.requestFocus(inputID)
-        }
         .onChange(of: capturingSpeech) { _, capturing in
             if capturing { textEntry?.endEditing() }
             onCaptureChanged?(capturing)
@@ -144,7 +138,14 @@ struct ConversationComposer: View {
                     Spacer(minLength: 0)
                 } else {
                     if attaches {
-                        Button { textEntry?.endEditing(); attachOpen = true } label: { Image(systemName: "plus").font(.system(size: min(iconSize, 28))).frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle()).frame(width: 44, height: 44) }.accessibilityLabel("Add attachment or command")
+                        AttachmentMenu(model: model, command: {
+                            model.draft = "/"; textEntry?.requestFocus(inputID)
+                        }) {
+                            Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
+                                .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Add attachment or command")
                     }
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
@@ -358,113 +359,5 @@ struct ImagePaste: ViewModifier {
         #else
         content
         #endif
-    }
-}
-
-/// Photos owns the received URL only during this import. Keep a private copy for preparation.
-private struct PickedVideo: Transferable, Sendable {
-    let url: URL
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .movie) { received in
-            let source = received.file
-            let destination = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString).appendingPathExtension(source.pathExtension)
-            try await Task.detached(priority: .userInitiated) {
-                try FileManager.default.copyItem(at: source, to: destination)
-            }.value
-            return PickedVideo(url: destination)
-        }
-    }
-}
-
-/// The Attach sheet and the pickers it opens, adding to one composer model. The Command
-/// row shows only where `command` is given.
-private struct AttachmentPickers: ViewModifier {
-    @Binding var isPresented: Bool
-    let model: ConversationModel
-    let command: (() -> Void)?
-    /// The picker the Attach sheet chose. It opens once the sheet has closed.
-    @State private var choice: AttachChoice?
-    @State private var importFile = false
-    @State private var pickPicture = false
-    @State private var picture: PhotosPickerItem?
-    @State private var camera = false
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: $isPresented, onDismiss: open) {
-                AttachSheet(cameraAvailable: UIImagePickerController.isSourceTypeAvailable(.camera), commands: command != nil) { choice = $0 }
-            }
-            .photosPicker(isPresented: $pickPicture, selection: $picture, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
-            .onChange(of: picture) { _, selected in
-                guard let selected else { return }
-                Task {
-                    do {
-                        if let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .movie) }) {
-                            await model.attachVideo(fileName: "Video." + (type.preferredFilenameExtension ?? "mov"), load: {
-                                guard let video = try await selected.loadTransferable(type: PickedVideo.self) else {
-                                    throw CocoaError(.fileReadUnknown)
-                                }
-                                return video.url
-                            }, release: { try? FileManager.default.removeItem(at: $0) })
-                        } else {
-                            guard let bytes = try await selected.loadTransferable(type: Data.self) else { return }
-                            let type = selected.supportedContentTypes.first ?? .jpeg
-                            await model.attach(bytes, type: type, fileName: "Picture." + (type.preferredFilenameExtension ?? "jpg"))
-                        }
-                        picture = nil
-                    } catch { model.error = error.localizedDescription }
-                }
-            }
-            .sheet(isPresented: $camera) {
-                ConversationCamera { capture in
-                    camera = false
-                    switch capture {
-                    case .photo(let image):
-                        Task { await model.attachPhoto(fileName: "Photo.jpg") { image.jpegData(compressionQuality: 0.85) } }
-                    case .video(let url):
-                        Task { await model.attachVideo(fileName: url.lastPathComponent, load: { url },
-                                                      release: { try? FileManager.default.removeItem(at: $0) }) }
-                    case .failure(let message):
-                        Task {
-                            await model.attachVideo(fileName: "Video.mov", load: {
-                                throw NSError(domain: "VideoAttachment", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
-                            })
-                        }
-                    case nil: break
-                    }
-                }.ignoresSafeArea()
-            }
-            .fileImporter(isPresented: $importFile, allowedContentTypes: [.data]) { result in
-                do {
-                    let url = try result.get()
-                    Task {
-                        let access = url.startAccessingSecurityScopedResource()
-                        defer { if access { url.stopAccessingSecurityScopedResource() } }
-                        let type = UTType(filenameExtension: url.pathExtension)
-                        if type?.conforms(to: .movie) == true || ["mp4", "mov", "webm", "m4v"].contains(url.pathExtension.lowercased()) {
-                            await model.attachVideo(fileName: url.lastPathComponent, load: { url })
-                        } else {
-                            await model.attachFile(url, type: type)
-                        }
-                    }
-                } catch { model.error = error.localizedDescription }
-            }
-    }
-    private func open() {
-        defer { choice = nil }
-        switch choice {
-        case .picture: pickPicture = true
-        case .camera: camera = true
-        case .file: importFile = true
-        case .command: command?()
-        case nil: break
-        }
-    }
-}
-
-extension View {
-    func attachmentPickers(isPresented: Binding<Bool>, model: ConversationModel, command: (() -> Void)? = nil) -> some View {
-        modifier(AttachmentPickers(isPresented: isPresented, model: model, command: command))
     }
 }

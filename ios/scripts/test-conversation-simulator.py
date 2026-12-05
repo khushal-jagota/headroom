@@ -5,6 +5,7 @@ Uses one HTTP stub and one existing UI-test host. No live server or simulator
 lifecycle changes. Capture files and build output belong in the supplied directory.
 """
 
+import base64
 import hashlib
 import http.server
 import json
@@ -180,6 +181,7 @@ class Stub:
         self.refused = False
         self.uploads: dict[str, dict[str, Any]] = {}
         self.video_sends: dict[str, Any] = {}
+        self.sent_images: dict[str, tuple[bytes, str]] = {}
         self.running_until = 0
         # Only what a save carried in outline: the name, the value's length or field names.
         self.credential_writes: list[dict[str, Any]] = []
@@ -463,10 +465,9 @@ def main() -> int:
                 "running_conversations": 0, "out_claims": 0,
                 "review": 0, "unread": 0, "settled": 0,
             },
-            "review_context": [],
         }
         return {
-            "event": "snapshot", "wire_version": 3, "projection_version": 7,
+            "event": "snapshot", "wire_version": 3, "projection_version": 8,
             "view_id": "fixture", "scope_generation": request["scope_generation"],
             "ordering_generation": "fixture", "content_version": "detail-fixture",
             "coverage": {"scope": "fixture", "schema_version": 11,
@@ -734,8 +735,15 @@ def main() -> int:
             if path == "/proof/videos":
                 self.respond({"uploads": list(stub.uploads.values()), "sends": list(stub.video_sends.values()), "own_rows": sum(1 for item in stub.items if item.get("sender_message_id") in stub.video_sends)})
                 return
-            if path == "/files/review-video.mp4":
-                self.respond_bytes((stub.output / "uploaded-video.mp4").read_bytes(), "video/mp4")
+            if path.startswith("/api/conversation/conversations/stub/files/"):
+                identity = path.rsplit("/", 1)[-1]
+                if identity == "review-video":
+                    self.respond_bytes((stub.output / "uploaded-video.mp4").read_bytes(), "video/mp4")
+                elif identity in stub.sent_images:
+                    data, media_type = stub.sent_images[identity]
+                    self.respond_bytes(data, media_type)
+                else:
+                    self.respond({}, 404)
                 return
             if path.startswith("/api/conversation/video-uploads/"):
                 identity = path.rsplit("/", 1)[-1]
@@ -937,6 +945,24 @@ def main() -> int:
                         self.respond({"conversation_id": "stub", "fate": "started"})
                         return
                     stub.video_sends[sender] = data
+                delivered_content = None
+                if video:
+                    delivered_content = []
+                    for index, piece in enumerate(data["content"]):
+                        if piece["piece"] == "image":
+                            stored_id = f"{sender}-{index}"
+                            stub.sent_images[stored_id] = (base64.b64decode(piece["data"]), piece["media_type"])
+                            delivered_content.append({
+                                "piece": "image", "file_name": piece["file_name"],
+                                "media_type": piece["media_type"], "stored_file_id": stored_id,
+                            })
+                        elif piece["piece"] == "attachment_upload":
+                            delivered_content.append({
+                                "piece": "file", "file_name": "Video.mp4",
+                                "media_type": "video/mp4", "stored_file_id": "review-video",
+                            })
+                        else:
+                            delivered_content.append(piece)
                 queued = data.get("mode") == "queue"
                 stub.pending.append(
                     {
@@ -945,7 +971,7 @@ def main() -> int:
                         "at": time.monotonic(),
                         "delay": (120 if "Remove" in text else 5) if queued else 0.4,
                         "delivered": False,
-                        "content": [{"piece": "text", "text": text}, {"piece": "file", "file_name": "Video.mp4", "path": "/files/review-video.mp4", "media_type": "video/mp4"}] if video else None,
+                        "content": delivered_content,
                     }
                 )
                 self.respond({"conversation_id": "stub", "fate": "queued" if queued else "started"})

@@ -21,7 +21,7 @@ final class ReviewQueueTests: XCTestCase {
         let all = [proposal, ticketMessage, chiefMessage, ask]
         reconcile(&queue, all)
         XCTAssertNil(queue.shown, "The app opens on the summary")
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, all)
+        queue.startPass(.new, in: all); reconcile(&queue, all)
         XCTAssertEqual(queue.shown?.id, proposal.id)
         // A later window that inserts older work leaves the shown card in place.
         let older = ReviewItem(reviewItemType: "message", title: "Older", waitingSince: 0, conversationId: "older", ownerKind: "chief", ownerId: "chief")
@@ -42,7 +42,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.shown?.id, ask.id)
         queue.resolve(ask); queue.finishExit(ask); reconcile(&queue, [chiefMessage, ask])
         XCTAssertNil(queue.shown, "After the last card, the summary")
-        XCTAssertEqual(queue.counts(queue.cards([chiefMessage, ask], refusals: []), unloaded: 0), ReviewSummary(newCount: 0, skippedCount: 0))
+        XCTAssertEqual(queue.counts(queue.cards([chiefMessage, ask], refusals: [])), ReviewSummary(newCount: 0, skippedCount: 0))
         // Once the saved work or the window hides it, a refusal can bring it back.
         reconcile(&queue, [ask])
         XCTAssertEqual(queue.handled, [ask.id])
@@ -55,12 +55,12 @@ final class ReviewQueueTests: XCTestCase {
     func testSummarySelectionAndAfterTheOpenCardLeftWhileAway() {
         var queue = ReviewQueue()
         let all = [proposal, chiefMessage]
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, all)
+        queue.startPass(.new, in: all); reconcile(&queue, all)
         XCTAssertEqual(queue.shown?.id, proposal.id)
         queue.showSummary(); reconcile(&queue, all)
         XCTAssertNil(queue.shown, "An explicit Review selection shows the summary")
 
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, all)
+        queue.startPass(.new, in: all); reconcile(&queue, all)
         queue.leaveApp(session: 4)
         reconcile(&queue, [chiefMessage], fresh: 4)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id, "The old session's window is not the return")
@@ -73,79 +73,65 @@ final class ReviewQueueTests: XCTestCase {
         reconcile(&queue, [proposal], fresh: 6)
         XCTAssertNil(queue.shown, "The card left while away: the summary")
         // A card handled after the return is not "left while away" when the stream reconnects.
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, all)
+        queue.startPass(.new, in: all); reconcile(&queue, all)
         queue.leaveApp(session: 6)
         queue.resolve(proposal); queue.finishExit(proposal); reconcile(&queue, [chiefMessage])
         reconcile(&queue, [chiefMessage], fresh: 7)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
     }
 
-    /// Risk: skip keys and the summary disagree with what the phone shows. Skip is per
-    /// card; an entry's key is sent only once all its cards are skipped; the summary
-    /// counts cards, and entries beyond the window by the server's skipped count. The new
-    /// pass leaves saved skips out, and the skipped pass holds only them.
-    func testSkipKeysSummaryStatesAndPasses() {
+    /// Risk: server-marked skips, unsent skips, summary counts, and the two passes disagree.
+    func testSkipSummaryStatesAndPasses() {
         var queue = ReviewQueue()
         let all = [proposal, ticketMessage, chiefMessage]
-        queue.startPass(.new, cohort: []); reconcile(&queue, all)
-        // The session saves each skip; here the queue holds them as the session gives them.
+        queue.startPass(.new, in: all); reconcile(&queue, all)
         func skip(_ item: ReviewItem) {
-            queue.saved = queue.saved.skipping(item, at: 1, whole: queue.skipsWholeEntry(item, in: all))
-            queue.skip(item, in: all); reconcile(&queue, all)
+            queue.pendingSkips = queue.pendingSkips.skipping(item, at: 1, whole: queue.skipsWholeEntry(item, in: all))
+            queue.skip(item); reconcile(&queue, all)
         }
         skip(proposal)
-        XCTAssertTrue(queue.history.skipped.isEmpty, "The Ticket's message still waits")
         XCTAssertEqual(queue.shown?.id, ticketMessage.id)
         skip(ticketMessage)
-        XCTAssertEqual(queue.history.skipped, [RecordKey(kind: "ticket", id: "a")])
+        XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         skip(chiefMessage)
-        XCTAssertEqual(queue.history.skipped, [RecordKey(kind: "ticket", id: "a"), RecordKey(kind: "conversation", id: "chief")])
         XCTAssertNil(queue.shown)
 
-        let skippedOnly = queue.counts(all, unloaded: 0)
+        let skippedOnly = queue.counts(all)
         XCTAssertEqual([skippedOnly.headline, skippedOnly.detail], ["3 skipped.", "Nothing new."])
         XCTAssertEqual(skippedOnly.passes, [.skipped])
-        let both = queue.counts(all, unloaded: 2)
-        XCTAssertEqual([both.headline, both.detail], ["5 to review.", "2 new, 3 skipped."])
-        XCTAssertEqual(both.passes, [.new, .skipped])
-        XCTAssertEqual(both.otherPass(from: .new)?.title, "Review skipped (3)")
-        XCTAssertEqual(both.otherPass(from: .skipped)?.title, "Review new")
-        // Beyond the window, the server's count of skipped entries, less those the window holds.
-        let beyond = queue.counts(all, unloaded: 4, serverSkipped: 3, windowEntries: Set(all.map(\.historyKey)))
-        XCTAssertEqual([beyond.newCount, beyond.skippedCount], [3, 4])
-        // Only the keys the server counted come off its count: a skip it has not heard of yet does not.
-        let unheard = queue.counts(all, unloaded: 4, serverSkipped: 1, windowEntries: Set(all.map(\.historyKey)), sentSkipped: [])
-        XCTAssertEqual([unheard.newCount, unheard.skippedCount], [3, 4])
         // A card skipped in this pass that then changed counts as new, though the pass still hides it.
         var changed = chiefMessage; changed.latestOwnerMessageSequence = 5
         let afterChange = [proposal, ticketMessage, changed]
-        XCTAssertEqual(queue.counts(afterChange, unloaded: 0).newCount, 1)
+        XCTAssertEqual(queue.counts(afterChange).newCount, 1)
         XCTAssertTrue(queue.hidden(changed))
-        let fresh = ReviewQueue().counts([proposal, ask], unloaded: 0)
+        let both = queue.counts(afterChange)
+        XCTAssertEqual([both.headline, both.detail], ["3 to review.", "1 new, 2 skipped."])
+        XCTAssertEqual(both.passes, [.new, .skipped])
+        XCTAssertEqual(both.otherPass(from: .new)?.title, "Review skipped (2)")
+        XCTAssertEqual(both.otherPass(from: .skipped)?.title, "Review new")
+        let fresh = ReviewQueue().counts([proposal, ask])
         XCTAssertEqual([fresh.headline, fresh.detail], ["2 new.", "Ready to review."])
         XCTAssertEqual(fresh.passes, [.new]); XCTAssertNil(fresh.otherPass(from: .new))
-        let clear = ReviewQueue().counts([], unloaded: 0)
+        let clear = ReviewQueue().counts([])
         XCTAssertEqual(clear.headline, "All clear."); XCTAssertEqual(clear.detail, "Nothing to review."); XCTAssertTrue(clear.passes.isEmpty)
 
-        // A replaced proposal is new although the old one was skipped.
-        let replaced = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 2)
-        let newer = ReviewItem(reviewItemType: "proposal", ticketId: "b", field: "plan", title: "B", waitingSince: 5, proposalRevision: 1)
-        let window = [replaced, ticketMessage, chiefMessage, newer]
-        XCTAssertEqual(queue.counts(window, unloaded: 0).newCount, 2)
-        // The new pass shows only what is not skipped, with the skipped entries last.
-        queue.startPass(.new, cohort: queue.history.skipped)
+        // Server-evaluated `serverSkipped` splits new and skipped passes cleanly.
+        let replaced = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 2, serverSkipped: false)
+        let skippedMsg = ReviewItem(reviewItemType: "message", title: "A", waitingSince: 2, conversationId: "a-conversation", ownerKind: "ticket", ownerId: "a", serverSkipped: true)
+        let skippedChief = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief", serverSkipped: true)
+        let newer = ReviewItem(reviewItemType: "proposal", ticketId: "b", field: "plan", title: "B", waitingSince: 5, proposalRevision: 1, serverSkipped: false)
+        queue.pendingSkips = ReviewSkipList()
+        let window = [replaced, skippedMsg, skippedChief, newer]
+        XCTAssertEqual(queue.counts(window), ReviewSummary(newCount: 2, skippedCount: 2))
+        queue.startPass(.new, in: window)
         reconcile(&queue, window)
-        XCTAssertEqual(queue.cards(window, refusals: []).map(\.id), [newer.id, replaced.id, ticketMessage.id, chiefMessage.id])
-        XCTAssertEqual(queue.shown?.id, newer.id)
+        XCTAssertEqual(queue.shown?.id, replaced.id)
         XCTAssertEqual(window.filter { !queue.hidden($0) }.map(\.id), [replaced.id, newer.id])
-        // The skipped pass holds the cards skipped when it began, and a skip in it moves on.
-        queue.startPass(.skipped, cohort: queue.history.skipped); reconcile(&queue, window)
-        XCTAssertEqual(window.filter { !queue.hidden($0) }.map(\.id), [ticketMessage.id, chiefMessage.id])
-        XCTAssertEqual(queue.shown?.id, ticketMessage.id)
-        let order = queue.history.priority
-        queue.skip(ticketMessage, in: window); reconcile(&queue, window)
-        XCTAssertEqual(queue.shown?.id, chiefMessage.id)
-        XCTAssertEqual(queue.history.priority, order, "A skip in a pass leaves the skipped order as the pass began")
+        queue.startPass(.skipped, in: window); reconcile(&queue, window)
+        XCTAssertEqual(window.filter { !queue.hidden($0) }.map(\.id), [skippedMsg.id, skippedChief.id])
+        XCTAssertEqual(queue.shown?.id, skippedMsg.id)
+        queue.skip(skippedMsg); reconcile(&queue, window)
+        XCTAssertEqual(queue.shown?.id, skippedChief.id)
     }
 
     /// Risk: a refused decision disappears when its proposal left the window for a reason
@@ -153,13 +139,13 @@ final class ReviewQueueTests: XCTestCase {
     func testRefusalComesBackToTheFrontOnce() {
         var queue = ReviewQueue()
         let gone = ReviewItem(reviewItemType: "proposal", ticketId: "z", field: "plan", title: "Z", waitingSince: 9, proposalRevision: 3)
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, [chiefMessage, ask])
+        queue.startPass(.new, in: [chiefMessage, ask]); reconcile(&queue, [chiefMessage, ask])
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         let refusal = ReviewRefusal(item: gone, note: "Not sent · the reviewer changed.", refusalID: "op-1")
         reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
         XCTAssertEqual(queue.shown?.id, gone.id, "The refused card comes to the front")
         XCTAssertEqual(queue.cards([chiefMessage, ask], refusals: [refusal]).first?.id, gone.id)
-        queue.skip(gone, in: queue.cards([chiefMessage, ask], refusals: [refusal]))
+        queue.skip(gone)
         reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
         XCTAssertEqual(queue.shown?.id, chiefMessage.id, "Each refusal comes forward once")
         // A refusal that lands while a card's exit runs comes forward once the exit ends.
@@ -176,7 +162,7 @@ final class ReviewQueueTests: XCTestCase {
         var away = ReviewQueue()
         reconcile(&away, [chiefMessage], refusals: [refusal])
         XCTAssertNil(away.shown)
-        XCTAssertEqual(away.counts(away.cards([chiefMessage], refusals: [refusal]), unloaded: 0).newCount, 2)
+        XCTAssertEqual(away.counts(away.cards([chiefMessage], refusals: [refusal])).newCount, 2)
     }
 
     /// Risk: a card handled here comes back before saved work or the window hides it: a
@@ -184,7 +170,7 @@ final class ReviewQueueTests: XCTestCase {
     /// ask flashing back when its answer settles before the window drops it (fault 6).
     func testHandledCardsStayHiddenUntilSavedWorkOrTheWindowCatchesUp() {
         var queue = ReviewQueue()
-        queue.startPass(.new, cohort: queue.history.skipped)
+        queue.startPass(.new, in: [chiefMessage, ask])
         let refusal = ReviewRefusal(item: chiefMessage, note: "Refused", refusalID: "read@1")
         queue.reconcile([chiefMessage, ask], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
@@ -198,7 +184,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         // The answered ask: saved work hides it while the answer waits, then the answer is
         // sent while the window still holds the ask.
-        queue.skip(chiefMessage, in: queue.cards([chiefMessage, ask], refusals: [again]))
+        queue.skip(chiefMessage)
         queue.reconcile([chiefMessage, ask], refusals: [again], moved: { _ in nil }, freshSession: nil)
         XCTAssertEqual(queue.shown?.id, ask.id)
         queue.resolve(ask); queue.finishExit(ask)
@@ -209,42 +195,24 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertTrue(queue.handled.isEmpty)
     }
 
-    /// Risk: the skipped keys the server is told about go stale (review fault 7): an entry
-    /// with a new card stays "skipped", or one whose last unskipped card was handled is missed.
-    func testSkippedKeysFollowTheCurrentCards() {
-        var queue = ReviewQueue()
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, [proposal, ticketMessage, chiefMessage])
-        // The session saves the skip; the entry keys come from the saved skips.
-        queue.saved = queue.saved.skipping(proposal, at: 1, whole: false)
-        queue.skip(proposal, in: [proposal, ticketMessage, chiefMessage]); reconcile(&queue, [proposal, ticketMessage, chiefMessage])
-        XCTAssertTrue(queue.history.skipped.isEmpty)
-        // The Ticket's message is read elsewhere: its entry is now fully skipped.
-        reconcile(&queue, [proposal, chiefMessage])
-        XCTAssertEqual(queue.history.skipped, [RecordKey(kind: "ticket", id: "a")])
-        // A new message on the same Ticket: the entry waits again.
-        let newer = ReviewItem(reviewItemType: "message", title: "A", waitingSince: 6, conversationId: "a-other", ownerKind: "ticket", ownerId: "a")
-        reconcile(&queue, [proposal, chiefMessage, newer])
-        XCTAssertTrue(queue.history.skipped.isEmpty)
-    }
-
     /// Risk: a proposal that moved to another reviewer vanishes with no word, or its
     /// notice lingers after it was decided. The notice is the one card kept outside the
     /// window, and Skip moves on.
     func testReviewerMoveKeepsTheProposalAsANotice() {
         var queue = ReviewQueue()
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, [proposal, chiefMessage])
+        queue.startPass(.new, in: [proposal, chiefMessage]); reconcile(&queue, [proposal, chiefMessage])
         reconcile(&queue, [chiefMessage], moved: [proposal.id: "Chief of Staff"])
         XCTAssertEqual(queue.shown?.id, proposal.id)
         XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, reviewer: "Chief of Staff"))
-        XCTAssertEqual(queue.counts(queue.cards([chiefMessage], refusals: []), unloaded: 0).newCount, 1, "The notice is not counted")
+        XCTAssertEqual(queue.counts(queue.cards([chiefMessage], refusals: [])).newCount, 1, "The notice is not counted")
         reconcile(&queue, [chiefMessage], moved: [proposal.id: "Wren"])
         XCTAssertEqual(queue.notice?.reviewer, "Wren")
-        queue.skip(proposal, in: [chiefMessage]); reconcile(&queue, [chiefMessage], moved: [proposal.id: "Wren"])
+        queue.skip(proposal); reconcile(&queue, [chiefMessage], moved: [proposal.id: "Wren"])
         XCTAssertNil(queue.notice)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         // Decided elsewhere: nothing waits, so no notice.
         var decided = ReviewQueue()
-        decided.startPass(.new, cohort: []); reconcile(&decided, [proposal, chiefMessage])
+        decided.startPass(.new, in: [proposal, chiefMessage]); reconcile(&decided, [proposal, chiefMessage])
         reconcile(&decided, [chiefMessage])
         XCTAssertNil(decided.notice)
         XCTAssertEqual(decided.shown?.id, chiefMessage.id)
@@ -320,7 +288,7 @@ final class ReviewQueueTests: XCTestCase {
     func testACardLeavingWhenTheAppGoesAwayFinishesItsExitOnTheReturn() {
         var queue = ReviewQueue()
         let all = [proposal, ticketMessage, chiefMessage]
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, all)
+        queue.startPass(.new, in: all); reconcile(&queue, all)
         XCTAssertEqual(queue.shown?.id, proposal.id)
         queue.resolve(proposal)
         queue.leaveApp(session: 4)
@@ -333,42 +301,40 @@ final class ReviewQueueTests: XCTestCase {
     }
 
     /// Risk: a Review selection during an exit leaves a held card or a late callback
-    /// changes the summary. The saved decision stays handled, and skip history stays intact.
+    /// changes the summary. The saved decision stays handled, and skipped state stays intact.
     func testSummarySelectionAbandonsTheExitAndIgnoresLateCallbacks() {
         var queue = ReviewQueue()
         let all = [proposal, ticketMessage, chiefMessage]
-        queue.startPass(.new, cohort: queue.history.skipped); reconcile(&queue, all)
-        queue.skip(proposal, in: all); reconcile(&queue, all)
+        queue.startPass(.new, in: all); reconcile(&queue, all)
+        queue.skip(proposal); reconcile(&queue, all)
         queue.resolve(ticketMessage); reconcile(&queue, all)
         let skipped = queue.skipped
-        let history = queue.history
         queue.showSummary()
         queue.finishExit(ticketMessage)
         queue.resolve(ticketMessage)
-        queue.skip(ticketMessage, in: all)
+        queue.skip(ticketMessage)
         reconcile(&queue, all)
         XCTAssertNil(queue.shown)
         XCTAssertNil(queue.leaving)
         XCTAssertNil(queue.pinned)
         XCTAssertEqual(queue.handled, [ticketMessage.id])
         XCTAssertEqual(queue.skipped, skipped)
-        XCTAssertEqual(queue.history, history)
         queue.showSummary(); reconcile(&queue, all)
         XCTAssertNil(queue.shown, "A repeated selection stays on the summary")
     }
 
     /// Risk: the same card opens again before its old exit callback runs. Identity alone
     /// cannot distinguish the new presentation from the abandoned one.
-    @MainActor func testSummarySelectionInvalidatesTheReopenedCardPresentation() async {
+    @MainActor func testSummarySelectionInvalidatesTheReopenedCardPresentation() {
         let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
-        store.review = ReviewResponse(items: [proposal, chiefMessage], runningWorkerCount: 0)
+        let review = ReviewResponse(items: [proposal, chiefMessage], runningWorkerCount: 0)
         let session = ReviewSession()
-        session.update(store: store, savedWork: ReviewSavedWork(), freshSession: nil)
-        await session.startPass(.new, store: store)
+        session.update(review: review, store: store, savedWork: ReviewSavedWork(), freshSession: nil)
+        session.startPass(.new)
         let oldPresentation = session.exits
         XCTAssertTrue(session.presents(proposal, at: oldPresentation))
         session.showSummary()
-        await session.startPass(.new, store: store)
+        session.startPass(.new)
         XCTAssertEqual(session.shown?.id, proposal.id)
         XCTAssertFalse(session.presents(proposal, at: oldPresentation))
         XCTAssertTrue(session.presents(proposal, at: session.exits))
@@ -380,7 +346,7 @@ final class ReviewQueueTests: XCTestCase {
     /// the card back or end the next card's exit.
     func testASavedReplySeenByTwoSurfacesLeavesOnce() {
         var queue = ReviewQueue()
-        queue.startPass(.new, cohort: queue.history.skipped)
+        queue.startPass(.new, in: [ticketMessage, chiefMessage, ask])
         reconcile(&queue, [ticketMessage, chiefMessage, ask])
         XCTAssertEqual(queue.shown?.id, ticketMessage.id)
         // The card saves the reply and starts its exit; the artifact's dock sees the same save.
@@ -404,7 +370,7 @@ final class ReviewQueueTests: XCTestCase {
         let timeless = ReviewItem(reviewItemType: "ask", title: "Manager", waitingSince: ReviewItem.unknownAskTime,
                                   conversationId: "manager", ownerKind: "manager", ownerId: "m")
         var queue = ReviewQueue()
-        queue.startPass(.new, cohort: queue.history.skipped)
+        queue.startPass(.new, in: [timeless])
         queue.reconcile([timeless], refusals: [], moved: { _ in nil }, freshSession: nil)
         queue.resolve(timeless); queue.finishExit(timeless)
         // The answer is sent; the window still carries an ask under the same identity.

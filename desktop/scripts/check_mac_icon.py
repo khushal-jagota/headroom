@@ -40,7 +40,8 @@ bundle_icon = icon(app)
 assert sha256(bundle_icon) == sha256(expected_icon), 'Signed bundle icon differs from committed icon'
 
 # Launch only this app, with private state, and stop that exact process afterward.
-with tempfile.TemporaryDirectory(prefix='panels-icon-') as state:
+# A Chromium helper can finish writing after the parent exits. The hosted runner owns any remainder.
+with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=True) as state:
     with (output / 'launch.log').open('w') as log:
         process = subprocess.Popen(
             [str(app / 'Contents/MacOS/Panels')], stdout=log, stderr=subprocess.STDOUT,

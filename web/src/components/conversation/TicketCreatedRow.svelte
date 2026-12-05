@@ -69,7 +69,6 @@
     class="cv-ticket"
     href={workspaceAddress({ kind: "ticket", id: ticketId })}
     data-conversation-row="ticket_created"
-    data-own-preview
     use:railPreview={{ show: (target, immediate) => hover.enter(target, immediate), leave: () => hover.leave() }}
   >{@render body()}</a>
 {/if}

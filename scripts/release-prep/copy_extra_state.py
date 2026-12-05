@@ -8,7 +8,12 @@ LIVE = "/home/vps/Deployments/Panels/current/data"
 root, evidence = sys.argv[1], sys.argv[2]
 stores = sys.argv[3:] or ["executor-uploads", "executor-upload-archive", "cache/git-mirrors", "mac-updates"]
 data = os.path.join(root, "data")
-assert os.path.isdir(data) and not os.path.realpath(data).startswith(LIVE), data
+target = os.path.realpath(data)
+worktree = os.path.realpath(os.path.join(os.path.dirname(__file__), "../.."))
+live = os.path.realpath(LIVE)
+assert os.path.isdir(data), data
+if os.path.commonpath([target, live]) == live:
+    assert target.startswith(worktree + os.sep) and worktree != live, data
 
 
 def size(path):

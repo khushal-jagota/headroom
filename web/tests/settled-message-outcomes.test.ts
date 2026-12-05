@@ -33,6 +33,10 @@ describe("message-specific settlement", () => {
       .toBe("not sent · proposal_revision_changed");
   });
 
+  it("shows no delivery note when a running turn takes the message", () => {
+    expect(fateSentence({ fate: "injected" })).toBeNull();
+  });
+
   it("tells the composer to move on only when home holds the message", () => {
     // The composer empties on accepted and gives the words back on the other two.
     for (const fate of [{ fate: "accepted" }, { fate: "started" }, { fate: "queued", queue_position: 1 }, { fate: "injected" }] as const) {

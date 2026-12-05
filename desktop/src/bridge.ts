@@ -1,3 +1,5 @@
+import type { DesktopUpdateView } from './updates/contracts';
+
 /**
  * The bridge: every call a page in the app can make to the native side.
  *
@@ -5,7 +7,7 @@
  * the native side answers each call. A later change adds its call here.
  *
  * Artifact HTML runs at the app's own origin and can reach this object through `parent`.
- * Calls that act answer only their separate setup or recovery origin, never the app origin.
+ * Calls that act answer only shell-owned origins.
  * An artifact can call parent.panels as the top app frame. Only the address read is
  * available there. Server changes answer `panels://setup` alone. Screen retry answers
  * `panels://recovery` alone.
@@ -31,6 +33,10 @@ export interface LiveConnection {
 }
 
 export interface PanelsBridge {
+  /** The sidebar can show an offer, including when the server has no update. */
+  macUpdateAvailable(): Promise<boolean>;
+  /** Bundled update page only. The native process owns the offer and confirmed run. */
+  desktopUpdate(action: 'open' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */
   retryScreens(): Promise<boolean>;
   /** Setup only: the default local address. Does not connect. */

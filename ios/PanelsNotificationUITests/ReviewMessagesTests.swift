@@ -18,17 +18,25 @@ final class ReviewMessagesTests: XCTestCase {
         app.launchArguments = ["--conversation-stub", base]
         app.launch()
         defer { app.terminate() }
-        // Launch and each Sidebar selection open the first card.
         let summary = app.readableText("review.summary.headline")
         let back = app.buttons["review.return"]
         let approve = app.buttons["review.approve"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 12))
+        XCTAssertEqual(back.label, "Review new")
+        XCTAssertFalse(approve.exists)
+        capture(app, "review-open-summary")
+        back.tap()
         XCTAssertTrue(approve.waitForExistence(timeout: 12))
-        capture(app, "review-open-first-card")
         app.openDestination("sidebar-review")
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertFalse(approve.exists)
+        back.tap()
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         app.openDestination("sidebar-chief")
         XCTAssertTrue(app.descendants(matching: .any)["chief-screen"].waitForExistence(timeout: 8))
         app.openDestination("sidebar-review")
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         let message = app.readableText("First unread message")
 
@@ -49,8 +57,10 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(otherPass.waitForExistence(timeout: 5))
         XCTAssertEqual(otherPass.label, "Review skipped (1)")
         capture(app, "review-top-bar-skipped-pass")
-        // A new entry starts with new work and leaves the skipped proposal out.
+        // Review new leaves the skipped proposal out.
         app.openDestination("sidebar-review")
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 12))
         XCTAssertFalse(approve.exists)
         let reply = app.textFields["conversation-input"].firstMatch
@@ -84,6 +94,9 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["review.returnSkipped"].exists)
         capture(app, "review-summary-skipped-only")
         app.openDestination("sidebar-review")
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertEqual(back.label, "Review skipped")
+        back.tap()
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         XCTAssertEqual(note.value as? String, "Keep this decision note")
         XCTAssertFalse(otherPass.exists, "Nothing new: the skipped pass offers no other pass")
@@ -133,6 +146,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertEqual(parentInput.value as? String, "Retain Chief draft without focus")
         capture(app, "chief-parent-return-without-keyboard")
         app.openDestination("sidebar-review", timeout: 8)
+        app.openReviewCards()
         XCTAssertTrue(app.readableText("First unread message").waitForExistence(timeout: 12))
         let input = app.textFields["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))

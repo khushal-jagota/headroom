@@ -63,8 +63,8 @@ it('a write merges retries and older views, and drops the skips of entries that 
     'kept',
   );
   database.write((tx) => write_review_skips(tx, [newer, skip(newer.marks, 5, true, 'gone')]));
-  // The entry that is not in Review stays while it is the one being written.
-  expect(database.read(read_review_skips).map((item) => item.id)).toEqual(['kept', 'gone']);
+  // Incoming skips for entries that already left Review are ignored immediately.
+  expect(database.read(read_review_skips).map((item) => item.id)).toEqual(['kept']);
   database.write((tx) => write_review_skips(tx, [older, older]));
   expect(database.read(read_review_skips)).toEqual([
     {

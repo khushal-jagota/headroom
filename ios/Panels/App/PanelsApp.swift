@@ -27,6 +27,8 @@ import SwiftUI
                 .preferredColorScheme(.dark)
                 .tint(PanelsTheme.accent)
                 .onChange(of: scenePhase, initial: true) { _, phase in KeepAwake.shared.foreground = phase == .active }
+                // The share sheet reads the home address that this app last used.
+                .onChange(of: store?.baseURL, initial: true) { _, url in if let url { SharedServerAddress.publish(url) } }
                 .onOpenURL { url in
                     // The Lock Screen card and the Island link here. Open Review itself.
                     guard url == ReviewActivityAttributes.reviewURL,

@@ -145,6 +145,12 @@
   let addMenuOpen = $state(false);
   let addMenuElement = $state<HTMLDivElement | null>(null);
   let voicePhase = $derived(voice?.state.phase ?? "idle");
+  let displayedText = $derived(sentText ?? text);
+
+  function fieldEdited(event: Event & { currentTarget: HTMLTextAreaElement }): void {
+    text = event.currentTarget.value;
+    onFieldInput?.();
+  }
 
   // --- keys ---------------------------------------------------------------------------------
   function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }): void {
@@ -236,10 +242,10 @@
   // --- the box's shapes ----------------------------------------------------------------------
   /** One line until there is more to hold than one line: the +, the words and the controls
    *  share a single row. Words that wrap, a line break, an attachment or a voice take grow it
-   *  into two rows; it goes back to one line only once the draft is empty again, so it never
+   *  into two rows; it goes back to one line only once the displayed text is empty, so it never
    *  flickers while typing. */
-  let draftWraps = $state(false);
-  let compact = $derived(!draftWraps && attachments.length === 0 && voicePhase === "idle");
+  let textWraps = $state(false);
+  let compact = $derived(!textWraps && attachments.length === 0 && voicePhase === "idle");
   let textareaMeasurement: ReturnType<typeof createComposerTextareaMeasurement> | null = null;
 
   function measurement(field: HTMLTextAreaElement) {
@@ -257,7 +263,7 @@
     const lineHeight = Number.parseFloat(style.lineHeight);
     if (!Number.isFinite(lineHeight) || lineHeight <= 0) return;
     const size = measurement(field).measure(style);
-    if (!draftWraps && (size.growth > 0 || field.value.includes("\n"))) draftWraps = true;
+    if (!textWraps && (size.growth > 0 || field.value.includes("\n"))) textWraps = true;
     const height = `${Math.max(size.height, held?.input ?? 0)}px`;
     if (field.style.height !== height) field.style.height = height;
     if (field.style.overflowY !== size.overflowY) field.style.overflowY = size.overflowY;
@@ -266,14 +272,14 @@
   /** The shape is decided before Svelte writes the new text to the page, so the old positions
    *  can still be read when the move is drawn. */
   $effect.pre(() => {
-    const draft = text;
+    const words = displayedText;
     untrack(() => {
-      if (draft === "") { draftWraps = false; return; }
+      if (words === "") { textWraps = false; return; }
       const field = input;
-      if (draftWraps || field === null || field.hidden || field.getClientRects().length === 0) return;
+      if (textWraps || field === null || field.hidden || field.getClientRects().length === 0) return;
       const style = getComputedStyle(field);
       if (!Number.isFinite(Number.parseFloat(style.lineHeight))) return;
-      if (draft.includes("\n") || measurement(field).measure(style, draft).growth > 0) draftWraps = true;
+      if (words.includes("\n") || measurement(field).measure(style, words).growth > 0) textWraps = true;
     });
   });
 
@@ -350,7 +356,7 @@
 
   // Effects run after Svelte has written values and hidden-state changes into the DOM.
   $effect(() => {
-    text;
+    displayedText;
     asking;
     askKey;
     voicePhase;
@@ -474,27 +480,23 @@
     </div>
   {/if}
 
-  {#if sentText !== null}
-  <textarea class="chat-ta" rows="1" aria-label={label} value={sentText} disabled {...inputAttributes}></textarea>
-  {:else}
   <textarea
     class="chat-ta"
     rows="1"
     {placeholder}
     aria-label={label}
     bind:this={input}
-    bind:value={text}
-    {disabled}
+    value={displayedText}
+    disabled={disabled || sentText !== null}
     hidden={voicePhase !== "idle"}
     onkeydown={keydown}
-    oninput={() => onFieldInput?.()}
+    oninput={fieldEdited}
     onkeyup={() => onFieldKeyup?.()}
     onclick={() => onFieldClick?.()}
     onfocus={fieldFocused}
     onblur={fieldBlurred}
     {...inputAttributes}
   ></textarea>
-  {/if}
 
   <div class="chat-foot">
     <!-- The catalog floats over the box from inside its foot, so opening it never changes

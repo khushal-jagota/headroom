@@ -4,14 +4,16 @@ The native app uses the same server as the browser. The server accepts a range o
 
 Every native request identifies its installation and build through the common client header. It also sends the older build header for servers that predate the common contract. One server boundary checks that build before a read, action, or stream reaches its endpoint. An unsupported app asks for an update from TestFlight. The app keeps unsent drafts and stops queued actions until a supported app replaces it. Network failures keep their separate retry behavior.
 
-The minimum build is part of the server source. A check before publication requires a fresh compatibility review when backend code changes. The review names the oldest supported build and gives the evidence, or explains the break that requires a higher minimum. This check forces a decision but does not replace a signed-device check.
+The minimum build is 19. Build 18 uses an older navigation projection and expects Review data in the navigation response. A check before publication requires a fresh compatibility review when backend code changes. The review names the oldest supported build and gives the evidence, or explains the break that requires a higher minimum. This check forces a decision but does not replace a signed-device check.
 
 The metadata answer publishes the accepted iPhone build alongside the desktop and machine limits. Legacy apps that send no build identity cannot use this protection. The first build with the gate must reach the phone before later server releases can reliably refuse it.
 
 The driver list reaches the phone only through optional additions: a new route, `GET /api/drivers`, and new fields on backend cards and conversation views. A build that predates them never calls the route and keeps its bundled marks and its own backend names; a backend added since shows on it as an unlabelled choice. A current build that meets an older server falls back the same way: capitalised backend names, bundled marks, the resolved model id instead of a readable model name, Steer offered, and Usage listing the backends with a recorded allowance.
 
-The iPhone update card draws the server's card, as the browser does, with the same owner actions. It shows the offered release’s device requirements, machine rows, and agent interruption statement. With a server older than the card, it shows a plain title and keeps the server's Update and Try again buttons, without machine rows. Older app builds retain their deployment display. Update actions keep the native compatibility headers and target the release or machine attempt that the owner saw.
+The iPhone offers server updates under Settings › Updates. If the offered release requires a newer phone build, the page puts Open TestFlight first. A native alert explains the restart before the owner starts it. A full-screen view follows the update, including updates that start on another device. Once the server returns, the native TestFlight gate still applies if the build is unsupported.
+
+The phone draws the update words and machine failure summary from the server. Older servers still supply the actions and target releases that the phone needs. Older phone builds retain their update display and targeted retry. Both keep the native compatibility headers on update actions.
 
 The code lives in `server/ios_compatibility/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`. The [release procedure](../ops/ios/compatibility.md) explains the checks and the review record.
 
-_Last verified: 2026-11-23._
+_Last verified: 2026-12-05._

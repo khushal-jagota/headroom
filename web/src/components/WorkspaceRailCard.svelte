@@ -6,6 +6,7 @@
   import type { ScrollWindowCoordinator } from "../lib/navigation/views/scrollWindowRestoration";
   import { onDestroy } from "svelte";
   import { createRailPreviewInput } from "../lib/workspaceRailInteraction";
+  import { railFocus } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
@@ -27,6 +28,7 @@
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
   let tag = $derived(headlineTag(headline));
+  let managersOnly = $derived(railFocus.setting === 2);
   // The tag opens the holder's own page at its headline block.
   function openHeadline(): void {
     if (!headline) return;
@@ -40,7 +42,7 @@
   onDestroy(() => head.dispose());
 </script>
 <div class="manager-card-slot">
-<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-headline-status={tag?.status} class:chief class:selected class:has-tickets={groups.length > 0} data-manager={chief ? undefined : id}>
+<section use:navigationScrollWindow={{window:navigationWindow,pageRestoration:scrollCoordinator ? {coordinator:scrollCoordinator,priority:'card',publicationId:scrollPublicationId,members:groups.flatMap(group=>group.cards.map(ticket=>ticket.id))} : undefined,activate:()=>navigation?.owner.prioritizeWindow(navigationWindow?.request),selector:'[data-ticket-id]',key:node=>node.dataset.ticketId ?? '',move:onWindow}} role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-headline-status={tag?.status} class:chief class:selected class:has-tickets={!managersOnly && groups.length > 0} class:managers-only={managersOnly} style:--rail-ticket-padding={groups.length ? "var(--rail-focus-ticket-padding, 6px)" : undefined} data-manager={chief ? undefined : id}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="identity" onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLButtonElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => input().leave(event)} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <ManagerEyebrow {project} {title} {chief} rail {busy} {onSettle} {headline} onHeadlineFocus={(event)=>onHover((event.currentTarget as HTMLElement).closest('.identity') as HTMLElement,true,event.currentTarget as HTMLElement)} onHeadlineBlur={(event)=>{if(!(event.relatedTarget instanceof Node)||!(event.currentTarget as HTMLElement).closest('.identity')?.contains(event.relatedTarget))onLeave();}} onHeadline={openHeadline}/>
@@ -74,9 +76,10 @@
      owner: the last rows sat 8px from the bottom while the sides and top had 14): the bottom
      keeps 6px more than the fills' 4px inset, and a header with a project eyebrow 3px more on
      top, where the eyebrow's small line sits higher than the Chief's name. */
-  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:var(--rail-bubble-pad) var(--rail-bubble-pad) calc(var(--rail-bubble-pad) + 6px); border:0; isolation:isolate; z-index:1; }
-  /* A header with nothing under it (the Chief with no Tickets) ends at the same 4px as it begins. */
-  .manager-card:not(.has-tickets) { padding-bottom:var(--rail-bubble-pad); }
+  /* Animate only the setting's share of the bottom padding. */
+  @property --rail-focus-ticket-padding { syntax:"<length>"; inherits:false; initial-value:6px; }
+  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:var(--rail-bubble-pad) var(--rail-bubble-pad) calc(var(--rail-bubble-pad) + var(--rail-ticket-padding, 0px)); border:0; isolation:isolate; z-index:1; transition:--rail-focus-ticket-padding var(--motion-slow) var(--motion-ease); }
+  .manager-card.managers-only { --rail-focus-ticket-padding:0px; }
   .identity { position:relative; z-index:1; box-sizing:border-box; display:flex; flex-direction:column; padding:var(--rail-head-pad) var(--rail-pad); border-radius:var(--radius-md); cursor:pointer; }
   /* The eyebrow's small line sits higher than a name, so its 3px of room is inside the fill: the fill keeps 4px from the card's top and the words stay where they were. */
   .identity:has(:global(.manager-eyebrow)) { padding-top:calc(var(--rail-head-pad) + 3px); }

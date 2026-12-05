@@ -9,14 +9,40 @@ import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
 import { seriesColor } from './indicators';
 
-/** Side-by-side series are compared, not summed, so the second one cannot be a dimmer step
- *  of the first's blue: on the dark card it all but vanished. It takes the warm sand
- *  instead, a different hue and lightness, at least 3:1 on the card. An authored colour
- *  still wins, and a stack keeps its one-hue composition ramp. */
-export const comparisonColor = (series: { color?: string }, index: number, palette = 'allocation') =>
-  index === 1 && !series.color ? 'var(--chart-compare-second)' : seriesColor(series as Parameters<typeof seriesColor>[0], index, palette);
+export const comparisonColor = seriesColor;
 
 Chart.register(...registerables);
+// Clip each stack as a whole, so even a thin or zero top segment leaves a round cap.
+Chart.register({
+  id: 'columnCaps',
+  beforeDatasetDraw(chart, args) {
+    if (!(chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked) || args.meta.type !== 'bar') return;
+    const columns = new Map<number, { x: number; width: number; zero: number; top: number; bottom: number }>();
+    chart.data.datasets.forEach((_, datasetIndex) => {
+      const meta = chart.getDatasetMeta(datasetIndex);
+      if (meta.type !== 'bar' || !chart.isDatasetVisible(datasetIndex)) return;
+      meta.data.forEach((element, index) => {
+        const p = element.getProps(['x', 'y', 'base', 'width'] as never) as unknown as { x: number; y: number; base: number; width: number };
+        if (!Number.isFinite(p.y) || !Number.isFinite(p.base)) return;
+        const zero = chart.scales.y.getPixelForValue(0);
+        const column = columns.get(index) ?? { x: p.x - p.width / 2, width: p.width, zero, top: zero, bottom: zero };
+        column.top = Math.min(column.top, p.y, p.base);
+        column.bottom = Math.max(column.bottom, p.y, p.base);
+        columns.set(index, column);
+      });
+    });
+    const ctx = chart.ctx;
+    const radius = Number.parseFloat(getComputedStyle(chart.canvas).getPropertyValue('--chart-mark-radius'));
+    ctx.save(); ctx.beginPath();
+    columns.forEach(c => {
+      const up = c.zero - c.top, down = c.bottom - c.zero;
+      if (up > 0) { const r = Math.min(radius, c.width / 2, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
+      if (down > 0) { const r = Math.min(radius, c.width / 2, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
+    });
+    ctx.clip();
+  },
+  afterDatasetDraw(chart, args) { if (chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked && args.meta.type === 'bar') chart.ctx.restore(); },
+});
 
 export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false }: {
   showLegend?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
@@ -36,10 +62,9 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
-  const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--accent-bright)'
-    : { good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--chart-muted)' }[currentTone];
-  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 ? showLegend ? 'var(--accent-bright)' : currentColor : showLegend ? comparisonColor(item, i, 'composition') : seriesColor(item, i, 'composition') }));
-  const topStackKey = entries.at(-1)?.key;
+  const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--chart-primary)'
+    : { good: 'var(--chart-good)', bad: 'var(--chart-bad)', attention: 'var(--chart-attention)', neutral: 'var(--chart-muted)' }[currentTone];
+  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
   if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' });
 
   const [legendInset, setLegendInset] = useState(0);
@@ -55,16 +80,27 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       borderColor: color('--chart-reference'), borderDash: [4, 5], borderWidth: 1.5, pointRadius: 0,
     } : {
       type: 'bar', label: entry.label, data: data.map(d => d.values[entry.key] ?? null),
-      backgroundColor: block.stacked || entry.key !== 'actual' ? resolve(entry.color) : data.map(d => {
+      backgroundColor: block.stacked || plotted.length > 1 || entry.key !== 'actual' ? resolve(entry.color) : data.map(d => {
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
-        if (d.values.target === undefined) return color('--accent-bright');
+        if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
         const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key), d.coverage_status);
-        return color(tone === 'good' ? '--accent-done' : tone === 'neutral' ? '--chart-muted' : tone === 'attention' ? '--accent-attention' : '--accent-error');
+        return color(tone === 'good' ? '--chart-good' : tone === 'neutral' ? '--chart-muted' : tone === 'attention' ? '--chart-attention' : '--chart-bad');
       }),
-      borderRadius: block.stacked ? (entry.key === topStackKey ? { topLeft: 4, topRight: 4 } : 0) : 4,
+      borderRadius: block.stacked ? 0 : Number.parseFloat(color('--chart-mark-radius')),
+      borderSkipped: 'start',
       maxBarThickness: 40, ...(block.stacked ? { stack: 'composition' } : {}),
     });
+    for (const dataset of datasets) {
+      if (dataset.type !== 'bar') continue;
+      const solid = dataset.backgroundColor;
+      const at = (i: number) => Array.isArray(solid) ? solid[i] : solid;
+      dataset.backgroundColor = context => {
+        const value = at(context.dataIndex) as string;
+        return index === null || index === context.dataIndex ? value : `${value}73`;
+      };
+      dataset.hoverBackgroundColor = context => at(context.dataIndex) as string;
+    }
     const configuration = {
       type: 'bar', data: { labels: data.map(d => d.axisLabel), datasets },
       options: {
@@ -74,8 +110,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { display: false },
-          tooltip: { backgroundColor: color('--chart-surface-raised'), padding: 12, cornerRadius: 12,
-            callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y === null ? 'No reading' : formatReading(block, ctx.parsed.y)}` } },
+          tooltip: { backgroundColor: color('--chart-surface-raised'), padding: 12, cornerRadius: 12, multiKeyBackground: 'transparent', boxWidth: 10, boxHeight: 10, boxPadding: 6,
+            callbacks: { labelColor: ctx => ({ borderColor: 'transparent', backgroundColor: ctx.element.options.backgroundColor as string, borderRadius: Number.parseFloat(color('--chart-swatch-radius')) }), label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y === null ? 'No reading' : formatReading(block, ctx.parsed.y)}` } },
         },
         scales: {
           x: { stacked: block.stacked, border: { display: false }, grid: { display: false }, ticks: { ...axis, maxRotation: 0, maxTicksLimit: dateAxis ? 4 : undefined } },
@@ -95,7 +131,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     } else chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     // v5.2: a chat snapshot's key starts on the plot area's left edge (past the y-axis numbers).
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend]);
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, index]);
 
   useEffect(() => () => { chart.current?.destroy(); chart.current = null; }, []);
 

@@ -87,7 +87,7 @@ struct PageManualChart: View {
                     if editor.cumulative {
                         PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
                         HStack(spacing: 12) {
-                            Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.toneColor(block, current, target))
+                            Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
                             Spacer(minLength: 0)
                             increments
                         }.frame(minHeight: 40)
@@ -210,12 +210,20 @@ struct PageManualBars: View {
         let parts = PagePresentation.date(day).split(separator: " ")
         return parts.count == 2 ? "\(parts[1]) \(parts[0])" : day
     }
-    static func toneColor(_ block: PageJSON, _ value: Double?, _ target: Double?) -> Color {
+    static func textToneColor(_ block: PageJSON, _ value: Double?, _ target: Double?) -> Color {
         switch PageChartPresentation.tone(block, headline: .init(value: value, target: target)) {
         case "good": PanelsTheme.success
         case "attention": PanelsTheme.PageKit.attention
         case "bad": PanelsTheme.error
         default: PanelsTheme.accent
+        }
+    }
+    static func toneColor(_ block: PageJSON, _ value: Double?, _ target: Double?) -> Color {
+        switch PageChartPresentation.tone(block, headline: .init(value: value, target: target)) {
+        case "good": PanelsTheme.PageKit.chartGood
+        case "attention": PanelsTheme.PageKit.chartAttention
+        case "bad": PanelsTheme.PageKit.chartBad
+        default: PanelsTheme.PageKit.chartPrimary
         }
     }
     var body: some View {
@@ -268,11 +276,11 @@ struct PageManualBars: View {
                         if value == nil {
                             Path { $0.move(to: .zero); $0.addLine(to: .init(x: 1000, y: 0)) }.stroke(PanelsTheme.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1).clipped()
                         } else {
-                            UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4).fill(Self.toneColor(block, value, datum.values["target"]))
+                            UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6).fill(Self.toneColor(block, value, datum.values["target"]))
                         }
                     }
                     .frame(maxWidth: 32).frame(height: height)
-                    .opacity(picked ? 1 : 0.65)
+                    .opacity(1)
                     .overlay { if picked { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6).stroke(PanelsTheme.text, lineWidth: 2).padding(-4) } }
                     .offset(y: -(min(0, value ?? 0) - minimum) / span * plot)
                     .animation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration), value: value)
@@ -325,7 +333,7 @@ private struct PageManualGauge: View {
         GeometryReader { geometry in
             let scale = geometry.size.width / 100
             ZStack(alignment: .top) {
-                PageGaugeArcShape().stroke(PanelsTheme.accent.opacity(0.13), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
+                PageGaugeArcShape().stroke(PageManualBars.toneColor(block, current, target).opacity(0.13), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
                 PageGaugeArcShape().trim(from: 0, to: max(0, min(1, fraction)))
                     .stroke(PageManualBars.toneColor(block, current, target), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
                     .opacity(current == nil || target == nil || fraction <= 0 ? 0 : 1)

@@ -153,11 +153,9 @@ describe("a message's system lines", () => {
     expect(html.match(/Not delivered/g)).toHaveLength(1);
   });
 
-  it("an ordinary message has no line; a steered one has one caption on the bubble's edge", () => {
+  it("ordinary and steered messages have no status line", () => {
     expect(draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
-    const steered = draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 });
-    expect(steered).toMatch(/data-conversation-system-line="end"[^>]*data-conversation-steered=""/);
-    expect(steered).toMatch(/Steered<span aria-hidden="true"> · <\/span><span data-conversation-status-next="">into the running turn</);
+    expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
 
   it("a message from Panels is a left-aligned line with no pill", () => {

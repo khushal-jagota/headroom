@@ -185,10 +185,17 @@ export function installMiddleware(
         reply.raw.once('finish', close);
         reply.raw.once('close', close);
       };
+      // The old shell follows the accepted update through the new home's bridge floor.
+      // These routes keep the update contract and the owner authorization checks.
+      const desktop_recovery =
+        ((path === '/api/meta' || path === '/api/updates') &&
+          ['GET', 'HEAD'].includes(request.method)) ||
+        (request.method === 'POST' &&
+          /^\/api\/updates\/attempts\/[^/]+\/machines\/[^/]+\/retry$/.test(path));
       if (
         client?.kind === 'desktop' &&
         path.startsWith('/api/') &&
-        !(path === '/api/meta' && ['GET', 'HEAD'].includes(request.method)) &&
+        !desktop_recovery &&
         request.method !== 'OPTIONS' &&
         !supported_desktop_bridge(client)
       ) {

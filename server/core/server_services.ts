@@ -32,6 +32,7 @@ import { CredentialRequestOperations } from '../credentials/requests/service.ts'
 import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
+import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
 import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
@@ -88,7 +89,12 @@ export class ServerServices {
     (value) => value.settled(),
   );
   readonly areas = createAreasRuntime(() =>
-    this.backend.value ? [new BackendPickerResources(this.backend.value)] : [],
+    this.backend.value
+      ? [
+          new BackendPickerResources(this.backend.value),
+          new UsageAccountResources(this.backend.value),
+        ]
+      : [],
   );
   readonly conversationWrites = new ConversationHttpWriteScope();
   readonly recorded_usage = this.resources.service<RecordedUsageService>(
@@ -441,6 +447,11 @@ export class ServerServices {
             backend_state: backendServices.backend_state,
             backend_ids: backendServices.backend_ids,
             machine_backends: backendServices.machine_backends,
+            allowance_refresh: {
+              backends: backendServices,
+              announce: () => changes.emit(),
+              run: async (operation) => await conversationWrites.run(operation),
+            },
           }),
         },
         {

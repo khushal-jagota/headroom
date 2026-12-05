@@ -14,7 +14,7 @@ import './theme.css';
 const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--text-muted)' };
 // A trend line keeps its per-reading status, drawn in calmer tones than the status text.
 const lineColors = { good: 'var(--chart-line-good)', bad: 'var(--chart-line-bad)', attention: 'var(--chart-line-attention)', neutral: colors.neutral };
-const C = { green: colors.good, blue: 'var(--accent-bright)', reference: 'var(--chart-reference)' };
+const C = { green: colors.good, blue: 'var(--chart-primary)', reference: 'var(--chart-reference)' };
 export type ChartViewProps = { block: ChartBlock; values: MeasureValue[]; projection?: ChartProjection; narrow: boolean; preferenceKey: string; completed?: boolean; status?: HeadlineStatus; compact?: boolean; integrated?: boolean; wide?: boolean; chatSnapshot?: boolean };
 
 /** Plot heights, as staging: a compact preview's and every full chart's. */
@@ -31,7 +31,7 @@ export function Range({ value, onChange, choices }: { value: string; onChange: (
 function Comparison({ block, data, headline, supporting = false }: { block: ChartBlock; data: LineChartDatum[]; headline: ReturnType<typeof chartHeadline>; supporting?: boolean }) {
   const { value, target, label, missingCount } = headline;
   const text = value === undefined ? supporting ? 'Current reading unavailable' : missingReadingText(data, label) : block.expectation && target === undefined ? 'Expected reading unavailable' : comparisonText(block, value, target, headline.point, headline.categorySummary, headline.coverage_status);
-  const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? C.blue : colors[chartTone(block, value, target, headline.point, headline.categorySummary, headline.coverage_status)];
+  const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? 'var(--accent-bright)' : colors[chartTone(block, value, target, headline.point, headline.categorySummary, headline.coverage_status)];
   return <div className="comparison" style={{ color: tone }}>{headline.figureLabel && <><span>{headline.figureLabel}</span>{text && ' · '}</>}{text}
     {block.aggregate === 'sum' && !label && value !== undefined && missingCount > 0 && <span className="partial-reading"> · {missingCount} missing {missingCount === 1 ? 'reading' : 'readings'}</span>}
   </div>;
@@ -101,7 +101,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: item.name, color: lineColor(item, index), dashed: item.dashed, area: false }));
   const series: LineChartSeries[] = [
     ...(legend ? legendSeries : block.binding ? categorySeries : [
-    { key: actualKey, label: authoredSeries[0]?.name ?? 'Current', color: block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary, summary.coverage_status)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target, undefined, undefined, data.at(-1)?.coverage_status)], area: true,
+    { key: actualKey, label: authoredSeries[0]?.name ?? 'Current', color: authoredSeries.length > 1 && !block.expectation ? seriesColor(authoredSeries[0], 0) : block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary, summary.coverage_status)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target, undefined, undefined, data.at(-1)?.coverage_status)], area: true,
       datedComparisons, neutralColor: colors.neutral, compareTo: !datedComparisons && data.some(d => d.values.target !== undefined) ? 'target' : undefined, higherIsBetter: block.direction !== 'atmost', goodColor: lineColors.good, badColor },
     ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: item.name, area: false, dashed: item.dashed, color: chatSnapshot ? comparisonColor(item, index + 1) : seriesColor(item, index + 1) })),
     ]),
@@ -133,7 +133,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     const visible = preferences.expanded ? headline : summary;
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : counter(visible.value)}
-      status={<>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: C.blue }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
+      status={<>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: 'var(--accent-bright)' }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
       open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && <div className="metric-top support-ranges">{range}</div>}{plot}</SupportingMetric></section>;
   }
   if (quiet) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>

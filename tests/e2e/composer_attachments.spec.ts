@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import type { Locator, Page, Response } from '@playwright/test';
 import type { UploadDestination } from '../../server/conversation/video_uploads/contracts.ts';
 import {
-  api, bindConversation, captureSuccess, connectedMessage, expect, openPage, proposeAsWorker, test,
+  api, bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, proposeAsWorker, test,
   ticketPrincipal, WAIT_MS, withDatabase, type JsonObject, type ServerHandle,
 } from './support/fixtures.ts';
 import { createTicketConversation, getJson, openConversationLayer, post } from './support/conversation.ts';
@@ -346,7 +346,7 @@ test('drop and paste reach Review replies, artifact bars, structured answers, an
     else await post(server, `/api/test/signals/${conversation}/finish`);
     const text = placement === 'artifact' ? artifact(server, ticket, 'reply-evidence') : 'Please reply with the files.';
     if (placement !== 'structured') await connectedMessage(server, conversation, ticketPrincipal(ticket), text);
-    const page = await openPage(context, server, '#/review', placement === 'structured' ? '[data-review-ask-own-words]' : '[data-review-reply]');
+    const page = await openReviewPass(context, server, placement === 'structured' ? '[data-review-ask-own-words]' : '[data-review-reply]');
     page.setDefaultTimeout(WAIT_MS);
     if (placement === 'artifact') {
       await page.locator('a.file-preview-artifact-link[href*="reply-evidence.md"]').click();
@@ -437,7 +437,9 @@ test('drop and paste reach approval notes on Ticket and Review, including artifa
     const link = placement.endsWith('artifact') ? artifact(server, id, 'approval-evidence') : '';
     await proposeAsWorker(server, id, link || 'A proposal that needs the attached files.');
     const review = placement.startsWith('review');
-    const page = await openPage(context, server, review ? '#/review' : `#/workspace/${id}`, '[data-approval-block]');
+    const page = review
+      ? await openReviewPass(context, server, '[data-approval-block]')
+      : await openPage(context, server, `#/workspace/${id}`, '[data-approval-block]');
     page.setDefaultTimeout(WAIT_MS);
     if (link) {
       await page.locator('a.file-preview-artifact-link[href*="approval-evidence.md"]').click();

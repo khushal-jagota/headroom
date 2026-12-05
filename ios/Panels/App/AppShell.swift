@@ -19,8 +19,8 @@ struct AppShell: View {
     @State private var sidebarWidth: CGFloat = 0
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
-    /// The shared Review skips. The change signal reads them again.
-    private var reviewSkips: ResourceHandle<ReviewSkipList> { store.resources.handle(ReviewSkipResources.list) }
+    /// The server-owned Review queue. Version probing refreshes it on every change signal.
+    private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
 
     var body: some View {
         GeometryReader { geometry in
@@ -52,14 +52,21 @@ struct AppShell: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
-        .background(ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired))
+        .background {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired,
+                    update: store.updateActions.cover(store.updateStatus, connected: store.updateConnected, now: context.date))
+            }
+        }
+        .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in
+            store.updateActions.observe(store.updateStatus)
+        }
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         // An artifact opened from a Review card docks that card's own controls, on the
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
-        .task { reviewSession.openReview(store: store) }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -76,10 +83,7 @@ struct AppShell: View {
             reviewSession.update(store: store, savedWork: savedReviewWork,
                                  freshSession: store.connection == "Following changes" ? store.connectionSession : nil)
         }
-        .resourceDemand(reviewSkips)
-        .onChange(of: reviewSkips.value, initial: true) { _, list in
-            reviewSession.receiveServerSkips(list, store: store)
-        }
+        .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
         }
@@ -88,8 +92,6 @@ struct AppShell: View {
         .onChange(of: paths) { old, new in if old[destination] != new[destination] { Haptics.light() } }
         .onChange(of: store.baseURL) { _, _ in
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
-            reviewSession.receiveServerSkips(reviewSkips.value, store: store)
-            reviewSession.openReview(store: store)
             if destination != .review { showDestination(.review) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -163,25 +165,27 @@ struct AppShell: View {
 
     private func select(_ next: AppDestination) {
         if next == .review {
-            reviewSession.openReview(store: store)
+            reviewSession.showSummary()
             paths[.review] = []
         }
         showDestination(next)
         closeSidebar()
     }
 
-    /// What Review's queue is derived from: the view, the saved work and the stream's session.
+    /// What Review's queue is derived from: `/api/review/queue`, the navigation view (for moved-reviewer
+    /// notices), saved outbox work, and the stream's session.
     private var reviewInputs: [String] {
-        [store.baseURL.absoluteString, store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
+        [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
+         store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
          store.connection, String(store.connectionSession)]
     }
 
     private var reviewBadge: Int {
-        let count = store.counts?.review ?? 0
-        guard let presentation = store.presentation, let review = store.review else { return count }
+        let count = store.counts?.review ?? store.review?.entryTotal ?? 0
+        guard let review = store.review else { return count }
         let pending = ReviewSavedWork.pendingDecisionTickets(in: review.items,
             decisions: savedReviewWork.decisions(LocalStore.server(store.baseURL)))
-        return presentation.reviewBadge(count: count, pendingDecisionTickets: pending)
+        return review.reviewBadge(count: count, pendingDecisionTickets: pending)
     }
 
     // MARK: Sidebar
@@ -214,7 +218,7 @@ struct AppShell: View {
         sidebar.reset()
         switch destination {
         case .review(let ticketID):
-            if ticketID == nil { reviewSession.openReview(store: store) }
+            if ticketID == nil { reviewSession.showSummary() }
             paths[.review] = ticketID.map { [.ticket($0)] } ?? []
             showDestination(.review)
         case .ticket(let id): paths[.review] = [.ticket(id)]; showDestination(.review)

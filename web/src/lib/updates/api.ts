@@ -3,7 +3,7 @@ import { get, writable } from "svelte/store";
 import { PlannerFetchError } from "../api";
 import { queryClient } from "../queryClient";
 import { UPDATE_STARTING_LIMIT_MS } from "./config";
-import type { InstallUpdateBody, UpdateStatus } from "./contracts";
+import type { InstallUpdateBody, UpdateAttemptView, UpdateStatus } from "./contracts";
 
 /** One owner press, mapped to its contract route. */
 export type UpdateActionRequest = { action: "install" | "retry" }
@@ -13,13 +13,19 @@ export type UpdateActionRequest = { action: "install" | "retry" }
  * Both card mounts read it, so the card shows Updating… at once. An attempt can be
  * recorded just after the action route answers, so the first read can still be the old answer. */
 export const updateStarting = writable<string | null>(null);
+export const updateAccepted = writable<UpdateAttemptView | null>(null);
 
 const answerKey = (status: UpdateStatus) => `${status.state}:${status.attempt?.attempt_id ?? ""}`;
+let startingUntil = 0;
 
 /** Clear the press once the server's answer is no longer the one it was made against. */
-export function settleUpdateStarting(status: UpdateStatus | undefined): void {
+export function settleUpdateStarting(status: UpdateStatus | undefined, readAt = 0): void {
   const pressedAgainst = get(updateStarting);
-  if (pressedAgainst !== null && status && answerKey(status) !== pressedAgainst) updateStarting.set(null);
+  if (pressedAgainst !== null && status && (answerKey(status) !== pressedAgainst ||
+      (readAt >= startingUntil && !pressInFlight && !get(updateAccepted)))) {
+    updateStarting.set(null);
+    updateAccepted.set(null);
+  }
 }
 
 /** The route and body for an action, from the server answer the owner acted on. */
@@ -46,31 +52,54 @@ let pressInFlight = false;
  * made against a version that has since changed. A second press while one is in
  * flight is ignored.
  */
-export async function performUpdateAction(status: UpdateStatus, request: UpdateActionRequest): Promise<void> {
-  if (pressInFlight) return;
+async function postUpdate(status: UpdateStatus, request: UpdateActionRequest): Promise<Response> {
   const { path, body } = updateActionRoute(status, request);
+  let response: Response;
+  try {
+    response = await clientFetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Panels-App-SHA": status.app_sha },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch { throw new PlannerFetchError("network error", "network"); }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    const message = typeof payload.detail === "string" ? payload.detail : payload.error?.message;
+    throw new Error(typeof message === "string" ? message : `HTTP ${response.status}`);
+  }
+  return response;
+}
+
+export async function performUpdateAction(
+  status: UpdateStatus, request: UpdateActionRequest | { action: "retry_machines" },
+): Promise<void> {
+  if (pressInFlight || get(updateStarting) !== null) return;
+  const startsServer = request.action === "install" || request.action === "retry";
   const pressedAgainst = answerKey(status);
   pressInFlight = true;
-  if (request.action !== "retry_machine") {
+  if (startsServer) {
+    startingUntil = Date.now() + UPDATE_STARTING_LIMIT_MS;
     updateStarting.set(pressedAgainst);
-    setTimeout(() => { if (get(updateStarting) === pressedAgainst) updateStarting.set(null); }, UPDATE_STARTING_LIMIT_MS);
   }
   try {
-    let response: Response;
-    try {
-      response = await clientFetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Panels-App-SHA": status.app_sha },
-        body: body === undefined ? undefined : JSON.stringify(body)
-      });
-    } catch { throw new PlannerFetchError("network error", "network"); }
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      const message = typeof payload.detail === "string" ? payload.detail : payload.error?.message;
-      throw new Error(typeof message === "string" ? message : `HTTP ${response.status}`);
+    if (request.action === "retry_machines") {
+      const failed = status.machines.filter(machine => machine.can_retry && machine.attempt_id &&
+        (machine.state === "failed" || machine.state === "unavailable"));
+      const results = await Promise.allSettled(failed.map(machine =>
+        postUpdate(status, { action: "retry_machine", machine_id: machine.machine_id })));
+      const refused = results.find(result => result.status === "rejected");
+      if (refused) throw refused.reason;
+      return;
+    }
+    const response = await postUpdate(status, request);
+    if (startsServer) {
+      const payload = await response.json().catch(() => null);
+      if (payload?.attempt?.attempt_id && get(updateStarting) === pressedAgainst) {
+        updateAccepted.set(payload.attempt);
+      }
     }
   } catch (error) {
-    updateStarting.set(null);
+    if (startsServer && !(error instanceof PlannerFetchError)) updateStarting.set(null);
     throw error;
   } finally {
     pressInFlight = false;

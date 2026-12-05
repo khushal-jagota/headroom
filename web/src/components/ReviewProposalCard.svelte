@@ -28,6 +28,7 @@
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
@@ -97,6 +98,7 @@
   // The Ticket behind the proposal on screen. The key follows the Ticket, so
   // moving to the next ask switches the query rather than re-opening a handle.
   const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review proposal requires the application navigation owner"); return value; })();
+  const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
   const detail = createQuery(() => queries.reviewProposal(identity));
   let healthyDetail = $derived(detail.data && !isBrokenTicket(detail.data) ? detail.data : undefined);
@@ -158,8 +160,13 @@
   }
 
   function currentIdentity(): boolean {
-    const effective = navigation.state.effective;
-    return Boolean(effective && navigation.presentationFor(effective).review.items.some(item => item.review_item_type === 'ticket' && item.proposal !== null && reviewProposalIdentity(item.proposal) === currentKey));
+    const queue = reviewQueueQuery.data;
+    return Boolean(
+      queue?.available &&
+        queue.entries.some(
+          (entry) => entry.kind === "ticket" && entry.proposal !== null && entry.proposal.identity === currentKey,
+        ),
+    );
   }
 
   function requireVisibleProposal(): void {
@@ -226,9 +233,9 @@
 
 <!-- The queue's own actions about this item: Open ticket and Skip (when the queue gives it). -->
 {#snippet queueActions()}
-  <Button variant="ghost" data-open-ticket href={ticketHref}>Open ticket</Button>
+  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open ticket</Button>
   {#if onSkip}
-    <Button variant="ghost" data-skip="" onclick={onSkip}>Skip</Button>
+    <Button variant="ghost" data-skip="" {...shortcutAttributes("skip")} onclick={onSkip}>Skip</Button>
   {/if}
 {/snippet}
 
@@ -301,7 +308,7 @@
         {/if}
       </div>
 
-      {#snippet revisionEditor(flashDecisions: () => void)}
+      {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean)}
         <!-- The note goes with the explicit decision. Enter flashes the decision buttons and
              Shift+Enter adds a line; the field never chooses Send it back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
@@ -313,7 +320,7 @@
             bind:images={revisionImages}
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
-            placeholder="Add a note for the worker…"
+            placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
             voice={{

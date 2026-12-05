@@ -13,7 +13,10 @@ import SwiftUI
     let pageEdits = PageSessionRoute()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
-    var contentCovered: Bool { serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) }
+    var contentCovered: Bool {
+        serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) ||
+            updateActions.cover(updateStatus, connected: updateConnected) != nil
+    }
     var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live) }
     /// Workspace rows from the last view that carried the rail windows. A scope
     /// without them, such as Review alone, keeps the last coherent Workspace.
@@ -38,7 +41,8 @@ import SwiftUI
     func backendLabel(_ key: String) -> String { DriverCatalog.label(key, in: drivers) }
     var chief: ChiefDetail? { chiefResource.value }
     var chiefSignal: ConversationSignal?
-    var review: ReviewResponse?
+    var reviewQueueResource: ResourceHandle<ReviewQueueResponse> { resources.handle(ReviewResources.queue) }
+    var review: ReviewResponse? { reviewQueueResource.value?.reviewResponse(current: !reviewQueueResource.isStale) }
     /// When the view shown last came fresh from the server: now for a stream frame, the save
     /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
@@ -48,10 +52,11 @@ import SwiftUI
     var executorHealth: ExecutorHealth? { healthResource.value }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
+    var updateConnected: Bool { connection == "Following changes" && updateFailure == nil }
     var errors: [String: ServerReadFailure] = [:]
     var serverUnreachable: Bool {
         errors.values.contains { $0.isServerUnreachable } || chiefResource.failure?.isServerUnreachable == true ||
-            updateResource.failure?.isServerUnreachable == true
+            updateResource.failure?.isServerUnreachable == true || reviewQueueResource.failure?.isServerUnreachable == true
     }
     var isLoading = false
     /// The view stream's health: "Following changes" once the current stream delivered
@@ -71,9 +76,6 @@ import SwiftUI
     private(set) var presentation: NavigationPresentation?
     private(set) var viewRequest = ViewRequest(windows: NavigationScope.baseWindows)
     private var demands: [String: [ViewWindowRequest]] = [:]
-    private var reviewHistory = ReviewHistory()
-    /// Review's window when it reads from the end of the queue; nil reads from the top.
-    private var reviewWindow: ViewWindowRequest?
     /// Detail screens that named a selected owner, most recent last.
     private var selections: [(name: String, owner: ViewOwner)] = []
     private var running = false
@@ -135,12 +137,9 @@ import SwiftUI
         updateActions.reset()
         resources.configure(api: client)
         SettingsServerAddress.save(baseURL)
-        managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; review = nil; counts = nil; view = nil
+        managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
         errors = [:]
-        // Review's history names one server's Tickets and conversations.
-        reviewHistory = ReviewHistory()
-        reviewWindow = nil
         updateScope(opening: false)
         restore()
     }
@@ -225,39 +224,6 @@ import SwiftUI
         updateScope(opening: windows != nil)
     }
 
-    /// Review's skipped and returned entries. Only a new return order changes what the
-    /// window holds, so only it opens a stream; skipped keys ride the next one.
-    func setReviewHistory(_ history: ReviewHistory) {
-        guard history != reviewHistory else { return }
-        let reordered = history.priority != reviewHistory.priority
-        reviewHistory = history
-        updateScope(opening: reordered)
-    }
-
-    /// Review's window: from the end of the queue for the skipped pass, nil for the top.
-    /// The window changes what the view holds, so it opens a stream.
-    func setReviewWindow(_ window: ViewWindowRequest?) {
-        guard window != reviewWindow else { return }
-        reviewWindow = window
-        updateScope(opening: true)
-    }
-
-    /// One read of the end of Review's queue, apart from the followed view: its cards check the
-    /// phone's skips and never reach the screen or the saved view. `cohort` goes last, so the
-    /// end holds exactly those entries. Nil when the answer is not a read from the end.
-    func readReviewTail(limit: Int, cohort: [RecordKey], skipped: [RecordKey]) async throws -> [ReviewItem]? {
-        var request = viewRequest
-        request.windows = [NavigationScope.reviewTail(limit)]
-        request.selected = nil
-        request.selectedConversationId = nil
-        request.reviewPriorityKeys = cohort
-        request.reviewSkippedKeys = skipped
-        let api = client
-        let (snapshot, _) = try await api.navigationViewSnapshot(request)
-        guard api.baseURL == baseURL, snapshot.window("review")?.request.direction == "before" else { return nil }
-        return NavigationPresentation(snapshot.content.records).reviewQueue(in: snapshot).items
-    }
-
     /// A detail screen names the one record it keys its reloads on, so the view carries
     /// it wherever the screen was opened from. The most recent screen's owner wins. When
     /// the current stream already carries that record and those windows, as for a Ticket
@@ -282,8 +248,7 @@ import SwiftUI
     }
 
     private func updateScope(opening: Bool) {
-        let next = NavigationScope.request(demands: demands, selected: selections.last?.owner,
-            reviewHistory: reviewHistory, reviewWindow: reviewWindow, previous: viewRequest)
+        let next = NavigationScope.request(demands: demands, selected: selections.last?.owner, previous: viewRequest)
         guard next != viewRequest else { return }
         viewRequest = next
         guard running, opening else { return }
@@ -331,8 +296,6 @@ import SwiftUI
 
     /// `request` is the request the server answered; nil for the copy saved on the phone.
     private func admit(_ snapshot: ViewSnapshot, persist: Bool = true, request: ViewRequest?) {
-        var snapshot = snapshot
-        if let request { snapshot.sentReviewSkippedKeys = request.reviewSkippedKeys }
         let presentation = NavigationPresentation(snapshot.content.records)
         if let managers = presentation.workspaceManagers(in: snapshot), let tickets = presentation.workspaceTickets(in: snapshot) {
             self.managers = managers; self.tickets = tickets; workspaceLoaded = true; workspaceView = snapshot
@@ -341,8 +304,6 @@ import SwiftUI
         }
         if let settled = presentation.workspaceSettledManagers(in: snapshot) { workspaceSettled = settled }
         chiefSignal = presentation.chief?.signal.conversationSignal
-        review = presentation.reviewQueue(in: snapshot)
-        review?.sentSkippedKeys = snapshot.sentReviewSkippedKeys
         counts = snapshot.content.counts
         let stamps = Dictionary(snapshot.content.records.compactMap { record in record.stamp.map { (record.key, $0) } }, uniquingKeysWith: { _, latest in latest })
         if stamps != recordStamps { recordStamps = stamps }
@@ -416,8 +377,8 @@ import SwiftUI
         let generation = runGeneration
         running = true
         serverConnection.begin()
-        let chief = chiefResource, updates = updateResource, health = healthResource, drivers = driversResource, machines = machinesResource
-        chief.acquire(); updates.acquire(); health.acquire(); drivers.acquire(); machines.acquire()
+        let chief = chiefResource, updates = updateResource, health = healthResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
+        chief.acquire(); updates.acquire(); health.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
         resources.start()
         // An earlier run's streams close now, so a new run never follows beside them.
         closeStreams()
@@ -429,7 +390,7 @@ import SwiftUI
         hasRun = true
         defer {
             updateReads.cancel()
-            chief.release(); updates.release(); health.release(); drivers.release(); machines.release()
+            chief.release(); updates.release(); health.release(); drivers.release(); machines.release(); reviewQueue.release()
             if runGeneration == generation {
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
@@ -599,7 +560,8 @@ import SwiftUI
             async let health: Void = healthResource.refresh()
             async let updates: Void = updateResource.refresh()
             async let machines: Void = machinesResource.refresh()
-            _ = await (chief, health, updates, machines)
+            async let reviewQueue: Void = reviewQueueResource.refresh()
+            _ = await (chief, health, updates, machines, reviewQueue)
         }
     }
 

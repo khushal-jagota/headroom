@@ -32,17 +32,16 @@ export function read_review_skips(sql: ReadSql): ReviewSkipEntry[] {
 
 /**
  * Merges each sent skip into the held one, so a repeat, a retry or a skip made from an older view
- * cannot make a skip older. Then removes the skips of entries that left Review, except those just
- * sent, and keeps the newest `REVIEW_SKIP_LIMIT`.
+ * cannot make a skip older. Incoming skips for entries that already left Review are ignored, stale
+ * skips are removed, and at most `REVIEW_SKIP_LIMIT` newest skips are kept.
  */
 export function write_review_skips(tx: TransactionSql, sent: readonly ReviewSkipEntry[]): void {
   const held = new Map(read_review_skips(tx).map((item) => [key(item), item]));
-  const written = new Set<string>();
   for (const item of sent) {
+    if (!reviewQueueKey(tx, item, null)) continue;
     const before = held.get(key(item));
     const next = before ? merge_entry(before, item) : item;
     held.set(key(item), next);
-    written.add(key(item));
     tx.run(
       'INSERT INTO review_skips (entry_kind,entry_id,marks_json,skipped_at_ms,whole) VALUES (?,?,?,?,?) ON CONFLICT(entry_kind,entry_id) DO UPDATE SET marks_json=excluded.marks_json,skipped_at_ms=excluded.skipped_at_ms,whole=excluded.whole',
       [next.kind, next.id, JSON.stringify(next.marks), next.at, next.whole ? 1 : 0],
@@ -50,7 +49,7 @@ export function write_review_skips(tx: TransactionSql, sent: readonly ReviewSkip
   }
   const kept: ReviewSkipEntry[] = [];
   for (const item of held.values()) {
-    if (written.has(key(item)) || reviewQueueKey(tx, item, null)) kept.push(item);
+    if (reviewQueueKey(tx, item, null)) kept.push(item);
     else remove(tx, item);
   }
   kept.sort((left, right) => right.at - left.at);

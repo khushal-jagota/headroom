@@ -1,91 +1,67 @@
 # Review on iOS
 
-Review is the root at launch and opens on the first waiting card. Each card has one
+Review is the root at launch and opens on its summary. Each card has one
 purpose: a proposal, one conversation's unread run, or an agent's ask.
 
 ## The queue
 
-The queue and badge come from the navigation view's review window, which the phone
-follows over the view's socket subscription; desktop builds its queue from the same
-window. The server admits one entry per Ticket (its proposal, unread conversations
-and ask) and one per Manager or Chief conversation (its unread run and ask). The
-phone splits each entry into cards in window order: the proposal, then each unread
-run, then the ask. The badge still counts entries, as the server does. A saved view
-keeps no runtime facts, so there an ask shows only where a window member has
-nothing else waiting.
+The queue comes directly from the server-owned `GET /api/review/queue` resource (`ReviewResources.queue`), which `ResourceOwner` caches offline in `LocalStore` and refreshes via version probing on every change signal; desktop and web read the exact same endpoint. The server admits one entry per Ticket (its proposal, unread conversations, and ask) and one per Manager or Chief conversation (its unread run and ask), with per-part `skipped` flags and stamped `skip_mark`s already evaluated on the server. The phone flattens each entry into atomic cards in server order: the proposal, then each unread run, then the ask. The Sidebar badge uses `counts.review` from the navigation view (falling back to the queue's entry total) minus Ticket entries whose only wait is a proposal with a waiting outbox decision. When the server returns `available: false`, Review fails closed and displays "Unavailable." instead of "All clear."
 
 The shell owns Review's session and keeps it current wherever the owner is. The card on
-screen is always in the latest window: when the window drops it, because it was
-read, decided or answered elsewhere, the next card shows. A later window that adds
-older work leaves the shown card in place. Only three things keep a card the window
+screen is always in the latest queue: when the server drops it, because it was
+read, decided, answered, or settled elsewhere, the next card shows. A later refresh that adds
+older work leaves the shown card in place. Only three things keep a card the queue
 no longer holds:
 
 - its own exit, while the card fades after the owner handled it here;
 - a refused decision, which comes back to the front with the server's reason and
   the saved note, even when its proposal now waits for someone else. Outside the
-  window it comes back only while the view shows that exact proposal still waiting.
+  queue it comes back only while the navigation view shows that exact proposal still waiting.
   Each refusal comes forward once; Skip moves on;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
   A move the owner makes from the card's own Reviewer sheet takes the card away.
 
-A card handled here stays hidden until its saved work or the window hides it, so it
-never shows again before then; a refusal brings it back. A refusal or a move that
-happens while the owner is elsewhere just waits for the summary screen.
+A card handled here stays hidden until its saved work or the server queue hides it, so it
+never shows again before then; a refusal brings it back. A saved mark read or reply hides a
+message card only while its read bound covers the server's `latest_sequence` (never when a newer
+message arrived or `latest_sequence` is nil). A refusal or a move that happens while the owner is
+elsewhere just waits for the summary screen.
 
-Skip follows the web's rule (see [Review](../docs/review.md)), with the differences
-below. The server keeps one list of skips that the web, the desktop and the phone share
-(`/api/review-skips`), so a skip here skips the same card everywhere. Review has two passes. Review new shows the
-cards that are not skipped. Review skipped shows the cards that were skipped when the
-pass began. A skip remembers the part of its card: the proposal revision, the newest
-message in the conversation, or the ask's time. It ends only when that part is newer.
+Skip follows the web's rule (see [Review](../docs/review.md)), with the differences below. The
+server evaluates all accepted skips on `GET /api/review/queue` and stamps each card's `skip_mark`,
+so a skip on any device skips the same card everywhere across the entire queue with no window cap.
+Review has two passes. Review new shows the cards that are not skipped. Review skipped shows the
+cards that were skipped when the pass began.
 
-- **Per card.** The phone splits a Ticket into cards, so it skips each card. A new
-  message brings back only its message card. A skipped proposal on the same Ticket
-  stays skipped. An entry's key goes to the server in `review_skipped_keys` only when
-  every one of its cards is skipped.
-- **The end of the queue.** The server puts the skipped entries last, so they often sit
-  past the phone's one window of 30. When the queue is larger than that window, the
-  phone reads the end once with a separate view snapshot, apart from the followed view.
-  It does this at the first window of an app run, for the skips it has not loaded, and at
-  every pass start, for every skip. Those cards only check the skips. They never show and
-  never reach the saved view. The check at the start of a run gives up after 3 seconds
-  from its first fresh window, with the skips it knows. The skipped order
-  (`review_priority_keys`) is fixed at those two moments only.
-- **The skipped pass reads the end.** When the queue holds more than 30 entries, the
-  skipped pass follows its last 60 entries instead of the first 30. The queue's size
-  decides, not what the window on screen left out. The skipped pass asks the server to
-  put every entry with a skipped card last, also one whose other cards are new. The new
-  pass puts only the wholly skipped entries last. Until the window a pass asked for
-  arrives, the pass shows no card and no summary, for at most 3 seconds.
-- **Sharing.** The phone keeps the server's last list and the skips it has not sent,
-  per server installation. A skip waits on the phone and goes to the server at once; offline
-  it waits through a relaunch and goes when the view follows changes again. The server
-  merges what it is sent and never makes a skip older; a skip it refuses is dropped. The
-  change signal reads the list again, so another device's skip reaches the queue during a
-  pass without ending it. The list an earlier build kept on the phone only is sent once.
-- **Removal.** Only the server removes skips: those of entries that left Review, and past
-  its cap of 500. The phone never does. Unsent skips of another server or installation
-  go after 30 days untouched.
+- **Per card.** The phone splits a Ticket into cards, so it sends that card's server-stamped
+  `skip_mark` to `POST /api/review-skips`. A new message brings back only its message card; a
+  skipped proposal on the same Ticket stays skipped.
+- **Instant passes.** Because `GET /api/review/queue` returns the whole server-evaluated queue,
+  switching between Review new and Review skipped is synchronous with no tail-window reads or hold
+  timers.
+- **Offline buffer.** The phone persists only skips that have not reached `POST /api/review-skips`
+  yet, keyed per server installation. An offline skip hides its exact card mark across relaunches
+  and flushes when the connection recovers; a 4xx-refused skip is dropped. Once accepted, the
+  unsent entry clears and `/api/review/queue` refreshes. Unsent skips untouched for 30 days are
+  removed.
 - **Installations.** When the server's installation changes during a run, Review returns
-  to its summary and starts over with that installation's list.
-- **Counts.** A card counts as skipped by its saved skip alone. A card skipped in this
-  pass that then gains a newer part counts as new, though the pass still hides it.
+  to its summary and starts over with that installation's pending skips.
+- **Counts.** Each card counts as skipped when the server marked it `skipped` or an unsent local
+  skip still covers its mark. A card skipped in this pass that gains a newer part counts as new,
+  though the active pass still hides it.
 
 ## Summary screen
 
 At launch and when Sidebar Review, a Review notification or the Live Activity opens Review,
-the first new card shows. If only skipped cards wait, the skipped pass opens. If nothing
-waits, the summary shows. A Sidebar selection clears Review’s pushed page path and starts
-a fresh pass. Ticket-specific links still open the Ticket. The summary also shows after
-the last card and when a card left the window while the app was away. Otherwise leaving
+the summary shows. Select Review new or Review skipped to start a pass.
+A Sidebar selection clears Review’s pushed page path. Ticket-specific links still open the Ticket. The summary also shows after
+the last card and when a card left the queue while the app was away. Otherwise leaving
 and returning to the app keeps the same card, and a page or artifact opened from a card
 returns to it. Offline, nothing fresh arrives, so the card stays in place.
 
-Its counts come from the phone's own cards in the loaded window. Entries beyond the
-window count by the server's skipped count (`review_summary`), less the skipped entries
-the window holds among the keys that the view's request sent; the rest are new. A
-saved view keeps the keys that its count was made against. It reads, in two tones at one upper-centre baseline:
+Its counts come directly from the server-evaluated cards (minus any handled outbox work and with
+any unsent local skips applied). It reads, in two tones at one upper-centre baseline:
 
 | State | Lines | Buttons |
 | --- | --- | --- |
@@ -93,6 +69,7 @@ saved view keeps the keys that its count was made against. It reads, in two tone
 | Skipped only | `2 skipped.` / `Nothing new.` | Review skipped |
 | New only | `2 new.` / `Ready to review.` | Review new |
 | Clear | `All clear.` / `Nothing to review.` | none |
+| Unavailable | `Unavailable.` / `Review can’t load right now.` | none |
 
 The buttons use the quiet charcoal fill, never the accent. In a card's top bar, beside
 Open ticket, the new pass offers `Review skipped (n)` and the skipped pass offers
@@ -126,19 +103,17 @@ selection feedback; crossing the swipe threshold uses a light impact.
 The next cards are read ahead, three at a time with the shown one: a proposal with its
 worker manifest, a message with its unread run, an ask with its wording. Each read is
 also saved on the phone. Offline, a message or ask card uses that saved copy, so Mark
-read and an answer still save. A card this phone never read acts on the review window
-instead. Each conversation in the window carries its newest message to the owner and the
-ask its turn waits on, if that ask is 4 KB or less. A message card then shows only its
-title and recap. Its Mark read reads through that newest message, so a later message
-stays unread. This is a deliberate exception to "Mark read acknowledges only the
-displayed run": the card shows the run as the window last saw it. A run the card did
-read always bounds Mark read. Reply waits for the run. An ask card shows the window's
-ask and answers it through the outbox, but only in place of no read or a read made
-before that ask was raised. The view's ask counts only while the view was last
-confirmed by the stream, a snapshot, patch or checkpoint, under an hour ago. A tap after
-that puts the card back to waiting. A card in a view saved or kept offline longer than that
-waits for the connection, as does a card whose ask is larger than 4 KB.
-The server sends the ask only with the review window.
+read and an answer still save. A card this phone never read acts on the cached
+`/api/review/queue` entry instead. Each message carries its newest message sequence to the
+owner (`latest_sequence`), and each ask carries its `pending_ask` while it is 4 KB or less.
+A message card then shows only its title and recap. Its Mark read reads through that newest
+message, so a later message stays unread. This is a deliberate exception to "Mark read
+acknowledges only the displayed run": the card shows the run as the queue last saw it. A run
+the card did read always bounds Mark read. Reply waits for the run. An ask card shows the
+queue's ask and answers it through the outbox, but only in place of no read or a read made
+before that ask was raised. The cached ask counts only while the server was last confirmed
+under an hour ago. A tap after that puts the card back to waiting. A card kept offline
+longer than that waits for the connection, as does a card whose ask is larger than 4 KB.
 
 ### Proposal card
 
@@ -253,26 +228,22 @@ progress becomes Reconnecting. A failed or rolled-back deployment stays Problem.
 Host tests run with `ios/scripts/test-offline.sh` and use no server, browser or
 Simulator.
 
-- `ReviewQueueTests` checks the queue model: the shown card follows the window and
+- `ReviewQueueTests` checks the queue model: the shown card follows the queue and
   only its exit holds it until an explicit summary selection; the summary after a
-  selection and after the open card left while
-  away, but not on a plain return or offline; late callbacks after a summary selection,
-  including a reopened card with the same identity; per-card skip, the entry keys, the four
-  summary states, the counts beyond the window and the two passes; a refusal coming to the front once, including
-  one that lands during an exit; the reviewer-move notice; and refusal cards built
-  from each proposal's latest saved decision.
-- `ReviewSkipsTests` checks the saved skips: a skip ends only when its card gains a
-  part, the entry keys and the cap, lists per installation across a relaunch, and the
-  session's reads of the end of the queue (only after a fresh window, only the skips not
-  loaded, the wait that gives up with the known skips, a new read at each pass start, the
-  order fixed for the pass, a pass that waits for the window it asked for, and a read
-  through the real client whose answer counts only by its direction), and removal only on
-  a read of the whole queue.
-- `NavigationViewTests` checks the split against desktop's fixtures: canonical
-  addresses with no fallback to a former owner, window order, the native identities,
-  exclusion of backlogged, done, settled-owner and agent-held work, asks from live and
-  saved views, the read bound and ask that a saved view keeps for cards never read, and
-  a request that sends every field with the history keys.
+  selection and after the open card left while away, but not on a plain return or offline;
+  late callbacks after a summary selection, including a reopened card with the same
+  identity; server-marked and pending skips, the four summary states, and the two passes;
+  a refusal coming to the front once, including one that lands during an exit; the
+  reviewer-move notice; and refusal cards built from each proposal's latest saved decision.
+- `ReviewSkipsTests` checks the unsent offline skip buffer and session: a pending skip ends
+  when its card gains a newer part, wire round-tripping with underscore conversation IDs,
+  offline persistence across relaunch, flushing when online, dropping on 4xx refusal,
+  fail-closed behavior when `available` is false, new-before-skipped entry, and state reset
+  on installation change.
+- `NavigationViewTests` checks navigation frame application, Ticket/Manager workspace
+  presentation, `/api/review/queue` decoding (preserving underscore conversation keys in
+  `skip_mark`, decoding `user_input` and `credential_request` `pending_ask`, fail-closed
+  `available: false`, and Review badge calculation), and v8 navigation scope requests.
 - `ReviewMessageTests` covers a complete 65-message run, bounded Mark read,
   refusal, relaunch and retry with attachments, a reply that gave up keeping its
   identity on Try Again, Mark read and an ask answer saved from the phone's saved copy
@@ -289,9 +260,9 @@ Simulator.
 Simulator checks reuse the offline stub (`ios/scripts/test-offline-simulator.py`) on
 an already booted lane under its lock; `PANELS_OFFLINE_DEVICE` names the lane's UDID.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
-tests cannot: on the real SwiftUI host the app opens on the first card, the proposal and
+tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
 its Ticket's message are separate cards, Skip is per card, the top bar offers
-`Review skipped (1)`, a new entry leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
+`Review skipped (1)`, Review new leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
 and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
 stub with `PANELS_REVIEW_MESSAGES=1`, `PANELS_REVIEW_SPLIT=1` and

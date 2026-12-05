@@ -2,41 +2,45 @@
   import ReviewChiefMessage from './ReviewChiefMessage.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import Button from './Button.svelte';
-  import WindowPageRow from './desktopWindow/WindowPageRow.svelte';
-  import { reviewFinalStatus, NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from '../lib/review/return';
+  import ReviewTopLine from './ReviewTopLine.svelte';
+  import { shortcutAttributes } from '../lib/keyboard/shortcuts';
+  import type { ReviewPassAction } from '../lib/review/pass';
+  import { reviewFinalStatus } from '../lib/review/return';
   import type { ReviewSummary } from '../lib/navigation/contracts';
   import { workspaceAddress } from '../lib/workspaceAddress';
 
-  let { summary, pending = false, runningWorkerCount, returning = false, returnError = null, onReturn }: {
+  let { summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, messageBusy = $bindable(false) }: {
     summary: ReviewSummary | null;
     /** The queue view is one request behind. With no summary of its own to keep, the hero stays blank. */
     pending?: boolean;
     runningWorkerCount: number | null;
-    returning?: boolean;
     returnError?: unknown;
-    onReturn: (pass: 'new' | 'skipped') => void;
+    reviewNew: ReviewPassAction | null;
+    reviewSkipped: ReviewPassAction | null;
+    messageBusy?: boolean;
   } = $props();
-  let messageBusy = $state(false);
   const blank = $derived(pending && !summary);
   const status = $derived(blank ? ['\u00a0','\u00a0'] as const : reviewFinalStatus(summary));
   const count = $derived(summary ? summary.new + summary.skipped : null);
 </script>
 
-<WindowPageRow>
-  <div class="review-final-band column">
-    <div data-window-row-actions>
-      <Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open Chief</Button>
-    </div>
-  </div>
-</WindowPageRow>
+<ReviewTopLine>
+  {#snippet controls()}<Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open Chief</Button>{/snippet}
+</ReviewTopLine>
 <div class="review-final" data-review-empty data-review-final-count={blank ? 'pending' : count ?? 'unknown'}>
   <div class="review-final-hero">
     <div class="column">
       <h2 data-review-final-status role="status"><span class="lead">{status[0]}</span> <span class="detail">{status[1]}</span></h2>
       {#if count !== null && count > 0}
         <div class="review-final-return">
-          {#if summary?.new}<Button variant="secondary" class="review-final-return-button" data-review-return="new" disabled={returning || messageBusy} onclick={() => onReturn('new')}>{NEW_RETURN_LABEL}</Button>{/if}
-          {#if summary?.skipped}<Button variant="secondary" class="review-final-return-button" data-review-return="skipped" disabled={returning || messageBusy} onclick={() => onReturn('skipped')}>{SKIPPED_RETURN_LABEL}</Button>{/if}
+          {#if reviewNew}
+            <Button variant="secondary" class="review-final-return-button" data-review-return="new"
+              {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}</Button>
+          {/if}
+          {#if reviewSkipped}
+            <Button variant="secondary" class="review-final-return-button" data-review-return="skipped"
+              {...shortcutAttributes(reviewSkipped.shortcut, reviewSkipped.label)} disabled={reviewSkipped.disabled} onclick={reviewSkipped.run}>{reviewSkipped.label}</Button>
+          {/if}
         </div>
       {/if}
       {#if returnError}<div class="review-final-error"><ErrorLine error={returnError} /></div>{/if}
@@ -52,13 +56,11 @@
 
 <style>
   .column { width:100%; padding-inline:var(--page-gutter); }
-  .review-final-band { min-height:var(--page-band-height); display:flex; align-items:center; justify-content:flex-end; flex:none; }
-  .review-final-band > div { margin-right:calc(var(--space-3) * -1); }
   .review-final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
   .review-final-hero { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; }
   .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top) - var(--page-band-height))); }
-  /* The desktop window lifts the action band out of the page flow. */
-  :global(:root[data-desktop-window]) .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); }
+  /* The wide layout lifts the top line out of the page flow. */
+  @media (min-width:721px) { .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); } }
   h2 { margin:0; font-size:var(--type-review-hero); line-height:1.1; letter-spacing:var(--tracking-review-hero); font-variant-numeric:tabular-nums; }
   h2 span { display:block; }
   .lead { color:var(--tone-strong); font-weight:700; }
@@ -70,7 +72,6 @@
   .review-final-working { margin:0 0 var(--space-3); color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   @container (max-width:720px) {
     .column { padding-inline:var(--space-4); }
-    .review-final-band > div { margin-right:0; }
   }
   @container (max-width:600px) {
     h2 { font-size:var(--type-review-hero-compact); }

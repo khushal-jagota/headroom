@@ -2,16 +2,8 @@ import Foundation
 
 /// Mounted screens name the windows they show, like the web owner's setDemand.
 /// The phone's request is their union, bounded the way the web bounds it.
-/// Review's history, as web/src/routes/ReviewRoute.svelte keeps it: the entries whose every
-/// card is skipped, and the skipped entries the server puts last.
-struct ReviewHistory: Equatable, Sendable {
-    var skipped: [RecordKey] = []
-    var priority: [RecordKey] = []
-}
-
 extension ReviewItem {
-    /// The review-window entry this card belongs to, as the server keys Review history:
-    /// a Ticket, or a Manager's or the Chief's conversation.
+    /// The Review entry this card belongs to: a Ticket, or a Manager's or the Chief's conversation.
     var historyKey: RecordKey {
         if let ticket = owningTicketID { return RecordKey(kind: "ticket", id: ticket) }
         return RecordKey(kind: "conversation", id: conversationId ?? "")
@@ -19,9 +11,7 @@ extension ReviewItem {
 }
 
 enum NavigationScope {
-    static let reviewWindowLimit = 30
-    /// Review is always in scope: it drives the Sidebar badge and opens without a wait.
-    static var baseWindows: [ViewWindowRequest] { [ViewWindowRequest(section: "review", limit: reviewWindowLimit)] }
+    static var baseWindows: [ViewWindowRequest] { [] }
     static let rowBudget = 256
     /// A detail page's children window, whose members key its reloads. A manager's
     /// children come most recently updated first; Chief's oldest first, so Chief follows
@@ -32,30 +22,24 @@ enum NavigationScope {
         return window
     }
     static let maximumWindowRows = 60
-    /// Review's window from the end of the queue, where the server puts the skipped entries.
-    static func reviewTail(_ limit: Int) -> ViewWindowRequest {
-        ViewWindowRequest(section: "review", direction: "before", limit: min(max(1, limit), maximumWindowRows))
-    }
 
-    /// Mirrors refreshDemand in web/src/lib/navigation/views/owner.ts. Parent lists and
-    /// Review keep their pages; other windows share what remains one row per window per round.
+    /// Mirrors refreshDemand in web/src/lib/navigation/views/owner.ts. Parent lists keep
+    /// their pages; other windows share what remains one row per window per round.
     /// `selected` is the one owner whose record a detail screen keys its reloads on.
-    /// `reviewHistory` is Review's skipped and returned entries, as the web sends them.
-    /// `reviewWindow` replaces Review's window from the top, as the skipped pass reads from the end.
-    static func request(demands: [String: [ViewWindowRequest]], selected: ViewOwner? = nil, reviewHistory: ReviewHistory = ReviewHistory(),
-                        reviewWindow: ViewWindowRequest? = nil, previous: ViewRequest) -> ViewRequest {
+    static func request(demands: [String: [ViewWindowRequest]], selected: ViewOwner? = nil,
+                        previous: ViewRequest) -> ViewRequest {
         var windows: [ViewWindowRequest] = []
         var position: [String: Int] = [:]
-        for window in [reviewWindow ?? baseWindows[0]] + demands.keys.sorted().flatMap({ demands[$0]! }) {
+        for window in demands.keys.sorted().flatMap({ demands[$0]! }) {
             var window = window
             window.limit = min(max(0, window.limit), maximumWindowRows)
             if let index = position[window.identity] { windows[index] = window }
             else { position[window.identity] = windows.count; windows.append(window) }
         }
         func stable(_ window: ViewWindowRequest) -> Bool {
-            // Review and the Sidebar's lists are always in scope on the phone; their pages
-            // keep their size rather than shrinking as other screens add windows.
-            window.section == "review" || window.section == "rail_parents" || window.section == "settled"
+            // The Sidebar's lists are always in scope on the phone; their pages keep
+            // their size rather than shrinking as other screens add windows.
+            window.section == "rail_parents" || window.section == "settled"
                 || (window.section == "children" && window.owner?.kind == "chief")
         }
         let desired = windows.map(\.limit)
@@ -72,8 +56,6 @@ enum NavigationScope {
         var next = previous
         next.windows = windows
         next.selected = selected
-        next.reviewSkippedKeys = reviewHistory.skipped
-        next.reviewPriorityKeys = reviewHistory.priority
         guard next != previous else { return previous }
         next.scopeGeneration = previous.scopeGeneration + 1
         return next
@@ -167,31 +149,6 @@ extension NavigationPresentation {
                 return ticket.summary
             }
     }
-
-    /// The queue in review-window order, one card per purpose: each entry's proposal,
-    /// then its unread runs, then its ask. A saved view knows no runtime facts, so a
-    /// member with nothing else waiting is its owner's ask.
-    func reviewQueue(in snapshot: ViewSnapshot) -> ReviewResponse {
-        let entries: [NavigationReviewEntry]
-        let window = snapshot.window("review")
-        if let window {
-            let byMember = Dictionary(review.map { ($0.member, $0) }, uniquingKeysWith: { first, _ in first })
-            entries = window.members.compactMap { member in
-                byMember[member] ?? reviewAskCandidates[member].map { NavigationReviewEntry(member: member, waitingSince: $0.waitingSince, ask: $0) }
-            }
-        } else { entries = review }
-        let items = entries.flatMap { entry -> [ReviewItem] in
-            (entry.proposal.map { [ReviewItem(reviewItemType: "proposal", ticketId: $0.ticketId, field: $0.field, title: $0.title, waitingSince: $0.waitingSince, proposalRevision: $0.proposalRevision)] } ?? [])
-                + entry.messages.map(\.item) + (entry.ask.map { [$0.item] } ?? [])
-        }
-        return ReviewResponse(items: items, runningWorkerCount: snapshot.content.counts.runningConversations,
-                              unloadedCount: window.map { max(0, $0.total - $0.members.count) } ?? 0,
-                              queueTotal: window?.total ?? 0,
-                              serverSkippedCount: snapshot.content.reviewSummary?.skipped,
-                              holdsWholeQueue: window.map { $0.request.direction == "after" && $0.request.anchor == nil && $0.members.count >= $0.total } ?? false,
-                              fromTail: window?.request.direction == "before",
-                              installationId: snapshot.authority.permit.installationId, current: snapshot.mode == "current")
-    }
 }
 
 extension NavigationPresentation {
@@ -227,28 +184,6 @@ extension NavigationPresentation {
                 && row.proposalCreatedAt == item.waitingSince && (item.proposalRevision.map { $0 == row.proposalRevision } ?? true)
         }
         return nil
-    }
-}
-
-extension NavigationReviewMessage {
-    var item: ReviewItem {
-        var item = ReviewItem(reviewItemType: "message", title: title, waitingSince: waitingSince, conversationId: conversationId,
-                              ownerKind: ownerKind, ownerId: ownerId, ownerReadThroughSequence: ownerReadThroughSequence, addressCurrent: addressCurrent)
-        item.addressId = addressId
-        item.recap = recap
-        item.latestOwnerMessageSequence = latestOwnerMessageSequence
-        return item
-    }
-}
-
-extension NavigationReviewAsk {
-    var item: ReviewItem {
-        var item = ReviewItem(reviewItemType: "ask", title: title, waitingSince: waitingSince, conversationId: conversationId,
-                              ownerKind: ownerKind, ownerId: ownerId)
-        item.recap = recap
-        item.pendingAsk = pendingAsk?.state
-        item.keyRequest = pendingAsk?.keyRequest
-        return item
     }
 }
 

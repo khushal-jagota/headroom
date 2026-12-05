@@ -3,6 +3,7 @@ const status = document.getElementById('status');
 const address = document.getElementById('server-address');
 const errorIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11h.01"/></svg>';
 let answer;
+let macAvailable = false;
 
 // All server-provided text uses textContent, including refusal details and the address.
 function render(line, { note = '', quiet = false, error = false, loading = false, action = null, updating = false } = {}) {
@@ -62,6 +63,12 @@ async function refresh() {
     render('No answer from the server.', { error: true, action: { label: 'Check again' } });
     return;
   }
+  macAvailable = await window.panels.macUpdateAvailable?.() ?? false;
+  if (macAvailable && (!answer.available || answer.allowed_actions?.includes('update')) &&
+    !answer.allowed_actions?.includes('retry') && answer.state !== 'updating') {
+    render('Update available', { action: { label: 'Update', press: true } });
+    return;
+  }
   // The server builds the card's words. A server older than the card gets the three lines below.
   const card = answer.card;
   if (card) {
@@ -78,6 +85,10 @@ async function refresh() {
 }
 
 async function press(button) {
+  if (macAvailable && !answer.allowed_actions?.includes('retry')) {
+    location.assign('panels://update/');
+    return;
+  }
   button.disabled = true;
   const label = button.textContent;
   button.innerHTML = '<i class="spin" aria-hidden="true"></i>';

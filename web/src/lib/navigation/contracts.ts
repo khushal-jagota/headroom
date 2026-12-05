@@ -4,7 +4,7 @@ import type { ConversationActivity } from "../../../../server/conversation/activ
 // Maintained by hand. It mirrors server/navigation/views/contracts.ts and server/navigation/contracts.ts.
 export const WIRE_VERSION = 2;
 export const VIEW_WIRE_VERSION = 3;
-export const VIEW_PROJECTION_VERSION = 7;
+export const VIEW_PROJECTION_VERSION = 8;
 export const SCHEMA_VERSION = 11;
 export const SUPPORTED_SEMANTICS = "attention-knowledge-v11-recap-freshness";
 export type RecordKind = "ticket" | "manager" | "chief" | "conversation" | "address" | "totals" | "project";
@@ -362,7 +362,7 @@ export interface ReplayPage {
   has_more: boolean;
 }
 
-export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread" | "review";
+export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
 
 export type ViewGroup = "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
 
@@ -372,7 +372,7 @@ export interface ViewOwner {
 }
 
 export interface ViewWindowRequest {
-  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread" | "review";
+  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
   owner: ViewOwner | null;
   group: "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
   child_filter: "all" | "active" | "backlogged" | "done";
@@ -392,14 +392,11 @@ export interface ReviewSummary {
 }
 
 export interface ViewRequest {
-  projection_version: 7;
+  projection_version: 8;
   scope_generation: number;
   locale: string;
   selected: ViewOwner | null;
   selected_conversation_id: string | null;
-  review_conversation_ids: Array<string>;
-  review_skipped_keys: Array<ReviewHistoryKey>;
-  review_priority_keys: Array<ReviewHistoryKey>;
   windows: Array<ViewWindowRequest>;
 }
 
@@ -545,22 +542,15 @@ export interface ViewCounts {
   settled: number;
 }
 
-export interface ReviewConversationContext {
-  conversation_id: string;
-  canonical_address_id: string | null;
-}
-
 export interface ViewContent {
   records: Array<ViewRecord>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
-  review_context: Array<ReviewConversationContext>;
-  review_summary: ReviewSummary;
 }
 
 export interface ViewIdentity {
   wire_version: 3;
-  projection_version: 7;
+  projection_version: 8;
   view_id: string;
   scope_generation: number;
   ordering_generation: string;
@@ -570,7 +560,7 @@ export interface ViewIdentity {
 
 export interface CurrentViewSnapshot {
   wire_version: 3;
-  projection_version: 7;
+  projection_version: 8;
   view_id: string;
   scope_generation: number;
   ordering_generation: string;
@@ -586,7 +576,7 @@ export type ViewSnapshot = CurrentViewSnapshot;
 
 export interface ViewPatch {
   wire_version: 3;
-  projection_version: 7;
+  projection_version: 8;
   view_id: string;
   scope_generation: number;
   ordering_generation: string;
@@ -600,13 +590,11 @@ export interface ViewPatch {
   evictions: Array<RecordKey>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
-  review_context: Array<ReviewConversationContext>;
-  review_summary: ReviewSummary;
 }
 
 export interface ViewCheckpoint {
   wire_version: 3;
-  projection_version: 7;
+  projection_version: 8;
   view_id: string;
   scope_generation: number;
   ordering_generation: string;

@@ -157,6 +157,70 @@ async function machine_usage_refresh(
     };
   }
 }
+/**
+ * Refresh one backend on one machine: its card, which names the account, then its allowance.
+ * The result is kept, a failure included. An unavailable machine is not asked: it keeps its
+ * figures, and the failure says that it was unavailable.
+ */
+export async function refresh_backend_usage(
+  runtime: BackendHttpRuntime,
+  machine_id: string,
+  backend_key: BackendInstanceId,
+  signal?: AbortSignal,
+): Promise<{ result: BackendUsageResult; snapshot: BackendSnapshot | null }> {
+  if (runtime.machine_backends === undefined) {
+    // A card read that fails stops the allowance read beside it.
+    const controller = new AbortController();
+    const both = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
+    const usage = runtime.backend_usage.refresh(backend_key, { signal: both });
+    let snapshot: BackendSnapshot, result: BackendUsageResult;
+    try {
+      await Promise.resolve();
+      snapshot = await runtime.backend_snapshots.snapshot(backend_key, {
+        refresh: true,
+        signal: both,
+      });
+      result = await usage;
+    } finally {
+      controller.abort();
+      await usage.catch(() => {});
+    }
+    runtime.backend_state?.keep_usage_result(
+      result,
+      HOME_MACHINE_ID,
+      usage_account([snapshot], backend_key),
+    );
+    return { result, snapshot };
+  }
+  const source = runtime.machine_catalog(machine_id);
+  if (source === null || runtime.machine_backends(machine_id)?.available !== true) {
+    const result: BackendUsageResult = {
+      backend_key,
+      outcome: 'unavailable',
+      detail: 'The machine is unavailable.',
+      observed_at: null,
+      windows: [],
+    };
+    runtime.backend_state?.keep_usage_result(result, machine_id);
+    // An away machine still answers with its saved card, which its screens mark as away.
+    const snapshot =
+      source === null ? null : await source.snapshot(backend_key, { refresh: true, signal });
+    return { result, snapshot };
+  }
+  const snapshot = await source.snapshot(backend_key, { refresh: true, signal });
+  const result = await machine_usage_refresh(runtime, machine_id, backend_key, signal);
+  // A card this refresh could not read names the old account, not the figures' one.
+  const card_failed =
+    runtime.backend_state?.read_card(backend_key, machine_id).refresh_failure != null;
+  runtime.backend_state?.keep_usage_result(
+    result,
+    machine_id,
+    card_failed
+      ? { account_label: null, account_detail: null }
+      : usage_account([snapshot], backend_key),
+  );
+  return { result, snapshot };
+}
 async function refresh_changed_provider(
   runtime: BackendHttpRuntime,
   machine_id: string,
@@ -362,68 +426,22 @@ export function createBackendRoutes(
       );
     });
     app.post('/backends/refresh', async (request) => {
+      // The iPhone builds before the usage accounts read refresh each machine here.
       const machine_id = selected_machine(runtime, request.query);
-      if (runtime.machine_backends !== undefined) {
-        const source = runtime.machine_catalog(machine_id);
-        if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
-        const snapshots = await Promise.all(
-          runtime.backend_ids.map((key) =>
-            source.snapshot(key, { refresh: true, signal: signal_of(request) }),
-          ),
-        );
-        const results = await Promise.all(
-          runtime.backend_ids.map(async (backend_key) => {
-            const result = await machine_usage_refresh(
-              runtime,
-              machine_id,
-              backend_key,
-              signal_of(request),
-            );
-            // A card this refresh could not read names the old account, not the figures' one.
-            const card_failed =
-              runtime.backend_state?.read_card(backend_key, machine_id).refresh_failure != null;
-            runtime.backend_state?.keep_usage_result(
-              result,
-              machine_id,
-              card_failed
-                ? { account_label: null, account_detail: null }
-                : usage_account(snapshots, backend_key),
-            );
-            return { backend_key, outcome: result.outcome, detail: result.detail };
-          }),
-        );
-        return {
-          backends: await machine_cards(runtime, machine_id, snapshots, signal_of(request), true),
-          usage_outcomes: results,
-        };
-      }
-      const controller = new AbortController();
-      const signal = AbortSignal.any([controller.signal, signal_of(request)]);
-      const usage_refresh = Promise.all(
-        runtime.backend_ids.map((key) => runtime.backend_usage.refresh(key, { signal })),
+      if (runtime.machine_backends !== undefined && !runtime.machine_catalog(machine_id))
+        throw new HttpError(503, 'The selected machine is unavailable.');
+      const refreshed = await Promise.all(
+        runtime.backend_ids.map((backend_key) =>
+          refresh_backend_usage(runtime, machine_id, backend_key, signal_of(request)),
+        ),
       );
-      let snapshots;
-      let refreshed;
-      try {
-        await Promise.resolve();
-        snapshots = await runtime.backend_snapshots.snapshots({ refresh: true, signal });
-        refreshed = await usage_refresh;
-      } finally {
-        controller.abort();
-        await usage_refresh.catch(() => {});
-      }
-      if (runtime.backend_state !== null) {
-        for (const result of refreshed) {
-          runtime.backend_state.keep_usage_result(
-            result,
-            HOME_MACHINE_ID,
-            usage_account(snapshots, result.backend_key),
-          );
-        }
-      }
+      const snapshots = refreshed.flatMap(({ snapshot }) => (snapshot === null ? [] : [snapshot]));
       return {
-        backends: snapshots.map((snapshot) => home_card(runtime, snapshot)),
-        usage_outcomes: refreshed.map((result) => ({
+        backends:
+          runtime.machine_backends === undefined
+            ? snapshots.map((snapshot) => home_card(runtime, snapshot))
+            : await machine_cards(runtime, machine_id, snapshots, signal_of(request), true),
+        usage_outcomes: refreshed.map(({ result }) => ({
           backend_key: result.backend_key,
           outcome: result.outcome,
           detail: result.detail,

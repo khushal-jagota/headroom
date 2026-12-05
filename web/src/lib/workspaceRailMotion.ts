@@ -14,9 +14,8 @@ export const railMoveDuration = (distance: number) => Math.round(Math.max(RAIL_M
 /** Rendered structure travels together, including independently discovered messages. */
 export type WorkspaceRailPresentation = {
   rail: WorkspaceRail;
+  /** Whether Settled is open in the sidebar's bottom card, so its rows are in the rail. */
   settledOpen: boolean;
-  /** Keep the closing body mounted while the header acknowledges the click. */
-  settledBodyOpen?: boolean;
   /** Metadata travels with its rows through hover freeze and the structural queue. */
   scrollPublication?: { publicationId: number | null; windows: readonly ViewWindow[] };
 };
@@ -65,28 +64,9 @@ export function createRailMotionController(root: () => HTMLElement | null,
   const holding = () => frozen;
   let busy = false;
   let disposed = false;
-  let manualOpen: boolean | null = null;
-  let foldBodyOpen: boolean | null = null;
-  let foldGeneration = 0;
-  let foldBusy = false;
-  // A coherent settled page can arrive while an unrelated Worker moves. Keep
-  // that page live, but leave Settle/Reopen transitions in the shared rail lane.
-  let directSettled: WorkspaceRailPresentation | null = null;
-  // Scope withdrawal removes rows from the next publication before their
-  // closing fade ends. Keep that body's membership, but refresh its signals.
-  let closingBody: WorkspaceRailPresentation | null = null;
-  const foldAnimations = new Set<Animation>();
-  const activeParents = (value: WorkspaceRailPresentation) => value.rail.items.map(item => item.id).sort().join("\0");
-  function withFold(value: WorkspaceRailPresentation): WorkspaceRailPresentation {
-    if (manualOpen === null) return value;
-    const direct = directSettled && activeParents(value) === activeParents(directSettled) ? directSettled : null;
-    const settled = closingBody ?? direct;
-    return {...value, settledOpen:manualOpen, settledBodyOpen:foldBodyOpen ?? manualOpen,
-      ...(settled ? {rail:{...value.rail, settledItems:settled.rail.settledItems}} : {})};
-  }
-  const present = (value: WorkspaceRailPresentation) => apply(withFold(value));
+  const present = (value: WorkspaceRailPresentation) => apply(value);
   function markBusy() {
-    if (busy || foldBusy || sectionBusy) root()?.setAttribute("data-rail-motion-busy", "");
+    if (busy) root()?.setAttribute("data-rail-motion-busy", "");
     else root()?.removeAttribute("data-rail-motion-busy");
   }
   const animations = new Set<Animation>();
@@ -110,48 +90,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
     return animate(node, [{height:`${from}px`}, {height:`${to}px`}], RAIL_MOTION.space).finally(cleanup);
   }
   let surfaces = new Map<HTMLElement, MotionSurface>();
-  let sectionGeneration = 0;
-  let sectionBusy = false;
-  let sectionTarget: number | null = null;
-  // Every publisher shares the section height. Hold its current visual size
-  // until Svelte commits, then measure without a stale WAAPI height effect.
-  function holdSection() {
-    const section = root()?.querySelector<HTMLElement>(".settled");
-    if (!section) return null;
-    const generation = ++sectionGeneration;
-    const height = section.getBoundingClientRect().height;
-    section.style.height = `${height}px`;
-    section.style.overflow = "hidden";
-    return {section, generation, height};
-  }
-  async function resizeSection(held: ReturnType<typeof holdSection>, closing = false): Promise<void> {
-    if (!held || disposed || held.generation !== sectionGeneration) return;
-    const {section, generation, height} = held;
-    const effects = [...animations].filter(animation =>
-      (animation.effect as KeyframeEffect)?.target === section).map(animation => ({animation, effect:animation.effect}));
-    for (const {animation} of effects) animation.effect = null;
-    section.style.removeProperty("height");
-    const target = closing
-      ? section.querySelector<HTMLElement>(".settled-head")?.getBoundingClientRect().height ?? 0
-      : section.getBoundingClientRect().height;
-    for (const {animation, effect} of effects) animation.effect = effect;
-    // Facts changing without geometry must not restart the existing beat.
-    if (effects.length && sectionTarget !== null && Math.abs(target - sectionTarget) <= .5) {
-      await Promise.all(effects.map(({animation}) => animation.finished.catch(() => {})));
-    } else {
-      for (const {animation} of effects) animation.cancel();
-      sectionTarget = target;
-      sectionBusy = Math.abs(target - height) > .5;
-      markBusy();
-      if (sectionBusy) await animate(section, [{height:`${height}px`}, {height:`${target}px`}], RAIL_MOTION.space);
-    }
-    if (disposed || generation !== sectionGeneration) return;
-    sectionTarget = null;
-    sectionBusy = false;
-    section.style.removeProperty("height");
-    section.style.removeProperty("overflow");
-    markBusy();
-  }
   function measure() {
     const parts = snapshot(root());
     surfaces = new Map([...parts.values()].map((part) => [part.node, part.surface]));
@@ -170,7 +108,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
     }
     return media.matches;
   };
-  function animate(node: HTMLElement, frames: Keyframe[], duration: number, delay = 0, travelling = false, easing = RAIL_MOTION.ease, fold = false): Promise<void> {
+  function animate(node: HTMLElement, frames: Keyframe[], duration: number, delay = 0, travelling = false, easing = RAIL_MOTION.ease): Promise<void> {
     if (reduced() || typeof node.animate !== "function") return Promise.resolve();
     const surface = surfaces.get(node);
     if (surface) {
@@ -182,10 +120,8 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (travelling) { node.classList.add("rail-travelling"); travellingCard?.classList.add("rail-travelling-card"); }
     const animation = node.animate(frames, { duration, delay, easing, fill: "backwards" });
     animations.add(animation);
-    if (fold) foldAnimations.add(animation);
     return animation.finished.catch(() => {}).then(() => {
       animations.delete(animation);
-      foldAnimations.delete(animation);
       if (!Array.from(animations).some((active) => (active.effect as KeyframeEffect)?.target === node)) {
         node.classList.remove("rail-moving", "rail-travelling");
         node.style.removeProperty("--rail-motion-background");
@@ -201,12 +137,9 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (busy || holding() || disposed || !pending) return;
     busy = true;
     const previous = read();
-    let next = withFold({...pending, rail: stabilizeWorkspaceRail(pending.rail, previous.rail)}); pending = null;
-    const directFold = () => manualOpen !== null && activeParents(previous) === activeParents(next);
+    let next = {...pending, rail: stabilizeWorkspaceRail(pending.rail, previous.rail)}; pending = null;
     const railRoot = root();
     markBusy();
-    const section = railRoot?.querySelector<HTMLElement>(".settled");
-    const oldCount = railRoot?.querySelector<HTMLElement>("[data-settled-count]")?.textContent;
     const beforeExit = measure();
     // Exit while the old space still exists. Headings leave with their last row.
     const remaining = new Set<string>(["card:chief", "settled-section", ...next.rail.items.map((item) => `card:${item.id}`)]);
@@ -216,12 +149,8 @@ export function createRailMotionController(root: () => HTMLElement | null,
         for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
       }
     }
-    if (next.settledOpen) for (const item of next.rail.settledItems) {
-      remaining.add(`settled:${item.id}`);
-
-    }
-    const settledPart = (key: string) => key.startsWith("settled:");
-    const exits = [...beforeExit].filter(([key]) => !remaining.has(key) && !(directFold() && settledPart(key)));
+    if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
+    const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
     await Promise.all(exits.map(([, part]) => animate(part.node, [{ opacity: 1 }, { opacity: 0 }], RAIL_MOTION.exit, 0, false, RAIL_MOTION.leave)));
     if (disposed) return;
     // A pointer can arrive during an exit. Restore it, and defer the whole structure.
@@ -234,47 +163,26 @@ export function createRailMotionController(root: () => HTMLElement | null,
     }
     // New input can supersede the destination while exits await their animations.
     const newest = pending as WorkspaceRailPresentation | null;
-    if (newest) { next = withFold({...newest, rail:stabilizeWorkspaceRail(newest.rail, read().rail)}); pending = null; }
+    if (newest) { next = {...newest, rail:stabilizeWorkspaceRail(newest.rail, read().rail)}; pending = null; }
     // Exit fades preserve layout, but the user can scroll before they finish.
     // Measure that newer viewport before publication so FLIP does not undo it.
     const first = measure();
     capturePageRestoration();
-    const heldSection = !directFold() ? holdSection() : null;
     present(next);
     await tick();
     if (disposed) return;
     const deferredPageRestoration = flushPageRestoration();
     const last = measure();
     const plays: Promise<void>[] = [];
-    if (section && !directFold()) {
-      plays.push(resizeSection(heldSection, manualOpen === false));
-      if (previous.settledOpen !== next.settledOpen) {
-        const chevron = section.querySelector<HTMLElement>(".settled-chevron");
-        if (chevron) plays.push(animate(chevron,
-          [{transform:`rotate(${previous.settledOpen ? 180 : 0}deg)`}, {transform:`rotate(${next.settledOpen ? 180 : 0}deg)`}], RAIL_MOTION.space));
-      }
-      const count = section.querySelector<HTMLElement>("[data-settled-count]");
-      if (count && oldCount !== undefined && oldCount !== count.textContent) {
-        const outgoing = count.cloneNode(true) as HTMLElement;
-        outgoing.removeAttribute("data-settled-count");
-        outgoing.setAttribute("aria-hidden", "true");
-        outgoing.textContent = oldCount;
-        outgoing.style.position = "absolute";
-        outgoing.style.inset = "0 auto auto 0";
-        count.parentElement?.append(outgoing);
-        plays.push(animate(outgoing, [{opacity:1}, {opacity:0}], RAIL_MOTION.exit, 0, false, RAIL_MOTION.leave).then(() => outgoing.remove()));
-        plays.push(animate(count, [{opacity:0}, {opacity:1}], RAIL_MOTION.fadeIn, 0, false, RAIL_MOTION.enter));
-      }
-    }
     let distance = 0;
     for (const [key, part] of last) {
-      if (key === "settled-section" || (directFold() && settledPart(key))) continue;
+      if (key === "settled-section") continue;
       const old = first.get(key);
       if (old) distance = Math.max(distance, Math.abs(old.rect.top - part.rect.top));
     }
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
-    const rowArrival = [...last.keys()].some((key) => isRow(key) && !first.has(key) && !(directFold() && settledPart(key)));
-    const rowExit = [...first.keys()].some((key) => isRow(key) && !last.has(key) && !(directFold() && settledPart(key)));
+    const rowArrival = [...last.keys()].some((key) => isRow(key) && !first.has(key));
+    const rowExit = [...first.keys()].some((key) => isRow(key) && !last.has(key));
     const resizedCards = [...last].filter(([key, part]) => {
       const old = first.get(key);
       return key.startsWith("card:") && old?.node === part.node && Math.abs(old.rect.height - part.rect.height) > .5;
@@ -282,7 +190,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
     const duration = resizedCards.length || rowExit || rowArrival ? RAIL_MOTION.space : railMoveDuration(distance);
     for (const [key, part] of resizedCards) plays.push(resizeCard(part.node, first.get(key)!.rect.height, part.rect.height));
     for (const [key, part] of last) {
-      if (key === "settled-section" || (directFold() && settledPart(key))) continue;
+      if (key === "settled-section") continue;
       const old = first.get(key);
       if (!old) {
         plays.push(animate(part.node, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }],
@@ -320,64 +228,11 @@ export function createRailMotionController(root: () => HTMLElement | null,
     return {...current, rail:refreshWorkspaceRailSignals(current.rail, next.rail)};
   }
 
-  async function setSettledOpen(open: boolean): Promise<void> {
-    if (disposed || (manualOpen ?? read().settledOpen) === open) return;
-    const generation = ++foldGeneration;
-    const section = root()?.querySelector<HTMLElement>(".settled");
-    const heldSection = holdSection();
-    const chevron = section?.querySelector<HTMLElement>(".settled-chevron");
-    const oldRotation = chevron ? getComputedStyle(chevron).transform : "none";
-    const oldBody = section?.querySelector<HTMLElement>("[data-settled-scroll]");
-    const oldOpacity = oldBody ? getComputedStyle(oldBody).opacity : "0";
-    if (!open && oldBody?.contains(document.activeElement)) section?.querySelector<HTMLButtonElement>(".settled-head")?.focus();
-    // The fold takes its own surfaces from any prior section resize, while
-    // unrelated Worker movement keeps its existing animation.
-    for (const animation of animations) {
-      const target = (animation.effect as KeyframeEffect)?.target;
-      if (foldAnimations.has(animation) || target === section || target === chevron || target === oldBody) animation.cancel();
-    }
-    foldAnimations.clear();
-    closingBody = !open && oldBody ? read() : null;
-    // A reversal keeps the visible body until a new coherent page arrives.
-    // A closed-scope publication cannot supply its reopened membership.
-    directSettled = null;
-    manualOpen = open;
-    foldBodyOpen = open || Boolean(oldBody);
-    foldBusy = true;
-    markBusy();
-    present(read());
-    await tick();
-    if (disposed || generation !== foldGeneration) return;
-    const plays: Promise<void>[] = [];
-    if (section) {
-      plays.push(resizeSection(heldSection, !open));
-      if (chevron) plays.push(animate(chevron,
-        [{transform:oldRotation}, {transform:`rotate(${open ? 180 : 0}deg)`}], RAIL_MOTION.space, 0, false, RAIL_MOTION.ease, true));
-      const body = section.querySelector<HTMLElement>("[data-settled-scroll]");
-      if (body) plays.push(animate(body, [{opacity:oldOpacity}, {opacity:open ? 1 : 0}],
-        RAIL_MOTION.space, 0, false, open ? RAIL_MOTION.enter : RAIL_MOTION.leave, true));
-    }
-    await Promise.all(plays);
-    if (disposed || generation !== foldGeneration) return;
-    foldBodyOpen = open;
-    closingBody = null;
-    foldBusy = false;
-    present(read());
-    markBusy();
-  }
   return {
-    // A manual fold never waits for unrelated rail motion or a row hover.
-    setSettledOpen(open: boolean) { void setSettledOpen(open); },
     update(next: WorkspaceRailPresentation) {
       if (disposed) return;
       pending = next;
-      if (manualOpen !== null) {
-        directSettled = activeParents(read()) === activeParents(next) ? next : null;
-        if (closingBody) closingBody = signalsOnly(next);
-        const heldSection = manualOpen && !closingBody && directSettled ? holdSection() : null;
-        present(holding() ? signalsOnly(next) : read());
-        if (heldSection) void tick().then(() => resizeSection(heldSection));
-      } else if (holding()) present(signalsOnly(next));
+      if (holding()) present(signalsOnly(next));
       void drain();
     },
     freeze(value: boolean) {
@@ -385,6 +240,6 @@ export function createRailMotionController(root: () => HTMLElement | null,
       if (holding() && pending && !disposed) present(signalsOnly(pending));
       if (!holding()) void drain();
     },
-    dispose() { ++sectionGeneration; root()?.querySelector<HTMLElement>(".settled")?.style.removeProperty("height"); root()?.removeAttribute("data-rail-motion-busy"); root()?.querySelector<HTMLElement>(".settled")?.style.removeProperty("overflow"); disposed = true; ++foldGeneration; pending = null; for (const animation of animations) animation.cancel(); animations.clear(); clearCardSizes(); surfaces.clear(); media?.removeEventListener("change", motionPreferenceChanged); }
+    dispose() { root()?.removeAttribute("data-rail-motion-busy"); disposed = true; pending = null; for (const animation of animations) animation.cancel(); animations.clear(); clearCardSizes(); surfaces.clear(); media?.removeEventListener("change", motionPreferenceChanged); }
   };
 }

@@ -697,14 +697,11 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     };
     const view = encodeURIComponent(
       JSON.stringify({
-        projection_version: 7,
+        projection_version: 8,
         scope_generation: 1,
         locale: 'en-US',
         selected: { kind: 'chief', id: 'chief' },
         selected_conversation_id: null,
-        review_conversation_ids: [],
-        review_skipped_keys: [],
-        review_priority_keys: [],
         windows: [],
       }),
     );

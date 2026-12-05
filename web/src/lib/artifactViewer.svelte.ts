@@ -11,6 +11,7 @@
  * The rules are plain functions, so every case is testable without a browser. The one
  * piece that touches a frame is `watchArtifactFrame`.
  */
+import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync, untrack } from "svelte";
 import type { LinkClick } from "./linkClick";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
@@ -252,20 +253,22 @@ export function frameLinkAction(
 /** What a key does to the viewer, or null.
  *
  * `page` is a key that belongs to the Panels page under the viewer: Escape outside a text
- * field, which closes the viewer, and on desktop ⌃⌘S, which shows the sidebar. A key pressed inside the frame never
- * reaches that page by itself. On desktop, Command-[ and Command-Left go back, and
- * Command-] and Command-Right go forward, except in a text field. A browser already does
- * those itself. */
+ * field, which closes the viewer, and the app's ⌘ keys (lib/keyboard/shortcuts.ts), also in a
+ * text field. A key pressed inside the frame never reaches that page by itself, and a key the
+ * artifact answers itself (it calls preventDefault) stays with the artifact. On desktop,
+ * Command-[ and Command-Left go back, and Command-] and Command-Right go forward, except in a
+ * text field. A browser already does those itself. */
 export function viewerKeyAction(
   key: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented">,
   editable: boolean,
-  desktop: boolean
+  desktop: boolean,
+  mac = isMacPlatform()
 ): "page" | "back" | "forward" | null {
   if (key.defaultPrevented) return null;
   const others = key.ctrlKey || key.altKey || key.shiftKey;
   // Escape in a text field belongs to the field, as it does on the Panels page.
   if (key.key === "Escape" && !key.metaKey && !others) return editable ? null : "page";
-  if (desktop && key.ctrlKey && key.metaKey && !key.altKey && !key.shiftKey && key.key.toLowerCase() === "s") return "page";
+  if (isChord(key, mac)) return "page";
   if (!desktop || editable || !key.metaKey || others) return null;
   if (key.key === "[" || key.key === "ArrowLeft") return "back";
   if (key.key === "]" || key.key === "ArrowRight") return "forward";
@@ -418,7 +421,7 @@ export function watchArtifactFrame(
     inside.addEventListener("keydown", keydown);
     navigation?.addEventListener("currententrychange", report);
     // The link pop-up for links inside the artifact, placed over the frame's content.
-    const stopHover = linkHoverAvailable() ? watchLinkHover(inside, () => {
+    const stopHover = linkHoverAvailable() ? watchLinkHover(inside, "every", () => {
       const box = frame.getBoundingClientRect();
       return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };
     }) : null;

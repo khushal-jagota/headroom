@@ -10,8 +10,8 @@
 <script lang="ts">
   import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
-  import ReviewPassButton from "./ReviewPassButton.svelte";
-  import WindowPageRow from "./desktopWindow/WindowPageRow.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
+  import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import type { ReviewMessageItem } from '../lib/types';
@@ -131,24 +131,23 @@
 <div bind:this={root} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
   {#snippet ownActions()}
     {#if embedded}<div class="review-ticket-decision-line review-ticket-decision-line--inline">
-      <Button variant="ghost" data-open-conversation href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
+      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
     </div>{/if}
     {@render decisionActions?.()}
   {/snippet}
   {#if !embedded}
   <!-- Skip and Open conversation stand in the page's top band at the right, as staging. -->
-  <WindowPageRow>
-  <div class="review-eyebrow review-eyebrow--decisions">
-    <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions data-window-row-actions>
-      <ReviewPassButton />
-      <Button variant="ghost" data-open-conversation href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
-      <Button variant="ghost" data-skip disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
-    </div>
+  <ReviewTopLine card>
+    {#snippet controls()}
+      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
+      <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
+    {/snippet}
+  </ReviewTopLine>
+  <div class="review-page-head">
+    <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
+    {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
+    <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
   </div>
-  </WindowPageRow>
-  <h1 class="review-ticket-title">{item.title}</h1>
-  {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
-  <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
   {/if}
   <!-- The bar under an artifact holds no placeholder: it appears when the reply can be written. -->
   <SkeletonRegion shape="block" loading={!loaded && !error && !replyOnly} loadingText="Loading messages...">
@@ -179,14 +178,6 @@
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
-  /* Skip and Open conversation stand in the page's top band (as staging, owner's choice); the
-     card's own row keeps Mark read at the right, and Open conversation when the card sits inside
-     a Ticket's item. */
-  .review-eyebrow--decisions{justify-content:flex-end}
-  /* On a desktop the quiet buttons' words line up with the column's edge; on a phone the column
-     has no room past its edge, so they stay inside it. */
-  .review-ticket-decision-line--top{padding:0;margin-right:calc(var(--space-3) * -1)}
-  @media (max-width:720px){.review-ticket-decision-line--top{margin-right:0}}
   .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);border-radius:var(--radius-lg)}
   /* Under an artifact the reply stands bare, like the composer it takes the place of. */
   .review-message-card--reply-only{margin-top:0;padding:0;background:none;border-radius:0}

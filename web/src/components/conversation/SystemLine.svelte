@@ -1,7 +1,7 @@
 <script lang="ts">
   /** The conversation's one system line (owner's review, B3): every line that says what
    *  happened rather than what anybody said. "Worked for …", "Working for 2m 14s", "Stopped
-   *  before it finished", "This turn failed · …", "From Panels · …", "Steered · …",
+   *  before it finished", "This turn failed · …", "From Panels · …",
    *  "Queued · 1 of 2", "No messages yet", and the dock's status line.
    *
    *  Inter 13/20 #8f8f8f, no box, no border, no fill. An optional mark sits in a 16 px slot:
