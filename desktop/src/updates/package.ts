@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, open, rm } from 'node:fs/promises';
+import { mkdtemp, open } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -16,9 +16,9 @@ import { updateFeed } from './feed';
 
 const run = promisify(execFile);
 
-function removeVerificationFiles(folder: string): Promise<void> {
-  // macOS can still have the signed bundle open just after codesign exits.
-  return rm(folder, { recursive: true, force: true, maxRetries: 5 });
+async function removeVerificationFiles(folder: string): Promise<void> {
+  // Remove the on-disk app.asar as a file, outside Electron's virtual filesystem.
+  await run('/bin/rm', ['-rf', folder]);
 }
 
 /** Reuse release discovery and manifest parsing without handing a check to Squirrel. */

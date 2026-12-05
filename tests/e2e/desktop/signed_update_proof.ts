@@ -68,6 +68,8 @@ const peer = createServer((request, response) => {
       response.end(feed.manifest);
       break;
     case `/${archiveName}`:
+      const sentVersion = feed.version;
+      response.once('finish', () => log(`fed ZIP for ${sentVersion}`));
       response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': statSync(feed.archive).size });
       createReadStream(feed.archive).pipe(response);
       break;
@@ -149,6 +151,7 @@ try {
   const app = spawn(executable, ['--remote-debugging-port=18770', '-ApplePersistenceIgnoreState', 'YES']);
   app.stdout.on('data', value => log(String(value)));
   app.stderr.on('data', value => log(String(value)));
+  app.on('exit', (code, signal) => log(`initial Mac exited with ${code ?? signal}`));
   const output = () => readFileSync(logPath, 'utf8');
   const assertStillA = () => {
     assert.deepEqual(processIds(), [app.pid]);
