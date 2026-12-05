@@ -20,6 +20,8 @@ import { join } from 'node:path';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
+  DESKTOP_UPDATE_HOST,
+  DESKTOP_UPDATE_URL,
   SCREENS_HOST,
   SCREEN_RECOVERY_HOST,
   SCREEN_RECOVERY_URL,
@@ -36,6 +38,8 @@ import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
+import { desktopUpdateRun } from './updates/run';
+import { desktopUpdateServer } from './updates/server';
 import { prepareApplicationLocation } from './application_location';
 import type { ShellUpdates } from './updates/contracts';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
@@ -62,6 +66,17 @@ let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
 let screenRecovery = false;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
+
+const updateRun = desktopUpdateRun({
+  server: () => {
+    const address = serverAddress();
+    return address ? desktopUpdateServer(address) : null;
+  },
+  macAvailable: () => shellUpdates?.available() ?? false,
+  prepareMac: async requiredBridge => { await shellUpdates!.prepareForUpdate(requiredBridge); },
+  installMac: async requiredBridge => { await shellUpdates!.installForUpdate(requiredBridge); },
+  changed: () => Menu.setApplicationMenu(applicationMenu()),
+});
 
 function createWindow(): BrowserWindow {
   const { bounds, maximized } = savedWindowBounds();
@@ -120,6 +135,7 @@ function openWindow(url: string): BrowserWindow {
 
 /** Prepare the current server copy before a notification or Dock navigation. */
 async function openScreensWindow(url: string, reconnect = false): Promise<BrowserWindow | null> {
+  if (updateRun.current()) return openWindow(DESKTOP_UPDATE_URL);
   mainWindow ??= createWindow();
   const window = mainWindow;
   preparingScreens++;
@@ -164,6 +180,7 @@ async function switchServer(typed: string): Promise<ServerAddressResult> {
     return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
   }
   storeServerAddress(result.address);
+  updateRun.stop();
   shellUpdates?.serverChanged();
   return result;
 }
@@ -263,6 +280,29 @@ function fromAppOrAddressPage(event: IpcMainInvokeEvent): boolean {
 }
 
 function answerBridgeCalls(): void {
+  ipcMain.handle(bridgeChannel('macUpdateAvailable'), (event) => {
+    if (!fromAppOrAddressPage(event)) return false;
+    return shellUpdates?.available() ?? false;
+  });
+  ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
+      throw new Error('Only the bundled update page can control Mac updates.');
+    const url = new URL(frame.url);
+    if (url.protocol !== 'panels:' || url.host !== DESKTOP_UPDATE_HOST)
+      throw new Error('Only the bundled update page can control Mac updates.');
+    switch (action) {
+      case 'open': await updateRun.loadOffer(); break;
+      case 'status': break;
+      case 'confirm': updateRun.confirm(); break;
+      case 'retry': updateRun.retry(); break;
+      case 'dismiss':
+        if (updateRun.dismiss()) void openScreensWindow(lastScreenUrl());
+        break;
+      default: throw new Error('Unknown Mac update action.');
+    }
+    return updateRun.view();
+  });
   ipcMain.handle(bridgeChannel('retryScreens'), async (event) => {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || new URL(frame.url).host !== SCREEN_RECOVERY_HOST
@@ -289,6 +329,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
+    if (updateRun.current()) throw new Error('Finish the update before changing servers.');
     if (typeof typed !== 'string') throw new Error('The address must be text.');
     const result = await switchServer(typed);
     if (result.ok) {
@@ -355,6 +396,7 @@ function observeScreenStart(window: BrowserWindow): void {
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change Server…',
+    enabled: !updateRun.current(),
     click: () => openWindow(ADDRESS_PAGE_URL),
   };
   const restartToUpdate: MenuItemConstructorOptions = {
@@ -417,7 +459,7 @@ void app.whenReady().then(async () => {
   answerPermissionRequests();
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
-  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, () => Menu.setApplicationMenu(applicationMenu()));
+  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => Menu.setApplicationMenu(applicationMenu()));
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
     canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),
@@ -483,7 +525,12 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (shellUpdates?.interceptQuit()) {
+    event.preventDefault();
+    return;
+  }
+  updateRun.stop();
   if (screenInterval) clearInterval(screenInterval);
   screens?.stop();
   shellUpdates?.stop();

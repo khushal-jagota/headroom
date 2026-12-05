@@ -66,7 +66,7 @@
   const card = $derived(displayedWord === "machine_failed" ? machineFailureCard(status)
     : displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
   const additionalFailure = $derived(
-    (displayedWord === "available" || displayedWord === "failed") &&
+    (displayedWord === "available" || displayedWord === "mac_available" || displayedWord === "failed") &&
     connectionState === "connected" && !$releaseState.pageBehindServer ? machineFailureCard(status) : null);
   function activate(): void {
     if (!card?.action) return;

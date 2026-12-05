@@ -4,7 +4,7 @@
  */
 import { expect, test } from 'vitest';
 import { update_card } from './card.ts';
-import type { MachineUpdateState, UpdateCardFacts } from '../view_contracts.ts';
+import type { MachineUpdateState, UpdateCardFacts } from '../view_contracts.d.ts';
 
 const attempt = {
   attempt_id: 'a1',

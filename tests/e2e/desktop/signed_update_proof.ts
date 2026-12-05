@@ -1,0 +1,210 @@
+/** Private manual proof. This program installs an app only on a disposable hosted Mac. */
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from '@playwright/test';
+
+const [builds, evidence, scenario] = process.argv.slice(2);
+if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+  !builds || !evidence || !['combined', 'mac-only', 'failed-signature'].includes(scenario ?? ''))
+  throw new Error('Run the signed proof only on the disposable hosted Mac.');
+
+const bundle = '/Applications/Panels.app';
+const executable = join(bundle, 'Contents', 'MacOS', 'Panels');
+const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
+assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
+mkdirSync(evidence, { recursive: true });
+const logPath = join(evidence, 'proof.log');
+const log = (text: string) => appendFileSync(logPath, `${new Date().toISOString()} ${text.trimEnd()}\n`);
+const from = 'a'.repeat(40);
+const to = 'c'.repeat(40);
+const combined = scenario === 'combined';
+const archiveName = 'Panels-mac-arm64.zip';
+
+function release(build: 'a' | 'b' | 'c') {
+  const dir = join(builds!, `panels-desktop-mac-proof-${build}`);
+  const manifest = readFileSync(join(dir, 'latest-mac.yml'), 'utf8');
+  const version = manifest.match(/^version:\s*(\S+)/m)?.[1];
+  assert(version, 'The signed artifact must have a version.');
+  return { manifest, archive: join(dir, archiveName), version };
+}
+
+const releases = { a: release('a'), b: release('b'), c: release('c') };
+log(`A=${releases.a.version} B=${releases.b.version} C=${releases.c.version}`);
+let badRelease: typeof releases.c | undefined;
+if (scenario === 'failed-signature') {
+  const badFolder = join(builds, 'invalid-c');
+  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.c.archive, badFolder]);
+  appendFileSync(join(badFolder, 'Panels.app', 'Contents', 'Resources', 'app.asar'), 'invalid signature proof');
+  const archive = join(builds, 'bad-c.zip');
+  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(badFolder, 'Panels.app'), archive]);
+  const digest = createHash('sha512');
+  for await (const chunk of createReadStream(archive)) digest.update(chunk);
+  const sha512 = digest.digest('base64');
+  const manifest = releases.c.manifest.replace(/sha512: .+/g, `sha512: ${sha512}`)
+    .replace(/size: \d+/g, `size: ${statSync(archive).size}`);
+  badRelease = { ...releases.c, archive, manifest };
+}
+
+let feed = releases.b;
+let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
+let posts = 0;
+const runningVersions = new Set<string>();
+const machine = { machine_id: 'proof-machine', name: 'Proof machine', changed: true, target_build_id: 'proof-build' };
+const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: to, deadline_at: null, interruption: null };
+const peer = createServer((request, response) => {
+  const send = (value: object) => {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify(value));
+  };
+  switch (new URL(request.url ?? '/', 'http://127.0.0.1').pathname) {
+    case '/latest-mac.yml':
+      response.setHeader('Cache-Control', 'no-store');
+      response.end(feed.manifest);
+      break;
+    case `/${archiveName}`:
+      response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': statSync(feed.archive).size });
+      createReadStream(feed.archive).pipe(response);
+      break;
+    case '/api/meta': {
+      const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
+      if (identity.version && !runningVersions.has(identity.version)) {
+        runningVersions.add(identity.version);
+        log(`running Mac reported ${identity.version}`);
+      }
+      send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
+        compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
+      break;
+    }
+    case '/api/updates': {
+      const offered = combined && stage === 'offered';
+      const finished = stage === 'machine' || stage === 'done';
+      send({
+        app_sha: finished ? to : from,
+        state: offered ? 'available' : stage === 'server' ? 'updating' : 'up_to_date',
+        allowed_actions: offered ? ['update'] : [], available: offered ? { app_sha: to } : null,
+        attempt: stage === 'offered' ? null : { ...receipt, state: finished ? 'done' : 'installing' },
+        machines: finished ? [{ ...machine, attempt_id: receipt.attempt_id, state: stage === 'done' ? 'current' : 'updating',
+          build_id: stage === 'done' ? machine.target_build_id : 'old' }] : [],
+        available_machines: offered ? [{ ...machine, state: 'available' }] : [],
+        writes_admitted: stage !== 'server', interruption: { stops_agents: offered },
+      });
+      break;
+    }
+    case '/api/updates/install': {
+      posts++;
+      let body = '';
+      request.setEncoding('utf8').on('data', chunk => { body += chunk; }).on('end', () => {
+        if (!combined || stage !== 'offered' || JSON.parse(body).app_sha !== to) {
+          response.writeHead(409).end('{}');
+          return;
+        }
+        log('server accepted selected release');
+        stage = 'server';
+        send({ attempt: { ...receipt, state: 'installing' } });
+      });
+      break;
+    }
+    default: response.writeHead(404).end('{}');
+  }
+});
+
+async function until(predicate: () => boolean | Promise<boolean>, label: string, timeout = 90_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await delay(200);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+function installedVersion(): string {
+  return execFileSync('/usr/bin/plutil', [
+    '-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
+  ], { encoding: 'utf8' }).trim();
+}
+
+function processIds(): number[] {
+  return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
+    .map(line => line.trim().match(/^(\d+)\s+(.*)$/))
+    .filter(item => item && (item[2] === executable || item[2]?.startsWith(executable + ' ')))
+    .map(item => Number(item![1]));
+}
+
+try {
+  await new Promise<void>((resolve, reject) => {
+    peer.once('error', reject);
+    peer.listen(18769, '127.0.0.1', resolve);
+  });
+  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, '/Applications']);
+  execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+  assert.equal(installedVersion(), releases.a.version);
+  mkdirSync(resources, { recursive: true });
+  writeFileSync(join(resources, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  const app = spawn(executable, ['--remote-debugging-port=18770', '-ApplePersistenceIgnoreState', 'YES']);
+  app.stdout.on('data', value => log(String(value)));
+  app.stderr.on('data', value => log(String(value)));
+  const output = () => readFileSync(logPath, 'utf8');
+  const assertStillA = () => {
+    assert.deepEqual(processIds(), [app.pid]);
+    assert.equal(installedVersion(), releases.a.version);
+    assert(!output().includes('native install requested'));
+  };
+  await until(() => fetch('http://127.0.0.1:18770/json/version').then(r => r.ok, () => false), 'signed Chromium session');
+  const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
+  const context = browser.contexts()[0]!;
+  const page = context.pages()[0] ?? await context.waitForEvent('page');
+  await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
+  assertStillA();
+  feed = badRelease ?? releases.c;
+  log(`offered ${feed.version} while A remained open`);
+  await page.reload();
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
+  await dialog.waitFor();
+  await page.screenshot({ path: join(evidence, 'confirmation.png') });
+  await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+  if (combined) {
+    await until(() => stage === 'server', 'server attempt');
+    assertStillA();
+    stage = 'machine';
+    log('server completed, machine still updates');
+    await page.getByText('Waiting for machine updates').waitFor();
+    await page.reload();
+    await page.getByText('Waiting for machine updates').waitFor();
+    await page.screenshot({ path: join(evidence, 'machine-progress.png') });
+    assertStillA();
+    stage = 'done';
+    log('machine completed selected build');
+  } else if (badRelease) {
+    await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 120_000 });
+    assertStillA();
+    log(`invalid signature kept ${installedVersion()} running and installed`);
+    await page.screenshot({ path: join(evidence, 'failed-verification.png') });
+    feed = releases.c;
+    await page.getByRole('button', { name: 'Try again' }).click();
+  }
+
+  await until(() => runningVersions.has(releases.c.version), 'an actual relaunch as C', 150_000);
+  assert.equal(installedVersion(), releases.c.version);
+  assert(!runningVersions.has(releases.b.version));
+  const relaunch = processIds();
+  assert.equal(relaunch.length, 1);
+  assert.notEqual(relaunch[0], app.pid);
+  assert.equal(posts, combined ? 1 : 0);
+  assert.deepEqual(output().match(/native install requested for [^\n]+/g),
+    [`native install requested for ${releases.c.version}`]);
+  assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
+  execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+  log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
+} finally {
+  console.log(readFileSync(logPath, 'utf8'));
+  for (const pid of processIds()) process.kill(pid, 'SIGTERM');
+  peer.close();
+  peer.closeAllConnections();
+}

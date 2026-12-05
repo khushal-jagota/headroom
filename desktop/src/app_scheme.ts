@@ -12,6 +12,8 @@ import { desktopIdentityHeaders } from './client_identity';
 import type { ScreenPresentation } from './screens/controller';
 
 // Node gives a URL of a custom scheme the origin "null", so pages are told apart by host.
+export const DESKTOP_UPDATE_HOST = 'update';
+export const DESKTOP_UPDATE_URL = `panels://${DESKTOP_UPDATE_HOST}/`;
 export const SCREENS_HOST = 'app';
 export const ADDRESS_PAGE_HOST = 'setup';
 export const SCREEN_RECOVERY_HOST = 'recovery';
@@ -64,6 +66,7 @@ export function handleAppScheme(): void {
       if (presentation.serverUpdate) return packedFile(url.pathname, serverUpdateFile);
       return packedFile(url.pathname, screensFile, presentation.root, presentation.appSha);
     }
+    if (url.host === DESKTOP_UPDATE_HOST) return packedFile(url.pathname, screensFile, PACKED, null, true);
     if (url.host === SCREEN_RECOVERY_HOST) return packedFile(url.pathname, screenRecoveryFile);
     if (url.host === ADDRESS_PAGE_HOST) return packedFile(url.pathname, screensFile);
     return notFound();
@@ -117,7 +120,7 @@ function serverUpdateFile(pathname: string): string | null {
 }
 
 /** Serve one file of the packed bundle. A path that climbs, even encoded, is refused. */
-async function packedFile(pathname: string, choose: (decoded: string) => string | null, root = PACKED, appSha: string | null = null): Promise<Response> {
+async function packedFile(pathname: string, choose: (decoded: string) => string | null, root = PACKED, appSha: string | null = null, forbidFrames = false): Promise<Response> {
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
@@ -137,7 +140,11 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
       body = Buffer.from(body.toString('utf8').replace('</head>', `<meta name="panels-app-sha" content="${escaped}"><meta name="panels-server-address" content="${address}"></head>`));
     }
     return new Response(body, {
-      headers: { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' },
+      headers: {
+        'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+        'cache-control': 'no-store',
+        ...(forbidFrames ? { 'content-security-policy': "frame-ancestors 'none'" } : {}),
+      },
     });
   } catch {
     return notFound();

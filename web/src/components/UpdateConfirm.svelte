@@ -4,13 +4,17 @@
   import { updateWords } from "../lib/updates/logic/presentation";
   import type { UpdateStatus } from "../lib/updates/contracts";
 
-  let { onconfirm }: { onconfirm: (status: UpdateStatus) => void } = $props();
+  let { onconfirm, oncancel, mac = false }: {
+    onconfirm: (status: UpdateStatus | undefined) => void;
+    oncancel?: () => void;
+    mac?: boolean;
+  } = $props();
   let dialog: HTMLDialogElement;
   let status = $state.raw<UpdateStatus>();
   const words = $derived(updateWords(status).confirm);
   const heading = $props.id();
 
-  export async function open(offer: UpdateStatus): Promise<void> {
+  export async function open(offer?: UpdateStatus): Promise<void> {
     status = offer;
     dialog.showModal();
     await tick();
@@ -24,19 +28,25 @@
   function confirm(event: SubmitEvent): void {
     event.preventDefault();
     dialog.close();
-    if (status) onconfirm(status);
+    onconfirm(status);
+  }
+
+  function cancel(event?: Event): void {
+    event?.preventDefault();
+    dialog.close();
+    oncancel?.();
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={heading} data-update-confirm>
+<dialog bind:this={dialog} aria-labelledby={heading} data-update-confirm oncancel={cancel}>
   <form onsubmit={confirm}>
     <h2 id={heading}>{words.title}</h2>
-    <p>{words.lead}{status?.interruption?.stops_agents ? " " + words.interruption : ""}</p>
+    <p>{mac ? "The Mac app restarts after the update." : words.lead}{status?.interruption?.stops_agents ? " " + words.interruption : ""}</p>
     {#each status?.card?.warnings ?? [] as warning (warning)}
       <p class="warning">{warning}</p>
     {/each}
     <footer>
-      <Button variant="ghost" onclick={() => dialog.close()}>{words.cancel}</Button>
+      <Button variant="ghost" onclick={() => cancel()}>{words.cancel}</Button>
       <Button variant="primary" type="submit">{words.action}</Button>
     </footer>
   </form>

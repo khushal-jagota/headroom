@@ -7,7 +7,7 @@ import type {
   MachineUpdateState,
   UpdateInterruption,
   UpdateAttemptView,
-} from './view_contracts.ts';
+} from './view_contracts.d.ts';
 export type {
   UpdateState,
   UpdateAction,
@@ -15,7 +15,7 @@ export type {
   MachineUpdateState,
   UpdateInterruption,
   UpdateAttemptView,
-} from './view_contracts.ts';
+} from './view_contracts.d.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { ExecutorIdentity } from '../../execution_identity.ts';
 import type { Database } from '../../core/database/contracts.ts';

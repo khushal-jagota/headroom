@@ -5,7 +5,7 @@ import { update_copy } from "../../../../../server/environments/updates/logic/ca
 
 /** What the one update card shows. `null` is no card. */
 export type UpdateCardState =
-  | "check_unavailable" | "available" | "refresh_needed"
+  | "check_unavailable" | "mac_available" | "available" | "refresh_needed"
   | "failed" | "unreachable" | "offline" | "machine_failed" | "done";
 export type UpdatePresentation = { state: UpdateCardState | null; dimmed: boolean };
 
@@ -24,6 +24,7 @@ export type UpdatePresentationInput = {
   /** The running SHA differs from the SHA this page booted with. */
   pageIsBehind: boolean;
   covered: boolean;
+  macAvailable?: boolean;
   success: { attemptId: string; currentAt: number | null } | null;
   now: number;
 };
@@ -52,17 +53,17 @@ export function updateConfirmationUntil(success: UpdateSuccess): number | null {
 }
 
 /** The server owns update facts. Only the connection and this page's version overlay them. */
-export function updatePresentation({ status, connection, pageIsBehind, covered, success, now }: UpdatePresentationInput): UpdatePresentation {
+export function updatePresentation({ status, connection, pageIsBehind, covered, macAvailable, success, now }: UpdatePresentationInput): UpdatePresentation {
   if (covered) return { state: null, dimmed: false };
   if (connection === "offline") return { state: "offline", dimmed: true };
   if (connection === "unreachable") return { state: "unreachable", dimmed: true };
-  if (!status) return { state: null, dimmed: false };
   if (pageIsBehind) return { state: "refresh_needed", dimmed: false };
-  if (status.state === "available" || status.state === "failed") return { state: status.state, dimmed: false };
+  if (status?.state === "available" || status?.state === "failed") return { state: status.state, dimmed: false };
+  if (macAvailable) return { state: "mac_available", dimmed: false };
   if (machineFailureCard(status)) return { state: "machine_failed", dimmed: false };
   const until = updateConfirmationUntil(success);
   if (success && (until === null || now < until)) return { state: "done", dimmed: false };
-  return { state: status.state === "check_unavailable" ? status.state : null, dimmed: false };
+  return { state: status?.state === "check_unavailable" ? status.state : null, dimmed: false };
 }
 
 export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard | null {
@@ -84,6 +85,8 @@ export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard
 
 export function updateCard(state: UpdateCardState, status: UpdateStatus | undefined): UpdateCard {
   switch (state) {
+    case "mac_available":
+      return { word: "Update available", tone: "settled", action: { label: "Update", does: "install" } };
     case "refresh_needed":
       return { word: "Refresh to load this version", tone: "settled", action: { label: "Refresh", does: "refresh" } };
     case "unreachable":
