@@ -16,9 +16,13 @@ import type {
   FailedBackendUsage,
 } from './backend_usage/contracts.ts';
 import { decode_usage_windows } from './backend_usage/machine.ts';
+import { read_machine_usage_account, type UsageAccount } from './backend_usage/accounts.ts';
+import { UsageRefreshRun, type UsageRefreshView } from './backend_usage/refresh_run.ts';
 export class BackendStateStore {
   private readonly database: Database;
   private readonly capability_sources = new Map<string, string>();
+  /** The one usage refresh of this server. */
+  readonly usage_refresh = new UsageRefreshRun();
   constructor(database: Database) {
     this.database = database;
     database.read((sql) => {
@@ -36,6 +40,18 @@ export class BackendStateStore {
     machine_id = HOME_MACHINE_ID,
   ): CachedBackendUsage | null {
     return this.database.read((sql) => backend_card_state(sql).read_usage(backend_key, machine_id));
+  }
+  /** The account this machine's backend signs in to, with its figures and refresh state. */
+  read_account_usage(
+    backend_key: BackendInstanceId,
+    machine_id = HOME_MACHINE_ID,
+  ): UsageAccount | null {
+    return this.database.read((sql) =>
+      backend_card_state(sql, this.usage_refresh.view()).read_account_usage(
+        backend_key,
+        machine_id,
+      ),
+    );
   }
   read_card(backend_key: BackendInstanceId, machine_id = HOME_MACHINE_ID): BackendCardRead {
     return this.database.read((sql) => read_backend_card(sql, machine_id, backend_key));
@@ -376,8 +392,10 @@ export function capability_source(sql: ReadSql, machine_id: string, backend_key:
     )?.snapshot_json ?? null,
   ]);
 }
-export function backend_card_state(sql: ReadSql) {
+export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView | null = null) {
   return {
+    read_account_usage: (backend_key: BackendInstanceId, machine_id = HOME_MACHINE_ID) =>
+      read_machine_usage_account(sql, usage_refresh, machine_id, backend_key),
     read_usage(
       backend_key: BackendInstanceId,
       machine_id = HOME_MACHINE_ID,

@@ -441,6 +441,11 @@ export class ServerServices {
             backend_state: backendServices.backend_state,
             backend_ids: backendServices.backend_ids,
             machine_backends: backendServices.machine_backends,
+            allowance_refresh: {
+              backends: backendServices,
+              announce: () => changes.emit(),
+              run: async (operation) => await conversationWrites.run(operation),
+            },
           }),
         },
         {

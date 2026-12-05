@@ -865,6 +865,9 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         },
       ]);
       expect(every.readings[0].limits).toEqual(limits.claude);
+      // A card shows the account its machine signs in to now. Sign back in to the account the
+      // figures were read for.
+      database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));
       // A family window covers each model of its family that no window names exactly, and
       // cards leave out a window with no reset time.
       const backends = (
@@ -889,6 +892,12 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         ['Gemini', ['gemini-4-neon']],
         ['Gemini 4 Argon', ['gemini-4-argon']],
       ]);
+      database.write((tx) =>
+        save_machine_model_list(tx, machine_id, {
+          ...cards.get(claude_key)!,
+          identity: { ...snapshot.identity!, account_label: 'other@example.com' },
+        }),
+      );
       // A refresh whose card read failed reads new figures for an account it cannot name. The
       // card's account stays current and marked as failed; it is never stamped on the figures.
       database.write((tx) =>
