@@ -14,6 +14,7 @@ import type {
   CachedBackendUsage,
   FailedBackendUsage,
 } from './contracts.ts';
+import { remaining_percent } from './logic/windows.ts';
 import { usage_refresh_pair_key, type UsageRefreshView } from './refresh_run.ts';
 
 export interface UsageAccount {
@@ -230,6 +231,7 @@ export function usage_accounts_json(value: UsageAccounts, backend_ids: readonly 
         kind: window.kind,
         label: window.label,
         used_percent: window.used_percent,
+        remaining_percent: remaining_percent(window.used_percent),
         resets_at: window.resets_at === null ? null : datetime_json(window.resets_at),
         model_scope: window.model_scope,
       })),

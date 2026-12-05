@@ -496,6 +496,8 @@ export type BackendUpdateResult = {
 export type BackendUsageWindow = {
   kind: "five_hour" | "seven_day";
   used_percent: number;
+  /** Whole percentage left for display. */
+  remaining_percent: number;
   resets_at: string;
   /** The model or family the provider names for this window. Null: the whole account. */
   model_id: string | null;

@@ -12,7 +12,7 @@ import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identi
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { usage_window } from './logic/windows.ts';
-import { read_usage_accounts } from './accounts.ts';
+import { read_usage_accounts, usage_accounts_json } from './accounts.ts';
 import type { BackendSnapshot } from '../snapshot/contracts.ts';
 
 const claude = parse_backend_instance_id('claude');
@@ -68,7 +68,7 @@ test('one account on two machines is one entry, and the one refresh reports it w
   });
   const state = new BackendStateStore(database);
   state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, account);
-  state.keep_usage_result(figures(55, '2026-12-01T11:00:00Z'), ORIGINAL_MAC_MACHINE_ID, account);
+  state.keep_usage_result(figures(55.5, '2026-12-01T11:00:00Z'), ORIGINAL_MAC_MACHINE_ID, account);
   const read = () => database.read((sql) => read_usage_accounts(sql, state.usage_refresh.view()));
 
   const [merged] = read().accounts;
@@ -80,7 +80,11 @@ test('one account on two machines is one entry, and the one refresh reports it w
     failure: null,
   });
   expect(merged!.observed_at).toEqual(new Date('2026-12-01T11:00:00Z'));
-  expect(merged!.windows[0]!.used_percent).toBe(55);
+  expect(merged!.windows[0]!.used_percent).toBe(55.5);
+  expect(usage_accounts_json(read(), ['claude']).accounts[0]!.windows[0]).toMatchObject({
+    used_percent: 55.5,
+    remaining_percent: 45,
+  });
   // The popover's card on either machine shows the same entry.
   expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toEqual(merged);
 
@@ -92,7 +96,7 @@ test('one account on two machines is one entry, and the one refresh reports it w
     outcome: 'failed',
     failed_at: new Date('2026-12-01T12:05:00Z'),
   });
-  expect(read().accounts[0]!.windows[0]!.used_percent).toBe(55);
+  expect(read().accounts[0]!.windows[0]!.used_percent).toBe(55.5);
 
   // The run reports the account as checking until its last machine answers. A second caller joins.
   const answers = new Map(
