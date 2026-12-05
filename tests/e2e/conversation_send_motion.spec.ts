@@ -40,44 +40,19 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     await page.evaluate(() => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
       const frames: Frame[] = [];
-      const probe: Record<string, unknown>[] = [];
-      (window as any).__sendMotionProbe = probe;
       (window as any).__frames = frames;
       const start = performance.now();
       const top = (element: Element | undefined) => (element ? element.getBoundingClientRect().top - thread.getBoundingClientRect().top : NaN);
-      const capture = (phase: string, frame: number) => {
-        const prompts = [...thread.querySelectorAll('[data-conversation-row="prompt"], [data-conversation-outgoing]')];
-        const sent = prompts.at(-1);
-        const rect = thread.getBoundingClientRect();
-        const reserved = thread.querySelector('[data-conversation-reserved-space]');
-        const content = thread.querySelector('[data-conversation-content]');
-        probe.push({ phase, frame, time: performance.now() - start,
-          top: sent?.getBoundingClientRect().top, historyTop: prompts.at(-2)?.getBoundingClientRect().top,
-          threadTop: rect.top, threadHeight: thread.clientHeight,
-          scrollTop: thread.scrollTop, max: thread.scrollHeight - thread.clientHeight,
-          reserved: reserved?.getBoundingClientRect().height, contentHeight: content?.getBoundingClientRect().height,
-          statusHeight: sent?.querySelector('.message-status-window')?.getBoundingClientRect().height,
-          status: sent?.querySelector('[data-conversation-message-status]')?.textContent?.trim(),
-          sending: sent?.hasAttribute('data-conversation-sending'), row: sent?.getAttribute('data-conversation-row'),
-          rows: prompts.length, owner: thread.dataset.conversationPositionOwner,
-          active: thread.closest('[data-conversation-pane]')?.hasAttribute('data-conversation-motion') });
-      };
-      let latest = 0;
-      const read = (stamp: number) => {
-        latest = stamp;
+      const read = () => {
         const prompts = [...thread.querySelectorAll('[data-conversation-row="prompt"], [data-conversation-outgoing]')];
         frames.push({ count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)) });
-        capture('animation-frame', stamp);
         if (performance.now() - start < 2500) requestAnimationFrame(read);
-        setTimeout(() => { if (latest === stamp) capture('after-frame', stamp); }, 0);
       };
       requestAnimationFrame(read);
     });
     await send('Okay, I will do that.');
     await page.waitForTimeout(2800 + answerAfterMs);
     const all: Frame[] = await page.evaluate(() => (window as any).__frames);
-    const probe = await page.evaluate(() => (window as any).__sendMotionProbe);
-    writeFileSync(testInfo.outputPath('send-motion-probe.json'), JSON.stringify({ all, probe }));
     // From the last frame before the new message was drawn, follow the message that was last then.
     const drawn = all.findIndex((frame) => frame.count > all[0].count);
     expect(drawn).toBeGreaterThan(0);
