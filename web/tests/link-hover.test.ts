@@ -3,7 +3,7 @@
  * The pop-up names a link and only says where it opens when it leaves Panels.
  * The pointer wiring needs a real browser; these are the words. */
 import { describe, expect, it } from "vitest";
-import { describeLink, titleInHtmlHead } from "../src/lib/linkHover.svelte";
+import { describeLink, getsLinkHover, titleInHtmlHead } from "../src/lib/linkHover.svelte";
 
 const page = { origin: "https://panels.test" };
 const names = {
@@ -51,5 +51,23 @@ describe("titleInHtmlHead", () => {
     expect(titleInHtmlHead("<html><head><title>\n  Plan &amp; review &#8212; v2 </title>")).toBe("Plan & review — v2");
     expect(titleInHtmlHead("<html><head><title> </title>")).toBeNull();
     expect(titleInHtmlHead("<html><body>no title")).toBeNull();
+  });
+});
+
+describe("getsLinkHover", () => {
+  // A link as the rule sees it: inside rendered Markdown or not, and opted in or not.
+  const link = (inMarkdown: boolean, optedIn = false) => ({
+    closest: (selector: string) => (selector === ".markdown" && inMarkdown ? ({} as Element) : null),
+    hasAttribute: (name: string) => name === "data-link-hover-on" && optedIn
+  });
+
+  it("on the Panels page, names written links and opted-in links, not Panels' own controls", () => {
+    expect(getsLinkHover(link(true), "written")).toBe(true);
+    expect(getsLinkHover(link(false, true), "written")).toBe(true);
+    expect(getsLinkHover(link(false), "written")).toBe(false);
+  });
+
+  it("inside an artifact, names every link", () => {
+    expect(getsLinkHover(link(false), "every")).toBe(true);
   });
 });

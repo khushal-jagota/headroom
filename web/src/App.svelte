@@ -240,7 +240,7 @@
   <div class="rail-foot" bind:this={desktopFoot}>
     <nav class="rail-utilities workspace-utility-nav" aria-label="Destinations">
       {#each DOCK_DESTINATIONS as destination}
-        <a href={destination.href} class="utility" data-screen={destination.key} aria-label={destination.label} aria-current={selectedDestination === destination.key ? "page" : undefined}
+        <a href={destination.href} class="utility" data-screen={destination.key} aria-label={destination.label} aria-current={selectedDestination === destination.key ? "page" : undefined} data-link-hover-on
           onfocus={(event) => focusLink(event.currentTarget)} onblur={leaveLink}>
           <DestinationIcon name={destination.key} />
           {#if destination.key === "review"}<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span>{/if}

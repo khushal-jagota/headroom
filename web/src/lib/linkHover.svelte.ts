@@ -1,8 +1,10 @@
 /** The link pop-up names a link and says where a press takes it if it leaves Panels.
  *
- * One pop-up serves the whole window. The Panels page reports the links under the pointer,
- * and so does the artifact viewer for links inside an artifact. Keyboard focus on a
- * sidebar icon shows the pop-up immediately. Pointer hover waits a moment.
+ * One pop-up serves the whole window. It is for links that someone wrote: on the Panels
+ * page, links in rendered Markdown and links that opt in with `data-link-hover-on`, such as
+ * the sidebar icons. Panels' own controls that are built as links get no pop-up. Inside an
+ * artifact, every link is written, so every link gets it. Keyboard focus on a sidebar icon
+ * shows the pop-up immediately. Pointer hover waits a moment.
  *
  * The rules that name a link are plain functions, so every case is testable without a
  * browser. Names come from what the app already holds. The one read is the title of an HTML
@@ -199,15 +201,18 @@ export function linkHoverAvailable(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
+/** Which links in a window get the pop-up: every link, as in an artifact, or only the
+ *  written ones, as on the Panels page. */
+export type LinkHoverScope = "every" | "written";
+
 /** Report the links under the pointer in one window, and where each sits on the Panels
  *  page. `offset` places that window's content on the page: nothing for the page itself,
  *  the frame's content box for an artifact. Returns the way to stop. */
-export function watchLinkHover(inside: Window, offset: () => { left: number; top: number } = () => ({ left: 0, top: 0 })): () => void {
+export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: () => { left: number; top: number } = () => ({ left: 0, top: 0 })): () => void {
   function over(event: PointerEvent): void {
     if (event.pointerType !== "mouse") return;
     const anchor = linkUnder(event.target);
-    // A link that shows its own preview gets no pop-up over it.
-    if (!anchor || anchor.hasAttribute("data-own-preview")) return;
+    if (!anchor || !getsLinkHover(anchor, scope)) return;
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
     hoverLink({
@@ -237,6 +242,13 @@ export function watchLinkHover(inside: Window, offset: () => { left: number; top
   return () => {
     for (const [name, listener, capture] of events) inside.removeEventListener(name, listener, capture);
   };
+}
+
+/** Whether a link gets the pop-up. On the Panels page, a link gets it only inside rendered
+ *  Markdown, whose root is `.markdown`, or when it opts in with `data-link-hover-on`. */
+export function getsLinkHover(anchor: Pick<Element, "closest" | "hasAttribute">, scope: LinkHoverScope): boolean {
+  if (scope === "every") return true;
+  return anchor.hasAttribute("data-link-hover-on") || anchor.closest(".markdown") !== null;
 }
 
 /** The link under a pointer event, or null. */

@@ -418,7 +418,7 @@ export function watchArtifactFrame(
     inside.addEventListener("keydown", keydown);
     navigation?.addEventListener("currententrychange", report);
     // The link pop-up for links inside the artifact, placed over the frame's content.
-    const stopHover = linkHoverAvailable() ? watchLinkHover(inside, () => {
+    const stopHover = linkHoverAvailable() ? watchLinkHover(inside, "every", () => {
       const box = frame.getBoundingClientRect();
       return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };
     }) : null;
