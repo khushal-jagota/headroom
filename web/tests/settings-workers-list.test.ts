@@ -55,7 +55,7 @@ describe("Settings Workers list", () => {
     expect(markup).toMatch(/1\s+stage\b/);
     expect(markup).toContain('href="#/settings/workers/coding"');
     expect(markup).toContain('data-settings-row="workers:research"');
-    expect(markup).toContain("gpt-6 · high");
+    expect(markup).toContain("gpt-6 high");
   });
 
   it("keeps the rows when the stage read fails, and does not invent a zero count", () => {

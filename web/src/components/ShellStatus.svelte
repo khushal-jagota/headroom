@@ -8,14 +8,15 @@
   import { releaseState, requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import type { UpdateStatus } from "../lib/updates/contracts";
-  import { updateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
-  import MachineRows from "../lib/updates/MachineRows.svelte";
-  import { performUpdateAction, type UpdateActionRequest } from "../lib/updates/api";
+  import { machineFailureCard, updateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
   import { RAIL_MOTION } from "../lib/workspaceRailMotion";
 
-  let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation }: {
+  let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
+    blocked, actionError, oninstall, onretry }: {
     connectionState: ConnectionStatus; navigationHealth?: NavigationHealth; showsSavedSession?: boolean;
     status: UpdateStatus | undefined; presentation: UpdateCardState | null;
+    blocked: boolean; actionError: string | null;
+    oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
   const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
   let reachDialog = $state<HTMLDialogElement | null>(null);
@@ -54,7 +55,7 @@
   type ShownHealth = NavigationHealth | typeof SAVED_SESSION;
   // One signal at a time. While the card says Panels cannot be reached, or that it is
   // updating, the line under it says nothing more: a lost connection is the card's to report.
-  const shownHealth = $derived<ShownHealth>(presentation === "updating" || presentation === "unreachable" || presentation === "offline" ? null
+  const shownHealth = $derived<ShownHealth>(blocked || presentation === "unreachable" || presentation === "offline" ? null
     : navigationHealth ?? (showsSavedSession ? SAVED_SESSION : null));
   const statusKey = $derived(presentation ?? (shownHealth ? "navigation" : null));
   let displayedWord = $state<UpdateCardState | "navigation" | null>(null);
@@ -62,26 +63,19 @@
   let displayedHealth = $state.raw<ShownHealth>(null);
   let textOut = $state(false);
   // The card follows the displayed word, so its text changes with the crossfade.
-  const resolvedCard = $derived(displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
-  const card = $derived($releaseState.pageBehindServer && connectionState === "connected" && resolvedCard && presentation !== "updating"
-    ? { ...resolvedCard, action: { label: "Refresh", does: "refresh" as const } } : resolvedCard);
+  const card = $derived(displayedWord === "machine_failed" ? machineFailureCard(status)
+    : displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
+  const additionalFailure = $derived(
+    (displayedWord === "available" || displayedWord === "mac_available" || displayedWord === "failed") &&
+    connectionState === "connected" && !$releaseState.pageBehindServer ? machineFailureCard(status) : null);
   function activate(): void {
     if (!card?.action) return;
     switch (card.action.does) {
-      case "install": void perform({ action: "install" }); break;
+      case "install": oninstall(); break;
       case "refresh": requestReleaseReload(); break;
       case "reconnect": retryChangeStream(); break;
-      case "retry": void perform({ action: "retry" }); break;
-    }
-  }
-  let actionError = $state<string | null>(null);
-  async function perform(request: UpdateActionRequest): Promise<void> {
-    if (!status) return;
-    actionError = null;
-    try {
-      await performUpdateAction(status, request);
-    } catch (cause) {
-      actionError = cause instanceof Error ? cause.message : "The update action failed.";
+      case "retry": onretry("retry"); break;
+      case "retry_machines": onretry("retry_machines"); break;
     }
   }
   let open = $state(false);
@@ -233,13 +227,7 @@
                 data-desktop-connection-info onclick={openReachDialog}>i</button>
             {/if}
           </span>
-          {#if status && presentation !== "unreachable" && presentation !== "offline"}
-            {#if status.card?.impact}<span class="status-detail" data-update-impact>{status.card.impact.sentence}{#if status.card.impact.agents.length}: {status.card.impact.agents.join(", ")}{/if}</span>{/if}
-            {#each status.card?.warnings ?? [] as warning (warning)}<span class="status-detail">{warning}</span>{/each}
-            <MachineRows machines={status.card?.machines ?? []} retry={connectionState === "connected" && !$releaseState.pageBehindServer ? (machine_id) => void perform({ action: "retry_machine", machine_id }) : undefined} />
-            {#if actionError}<span role="alert">{actionError}</span>{/if}
-          {/if}
-          {#if card.track}<span class="status-track" aria-hidden="true"><i></i></span>{/if}
+          {#if actionError && !blocked}<span role="alert">{actionError}</span>{/if}
           {#if card.detail && !desktopUnreachable}<span class="swap status-detail" data-out={textOut ? "" : undefined}>{card.detail}</span>{/if}
         {/if}
         {#if displayedHealth}
@@ -250,6 +238,17 @@
           </span>
         {/if}
       </div>
+      {#if additionalFailure}
+        <div class="status-card" data-state="wrong">
+          <span class="status-base">
+            <span class="status-mark" aria-hidden="true"></span>
+            <span class="status-word">{additionalFailure.word}</span>
+            {#if additionalFailure.action}
+              <button type="button" class="status-action" onclick={() => onretry("retry_machines")}>{additionalFailure.action.label}</button>
+            {/if}
+          </span>
+        </div>
+      {/if}
     {/if}
   </div>
 </div>
@@ -304,9 +303,6 @@
   .status-card[data-state="done"] .status-mark { background: var(--accent-done); }
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }
-  .status-track { display: block; height: var(--space-1); border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
-  .status-track i { display: block; width: 40%; height: 100%; border-radius: var(--radius-pill); background: var(--accent-bright); animation: track 1.6s var(--glide-ease) infinite; }
-  @keyframes track { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   .status-detail { flex-basis: 100%; }
   .status-base { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
   .navigation-health { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
@@ -329,6 +325,6 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .status-slot, .status-card, .swap { transition-duration: 0ms; transition-delay: 0ms; }
-    .status-card[data-state="changing"] .status-mark, .navigation-health[data-state="changing"] .status-mark, .status-track i { animation: none; }
+    .status-card[data-state="changing"] .status-mark, .navigation-health[data-state="changing"] .status-mark { animation: none; }
   }
 </style>

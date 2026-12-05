@@ -6,8 +6,10 @@ import UIKit
 @MainActor struct ServerConnectionCoverPresenter: UIViewRepresentable {
     let store: AppStore
     let updateRequired: Bool
+    let update: PanelsUpdateCover?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var shown: Bool { updateRequired || store.serverConnection.isCovered }
+    private var shown: Bool { updateRequired || update != nil || store.serverConnection.isCovered }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -21,7 +23,8 @@ import UIKit
     }
 
     func updateUIView(_ view: WindowAnchor, context: Context) {
-        context.coordinator.update(store: store, updateRequired: updateRequired, shown: shown)
+        context.coordinator.update(store: store, updateRequired: updateRequired, update: update,
+                                   reduceMotion: reduceMotion, shown: shown)
         context.coordinator.attach(to: view.window)
     }
 
@@ -46,13 +49,21 @@ import UIKit
         private var hiddenWindows: [(window: UIWindow, wasHidden: Bool)] = []
         private var store: AppStore?
         private var updateRequired = false
+        private var update: PanelsUpdateCover?
+        private var reduceMotion = false
         private var shown = false
+        private var dismissing = false
 
-        func update(store: AppStore, updateRequired: Bool, shown: Bool) {
+        func update(store: AppStore, updateRequired: Bool, update: PanelsUpdateCover?, reduceMotion: Bool, shown: Bool) {
+            let fadeOut = self.update != nil && !updateRequired && !reduceMotion
             self.store = store
             self.updateRequired = updateRequired
+            self.update = update
+            self.reduceMotion = reduceMotion
             self.shown = shown
-            presentIfNeeded()
+            if shown { presentIfNeeded() }
+            else if fadeOut { fadeAway() }
+            else if !dismissing { hide() }
         }
 
         func attach(to window: UIWindow?) {
@@ -61,7 +72,7 @@ import UIKit
                 hide()
                 anchorWindow = window
             }
-            presentIfNeeded()
+            if shown { presentIfNeeded() }
         }
 
         private func presentIfNeeded() {
@@ -69,8 +80,13 @@ import UIKit
                 hide()
                 return
             }
-            let root = ServerConnectionCoverRoot(store: store, updateRequired: updateRequired)
+            let root = ServerConnectionCoverRoot(store: store, updateRequired: updateRequired, update: update)
             if let hosting {
+                if dismissing {
+                    dismissing = false
+                    coverWindow?.layer.removeAllAnimations()
+                    coverWindow?.alpha = 1
+                }
                 hosting.rootView = root
                 return
             }
@@ -88,12 +104,27 @@ import UIKit
             window.accessibilityViewIsModal = true
             self.hosting = hosting
             coverWindow = window
+            let fadeIn = update != nil && !updateRequired && !reduceMotion
+            if fadeIn { window.alpha = 0 }
             window.makeKeyAndVisible()
+            if fadeIn { UIView.animate(withDuration: 0.26) { window.alpha = 1 } }
             UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+
+        private func fadeAway() {
+            guard let window = coverWindow, !dismissing else { return }
+            dismissing = true
+            UIView.animate(withDuration: 0.26, delay: 0, options: .beginFromCurrentState) {
+                window.alpha = 0
+            } completion: { [weak self] _ in
+                guard let self, self.dismissing, self.coverWindow === window else { return }
+                self.hide()
+            }
         }
 
         func hide() {
             guard let window = coverWindow else { return }
+            dismissing = false
             window.isHidden = true
             window.rootViewController = nil
             coverWindow = nil
@@ -110,6 +141,7 @@ import UIKit
 private struct ServerConnectionCoverRoot: View {
     let store: AppStore
     let updateRequired: Bool
+    let update: PanelsUpdateCover?
 
     var body: some View {
         GeometryReader { geometry in
@@ -127,6 +159,8 @@ private struct ServerConnectionCoverRoot: View {
                                 .buttonStyle(.borderedProminent)
                         }
                         .accessibilityIdentifier("ios-update-required")
+                    } else if let update {
+                        NativeUpdateCover(store: store, update: update)
                     } else {
                         ServerUnreachableView(retry: { await store.pull() }, continueOffline: store.serverConnection.continueOffline)
                     }

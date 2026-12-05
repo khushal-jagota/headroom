@@ -13,7 +13,7 @@ import {
   framePageLabel,
   viewerKeyAction
 } from "../src/lib/artifactViewer.svelte";
-import { toggleWindowSidebar, windowSidebar } from "../src/lib/desktopWindow/windowState.svelte";
+import { toggleStageSidebar, stageSidebar } from "../src/lib/stage/frame.svelte";
 
 const web = { protocol: "https:", host: "panels.test" };
 const app = { protocol: "panels:", host: "screens" };
@@ -79,9 +79,15 @@ describe("a key pressed while the viewer is open", () => {
     expect(viewerKeyAction(key("ArrowLeft", { metaKey: true, shiftKey: true }), false, true)).toBeNull();
   });
 
-  it("hands the desktop sidebar key to the page", () => {
-    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true)).toBe("page");
-    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false)).toBeNull();
+  // Distinct risk: a key pressed inside the frame never reaches the page, so without this
+  // ⌘↩ in an artifact's own field, or ⌘K anywhere in it, does nothing.
+  it("hands the app's ⌘ keys to the page, also from a text field, in the browser and the app", () => {
+    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true, true)).toBe("page");
+    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false, true)).toBe("page");
+    expect(viewerKeyAction(key("Enter", { metaKey: true }), true, false, true)).toBe("page");
+    expect(viewerKeyAction(key("k", { ctrlKey: true }), false, false, false)).toBe("page");
+    expect(viewerKeyAction(key("k", { metaKey: true, defaultPrevented: true }), false, false, true)).toBeNull();
+    expect(viewerKeyAction(key("s"), false, false, true)).toBeNull();
   });
 
   it("leaves the history keys to the browser on the web", () => {
@@ -126,15 +132,15 @@ describe("the frame's history after it reaches a page of another site", () => {
 
 describe("the sidebar while an artifact is open", () => {
   it("steps aside for the viewer, comes back on the reader's toggle, and returns to rest on close", () => {
-    expect(windowSidebar.hidden).toBe(false);
+    expect(stageSidebar.hidden).toBe(false);
     const close = artifactViewerOpened();
-    expect(windowSidebar.hidden).toBe(true);
-    toggleWindowSidebar();
-    expect(windowSidebar.hidden).toBe(false);
+    expect(stageSidebar.hidden).toBe(true);
+    toggleStageSidebar();
+    expect(stageSidebar.hidden).toBe(false);
     close();
-    expect(windowSidebar.hidden).toBe(false);
+    expect(stageSidebar.hidden).toBe(false);
     const again = artifactViewerOpened();
-    expect(windowSidebar.hidden).toBe(true);
+    expect(stageSidebar.hidden).toBe(true);
     again();
   });
 });

@@ -46,24 +46,8 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
   const rawSettledManagersById=new Map<string,ViewSettledManagerRecord>();
   const rawProjectsById=new Map<string,ProjectRecord>();
   const addressesByConversation=new Map<string,AddressRecord[]>();
-  const reviewItems: import('../types').NavigationReviewItem[]=[];
-  const reviewTickets=new Map<string,import('../types').NavigationReviewTicketItem>();
-  const currentConversationIds=new Set<string>();
-  let exactOutClaimCount=0;
   let chiefRecord:Extract<(typeof records)[number],{kind:'chief'}> | undefined;
   for(const record of records) {
-    if(record.kind==='ticket' || record.kind==='manager' || record.kind==='chief') {
-      if(record.value.conversation_id!==null) currentConversationIds.add(record.value.conversation_id);
-    }
-    if(record.kind==='ticket') {
-      const row=record.value;
-      if('worker_step_claim_out' in row && row.worker_step_claim_out) exactOutClaimCount+=1;
-      if(!('integrity_error' in row) && decided(row).awaiting_approval && row.gating_field!==null && row.proposal_field!==null && row.proposal_created_at!==null) {
-        const proposal:import('../types').NavigationReviewProposalItem={review_item_type:'proposal',ticket_id:record.id,field:row.gating_field,
-          title:row.title,waiting_since:row.proposal_created_at,proposal_field:row.proposal_field,proposal_revision:row.proposal_revision};
-        reviewTickets.set(record.id,{review_item_type:'ticket',ticket_id:record.id,title:row.title,waiting_since:proposal.waiting_since,proposal,messages:[],ask:null});
-      }
-    }
     if(record.kind==='ticket') rawTicketsById.set(record.id,record);
     else if(record.kind==='manager') {
       if('recap' in record.value)rawManagersById.set(record.id,{kind:record.kind,id:record.id,value:record.value});
@@ -168,62 +152,6 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
       parentId,parentTitle:parentId==='chief' ? chief?.label ?? null : parent?.title ?? null,
       settled:address.owner_kind==='manager' ? item?.settled === true : parent?.settled === true});
   }
-  const conversationsById=new Map(records.flatMap(record=>record.kind==='conversation' ? [[record.id,record.value] as const] : []));
-  const reviewConversations=new Set<string>();
-  for(const record of addresses) {
-    const address=record.value;
-    if(reviewConversations.has(address.conversation_id))continue;
-    if(value(view.conversations.get(address.conversation_id)?.message_for_owner)!==true)continue;
-    const conversation=conversationsById.get(address.conversation_id);
-    if(conversation?.first_unread_owner_message_at == null)continue;
-    // Select the canonical address before the owner-state filter. Never fall back
-    // to a former owner when the canonical owner is excluded.
-    reviewConversations.add(address.conversation_id);
-    const owner=address.owner_kind==='ticket' ? rawTicketsById.get(address.owner_id)?.value
-      : address.owner_kind==='manager' ? managersById.get(address.owner_id) : chiefRecord?.value;
-    if(!owner)continue;
-    if(address.owner_kind==='ticket' && ('stage' in owner && owner.stage==='done' || 'is_backlogged' in owner && owner.is_backlogged))continue;
-    if(address.owner_kind==='manager' && 'settled' in owner && owner.settled)continue;
-    const message:import('../types').ReviewMessageItem={review_item_type:'message',conversation_id:address.conversation_id,address_id:record.id,
-      owner_kind:address.owner_kind,owner_id:address.owner_id,title:'title' in owner ? owner.title : owner.label,
-      waiting_since:conversation.first_unread_owner_message_at,latest_sequence:conversation.latest_owner_message_sequence ?? null,recap:'recap' in owner ? owner.recap : '',
-      recap_reference:'recap_reference' in owner ? owner.recap_reference as ViewContentReference|null : null};
-    if(address.owner_kind==='ticket') {
-      let card=reviewTickets.get(address.owner_id);
-      if(!card) {
-        card={review_item_type:'ticket',ticket_id:address.owner_id,title:message.title,waiting_since:message.waiting_since,proposal:null,messages:[],ask:null};
-        reviewTickets.set(address.owner_id,card);
-      }
-      card.messages.push(message);
-      // A card represents the oldest thing waiting on the owner. Proposal identity
-      // retains its own timestamp even when an older message sets queue position.
-      card.waiting_since=Math.min(card.waiting_since,message.waiting_since);
-    } else reviewItems.push(message);
-  }
-  // An ask waits on the owner while its running turn is stopped on it. Only the owner's current
-  // conversation can be running, so only that one is read. A Ticket's ask joins its card.
-  const addAsk=(kind:'ticket'|'manager'|'chief',id:string,conversationId:string|null,title:string,live:boolean,recap:string,recap_reference:ViewContentReference|null):void=>{
-    if(conversationId===null || !live || value(view.conversations.get(conversationId)?.awaiting_answer)!==true)return;
-    const conversation=conversationsById.get(conversationId);
-    const at=conversation?.latest_ask_at;
-    const addressId=kind==='ticket' ? null : [...(addressesByConversation.get(conversationId) ?? [])].sort((a,b)=>Number(b.value.current)-Number(a.value.current) || compareIdentity(a.id,b.id))[0]?.id;
-    if(addressId===undefined)return;
-    const ask:import('../types').ReviewAskItem={review_item_type:'ask',conversation_id:conversationId,address_id:addressId,owner_kind:kind,owner_id:id,title,
-      waiting_since:typeof at==='number' ? at : Number.MAX_SAFE_INTEGER,recap,recap_reference,pending_ask:conversation?.pending_ask ?? null};
-    if(kind!=='ticket') {reviewItems.push(ask);return;}
-    const card=reviewTickets.get(id) ?? {review_item_type:'ticket' as const,ticket_id:id,title,waiting_since:ask.waiting_since,proposal:null,messages:[],ask:null};
-    card.ask=ask;card.waiting_since=Math.min(card.waiting_since,ask.waiting_since);
-    reviewTickets.set(id,card);
-  };
-  for(const record of rawTicketsById.values()) {
-    const row=record.value;
-    if('integrity_error' in row)continue;
-    addAsk('ticket',record.id,row.conversation_id,row.title,row.stage!=='done' && !row.is_backlogged,row.recap,'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null);
-  }
-  for(const record of managerRecords)
-    addAsk('manager',record.id,record.value.conversation_id,record.value.title,true,record.value.recap,'recap_reference' in record.value ? record.value.recap_reference as ViewContentReference|null : null);
-  if(chiefRecord?.kind==='chief')addAsk('chief','chief',chiefRecord.value.conversation_id,chiefRecord.value.label,true,'',null);
-  reviewItems.push(...reviewTickets.values());
   const addressesById=new Map([...addressesByConversation.values()].flat().map(record=>[record.id,record]));
   const unreadConversationIdsByWindow=new Map<string,ReadonlySet<string>>();
   for(const window of view.publication.view?.windows ?? []) {
@@ -239,31 +167,10 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     ticketsById:byTicket,managersById:new Map(managers.map(item=>[item.id,item])),
     ticketsByParent,ticketMastheadsById,addressesByConversation,
     unreadConversationIdsByWindow,
-    review:finishReviewPresentation(view,reviewItems,currentConversationIds,exactOutClaimCount),
     viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null};
 }
 
 function compareIdentity(a:string,b:string):number { return a<b ? -1 : a>b ? 1 : 0; }
-
-/** Review follows the canonical complete queue, independently of sidebar filters. */
-export function navigationReviewPresentation(view: EffectiveNavigationView): NavigationReviewPresentation {
-  return navigationWorkspacePresentation(view).review;
-}
-type NavigationReviewPresentation = {
-  items: import('../types').NavigationReviewItem[];
-  runningConversationCount: number | null;
-  exactOutClaimCount: number;
-  currentConversationIds:ReadonlySet<string>;
-};
-function finishReviewPresentation(view:EffectiveNavigationView,items:import('../types').NavigationReviewItem[],pointers:Set<string>,exactOutClaimCount:number):NavigationReviewPresentation {
-  items.sort((a,b) => a.waiting_since-b.waiting_since
-    || compareIdentity(a.review_item_type,b.review_item_type)
-    || compareIdentity(a.review_item_type==='ticket' ? a.ticket_id : a.conversation_id,
-      b.review_item_type==='ticket' ? b.ticket_id : b.conversation_id));
-  const counts=view.publication.view?.counts;
-  if(counts)exactOutClaimCount=counts.out_claims;
-  return {items,runningConversationCount:navigationWorkingAgentCount(view),exactOutClaimCount,currentConversationIds:pointers};
-}
 
 /** Workspace-wide count. A scoped view supplies its exact total without a resident-row scan. */
 export function navigationWorkingAgentCount(view:EffectiveNavigationView | null | undefined):number | null {
@@ -331,7 +238,6 @@ export type NavigationPresentationIndexes = {
   readonly ticketMastheadsById:ReadonlyMap<string,NavigationTicketMasthead>;
 };
 export type NavigationPresentation = NavigationWorkspacePresentation & NavigationPresentationIndexes & {
-  readonly review:NavigationReviewPresentation;
   readonly viewWindows:readonly ViewWindow[];
   readonly globalCounts:ViewCounts | null;
 };

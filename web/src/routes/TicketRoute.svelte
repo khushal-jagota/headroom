@@ -350,7 +350,7 @@
             <!-- The title, then its marks beside its words as staging drew them: working, and
                  the unread dot. -->
             <div class="ticket-title">
-              <h1 class="page-title ticket-title-text"><InlineEdit
+              <h1 class="page-title ticket-title-text" data-page-title><InlineEdit
                 value={masthead.title}
                 placeholder="Untitled"
                 onSave={(raw) => patch({ title: raw })}
@@ -518,7 +518,15 @@
   .ticket-col { padding-top:0; }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
-  .ticket-title-row { display:block; margin-top:var(--space-1); }
+  .ticket-title-row { display:block; }
+  /* On a phone the line above the title stands in the page. */
+  @media (max-width:720px) { .ticket-title-row { margin-top:var(--space-1); } }
+  /* The title and the line under it hold the head's height; the body starts under it. */
+  @media (min-width:721px) {
+    .ticket-title-row { min-height:var(--page-head-height); }
+    .ticket-col { padding-top:var(--page-body-gap); }
+    .ticket-col > :global(:first-child) { margin-top:0; }
+  }
   .ticket-action-note { margin:var(--space-2) 0 0; color:var(--tone-tertiary); font-size:var(--type-small); line-height:18px; }
 
   /* The title and a fixed 16px mark column, centred on the title's first line. */

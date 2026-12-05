@@ -20,6 +20,5 @@ it('admits a diagnostic navigation record without valid stage or holder and keep
     expect(presentation.tickets.map(row=>row.id)).toEqual(['broken','healthy']);
     const diagnostic=presentation.tickets.find(row=>row.id==='broken')!;
     expect(diagnostic).toMatchObject({group:'errored',agent_state:'errored',awaiting_approval:false,assigned:false,integrity_error:{reason:'unknown Worker type'}});
-    expect(presentation.review.items).toEqual([]);
   } finally {adapter.destroy();}
 });

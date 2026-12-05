@@ -3,7 +3,7 @@
 // Mirrors tests/e2e/support/server.ts (private homes, inherited loopback listener, test mode).
 // Usage: node run_probe_server.mjs <checkout_root> <probe.mjs> <out.json>
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -80,11 +80,15 @@ try {
   console.error(error, '\n--- server log ---\n', readFileSync(logPath, 'utf8').split('\n').slice(-40).join('\n'));
   exit = 1;
 } finally {
-  const exited = new Promise((ok) => child.once('exit', (code, signal) => ok({ code, signal })));
-  if (child.exitCode === null && child.signalCode === null) process.kill(child.pid, 'SIGTERM');
-  const timer = setTimeout(() => process.kill(child.pid, 'SIGKILL'), 5000);
-  const { code, signal } = await exited;
-  clearTimeout(timer);
-  console.log(`SERVER_STOP pid=${child.pid} code=${code} signal=${signal}`);
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((ok) => child.once('exit', ok));
+    child.kill('SIGTERM');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    await exited;
+    clearTimeout(timer);
+  }
+  rmSync(root, { recursive: true });
+  rmSync(socketDir, { recursive: true });
+  console.log(`SERVER_STOP pid=${child.pid} code=${child.exitCode} signal=${child.signalCode} temporary_state_removed=true`);
 }
 process.exit(exit);

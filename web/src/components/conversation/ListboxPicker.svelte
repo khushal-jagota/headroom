@@ -14,7 +14,9 @@
   };
 
   export type ListboxPickerController = {
-    open: () => void;
+    /** `returnFocus` is where focus goes when the panel closes: an element, or null for the
+     *  page. Without it, focus goes back to the trigger. */
+    open: (options?: { returnFocus?: HTMLElement | null }) => void;
     readonly expanded: boolean;
     readonly controls: string | undefined;
     close: (returnFocus?: boolean) => void;
@@ -149,14 +151,20 @@
     if (typeaheadTimer !== undefined) clearTimeout(typeaheadTimer);
   }
 
+  let returnFocusTo: HTMLElement | null | undefined;
   function close(returnFocus = true): void {
-    if (returnFocus) (anchor ?? trigger)?.focus();
+    if (returnFocus) {
+      if (returnFocusTo === undefined) (anchor ?? trigger)?.focus();
+      else if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
+      else if (document.activeElement instanceof HTMLElement && root?.contains(document.activeElement)) document.activeElement.blur();
+    }
+    returnFocusTo = undefined;
     if (open) onClose?.();
     open = false;
     forgetTypeahead();
   }
 
-  controller = { open: () => void openPanel(), close, focusList, setActiveValue, get expanded() { return open; }, get controls() { return open ? listId : undefined; } };
+  controller = { open: (options) => { returnFocusTo = options?.returnFocus; void openPanel(); }, close, focusList, setActiveValue, get expanded() { return open; }, get controls() { return open ? listId : undefined; } };
 
   // Hold focus on the picker until its disabled trigger can receive it again.
   $effect.pre(() => {

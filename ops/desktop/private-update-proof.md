@@ -1,37 +1,16 @@
 # Signed desktop update proof
 
-The private proof uses three signed, notarized builds from one manual run of `desktop.yml`. It publishes no GitHub Release. The normal release feed remains unchanged.
+Dispatch **Desktop app** for the Ticket branch with `private_feed_url` set to `http://127.0.0.1:18769/`. The workflow creates signed, notarized builds A, B, and C. It publishes no release. The ZIP serves updates and the DMG serves first installation.
 
-Dispatch the Ticket branch with `private_feed_url` set to `http://127.0.0.1:18769/` for a feed on the test Mac. Use the configured private HTTPS address for a feed on another machine. Do not put a token or password in the URL. The workflow embeds the address in every proof build. Normal builds contain no override.
+The signed proof uses one disposable hosted Mac for each case. It starts A with an isolated loopback feed and a test peer that serves the Update API. The peer keeps the same bridge requirement and controls when the server and machine report success.
 
-The workflow emits `panels-desktop-mac-proof-a`, `panels-desktop-mac-proof-b` and `panels-desktop-mac-proof-c`. Each contains a signed, notarized DMG, a ZIP, a matching `latest-mac.yml`, and its blockmap. The DMG supplies first installation. The ZIP supplies updates. The workflow checks both the DMG and its app for signatures, notarization, and Gatekeeper acceptance. It mounts the DMG without Finder, checks its Applications shortcut, and copies the app with `ditto`. It also checks the app version and the manifest checksum. Versions rise from A to C. Build C also declares the next bridge version.
+- **Combined.** Verify B, then publish C while A remains open. Confirm Update. Check that the app waits for the server and then the selected machine. Reload the progress screen in between. Check that the app installs and relaunches directly into C.
+- **Mac-only.** Repeat with no server offer and check that the app makes no server install request.
+- **Failed verification.** Offer a modified C ZIP with a matching manifest checksum. Check that A stays installed and running. Restore signed C and choose Try again. Check that the app restarts directly into C.
 
-Coordinate the proof on the assigned test Mac after all three artifacts exist. Give the exact run URL, commit, and versions. The Manager coordinates the following work:
+The jobs upload the confirmation and progress or failure screens, app versions, native install events, and the before and after process IDs. The server and machine receipts in this proof come from the test peer. The installed release checks exercise the server and machine installers separately.
 
-1. Download the artifacts into separate folders on the test Mac.
-2. Serve a private folder through the configured address. Initially copy build A's files into that folder.
-3. Install build A once, then open it.
-4. Quit build A. Replace the feed's files with build B's files. Copy its ZIP and blockmap before its manifest. Reopen build A to trigger its startup check.
-5. Check that the app downloads build B while its window stays usable.
-6. Quit the app, reopen it, and check the new version and signature.
-7. Repeat from build A for the no-window route. After the download, close the window and wait ten minutes. Check that the installed app is build B.
-8. Repeat from build A and reopen its window before ten minutes. Check that the app waits for quit or another continuous no-window interval.
-9. Restore the normal app after the proof. Stop the private feed.
-
-Record the app versions before and after each route, the signature checks, updater logs, and screenshots of the real app. Use a failed or interrupted private download to check that build A still opens. These checks prove installation through macOS, which pure tests cannot prove.
-
-The native compatibility dialog has a separate check with build C. Run a test server on the test Mac from the same commit, with `desktop_shell.minimum_bridge_version` in `server/client_versions/policy.ts` raised by one. Point the proof app at that server, never at the live home.
-
-1. Install build A, then stage build B through the feed. Wait for the verified download.
-2. Put build C in the feed, then start the raised-floor server. Check that the app offers Restart Panels for the too-old staged B. Check that Later keeps the app open and that the dialog returns after ten minutes.
-3. Choose Restart Panels. Check that the app relaunches as build B, downloads C, and offers Restart Panels again. Choose it, and check that the app relaunches as build C and opens the new screens.
-4. Repeat with a failed C download, and with a C ZIP that fails its signature check. Check that the app shows Update Panels with Try Again, and that Try Again recovers after the feed is fixed.
-5. Close and reopen the window while C is ready, and check that Restart to Update stays in the app menu.
-6. Before C is staged, check that the refusal screen tells the reader to quit with Cmd+Q. An installed app without this fix reads only the public feed, so it cannot join this proof. Its route is a quit and reopen, which installs its staged update and checks again at launch.
-
-A dialog must not quit the app before its update is ready or without consent.
-
-A manual run can use a pushed Ticket branch through the workflow ID and `--ref`. GitHub must already know the workflow on its default branch for `workflow_dispatch`. If GitHub refuses that route, ask the Manager for the hosted build step. Do not publish a release or merge to main to enable the proof.
+If GitHub refuses to dispatch the workflow from the branch, give the Chief the commit and request a hosted signing and proof run. Use a private feed and an isolated Mac. Keep Mac 1 for headless checks within its existing limits.
 
 ## Installer proof on Mac 1
 

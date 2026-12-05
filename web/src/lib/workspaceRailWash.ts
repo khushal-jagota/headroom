@@ -9,8 +9,8 @@ const properties = ['left', 'top', 'width', 'height'] as const;
 /* Each row is one element. The wash draws that element's box, and the same element owns
  * the row's hover, click and preview, so the washed area and the area that responds are
  * one area. Selection and keyboard focus are marked on a control inside some rows. */
-const rows = '.identity, .worker-row, .settled-row, .utility';
-const marks = '.item-head, .worker-row, .settled-title, .utility';
+const rows = '.identity, .worker-row, .settled-row';
+const marks = '.item-head, .worker-row, .settled-title';
 const rowOf = (mark: HTMLElement | null) => mark?.closest<HTMLElement>(rows) ?? null;
 
 export function workspaceRailWash(root: HTMLElement) {
@@ -49,7 +49,7 @@ export function workspaceRailWash(root: HTMLElement) {
     return node;
   }
   function discover() {
-    for (const node of root.querySelectorAll<HTMLElement>('.manager-card, .active-work-scroll, .settled-body, .rail-utilities')) {
+    for (const node of root.querySelectorAll<HTMLElement>('.manager-card, .active-work-scroll, .settled-body')) {
       if (!hosts.has(node)) { hosts.set(node, {node, origin: originOf(node), item:layer(node,'item'), hover:layer(node,'hover'), focus:layer(node,'focus')}); resize.observe(node); }
     }
     for (const node of root.querySelectorAll('.manager-card, .identity, .worker-row, .settled-row')) { if (!observed.has(node)) {observed.add(node);resize.observe(node);} }
@@ -74,7 +74,7 @@ export function workspaceRailWash(root: HTMLElement) {
     return new DOMRect(rect.left, top, rect.width, bottom - top);
   }
   function geometry(node: HTMLElement): Target | null {
-    const hostNode = node.closest<HTMLElement>('.manager-card, .active-work-scroll, .settled-body, .rail-utilities');
+    const hostNode = node.closest<HTMLElement>('.manager-card, .active-work-scroll, .settled-body');
     const host = hostNode && hosts.get(hostNode);
     if (!host || !root.contains(node) || !node.getClientRects().length) return null;
     const base = host.origin.getBoundingClientRect();

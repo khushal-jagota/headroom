@@ -78,15 +78,20 @@ import XCTest
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 4, "Unchanged bytes cannot stop later update reads")
         resources.stop()
     }
-    func testExpectedRestartRequiresValidServerDeadlineAndExpires() throws {
-        let before = Date(timeIntervalSince1970: 100)
+    func testKnownRestartOutlivesTheDeadlineUntilTheServerSettlesIt() throws {
+        let actions = UpdateActionsState()
         let active = try status(["state": "updating", "deadline_at": "1970-01-01T00:02:00Z"])
-        XCTAssertTrue(active.expectedRestart(now: before))
-        XCTAssertFalse(active.expectedRestart(now: Date(timeIntervalSince1970: 120)))
-        XCTAssertFalse(try status(["state": "updating"]).expectedRestart(now: before))
-        XCTAssertFalse(try status(["state": "updating", "deadline_at": "invalid"]).expectedRestart(now: before))
-        XCTAssertFalse(try status(["deadline_at": "1970-01-01T00:02:00Z"]).expectedRestart(now: before))
-        XCTAssertTrue(try status(["deadline_at": "1970-01-01T00:02:00Z"]).expectedRestart(now: before, starting: true))
+        let before = Date(timeIntervalSince1970: 119), after = Date(timeIntervalSince1970: 120)
+        XCTAssertEqual(actions.cover(active, connected: false, now: before)?.phase, .updating)
+        XCTAssertEqual(actions.cover(active, connected: false, now: after)?.phase, .late)
+        XCTAssertEqual(actions.cover(active, connected: true, now: after)?.phase, .updating)
+        XCTAssertEqual(actions.cover(try status(["state": "updating"]), connected: false, now: after)?.phase, .updating)
+        XCTAssertNil(actions.cover(try status(), connected: false, now: after))
+        let failed = try status(["state": "failed"])
+        XCTAssertEqual(actions.cover(failed, connected: true)?.phase, .failed)
+        XCTAssertEqual(actions.cover(failed, connected: true)?.lead, "", "An older server without a settled outcome cannot assert restoration")
+        actions.proceed(failed)
+        XCTAssertNil(actions.cover(failed, connected: true))
     }
     func testUpdateRoutesUseCapturedOfferAndMachineOwnedAttemptWithIdentityHeaders() async throws {
         let snapshot = try status()
@@ -126,6 +131,8 @@ import XCTest
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1, "Refresh and return to the route cannot replay an update")
 
+        XCTAssertTrue(actions.starting(snapshot), "An uncertain response keeps the update visible until status answers")
+        actions.reset()
         UpdateProtocol.state.withLock { $0.hold = true; $0.networkFailure = false }
         let oldServer = Task { await actions.perform(.retryServer, status: snapshot, api: api) { refreshes += 1 } }
         try await awaitRequests(2)

@@ -154,10 +154,10 @@ describe('category chart projection adapters', () => {
   it('retains native indicator colors for partial values and keeps missing plans finite', () => {
     const partial = summary(reading(7, true), reading(10), -3, false, '2026-10-29');
     const progress = renderToStaticMarkup(createElement(ProgressCard, { block: { ...chart, kind: 'progress', target: 10 }, value: 7, summary: partial }));
-    expect(progress).toContain('var(--accent-bright)');
+    expect(progress).toContain('var(--chart-primary)');
     expect(progress).not.toContain('var(--chart-muted)');
     const budget = renderToStaticMarkup(createElement(TimeBudgetCard, { block: { ...chart, kind: 'time-budget', target: 10 }, value: 7, summary: { ...partial, meets_expectation: true } }));
-    expect(budget).toContain('var(--accent-bright)');
+    expect(budget).toContain('var(--chart-primary)');
     expect(budget).not.toContain('var(--chart-muted)');
     const missing = renderToStaticMarkup(createElement(TimeBudgetCard, { block: { ...chart, kind: 'time-budget', target: undefined }, value: 7, summary: summary(reading(7), reading(null), null, null, null) }));
     expect(missing).not.toMatch(/NaN|Infinity/);

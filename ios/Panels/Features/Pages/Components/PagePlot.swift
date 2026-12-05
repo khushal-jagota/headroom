@@ -102,7 +102,12 @@ struct PagePlot: View {
         let explicit = PageChartPresentation.domain(block, range: range)
         if explicit.count == 2, explicit[1] > explicit[0] { return (explicit[0], explicit[1]) }
         var values = data.flatMap { $0.values.values }
-        if block["stacked"].bool == true { values += data.map { $0.values.filter { $0.key != "target" }.values.reduce(0, +) } }
+        if block["stacked"].bool == true {
+            values += data.flatMap { datum -> [Double] in
+                let parts = datum.values.filter { $0.key != "target" }.values
+                return [parts.filter { $0 > 0 }.reduce(0, +), parts.filter { $0 < 0 }.reduce(0, +)]
+            }
+        }
         let scale = PageLineGeometry.scale(low: values.min() ?? 0, high: values.max() ?? 1)
         return (scale.0, scale.1)
     }
@@ -114,14 +119,14 @@ struct PagePlot: View {
     }
     private func color(_ key: String, index: Int, datum: PageChartDatum? = nil) -> Color {
         if key == "target" { return PanelsTheme.PageKit.reference }
-        if block["stacked"].bool == true || index > 0 || !block["binding"].isNull && block.kind != "bar" {
+        if block["stacked"].bool == true || series.count > 1 || index > 0 || !block["binding"].isNull && block.kind != "bar" {
             return PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar")
         }
         if !block["expectation"].isNull || !block["binding"].isNull {
-            return datum?.comparison.map { $0 ? PanelsTheme.success : PanelsTheme.PageKit.tone(block["below_target_tone"].string ?? "bad") } ?? PanelsTheme.muted
+            return datum?.comparison.map { $0 ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad") } ?? PanelsTheme.muted
         }
         let headline = PageChartPresentation.headline(block, data: data, active: datum?.id, range: range)
-        return headline.target == nil ? PanelsTheme.accent : PanelsTheme.PageKit.tone(PageChartPresentation.tone(block, headline: headline))
+        return headline.target == nil ? PanelsTheme.PageKit.chartPrimary : PanelsTheme.PageKit.chartTone(PageChartPresentation.tone(block, headline: headline))
     }
     private func samples(_ key: String) -> (PlotVector, [Bool]) {
         let limits = bounds
@@ -133,7 +138,7 @@ struct PagePlot: View {
         keys.enumerated().map { index, key in
             let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
             // A manual reading line keeps the accent as its own colour; comparisons colour only the stroke.
-            return PageLineSeries(key: key, label: label, color: manual && key != "target" ? PanelsTheme.accent : key == "target" && manual ? PanelsTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
+            return PageLineSeries(key: key, label: label, color: manual && key != "target" ? PanelsTheme.PageKit.chartPrimary : key == "target" && manual ? PanelsTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
                                   smooth: key != "target" || block["expectation"].isNull, values: data.map { $0.values[key] }, breaks: data.map { key == "target" && $0.breakBefore })
         }
     }
@@ -147,7 +152,7 @@ struct PagePlot: View {
             return actual.indices.compactMap { at -> Gradient.Stop? in
                 guard let value = actual[at] else { return nil }
                 let good = target[at].map { PageChartPresentation.direction(block) == "atmost" ? value <= $0 : value >= $0 } ?? true
-                return .init(color: good ? PanelsTheme.success : PanelsTheme.PageKit.tone(block["below_target_tone"].string ?? "bad"), location: Double(at) / Double(max(1, actual.count - 1)))
+                return .init(color: good ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad"), location: Double(at) / Double(max(1, actual.count - 1)))
             }
         }
         return data.enumerated().map { index, datum in Gradient.Stop(color: color(key, index: 0, datum: datum), location: positions[index]) }
@@ -235,17 +240,30 @@ struct PagePlot: View {
                         ZStack(alignment: .bottom) {
                             let barKeys = keys.filter { $0 != "target" }
                             if block["stacked"].bool == true {
-                                VStack(spacing: 1) {
-                                    ForEach(Array(barKeys.enumerated()).reversed(), id: \.element) { index, key in
-                                        Rectangle().fill(color(key, index: index, datum: datum))
-                                            .frame(height: height(datum.values[key], in: geometry.size.height))
-                                    }
-                                }.clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                                let zero = geometry.size.height * bounds.1 / (bounds.1 - bounds.0)
+                                let positive = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) > 0 }
+                                let negative = Array(barKeys.enumerated()).filter { (datum.values[$0.element] ?? 0) < 0 }
+                                let positiveHeight = positive.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
+                                let negativeHeight = negative.reduce(CGFloat.zero) { $0 + height(datum.values[$1.element], in: geometry.size.height) }
+                                VStack(spacing: 0) {
+                                    VStack(spacing: 0) {
+                                        ForEach(positive.reversed(), id: \.element) { index, key in
+                                            Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
+                                                .frame(height: height(datum.values[key], in: geometry.size.height))
+                                        }
+                                    }.frame(height: positiveHeight).clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6))
+                                    VStack(spacing: 0) {
+                                        ForEach(negative, id: \.element) { index, key in
+                                            Rectangle().fill(color(key, index: index, datum: datum)).opacity(hidden.contains(key) ? 0 : 1)
+                                                .frame(height: height(datum.values[key], in: geometry.size.height))
+                                        }
+                                    }.frame(height: negativeHeight).clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6))
+                                }.offset(y: zero + negativeHeight - geometry.size.height)
                             } else {
                                 HStack(alignment: .bottom, spacing: gaps.series) {
                                     ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
                                         let value = datum.values[key]
-                                        RoundedRectangle(cornerRadius: 4).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
+                                        UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
                                             .frame(height: value == nil || value == 0 ? 2 : height(value, in: geometry.size.height))
                                             .offset(y: -geometry.size.height * (min(0, value ?? 0) - bounds.0) / (bounds.1 - bounds.0))
                                             .opacity(hidden.contains(key) ? 0 : 1)
@@ -296,7 +314,8 @@ struct PagePlot: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Capsule().fill(color(key, index: index)).frame(width: 14, height: 2)
+                    if block.kind == "bar" { RoundedRectangle(cornerRadius: 3).fill(color(key, index: index)).frame(width: 8, height: 8) }
+                    else { Capsule().fill(color(key, index: index)).frame(width: 14, height: 2) }
                     Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current")
                 }.font(.system(size: 10)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
             }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")

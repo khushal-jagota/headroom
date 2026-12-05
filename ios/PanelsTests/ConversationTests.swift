@@ -533,6 +533,22 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.error?.lowercased().contains("photo") == true)
     }
 
+    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async {
+        let model = ConversationModel()
+        model.draft = "Keep this caption"
+
+        let attached = await model.attachPhoto(fileName: "Picture.png", type: .png) {
+            XCTAssertTrue(model.preparingPhoto)
+            return nil
+        }
+
+        XCTAssertFalse(attached)
+        XCTAssertFalse(model.preparingPhoto)
+        XCTAssertTrue(model.attachments.isEmpty)
+        XCTAssertEqual(model.draft, "Keep this caption")
+        XCTAssertEqual(model.error, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+    }
+
     func testOversizedJPEGAndMultiplePhotosFitTheSharedImageBudget() async throws {
         let original = try Self.jpegPhoto(size: 2048)
         let limit = 3 * 1024 * 1024

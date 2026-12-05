@@ -25,8 +25,9 @@
   const attentionKeys = new Set(WORK_ITEM_TICKET_GROUPS.filter((group) => group.attention).map((group) => group.key as string));
   // Hidden rails have no measurable height. Svelte's slide reads "auto" as NaN there.
   function groupSlide(node: HTMLElement) {
-    if (!node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
-    return slide(node, { duration: focusSlideMs(), easing: cubicOut });
+    const duration = focusSlideMs();
+    if (!duration || !node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
+    return slide(node, { duration, easing: cubicOut });
   }
   const inputs = new Map<string, ReturnType<typeof createRailPreviewInput>>();
   function input(ticket: WorkItemTicketFacts) {
@@ -47,7 +48,7 @@
   onDestroy(() => { for (const controller of inputs.values()) controller.dispose(); });
 </script>
 
-{#each focusVisibleGroups(groups, railFocus.on) as group (group.key)}
+{#each focusVisibleGroups(groups, railFocus.setting) as group (group.key)}
   <!-- Every group is named over its rows in one quiet heading (no count).
        A heading never outranks its rows: the rows that need the person are the bright ones. -->
   <div class="bucket workspace-ticket-bucket" transition:groupSlide data-bucket-key={group.key} data-tone={attentionKeys.has(group.key) ? "attention" : "quiet"}>

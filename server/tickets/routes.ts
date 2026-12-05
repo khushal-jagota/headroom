@@ -39,7 +39,7 @@ import {
 import type { Json, TicketSummaryMatch } from './views.ts';
 import { notify_review_transfers } from './review_transfer.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
-import { review_body } from '../navigation/views/review_cards.ts';
+import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { decision_routes } from './decision_routes.ts';
 import { add_work_attention } from '../work_attention.ts';
@@ -727,6 +727,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     },
   );
   app.get('/review', async () => services.database.read(review_body));
+  app.get('/review/queue', async () => services.database.read(read_review_queue));
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/workspace', async (request) => {
     const response = services.database.read((sql) =>
       workspace_ticket(sql, request.params.ticket_id),

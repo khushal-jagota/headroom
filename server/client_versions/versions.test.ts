@@ -57,6 +57,9 @@ test('declared versions gate incompatible reads and writes and accepted device v
       return { ok: true };
     });
   });
+  app.get('/api/updates', async () => ({ state: 'updating' }));
+  app.post('/api/updates/attempts/:attempt/machines/:machine/retry', async () => ({ ok: true }));
+  app.post('/api/updates/install', async () => ({ ok: true }));
   app.get('/api/ticket-status', async () => ({ ticket_status: 'agent_owned' }));
   const identity = {
     kind: 'desktop',
@@ -141,7 +144,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
     // Old native clients decode strings but misclassify the renamed status (builds 9-10), read a
     // send accepted for delivery as final and lose Try Again for a later refusal (builds 11-12),
     // or follow live updates over the retired event streams (builds 13-15, desktop bridge 2).
-    // Refuse both reads and actions before handlers, while desktop metadata remains usable.
+    // Refuse ordinary reads and actions while the old shell can follow its current update.
     const before_old_clients = writes;
     const old_desktop = headers({ ...identity, bridge_version: 2 });
     expect((await app.inject({ url: '/api/ticket-status', headers: old_desktop })).statusCode).toBe(
@@ -151,6 +154,22 @@ test('declared versions gate incompatible reads and writes and accepted device v
       (await app.inject({ method: 'POST', url: '/api/write', headers: old_desktop })).statusCode,
     ).toBe(426);
     expect((await app.inject({ url: '/api/meta', headers: old_desktop })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/updates', headers: old_desktop })).json()).toEqual({
+      state: 'updating',
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/updates/attempts/run/machines/desk/retry',
+          headers: old_desktop,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/updates/install', headers: old_desktop }))
+        .statusCode,
+    ).toBe(426);
     for (let build = 9; build < CLIENT_COMPATIBILITY.ios.minimum_build; build++) {
       const old_ios = { 'x-panels-ios-build': String(build) };
       expect((await app.inject({ url: '/api/ticket-status', headers: old_ios })).statusCode).toBe(

@@ -3,7 +3,9 @@ Usage: python3 -I enroll.py R"""
 import base64, hashlib, json, os, secrets, sqlite3, sys, time
 R = sys.argv[1]
 db = f"{R}/data/planner.db"
-assert not db.startswith("/home/vps/Deployments/"), db
+target = os.path.realpath(db)
+worktree = os.path.realpath(os.path.join(os.path.dirname(__file__), "../.."))
+assert not target.startswith("/home/vps/Deployments/") or target.startswith(worktree + os.sep), db
 HOME = "75a49e78-97de-4e28-8dc5-79646761c46f"
 cred = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
 assert len(cred) == 43

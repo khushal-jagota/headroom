@@ -1,14 +1,16 @@
 /**
  * Prove that a skip survives a reload, sorts out into its own pass, and reaches every device.
  *
- * The server keeps the skips and orders the queue with them. Only a real browser (its reload and
- * its live revision check) against a real server (its skip list and queue order) shows them together.
+ * The server keeps the skips and marks each card skipped or new in its Review queue. Only a real browser (its reload and
+ * its live revision check) against a real server (its skip list and queue read) shows them together.
  */
-import { api, bindConversation, connectedMessage, expect, openPage, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
 const CARD = `${FRONT} [data-review-ticket-card]`;
+// The front card's line, its actions included, stands on the Stage's top line in the wide layout.
+const TOP_LINE = '[data-stage-top-line]';
 const SHOTS = process.env.REVIEW_SKIPPED_SHOTS;
 
 async function waitingMessages(server: ServerHandle, count: number): Promise<string[]> {
@@ -34,7 +36,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   const server = signalServer;
   const tickets = await waitingMessages(server, 3);
   const context = await newContext();
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1280, height: 800 });
   const title = () => page.locator(`${CARD} .review-ticket-title`).first();
@@ -47,11 +49,14 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await skip();
   const second = await text();
   expect(second).not.toBe(first);
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review skipped (1)');
+  await expect(page.locator(TOP_LINE).getByRole('button', { name: 'Review skipped (1)', exact: true })).toBeVisible();
+  await captureSuccess(page, 'review-skipped-stage-top-line.png');
   await shot('1-skipped-one-band-button');
 
   // Reload: the skipped Ticket stays out of the main pass.
   await page.reload();
+  await expect(page.locator('[data-review-final-status]')).toContainText('2 new, 1 skipped');
+  await startReviewNew(page);
   await expect(title()).toHaveText(second);
   await skip();
   const third = await text();
@@ -75,13 +80,14 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'A second question?');
   await page.goto(`${server.base}/#/review`);
   await page.reload();
+  await startReviewNew(page);
   await expect(title()).toHaveText(first);
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
   await shot('4-changed-item-is-new-again');
 
   // The skipped pass offers the way back to the new card, and ends on a page with both buttons.
-  await page.locator(`${FRONT} [data-review-pass]`).first().click();
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review new');
+  await page.locator(`${TOP_LINE} [data-review-pass]`).first().click();
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
   await shot('5-skipped-pass-band-button');
   await page.keyboard.press('s');
@@ -97,58 +103,14 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   // A second tab skips the card this tab is showing. This tab keeps the card on screen, and its count follows.
   const other = await context.newPage();
   await other.goto(`${server.base}/#/review`);
+  await startReviewNew(other);
   await other.locator(`${CARD} .review-ticket-title`).first().waitFor();
   await other.waitForTimeout(500);
   await other.keyboard.press('s');
   await expect(other.locator('[data-review-final-status]')).toContainText('3 skipped');
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
   await expect(title()).toHaveText(first);
   await shot('7-other-tab-skip-keeps-card');
-});
-
-test('test_a_changed_skipped_card_in_a_later_window_is_found_before_the_first_card_shows', async ({ signalServer, newContext }) => {
-  // The queue holds 33 cards, so the youngest skipped cards sit in the second window. The page reads the tail of
-  // the queue once, so the count and the skipped order are right before any card shows. Only a real server
-  // shows that the tail read (direction "before") and the skipped order agree.
-  test.setTimeout(120_000);
-  const server = signalServer;
-  const tickets = await waitingMessages(server, 33);
-  const context = await newContext();
-  const page = await openPage(context, server, '#/review', '[data-review-card][data-review-loaded="true"]');
-  page.setDefaultTimeout(WAIT_MS);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const title = () => page.locator(`${CARD} .review-ticket-title`).first();
-  const band = () => page.locator(`${FRONT} [data-review-pass]`).first();
-  const skipped: string[] = [];
-  for (let index = 0; index < 32; index += 1) {
-    const was = ((await title().textContent()) ?? '').trim();
-    skipped.push(was);
-    await page.keyboard.press('s');
-    if (index < 31) await expect(title()).not.toHaveText(was);
-    await page.waitForTimeout(150);
-  }
-  const lastNew = ((await title().textContent()) ?? '').trim();
-  await page.reload();
-  await expect(title()).toHaveText(lastNew);
-  await expect(band()).toHaveText('Review skipped (32)');
-
-  // The youngest skipped card gets a new message while its window is not the first.
-  const changed = skipped[31];
-  const number = Number(changed.replace('Ticket ', ''));
-  await connectedMessage(server, `skipped-${number}`, ticketPrincipal(tickets[number - 1]), 'Again?');
-  // The queue reads travel over the live socket. Count those that ask for the tail of the queue.
-  let tailReads = 0;
-  page.on('websocket', (socket) => socket.on('framesent', (frame) => { if (String(frame.payload).includes('\\"direction\\":\\"before\\"')) tailReads += 1; }));
-  await page.reload();
-  // It is new: it shows in its place by age, not after the skipped cards, and the count leaves it out.
-  await expect(title()).toHaveText(changed);
-  await expect(band()).toHaveText('Review skipped (31)');
-
-  // Starting a pass reads the tail again, so a card that changed since the page opened is checked then.
-  const before = tailReads;
-  await band().click();
-  await expect.poll(() => tailReads).toBeGreaterThan(before);
-  await expect(band()).toHaveText('Review new');
 });
 
 test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both', async ({ signalServer, newContext }) => {
@@ -157,20 +119,21 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   const server = signalServer;
   const tickets = await waitingMessages(server, 2);
   const open = async () => {
-    const page = await openPage(await newContext(), server, '#/review', '[data-review-card][data-review-loaded="true"]');
+    const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     return page;
   };
   const phone = await open(), desk = await open();
   const title = (page: typeof phone) => page.locator(`${CARD} .review-ticket-title`).first();
-  const band = (page: typeof phone) => page.locator(`${FRONT} [data-review-pass]`);
+  const band = (page: typeof phone) => page.locator(`${TOP_LINE} [data-review-pass]`);
   const first = ((await title(phone).textContent()) ?? '').trim();
   await expect(title(desk)).toHaveText(first);
-  await phone.keyboard.press('s');
+  await phone.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(title(phone)).not.toHaveText(first);
   // The other device keeps the card it shows, and its count follows without a reload.
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
   await desk.reload();
+  await startReviewNew(desk);
   await expect(title(desk)).not.toHaveText(first);
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
 
@@ -179,6 +142,7 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'Another question?');
   for (const page of [phone, desk]) {
     await page.reload();
+    await startReviewNew(page);
     await expect(title(page)).toHaveText(first);
     await expect(band(page)).toHaveCount(0);
   }

@@ -2,7 +2,7 @@
 // under the wrong heading everywhere at once. The rule is pure, so a table proves it. The rows
 // marked "was split" are the overlaps where the server, web and iPhone copies disagreed.
 import { expect, test } from 'vitest';
-import { ticket_presentation } from './logic.ts';
+import { messageOwnerIsLive, ticket_presentation } from './logic.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 const chief = { kind: 'chief', id: 'chief' };
@@ -184,4 +184,21 @@ test('the approval flags name who holds a parked proposal, and only while it wai
   expect(
     pick({ integrity_error: {}, ticket_status: 'awaiting_approval', ceiling_holder: owner }),
   ).toEqual([false, false]);
+});
+
+// Distinct risk: Review message and ask liveness must use the workflow's terminal flag (not a
+// hardcoded "done" string) and must drop child Tickets of a settled Manager.
+test('messageOwnerIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
+  expect(messageOwnerIsLive('ticket', { ...live }, false)).toBe(true);
+  expect(messageOwnerIsLive('ticket', { ...live }, true)).toBe(false);
+  expect(messageOwnerIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false)).toBe(
+    false,
+  );
+  expect(messageOwnerIsLive('ticket', { ...live, is_backlogged: true }, false)).toBe(false);
+  expect(messageOwnerIsLive('ticket', { integrity_error: { reason: 'broken' } }, false)).toBe(
+    false,
+  );
+  expect(messageOwnerIsLive('manager', { settled: false })).toBe(true);
+  expect(messageOwnerIsLive('manager', { settled: true })).toBe(false);
+  expect(messageOwnerIsLive('chief', {})).toBe(true);
 });

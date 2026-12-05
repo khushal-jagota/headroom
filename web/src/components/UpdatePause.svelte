@@ -2,15 +2,17 @@
   import { tick } from "svelte";
   import { updatePause } from "../lib/updates/writePause";
   import { recoveredDrafts, dismissRecoveredDraft } from "../lib/updates/handoff";
+  let { covered = false }: { covered?: boolean } = $props();
   let panel = $state<HTMLElement | null>(null);
   let dialog = $state<HTMLDialogElement | null>(null);
   let previousFocus: HTMLElement | null = null;
   $effect(() => {
-    if ($updatePause.blocked && dialog && !dialog.open) {
+    const show = $updatePause.blocked && (!covered || $updatePause.reason === "move");
+    if (show && dialog && !dialog.open) {
       previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
       void tick().then(() => panel?.focus({ preventScroll: true }));
-    } else if (!$updatePause.blocked) {
+    } else if (!show) {
       dialog?.close();
       previousFocus?.focus({ preventScroll: true });
       previousFocus = null;
@@ -31,7 +33,7 @@
       </div>
     </section>
   </dialog>
-{#if !$updatePause.blocked && $recoveredDrafts.length}
+{#if !$updatePause.blocked && !covered && $recoveredDrafts.length}
   <aside class="recovered-drafts" aria-label="Work retained through the update" data-update-recovered-drafts>
     <h2>Your work stayed here</h2>
     <p>Review these entries before you continue.</p>

@@ -110,7 +110,7 @@ struct PageGauge: View {
                 GaugeBand(from: target + (atmost ? 0.00001 : 0), tone: atmost ? "bad" : "good", label: atmost ? "Above limit" : "On target")].sorted { $0.from < $1.from }
     }
     private func color(_ band: GaugeBand?) -> (Color, Color) {
-        switch band?.tone { case "good": (PanelsTheme.success, PanelsTheme.success); case "bad": (PanelsTheme.error, PanelsTheme.error); default: (PanelsTheme.accent, PanelsTheme.accentText) }
+        switch band?.tone { case "good": (PanelsTheme.PageKit.chartGood, PanelsTheme.success); case "bad": (PanelsTheme.PageKit.chartBad, PanelsTheme.error); default: (PanelsTheme.PageKit.chartPrimary, PanelsTheme.accentText) }
     }
     var body: some View {
         let shownBand = reduceMotion || !motion.filled ? motion.band(at: value) : motion.liveBand
@@ -207,8 +207,8 @@ struct PageProgressMeter: View {
     var body: some View {
         VStack(spacing: 10) {
             GeometryReader { geo in
-                Capsule().fill(PanelsTheme.PageKit.meter)
-                Capsule().fill(!block["binding"].isNull && headline.comparison == nil ? PanelsTheme.muted : PageChartPresentation.tone(block, headline: headline) == "good" ? PanelsTheme.success : PanelsTheme.accent)
+                RoundedRectangle(cornerRadius: 4).fill(PanelsTheme.PageKit.meter)
+                RoundedRectangle(cornerRadius: 4).fill(!block["binding"].isNull && headline.comparison == nil ? PanelsTheme.muted : PageChartPresentation.tone(block, headline: headline) == "good" ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartPrimary)
                     .frame(width: geo.size.width * fraction)
                     .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: fraction)
             }.frame(height: 8)
@@ -230,7 +230,7 @@ struct PageRing: View {
     private var entries: [(String, Double?, Color)] {
         if block.kind == "time-budget" {
             let remaining = !block["binding"].isNull ? headline.difference.map { -$0 } : headline.target.flatMap { target in headline.value.map { target - $0 } }
-            return [("Spent", headline.value, !block["binding"].isNull && headline.comparison == nil ? PanelsTheme.muted : PageChartPresentation.tone(block, headline: headline) == "bad" ? PanelsTheme.error : PanelsTheme.accent), ((remaining ?? 0) < 0 ? "Over budget" : "Remaining", remaining.map(abs), PanelsTheme.PageKit.budget)]
+            return [("Spent", headline.value, !block["binding"].isNull && headline.comparison == nil ? PanelsTheme.muted : PageChartPresentation.tone(block, headline: headline) == "bad" ? PanelsTheme.PageKit.chartBad : PanelsTheme.PageKit.chartPrimary), ((remaining ?? 0) < 0 ? "Over budget" : "Remaining", remaining.map(abs), PanelsTheme.PageKit.budget)]
         }
         let category = PageChartPresentation.categoryRange(projection, range)
         if !block["binding"].isNull {
@@ -265,7 +265,7 @@ struct PageRing: View {
                 Circle().stroke(PanelsTheme.PageKit.meter, lineWidth: PanelsTheme.PageKit.ringWidth)
                 ForEach(entries.indices, id: \.self) { index in
                     let start = entries.indices.filter { $0 < index }.reduce(0.0) { $0 + fraction($1) }
-                    Circle().trim(from: min(1, start), to: min(1, start + max(0, fraction(index) - (fraction(index) == 1 ? 0 : 0.005))))
+                    Circle().trim(from: min(1, start), to: min(1, start + max(0, fraction(index))))
                         .stroke(active == index && block.kind == "allocation" ? PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, active: true) : entries[index].2, style: .init(lineWidth: active == index ? PanelsTheme.PageKit.activeRingWidth : PanelsTheme.PageKit.ringWidth, lineCap: .butt))
                         .rotationEffect(.degrees(-90)).opacity(active == nil || active == index ? 1 : 0.5)
                         .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: fraction(index))
@@ -291,7 +291,7 @@ struct PageRing: View {
                 ForEach(entries.indices, id: \.self) { index in
                     Button { inspect(index) } label: {
                         HStack(spacing: 8) {
-                            Circle().fill(entries[index].2).frame(width: 6, height: 6)
+                            RoundedRectangle(cornerRadius: 2).fill(entries[index].2).frame(width: 6, height: 6)
                             Text(entries[index].0); Spacer()
                             Text(legendValue(index)).monospacedDigit()
                         }.font(.footnote).foregroundStyle(PanelsTheme.muted).frame(minHeight: 32)

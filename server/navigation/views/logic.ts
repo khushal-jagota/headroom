@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { NavigationRecord, ViewRecord } from '../../../web/src/lib/navigation/contracts.ts';
+import type {
+  NavigationRecord,
+  ViewContentReference,
+  ViewRecord,
+} from '../../../web/src/lib/navigation/contracts.ts';
 import type { Fact, Key } from './contracts.ts';
 import type { TicketNeed } from '../../tickets/contracts.ts';
 import { compact } from '../logic/json.ts';
@@ -22,14 +26,14 @@ export function sectionKey(
   return compact([section, owner, group, childFilter]);
 }
 /**
- * A record as the view sends it. `withPendingAsk` is false outside the review window: only a
- * Review card answers the waiting ask, so other windows do not spend their budget on it. The
- * change digest keeps it, so a changed ask still reaches the review window.
+ * A record as the view sends it. Pending asks travel only on `GET /api/review/queue`, so
+ * navigation views never spend their record budget on them. The change digest keeps them so a
+ * changed ask still updates the navigation projection.
  */
 export function project(
   record: NavigationRecord,
   settledOnly = false,
-  withPendingAsk = true,
+  withPendingAsk = false,
 ): ViewRecord {
   const value: Fact = { ...record.value };
   const { kind, id } = record;
@@ -63,19 +67,29 @@ export function project(
     } as ViewRecord;
   }
   if (kind === 'ticket' || kind === 'manager') {
-    const recap = String(value.recap),
-      size = Buffer.byteLength(recap);
-    value.recap_reference = null;
-    if (size > VIEW_CONFIG.inline_recap_bytes) {
-      value.recap = value.recap_preview;
-      value.recap_reference = {
+    Object.assign(value, projectRecap(kind, id, value));
+  }
+  return { kind, id, value } as ViewRecord;
+}
+/** Inline recap or preview + content reference when a recap exceeds the inline budget. */
+export function projectRecap(
+  kind: 'ticket' | 'manager',
+  id: string,
+  value: Fact,
+): { recap: string; recap_reference: ViewContentReference | null } {
+  const recap = String(value.recap ?? '');
+  const size = Buffer.byteLength(recap);
+  if (size > VIEW_CONFIG.inline_recap_bytes) {
+    return {
+      recap: String(value.recap_preview ?? ''),
+      recap_reference: {
         owner: { kind, id },
         version: createHash('sha256').update(recap).digest('hex'),
         utf8_bytes: size,
-      };
-    }
+      },
+    };
   }
-  return { kind, id, value } as ViewRecord;
+  return { recap, recap_reference: null };
 }
 /** The server's decision about a Ticket, with the one word for what it needs next. */
 export type TicketPresentation = SharedTicketPresentation & { needs: TicketNeed };
@@ -111,7 +125,13 @@ export function eligibleForOwnerReview(value: Fact): boolean {
     value.proposal_created_at != null
   );
 }
-export function messageOwnerIsLive(kind: string, owner: Fact): boolean {
-  if (kind === 'ticket') return !ticketIsTerminal(owner) && !owner.is_backlogged;
+export function messageOwnerIsLive(kind: string, owner: Fact, parentSettled = false): boolean {
+  if (kind === 'ticket')
+    return (
+      !('integrity_error' in owner) &&
+      !ticketIsTerminal(owner) &&
+      !owner.is_backlogged &&
+      !parentSettled
+    );
   return kind !== 'manager' || !owner.settled;
 }

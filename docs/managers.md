@@ -59,7 +59,7 @@ Owner events reach the owner through [Review](review.md) and [notifications](not
 
 ## Settlement
 
-Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, their approvals stay in Review, and messages still work. Settled means "don't put new work here", not "stop". Each rail card carries its background and headline tint with its words through movement, size changes, and fades.
+Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background and headline tint with its words through movement, size changes, and fades.
 
 ## Launch setup
 
@@ -69,9 +69,11 @@ The owner and Chief set the default backend, model, and reasoning for new Manage
 
 Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls.
 
-The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need, then the Settled fold. A Manager page has its header, recap, conversation, and current work.
+The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need. Settled Managers open from the Settled icon in the sidebar's bottom card. A Manager page has its header, recap, conversation, and current work.
 
-The Tickets box appears below the header, before the page document. It shows the same Ticket groups as that holder's sidebar card, with the same labels, order and row marks, but it stands alone and never follows the sidebar's Focus switch. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and only Needs your approval starts open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows a blue count of its Tickets that wait on the owner's approval or hold a message for the owner. Backlogged and Done never show a count.
+The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
+
+The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and only Needs your approval starts open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows a blue count of its Tickets that wait on the owner's approval or hold a message for the owner. Backlogged and Done never show a count.
 
 Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
@@ -94,4 +96,4 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 - `server/worker_settings/`: Chief's own settings.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-12-03._
+_Last verified: 2026-12-05._

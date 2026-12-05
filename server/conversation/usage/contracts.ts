@@ -8,6 +8,7 @@ import type { StopOptions } from '../../lifecycle/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { TranscriptUsageSource } from '../../drivers/core/usage.ts';
 import type { MachineBackendControls } from '../../executor/backend_control_relay.ts';
+import type { BackendHttpRuntime } from '../snapshot/contracts.ts';
 export type NonNegativeInt = number;
 export type TrimmedNonEmptyString = string;
 export type IsoDateTime = string;
@@ -169,4 +170,12 @@ export interface UsageHttpRuntime {
   readonly backend_state: BackendStateStore | null;
   /** A joined machine's controls, which read that machine's recorded usage. */
   readonly machine_backends?: (machine_id: string) => MachineBackendControls | null;
+  /** The one allowance refresh. Absent: the server cannot refresh allowances. */
+  readonly allowance_refresh?: {
+    readonly backends: BackendHttpRuntime;
+    /** Tell open screens to read again. */
+    announce(): void;
+    /** Shutdown waits for a run admitted here. */
+    run(operation: () => Promise<void>): Promise<void>;
+  };
 }

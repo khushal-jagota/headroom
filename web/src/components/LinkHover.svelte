@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-  import { isDesktopWindow } from "../lib/desktopWindow/windowState.svelte";
+  import { isDesktopWindow } from "../lib/stage/frame.svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import {
     describeLink,
@@ -15,8 +15,9 @@
     type LinkNames
   } from "../lib/linkHover.svelte";
 
-  /** The link pop-up for the whole window. It listens to the Panels page here; the artifact
-   *  viewer reports the links inside an artifact. A screen without hover has no pop-up. */
+  /** The link pop-up for the whole window. It listens to the Panels page here, for written
+   *  links only; the artifact viewer reports the links inside an artifact. A screen without
+   *  hover has no pop-up. */
   const navigation = navigationApplication();
   const desktop = isDesktopWindow();
 
@@ -60,8 +61,9 @@
       });
     }
     const switching = wasShown || Date.now() - lastShownAt < SWITCH_GRACE_MS;
-    if (switching) show();
-    const timer = switching ? null : setTimeout(show, LINK_HOVER_DELAY_MS);
+    const immediate = link.immediate || switching;
+    if (immediate) show();
+    const timer = immediate ? null : setTimeout(show, LINK_HOVER_DELAY_MS);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
@@ -89,7 +91,7 @@
 
   // The Panels page itself. The artifact viewer watches the links inside an artifact.
   $effect(() => {
-    if (linkHoverAvailable()) return watchLinkHover(window);
+    if (linkHoverAvailable()) return watchLinkHover(window, "written");
   });
 </script>
 
@@ -98,7 +100,7 @@
     <div class="link-hover-what">{shown.title ?? shown.description.what}</div>
     {#if shown.description.detail}<div class="link-hover-detail">{shown.description.detail}</div>{/if}
     {#if shown.description.address}<div class="link-hover-address">{shown.description.address}</div>{/if}
-    <div class="link-hover-where">{shown.description.where}</div>
+    {#if shown.description.where}<div class="link-hover-where">{shown.description.where}</div>{/if}
   </div>
 {/if}
 

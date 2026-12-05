@@ -306,6 +306,8 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
           model_ids: [],
         },
       ],
+      checking: false,
+      failure: null,
     });
 
     const unknown = await call('PUT', '/nope/models/m/enablement', { enabled: true });

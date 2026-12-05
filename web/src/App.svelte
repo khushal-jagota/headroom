@@ -5,42 +5,50 @@
   import LazyRegion from "./components/LazyRegion.svelte";
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { recoverSavedReviewDecisions } from "./lib/review/decision";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import type { WorkspaceAddress } from "./lib/workspaceAddress";
-  import type { UsageTab } from "./lib/usageAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
+  import UpdateCover from "./components/UpdateCover.svelte";
+  import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
-  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation } from "./lib/updates/logic/presentation";
-  import { settleUpdateStarting, updateStarting } from "./lib/updates/api";
+  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting } from "./lib/updates/api";
+  import { readUpdateSession, saveUpdateSession, updateCoverView } from "./lib/updates/cover";
+  import type { UpdateStatus } from "./lib/updates/contracts";
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
 
   import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
   import { SHELL_DESTINATIONS } from "./lib/shellDestinations";
-  import { keyTogglesRailFocus, railFocus, setRailFocus } from "./lib/railFocus.svelte";
-  import { rememberPlace } from "./lib/settings/returnPlace";
-  import { clearSettingsSearch } from "./lib/settings/search.svelte";
-  import type { SettingsSection } from "./lib/settings/address";
-  import SettingsRail from "./components/settings/SettingsRail.svelte";
-  // VPS lives in Settings (owner): the dock and the More sheet no longer list it; #/vps still opens it.
-  const DOCK_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
+  import { cycleRailFocus } from "./lib/railFocus.svelte";
+  import { rememberPlace, returnPlace, reviewReturnPlace } from "./lib/settings/returnPlace";
+  import { settingsHref, type SettingsSection } from "./lib/settings/address";
+  import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
+  import { pageBox } from "./lib/keyboard/pageBox";
+  import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
+  import CommandMenu from "./components/keyboard/CommandMenu.svelte";
+  import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
+  import ShortcutTooltip from "./components/keyboard/ShortcutTooltip.svelte";
+  import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
+  // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
+  const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
-  import WindowTopRow from "./components/desktopWindow/WindowTopRow.svelte";
+  import { desktopBridge } from "./desktop/bridge";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
-    if (!$updatePause.blocked) return;
-    event.preventDefault();
+    if (!shellBlocked) return;
+    if (!(event.target instanceof Element && event.target.closest("[data-update-cover]"))) event.preventDefault();
     event.stopImmediatePropagation();
   };
   onMount(() => {
@@ -53,7 +61,10 @@
   // The server's Review count. The queue's own window holds the same members.
   let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? 0 : 0);
 
-  const pausedForPolling = $derived($updatePause.blocked);
+  const initialUpdateSession = readUpdateSession();
+  let updateSession = $state.raw(initialUpdateSession);
+  let coverOnScreen = $state(!!initialUpdateSession.progress);
+  const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
@@ -69,32 +80,84 @@
     const status = updates.data;
     updates.dataUpdatedAt;
     observeRunningAppSha(status?.app_sha ?? null);
-    settleUpdateStarting(status);
+    settleUpdateStarting(status, updates.dataUpdatedAt);
     updateClock = Date.now();
     const resume = observeUpdateAdmission(status, $releaseState.pageBehindServer, isUpdateScreenReplacement());
     if (resume === "reload") requestReleaseReload();
     else if (resume === "recover") void recoverUpdateWrites(status!.app_sha);
   });
-  // Advance either deadline even when no more changes arrive from the home.
   $effect(() => {
-    const deadline = updateConfirmationUntil(updates.data) ?? Date.parse(updates.data?.deadline_at ?? "");
-    if (!Number.isFinite(deadline) || deadline <= Date.now()) return;
-    return atUpdateDeadline(deadline, () => { updateClock = Date.now(); });
+    const deadline = Date.parse(updates.data?.deadline_at ?? $updateAccepted?.deadline_at ?? updateSession.progress?.deadlineAt ?? "");
+    const expires = updateConfirmationUntil(updateSession.success);
+    const cancelDeadline = Number.isFinite(deadline) && deadline > Date.now()
+      ? atUpdateDeadline(deadline, () => { updateClock = Date.now(); }) : undefined;
+    const cancelExpiry = expires !== null && expires > Date.now()
+      ? atUpdateDeadline(expires, () => { updateClock = Date.now(); }) : undefined;
+    return () => { cancelDeadline?.(); cancelExpiry?.(); };
   });
+  const cover = $derived(updateCoverView({
+    status: updates.data, connection: $connectionStatus, starting: $updateStarting !== null,
+    accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
+    session: updateSession, now: updateClock,
+  }));
+  const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover);
+  $effect(() => {
+    const view = cover;
+    const status = updates.data;
+    const previous = untrack(() => updateSession);
+    const progress = view && view.phase !== "failed" ? {
+      deadlineAt: status?.deadline_at ?? $updateAccepted?.deadline_at ?? previous.progress?.deadlineAt ?? null,
+      view,
+    } : null;
+    const observedAttempt = $updateAccepted?.attempt_id ??
+      (status?.attempt?.state === "preparing" || status?.attempt?.state === "installing"
+        ? status.attempt.attempt_id : previous.observedAttempt);
+    const success = updateSuccess(status, previous.success, observedAttempt, Date.now(), !!view || coverOnScreen);
+    const continued = status && status.attempt?.attempt_id !== previous.continued ? null : previous.continued;
+    const next = { progress, observedAttempt, success, continued };
+    if (JSON.stringify(next) !== JSON.stringify(previous)) updateSession = next;
+    if (view) {
+      coverOnScreen = true;
+      confirmDialog?.close();
+    }
+  });
+  $effect(() => saveUpdateSession(updateSession));
+  let confirmDialog: UpdateConfirm;
+  let macAvailable = $state(false);
+  async function openUpdate(): Promise<void> {
+    if (await desktopBridge()?.macUpdateAvailable?.().catch(() => false)) {
+      if (await window.__panelsPrepareScreenReplacement?.() === false) {
+        updateError = "Panels could not save the current screen for the update. Try again.";
+        return;
+      }
+      location.assign("panels://update/");
+    } else if (updates.data) void confirmDialog.open(updates.data);
+  }
+  let updateError = $state<string | null>(null);
+  async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data): Promise<void> {
+    if (!status) return;
+    updateError = null;
+    try { await performUpdateAction(status, { action }); }
+    catch (cause) { updateError = cause instanceof Error ? cause.message : "The update action failed."; }
+  }
+  function continueAfterFailure(): void {
+    updateError = null;
+    updateSession = { ...updateSession, continued: updates.data?.attempt?.attempt_id ?? null };
+  }
   const update = $derived(updatePresentation({ status: updates.data, connection: $connectionStatus,
-    pageIsBehind: $releaseState.pageBehindServer, starting: $updateStarting !== null, now: updateClock }));
+    pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
+    macAvailable, success: updateSession.success, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
+  let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
     switch (route.name) {
       case "review": return cachedImport("./ReviewRoute.svelte", () => import("./routes/ReviewRoute.svelte"));
       case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
-      case "backends": return cachedImport("./BackendsRoute.svelte", () => import("./routes/BackendsRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
       default: return null;
     }
   });
-  let routeShape = $derived(route.name === "review" ? "block" as const
-    : route.name === "backends" ? "rows" as const : "document" as const);
+  let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
   let moreOpen = $state(false);
   let moreMenuElement = $state<HTMLDivElement | null>(null);
@@ -106,10 +169,18 @@
     rememberPlace(destination.hash);
     return destination;
   }
+  function selectReview(event: MouseEvent): void {
+    if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    closeMore();
+    reviewSelection += 1;
+  }
   const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, view: "managers", openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
-  let selectedDestination = $derived(route.name === "backends" ? "usage" : route.name === "workspace" ? route.workspace?.selection.kind === "utility" ? route.workspace.selection.utility : "workspace" : route.name);
-  let desktopFoot = $state<HTMLElement | null>(null);
+  let settingsSection = $derived(route.name === "settings" ? route.params.section as SettingsSection : null);
+  let selectedDestination = $derived(settingsSection === "usage" ? "usage" : route.name);
+  // The wide layout's places sit in the sidebar's bottom card.
+  const desktopFoot = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-stage-bottom-row]");
   let compactFoot = $state<HTMLElement | null>(null);
   let compact = $state(false);
 
@@ -125,12 +196,12 @@
   function onWindowFocusIn(event: FocusEvent): void {
     const element = event.target as HTMLElement;
     if (element === document.body) return;
-    lastNavigationFocus = desktopFoot?.contains(element) || compactFoot?.contains(element) ? element : null;
+    lastNavigationFocus = desktopFoot()?.contains(element) || compactFoot?.contains(element) ? element : null;
   }
 
   function onWindowPointerDown(event: PointerEvent): void {
     const target = event.target as Node;
-    if (!desktopFoot?.contains(target) && !compactFoot?.contains(target)) lastNavigationFocus = null;
+    if (!desktopFoot()?.contains(target) && !compactFoot?.contains(target)) lastNavigationFocus = null;
     if (
       moreOpen &&
       moreMenuElement &&
@@ -142,20 +213,42 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
-    if ($updatePause.blocked) return;
-    if (keyTogglesRailFocus(event)) {
-      event.preventDefault();
-      setRailFocus(!railFocus.on);
-      return;
-    }
+    if (shellBlocked) return;
     if (event.key === "Escape" && moreOpen) {
+      event.preventDefault();
       closeMore();
       moreButtonElement?.focus();
     }
   }
 
+  // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
+  function toggleOverlay(name: "commands" | "sheet"): void {
+    keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
+  }
+  onMount(() => {
+    const stops = [
+      installKeyboardLayer(),
+      registerShortcut({ id: "commands", run: () => toggleOverlay("commands") }),
+      registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
+      // Review, and pressed on Review, back to where the owner was.
+      registerShortcut({ id: "review", run: () => { window.location.hash = route.name === "review" ? reviewReturnPlace() : "#/review"; } }),
+      registerShortcut({ id: "settings", run: () => { window.location.hash = settingsSection !== null ? returnPlace() : settingsHref(null); } }),
+      registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
+      registerShortcut({ id: "focus", run: cycleRailFocus }),
+      registerShortcut({ id: "box", available: () => pageBox() !== null, run: () => pageBox()?.focus() }),
+    ];
+    return () => { for (const stop of stops) stop(); };
+  });
+
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
+    const bridge = desktopBridge();
+    let macOfferTimer: number | undefined;
+    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+      const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
+      readMacOffer();
+      macOfferTimer = window.setInterval(readMacOffer, 2_000);
+    }
     void recoverSavedReviewDecisions();
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
@@ -164,7 +257,7 @@
       const focusedElement = activeElement === document.body && lastNavigationFocus
         && lastNavigationFocus.getClientRects().length === 0 ? lastNavigationFocus : activeElement;
       const focusedScreen = focusedElement?.closest<HTMLElement>("[data-screen]")?.dataset.screen;
-      const restoreFocus = moreOpen || desktopFoot?.contains(focusedElement) || compactFoot?.contains(focusedElement);
+      const restoreFocus = moreOpen || desktopFoot()?.contains(focusedElement) || compactFoot?.contains(focusedElement);
       compact = media.matches;
       moreOpen = false;
       if (restoreFocus) void tick().then(() => {
@@ -175,15 +268,14 @@
           target = document.querySelector<HTMLElement>('.workspace-rail [aria-current="page"]')
             ?? document.querySelector<HTMLElement>(".workspace-rail [data-chief-destination]");
         } else if (!compact && focusedScreen && focusedScreen !== "more") {
-          target = desktopFoot?.querySelector<HTMLElement>(`[data-screen="${focusedScreen}"]`) ?? null;
+          target = desktopFoot()?.querySelector<HTMLElement>(`[data-screen="${focusedScreen}"]`) ?? null;
         }
-        (target ?? (compact ? moreButtonElement : desktopFoot?.querySelector<HTMLElement>("a")))?.focus({ preventScroll: true });
+        (target ?? (compact ? moreButtonElement : desktopFoot()?.querySelector<HTMLElement>("a")))?.focus({ preventScroll: true });
       });
     };
     syncCompact();
     media.addEventListener("change", syncCompact);
     const onHash = () => {
-      clearSettingsSearch();
       route = parseRoute();
       closeMore();
     };
@@ -191,6 +283,7 @@
     startChangeStream();
     startReleaseMonitor();
     return () => {
+      window.clearInterval(macOfferTimer);
       stopHandoff();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
@@ -202,12 +295,10 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={$updatePause.blocked} aria-busy={$updatePause.blocked}>
-  <!-- The desktop window's top row; nothing in a browser. -->
-  <WindowTopRow {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} />
-  <main class="shell-content" class:update-dimmed={update.dimmed} class:update-in-progress={update.state === "updating"}>
-    <BoardRoute address={workspaceRouteAddress} externalPane={route.name === "workspace" ? undefined : destinationPane} railFoot={foot} {railStatus}
-      settingsRail={route.name === "settings" ? settingsRail : undefined} settingsInSection={route.params.chosen === "true"} />
+<div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
+  <main class="shell-content" class:update-dimmed={update.dimmed}>
+    <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
+      {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
   {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
@@ -216,63 +307,53 @@
         <div class="sheet-grab" aria-hidden="true"></div>
         {#each ["System"] as group}
           <div class="sheet-group">{group}</div>
-          {#each DOCK_DESTINATIONS.filter(destination => destination.group === group) as destination}
+          {#each SHEET_DESTINATIONS.filter(destination => destination.group === group) as destination}
             <a class="sheet-item" href={destination.href} aria-current={selectedDestination === destination.key ? "page" : undefined}><DestinationIcon name={destination.key} />{destination.label}</a>
           {/each}
         {/each}
       </div>
     {/if}
-    <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health} showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} />
+    {@render updateCard()}
     <div class="compact-bar-row">
-      <a href="#/review" class="bar-item" data-screen="review" aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
+      <a href="#/review" class="bar-item" data-screen="review" onclick={selectReview} aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
       <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}>Workspace</a>
       <button type="button" class="bar-item" data-screen="more" bind:this={moreButtonElement} aria-expanded={moreOpen} aria-controls="destination-sheet" onclick={toggleMore}>More <span class="bar-caret" aria-hidden="true">▾</span></button>
     </div>
   </nav>
 </div>
 
-<UpdatePause />
+<UpdatePause covered={!!cover || coverOnScreen} />
+<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate("install", status); }} />
+<UpdateCover view={cover} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
+  onhidden={() => { if (!cover) coverOnScreen = false; }} />
 <LinkHover />
+<CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
+<ShortcutSheet />
+<ShortcutTooltip />
 
-{#snippet foot()}
-  <div class="rail-foot" bind:this={desktopFoot}>
-    <nav class="rail-utilities workspace-utility-nav" aria-label="Destinations">
-      {#each DOCK_DESTINATIONS as destination}
-        <a href={destination.href} class="utility" data-screen={destination.key} aria-label={destination.label} aria-current={selectedDestination === destination.key ? "page" : undefined}>
-          <DestinationIcon name={destination.key} />
-          {#if destination.key === "review"}<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span>{/if}
-          <span class="utility-label">{destination.label}</span>
-        </a>
-      {/each}
-    </nav>
-    <!-- Focus (owner): the sidebar shows only what needs you while it is on. -->
-    <button type="button" class="focus-switch" role="switch" aria-checked={railFocus.on} aria-label="Focus" aria-keyshortcuts="Shift+F" title="Focus (Shift+F)" onclick={() => setRailFocus(!railFocus.on)}>
-      <span class="focus-switch-track" aria-hidden="true"><span class="focus-switch-knob"></span></span>
-      <span class="utility-label">Focus</span>
-    </button>
-  </div>
-{/snippet}
-
-<!-- Settings takes the workspace rail's place while it is open. -->
-{#snippet settingsRail()}
-  <SettingsRail section={route.params.section as SettingsSection} />
-{/snippet}
-
-<!-- The desktop card sits between the active work and Settled. Phone has its own above the bar. -->
+<!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
 {#snippet railStatus()}
-  <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health} showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} />
+  {@render updateCard()}
+{/snippet}
+
+{#snippet updateCard()}
+  <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health}
+    showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
+    actionError={updateError}
+    oninstall={openUpdate}
+    onretry={(action) => void runUpdate(action)} />
 {/snippet}
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" data-utility-scroll class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await import("./routes/ReviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
+          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
-          {#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}
-        {:else if route.name === "backends"}
-          {#await import("./routes/BackendsRoute.svelte") then view}<view.default tab={route.params.tab as UsageTab} />{:catch error}<ErrorLine {error} />{/await}
+          <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
+          {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
+          {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "preview"}
           {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else}<div class="quiet-line">no such screen</div>{/if}
@@ -286,7 +367,6 @@
   .shell-content :global(.board-workspace-right) { transition: opacity var(--motion-slow) var(--motion-ease); }
   .shell-content.update-dimmed :global(.board-workspace-right) { opacity: .5; }
   /* A read that fails while Panels restarts is the update, which the card already says. */
-  .shell-content.update-in-progress :global(.board-workspace-right .error-line) { visibility: hidden; }
   @media (prefers-reduced-motion: reduce) {
     .shell-content :global(.board-workspace-right) { transition: none; }
   }

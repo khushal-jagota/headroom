@@ -4,7 +4,7 @@ import Foundation
 // Only the subset the phone reads is decoded; unknown fields are ignored and
 // unknown record kinds are kept by identity so a patch can still evict them.
 enum NavigationViewVersion {
-    static let projection = 7
+    static let projection = 8
     static let wire = 3
     /// The server orders titles only for its configured locales.
     static let locale = "en-US"
@@ -58,14 +58,10 @@ struct ViewRequest: Encodable, Equatable, Sendable {
     var locale = NavigationViewVersion.locale
     var selected: ViewOwner?
     var selectedConversationId: String?
-    var reviewConversationIds: [String] = []
-    var reviewSkippedKeys: [RecordKey] = []
-    var reviewPriorityKeys: [RecordKey] = []
     var windows: [ViewWindowRequest] = []
 
     enum CodingKeys: String, CodingKey {
-        case projectionVersion, scopeGeneration, locale, selected, selectedConversationId
-        case reviewConversationIds, reviewSkippedKeys, reviewPriorityKeys, windows
+        case projectionVersion, scopeGeneration, locale, selected, selectedConversationId, windows
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -74,9 +70,6 @@ struct ViewRequest: Encodable, Equatable, Sendable {
         try c.encode(locale, forKey: .locale)
         if let selected { try c.encode(selected, forKey: .selected) } else { try c.encodeNil(forKey: .selected) }
         if let selectedConversationId { try c.encode(selectedConversationId, forKey: .selectedConversationId) } else { try c.encodeNil(forKey: .selectedConversationId) }
-        try c.encode(reviewConversationIds, forKey: .reviewConversationIds)
-        try c.encode(reviewSkippedKeys, forKey: .reviewSkippedKeys)
-        try c.encode(reviewPriorityKeys, forKey: .reviewPriorityKeys)
         try c.encode(windows, forKey: .windows)
     }
     /// Compact JSON, as the `view` query parameter of the snapshot and events doors.
@@ -188,18 +181,13 @@ extension ViewAttention.Current {
 
 struct ViewConversationValue: Codable, Sendable {
     let firstUnreadOwnerMessageAt: Double?
-    /// When the newest ask began to wait; it orders an ask in Review.
+    /// When the newest ask began to wait.
     var latestAskAt: Double? = nil
     let ownerReadThroughSequence: Int
     let errorAcknowledgedThroughSequence: Int
     let attention: ViewAttention
-    /// The newest message to the owner. A Review card that never read its run marks read
-    /// through it, so a later message stays unread. Absent from older servers.
+    /// The newest message to the owner.
     var latestOwnerMessageSequence: Int? = nil
-    /// What waited on the owner when the view was built: the running turn's ask, so a Review
-    /// card that never read its conversation can still answer it, or a pending key request.
-    /// Absent from older servers.
-    var pendingAsk: ViewPendingAsk? = nil
 }
 
 /// The view's `pending_ask`: the conversation route's permission ask or question with a kind,
@@ -337,23 +325,10 @@ struct ViewAuthority: Codable, Equatable, Sendable {
     let permit: Permit
 }
 
-struct ViewReviewConversationContext: Codable, Equatable, Sendable {
-    let conversationId: String
-    let canonicalAddressId: String?
-}
-
-/// The server's count of Review's entries, from the skipped keys the request sent.
-struct ViewReviewSummary: Codable, Equatable, Sendable {
-    let skipped: Int
-    let new: Int
-}
-
 struct ViewContent: Codable, Sendable {
     var records: [ViewRecord]
     var windows: [ViewWindow]
     var counts: ViewCounts
-    var reviewContext: [ViewReviewConversationContext]
-    var reviewSummary: ViewReviewSummary? = nil
 }
 
 /// One coherent bounded view: records, window membership and global counts.
@@ -368,9 +343,6 @@ struct ViewSnapshot: Codable, Sendable {
     let mode: String
     let authority: ViewAuthority
     var content: ViewContent
-    /// The skipped keys of the request the server answered, kept with a saved copy: its
-    /// `review_summary` was counted against them. Nil from the server itself.
-    var sentReviewSkippedKeys: [RecordKey]? = nil
 
     func window(_ section: String, owner: ViewOwner? = nil) -> ViewWindow? {
         content.windows.first { $0.request.section == section && $0.request.owner == owner && $0.request.group == "all" && $0.request.childFilter == "all" }
@@ -387,12 +359,11 @@ extension ViewSnapshot {
                 latestAskAt: value.latestAskAt, ownerReadThroughSequence: value.ownerReadThroughSequence,
                 errorAcknowledgedThroughSequence: value.errorAcknowledgedThroughSequence,
                 attention: ViewAttention(current: nil, durable: value.attention.durable),
-                latestOwnerMessageSequence: value.latestOwnerMessageSequence, pendingAsk: value.pendingAsk))
+                latestOwnerMessageSequence: value.latestOwnerMessageSequence))
         }
         return ViewSnapshot(wireVersion: wireVersion, projectionVersion: projectionVersion, viewId: viewId,
             scopeGeneration: scopeGeneration, orderingGeneration: orderingGeneration, coverage: coverage,
-            contentVersion: contentVersion, mode: "saved", authority: authority, content: snapshot.content,
-            sentReviewSkippedKeys: sentReviewSkippedKeys)
+            contentVersion: contentVersion, mode: "saved", authority: authority, content: snapshot.content)
     }
 
 }
@@ -410,8 +381,6 @@ struct ViewPatch: Codable, Sendable {
     let evictions: [RecordKey]
     let windows: [ViewWindow]
     let counts: ViewCounts
-    let reviewContext: [ViewReviewConversationContext]
-    let reviewSummary: ViewReviewSummary?
 }
 
 struct ViewCheckpoint: Codable, Sendable {

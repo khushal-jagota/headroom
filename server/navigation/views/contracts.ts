@@ -35,8 +35,7 @@ export interface SortOperand {
   prefix: number | null;
 }
 export type Position = [number, Buffer, Buffer, string, string];
-export type ReviewPosition = [number, ...Position];
-export type WindowPosition = Position | ReviewPosition;
+export type WindowPosition = Position;
 export interface ReviewMessage {
   conversation_id: string;
   address_id: string;

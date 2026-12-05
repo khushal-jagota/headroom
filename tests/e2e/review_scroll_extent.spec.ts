@@ -12,7 +12,7 @@ import {
   bindConversation,
   connectedMessage,
   expect,
-  openPage,
+  openReviewPass,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -57,7 +57,7 @@ for (const desktopWindow of [false, true]) {
         else document.addEventListener('readystatechange', mark, { once: true });
       });
     }
-    const page = await openPage(context, server, '#/review', '[data-review-ticket-card]');
+    const page = await openReviewPass(context, server, '[data-review-ticket-card]');
     page.setDefaultTimeout(WAIT_MS);
     await page.setViewportSize({ width: 1512, height: 949 });
     const scroller = page.locator('[data-deck-scroll]');

@@ -11,12 +11,11 @@ The app icon uses the Chief of Staff portrait from
 Its opaque 1024×1024 PNG lives in `Panels/Assets.xcassets/AppIcon.appiconset`;
 `project.yml` selects `AppIcon` for the Panels target.
 
-Review opens on its first waiting card once the app has a home address. There is no tab bar. The destinations are Review,
+Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen and
 mounted, in its own navigation stack. The shell keeps each destination's page path,
 so you can return to the page you left, for example after a notification opens another
-page. A tap on Sidebar Review clears Review’s page path and opens its first waiting card,
-even when Review is already selected or a card’s exit runs. It does not refresh the view. Ordinary Back from a page or artifact still returns to its card.
+page. A tap on Sidebar Review clears Review’s page path and opens the summary, even when a card is on screen. Select Review new or Review skipped to start a pass. Ordinary Back from a page or artifact still returns to its card.
 Drafts survive every switch because they are saved per owner and reload
 when a page mounts. Scroll position and a view's in-memory state do not.
 
@@ -229,6 +228,9 @@ physical iOS use automatic signing and the Push Notifications capability, with
 `aps-environment=production`. Push registration remains disabled. The app declares all four interface
 orientations for its existing iPhone and iPad device families.
 
+The share extension needs its own App ID, `com.khushaljagota.panels.Share`, in the same
+team. Its keychain sharing uses the team prefix that every profile already allows.
+
 Debug and simulator builds remain unsigned. Generic iOS compile checks can
 continue to pass `CODE_SIGNING_ALLOWED=NO` explicitly. Generate the project after
 changing signing settings in `project.yml`, using
@@ -292,7 +294,7 @@ with Reduce Motion on), and a live read-only review. The live walk
 contains historical selectors; review its comments before use. A one-off walk is a
 review tool, not a permanent gate. Record its result and diagnose failures.
 
-Review opens on its first waiting card. A walk can call `openReviewCards()` to enter a pass from the end page. Each walk names the stub flag its proofs need in the stub
+A walk can call `openReviewCards()` to enter a pass from the summary. Each walk names the stub flag its proofs need in the stub
 (`ios/scripts/test-offline-simulator.py`). The bad-connection walks read each screen
 once online, then the stub drops every connection: `SidebarNavigationTests/testDestinationsOnABadConnection`
 (`PANELS_DESIGN_REVIEW=1`), `ReviewFinalPageTests/testCardsSheetsAndTicketOnABadConnection`
@@ -408,16 +410,11 @@ visible during refresh; a failed read keeps the previous allowance and says so.
 Refresh gives haptic feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
-opening a page. Beside it, the Updates row opens the shared update card. Only that row
-tells of an update: a short line while one is offered or running. The Sidebar's gear,
-Review and the rest of the app stay quiet. The card shows machine rows and device
-warnings. It shows the server’s interruption sentence while an update is offered or running,
-and beside a failed server update's Try again, which stops the agents again. Update opens the confirmation in the shared
-sheet, which waits on the install and shows a refusal inside it. Server and machine
-failures offer their own Try again action. A machine retry retains that machine’s target,
-even when a later server attempt differs. Actions run once and never enter the message
-outbox. After a refused or uncertain action, the app reads status again before another
-press. An expected server restart retains update progress until the server’s deadline.
+opening a page. The Updates row opens the software update page. Its detail names
+an offer or a failure. An update starts after the native confirmation alert.
+A full-screen view follows the restart and shows a late or failed update if needed.
+Machine failures have one retry action that uses each machine’s own target.
+Update actions run once and never enter the message outbox.
 VPS has its own navigation row.
 
 VPS reads machine measurements, CPU history, services and paged processes. Its
@@ -874,7 +871,7 @@ A different server or a new installed build has a separate compatibility state.
 Connection failures do not set this state.
 
 The app reads each ticket’s saved workflow for its fields, stages, and approval
-choices. Review cards come from the view's review window. The phone splits each
+choices. Review cards come from the server's Review queue (`GET /api/review/queue`). The phone splits each
 entry into one card per purpose, its proposal, each unread run and its ask, each
 with its own identity and timestamp.
 
@@ -897,7 +894,7 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-The shared update card behind Settings' Updates row offers server updates and targeted machine retries. Existing scheduled-task detail
+Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
 shows the schedule's machine when one is saved.
 
 Usage reads the current date-range summary and refreshes pricing through the rates
@@ -977,8 +974,8 @@ ios/scripts/test-offline-simulator.py --review
 
 `PANELS_UPDATES_SMOKE=1` serves the update fixture and also starts the connection
 control that the expected-restart part needs. No other setting is necessary. The review
-captures Settings' Updates row and the Updates screen with an offer and with none. Its
-update writes go only to the loopback fixture.
+captures the Settings row, TestFlight priority, confirmation, failure, and a restart
+that starts from another device. Its update writes go only to the loopback fixture.
 
 ## Decision notes
 
@@ -999,7 +996,7 @@ and refused decisions retain drafts. Newer edits survive an older
 receipt, including edits that restore the same text.
 
 On both Review and the Ticket page the note takes pictures and files through the
-shared Attach sheet, paste and attachment tray. They are kept beside the note's words
+shared attachment menu, paste and attachment tray. They are kept beside the note's words
 under the same draft identity, so a note started in one place opens in the other.
 Approve and Return prepare them first, with the note locked, and the outbox freezes
 them into the decision body. An approval with pictures but no words still carries
@@ -1008,8 +1005,10 @@ a refusal keeps them with the note.
 
 ## Video attachments
 
-The shared Attach sheet accepts video from Photo Library, Camera, and Files in
-conversations and in Review and Ticket notes. The phone copies the source into its
+The plus button opens a menu with Photos, Camera, and Files in conversations and
+Review and Ticket notes. Photos opens the system picker for both photos and videos.
+Camera can capture either on supported devices. Files opens the system file browser.
+The conversation composer also offers Command below a divider. The phone copies the source into its
 persistent store before the picker releases it. Drafts and outgoing work keep file
 references instead of base64 video bytes.
 
@@ -1028,9 +1027,48 @@ only the captured note. Finished-work expiry releases unowned local files.
 Host coverage reuses the offline transport fixture for interrupted transfer and lost
 reply recovery. `VideoPreparationTests` covers original preservation, compression,
 and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
-uses the existing conversation fixture and `PanelsReview` scheme. It imports a short
-video into the owned Simulator library and verifies offline Send, relaunch, and one
-delivery after reconnect. It does not prove physical camera capture.
+uses the existing conversation fixture and `PanelsReview` scheme. It picks a photo
+and a short video from the owned Simulator library and verifies offline Send, relaunch,
+and one delivery with both attachments after reconnect. Physical camera capture
+belongs on the device checklist.
+
+## Share into Panels
+
+Panels is in the iPhone share sheet. From another app, share a link, up to ten
+photos, up to four videos or up to ten files. The `PanelsShare` extension opens a sheet
+with the Chief selected, the active (not settled) Managers below it, and a message field.
+
+The extension has no settings of its own. The app writes its current home address to a
+keychain item each time it opens or changes address, and the extension reads it. Both
+targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` and name
+it in `PanelsKeychainGroup` in their Info.plist. Open the updated app once before the
+first share.
+
+Code in `ios/MessageSending/` builds into both targets: the message and video contracts,
+the requests that send a message and upload a video (`MessageTransport`), photo
+preparation, video preparation and the file piece. So a share is prepared and sent as the
+composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
+through a video upload, other files as file pieces, and a link, with any text that comes
+with it, in the message text. File pieces travel base64-encoded inside the message, which
+the server limits to 20 MiB, so one share carries at most 12 MB of files. That also keeps
+the extension within its small memory limit. An item that cannot be prepared shows why
+and stays out.
+
+The sheet sends while it is open and closes once the server accepts the message. It does
+not use the app's outbox, which only drains in the foreground app. A failure shows its
+reason and Try Again. Try Again reuses the first request body, with the same message
+identity and finished uploads, so the server cannot record it twice. New text, another
+destination or a refusal makes a new message.
+
+The extension keeps its own client identity and update latch, so the server lists it as a
+second iPhone client.
+
+`PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
+and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
+shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
+the Chief against a real test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
+video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
+CODE_SIGN_IDENTITY=-`), because the keychain group needs entitlements.
 
 ## Text entry and navigation
 

@@ -7,21 +7,19 @@ import { registerArea } from '../core/authority/register.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
-import { review_body } from '../navigation/views/review_cards.ts';
+import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
+import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
 import { write_review_skips } from '../review_skips/data.ts';
 
 const view = encodeURIComponent(
   JSON.stringify({
-    projection_version: 7,
+    projection_version: 8,
     scope_generation: 1,
     locale: 'en-US',
     selected: { kind: 'chief', id: 'chief' },
     selected_conversation_id: null,
-    review_conversation_ids: [],
-    review_skipped_keys: [],
-    review_priority_keys: [],
     windows: [],
   }),
 );
@@ -154,20 +152,17 @@ test('navigation_snapshot_admission', async () => {
 // can show that it holds the Chief's card, keeps the unread list as it was, and drops the card
 // when the ask is gone. Reuses this fixture: no Ticket, browser or second host.
 test('a Chief with an open ask joins Review and not the unread list', async () => {
-  const snapshot = async (f: Awaited<ReturnType<typeof setup>>, section: 'review' | 'unread') => {
+  const unreadMembers = async (f: Awaited<ReturnType<typeof setup>>) => {
     const request = encodeURIComponent(
       JSON.stringify({
-        projection_version: 7,
+        projection_version: 8,
         scope_generation: 1,
         locale: 'en-US',
         selected: { kind: 'chief', id: 'chief' },
         selected_conversation_id: null,
-        review_conversation_ids: [],
-        review_skipped_keys: [],
-        review_priority_keys: [],
         windows: [
           {
-            section,
+            section: 'unread',
             owner: null,
             group: 'all',
             child_filter: 'all',
@@ -180,16 +175,15 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     );
     const response = await f.app.inject(`/api/navigation/view/snapshot?view=${request}`);
     expect(response.statusCode).toBe(200);
-    return response.json() as CurrentViewSnapshot;
-  };
-  const members = async (f: Awaited<ReturnType<typeof setup>>, section: 'review' | 'unread') =>
-    ((await snapshot(f, section)).content.windows[0]?.members ?? []).map(
+    return ((response.json() as CurrentViewSnapshot).content.windows[0]?.members ?? []).map(
       (key) => `${key.kind}:${key.id}`,
     );
-  const conversation = async (f: Awaited<ReturnType<typeof setup>>) =>
-    (await snapshot(f, 'review')).content.records.find(
-      (record) => record.kind === 'conversation' && record.id === 'actual',
-    )?.value;
+  };
+  const chiefEntry = (f: Awaited<ReturnType<typeof setup>>) => {
+    const queue = f.database.read(read_review_queue);
+    expect(queue.available).toBe(true);
+    return queue.entries.find((entry) => entry.kind === 'conversation' && entry.id === 'actual');
+  };
   const permission = (detail: string) => ({
     ask_id: 'ask',
     title: 'Run a command',
@@ -229,39 +223,42 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   };
   const keyed = await setup(false, superseded_events(), null, keyRequest);
   try {
-    // Distinct risk: a key request waits with no turn, so the record alone must name it for its
-    // Review card, and its own time orders the card, not the answered ask's.
-    expect(await conversation(keyed)).toMatchObject({
-      latest_ask_at: 7,
-      pending_ask: { kind: 'credential_request', request: keyRequest },
+    // Distinct risk: a key request waits with no turn, so the server Review queue must name it,
+    // and its own time orders the card, not the answered ask's.
+    expect(chiefEntry(keyed)).toMatchObject({
+      ask: { waiting_since: 7, pending_ask: { kind: 'credential_request', request: keyRequest } },
     });
-    // Distinct risk: an unloaded Review card offline has only the window. Its conversation record
-    // must carry the read bound (the newest owner message, not the newest event) and the waiting
-    // ask in the conversation route's shape, only while it waits, and never an ask over the cap.
-    expect(await conversation(answerable)).toMatchObject({
-      latest_owner_message_sequence: 1,
-      pending_ask: { kind: 'permission', ...permission('ls') },
+    // Distinct risk: an offline Review card has only the server queue. It must carry the read
+    // bound (the newest owner message, not the newest event) and the waiting ask in the
+    // conversation route's shape, only while it waits, and never an ask over the cap.
+    expect(chiefEntry(answerable)).toMatchObject({
+      message: { latest_sequence: 1 },
+      ask: { pending_ask: { kind: 'permission', ...permission('ls') } },
     });
-    expect(await conversation(answered)).toMatchObject({
-      latest_owner_message_sequence: 1,
-      pending_ask: null,
+    expect(chiefEntry(answered)).toMatchObject({
+      message: { latest_sequence: 1 },
+      ask: null,
     });
-    expect(await conversation(oversized)).toMatchObject({ pending_ask: null });
-    expect(await conversation(superseded)).toMatchObject({ pending_ask: null });
-    // Outside the review window the record leaves the ask out of the view's budget. The Chief's
-    // conversation is admitted with the Chief first, so the Review case above also proves that
-    // the review window brings the ask back to a record admitted without it.
+    expect(chiefEntry(oversized)).toMatchObject({ ask: { pending_ask: null } });
+    expect(chiefEntry(superseded)).toMatchObject({ ask: { pending_ask: null } });
+    // Navigation snapshots never spend their record budget on pending_ask.
     const outside = (await answerable.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
     const plain = outside.content.records.find(
       (record) => record.kind === 'conversation' && record.id === 'actual',
     )?.value;
     expect(plain).toMatchObject({ latest_owner_message_sequence: 1 });
     expect(plain).not.toHaveProperty('pending_ask');
-    expect(await members(asking, 'review')).toHaveLength(1);
-    expect(await members(asking, 'review')).toEqual([expect.stringMatching(/^address:/)]);
-    expect(await members(asking, 'unread')).toEqual([]);
-    expect(await members(quiet, 'review')).toEqual([]);
-    // Distinct risk: GET /api/review rebuilt on this window must show the same ask-only card,
+    expect(asking.database.read(read_review_queue)).toMatchObject({
+      available: true,
+      counts: { new_entries: 1, skipped_entries: 0, new_cards: 1, skipped_cards: 0 },
+    });
+    expect(await unreadMembers(asking)).toEqual([]);
+    expect(quiet.database.read(read_review_queue)).toMatchObject({
+      available: true,
+      counts: { new_entries: 0, skipped_entries: 0, new_cards: 0, skipped_cards: 0 },
+      entries: [],
+    });
+    // Distinct risk: GET /api/review rebuilt on this queue must show the same ask-only card,
     // say why it waits, and refuse to read an unprojected index as an empty queue.
     expect(asking.database.read(review_body)).toMatchObject({
       available: true,
@@ -272,6 +269,13 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     });
     expect(quiet.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
     expect(fixture().read(review_body)).toEqual({ available: false, total: null, cards: [] });
+    expect(fixture().read(read_review_queue)).toEqual({
+      available: false,
+      installation_id: null,
+      running_worker_count: null,
+      counts: null,
+      entries: [],
+    });
   } finally {
     await asking.app.close();
     asking.navigation.close();
@@ -284,10 +288,9 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   }
 });
 
-// Distinct gap: a Ticket's Review member is the Ticket. When an earlier admission already
-// holds the Ticket (it is selected, or another window lists it first), Review must still
-// reach its conversation, or the never-read Ask card has nothing to answer offline.
-test('a Ticket admitted before Review still carries its waiting ask', async () => {
+// Distinct gap: a Ticket waiting on an ask must carry its pending_ask directly on the server
+// Review queue entry so both Web and iPhone can answer it without navigation-record coupling.
+test('a Ticket waiting on an ask carries its pending_ask on the server Review queue', async () => {
   const ask = {
     request_id: 'request-1',
     questions: [
@@ -302,48 +305,15 @@ test('a Ticket admitted before Review still carries its waiting ask', async () =
     ],
   };
   const f = await setup(true, [], [[1, 'user_input_requested', ask]]);
-  const window = (section: string, owner: object | null) => ({
-    section,
-    owner,
-    group: 'all',
-    child_filter: 'all',
-    anchor: null,
-    direction: 'after',
-    limit: 30,
-  });
-  const pendingAsk = async (selected: object | null, windows: object[]) => {
-    const request = encodeURIComponent(
-      JSON.stringify({
-        projection_version: 7,
-        scope_generation: 1,
-        locale: 'en-US',
-        selected,
-        selected_conversation_id: null,
-        review_conversation_ids: [],
-        review_skipped_keys: [],
-        review_priority_keys: [],
-        windows,
-      }),
-    );
-    const response = await f.app.inject(`/api/navigation/view/snapshot?view=${request}`);
-    expect(response.statusCode).toBe(200);
-    const snapshot = response.json() as CurrentViewSnapshot;
-    // Every window, the earlier one included, lists the Ticket.
-    for (const listed of snapshot.content.windows)
-      expect(listed.members).toContainEqual({ kind: 'ticket', id: f.ticketId });
-    return (
-      snapshot.content.records.find(
-        (record) => record.kind === 'conversation' && record.id === 'ticket-conversation',
-      )?.value as { pending_ask?: unknown } | undefined
-    )?.pending_ask;
-  };
   try {
-    const review = window('review', null);
-    const expected = { kind: 'user_input', ...ask };
-    expect(await pendingAsk(null, [review])).toEqual(expected);
-    expect(await pendingAsk({ kind: 'ticket', id: f.ticketId }, [review])).toEqual(expected);
-    const rail = window('rail_tickets', { kind: 'chief', id: 'chief' });
-    expect(await pendingAsk(null, [rail, review])).toEqual(expected);
+    const queue = f.database.read(read_review_queue);
+    expect(queue.available).toBe(true);
+    const entry = queue.entries.find((item) => item.kind === 'ticket' && item.id === f.ticketId);
+    expect(entry).toMatchObject({
+      kind: 'ticket',
+      id: f.ticketId,
+      ask: { pending_ask: { kind: 'user_input', ...ask } },
+    });
   } finally {
     await f.app.close();
     f.navigation.close();
@@ -384,14 +354,11 @@ test('a parked proposal on a blocked Ticket joins Review only when its blocker i
     const memberships = async () => {
       const request = encodeURIComponent(
         JSON.stringify({
-          projection_version: 7,
+          projection_version: 8,
           scope_generation: 1,
           locale: 'en-US',
           selected: null,
           selected_conversation_id: null,
-          review_conversation_ids: [],
-          review_skipped_keys: [],
-          review_priority_keys: [],
           windows,
         }),
       );
@@ -482,14 +449,11 @@ test('a Ticket goes out with the group its conversation decides in the same read
     try {
       const request = encodeURIComponent(
         JSON.stringify({
-          projection_version: 7,
+          projection_version: 8,
           scope_generation: 1,
           locale: 'en-US',
           selected: { kind: 'ticket', id: f.ticketId },
           selected_conversation_id: null,
-          review_conversation_ids: [],
-          review_skipped_keys: [],
-          review_priority_keys: [],
           windows: [],
         }),
       );
@@ -583,6 +547,197 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       'chief:chief:message:': false,
       'chief:chief:question': true,
     });
+  } finally {
+    await f.app.close();
+    f.navigation.close();
+  }
+});
+
+// Distinct risk: settling a Manager previously left its child Tickets' unread messages and asks in
+// Review (the production stale-item bug). This proves the real projection, Review queue, CLI body,
+// navigation count, and Live Activity all agree through settle, reopen, and reparenting.
+test('settling a Manager drops child Ticket messages and asks from Review while keeping parked proposals', async () => {
+  const f = await setup(true);
+  try {
+    const createConversation = (id: string, text: string) =>
+      f.database.write((tx) => {
+        tx.run(
+          `INSERT INTO conversations
+            (conversation_id,backend_key,model,workspace_folder,access,created_at)
+            VALUES(?,'codex','fixture','/synthetic','full',0)`,
+          [id],
+        );
+        tx.run(
+          "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,1,'message_to_owner',?,10)",
+          [id, JSON.stringify({ text })],
+        );
+        tx.run(
+          "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,2,'permission_asked',?,11)",
+          [id, JSON.stringify({ ask_id: 'ask', title: 'Run', detail: 'ls', options: [] })],
+        );
+      });
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m-settled','project_vylo','Settling Manager','codex','gpt-6.1-sol',0,0,1,1)",
+      );
+      tx.run(
+        "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m-live','project_vylo','Live Manager','codex','gpt-6.1-sol',0,1,1,1)",
+      );
+    });
+    const childMsg = create(f.database, {
+      title: 'Child With Message And Ask',
+      settle_kickoff: true,
+      manager_kind: 'manager',
+      manager_id: 'm-settled',
+    });
+    const childProp = propose(
+      f.database,
+      create(f.database, {
+        title: 'Child With Proposal And Message',
+        settle_kickoff: false,
+        stated_ceiling: 'needs_what_changes',
+        manager_kind: 'manager',
+        manager_id: 'm-settled',
+      }),
+      'Parked brief proposal',
+    );
+    createConversation('conv-child-msg', 'Child message 1');
+    createConversation('conv-child-prop', 'Child message 2');
+    f.database.write((tx) => {
+      tx.run("UPDATE tickets SET conversation_id='conv-child-msg' WHERE id=?", [childMsg.id]);
+      tx.run("UPDATE tickets SET conversation_id='conv-child-prop' WHERE id=?", [childProp.id]);
+    });
+
+    const ticketEntries = (): ReviewQueueTicketEntry[] => {
+      const queue = f.database.read(read_review_queue);
+      if (!queue.available) return [];
+      return queue.entries.filter(
+        (entry): entry is ReviewQueueTicketEntry => entry.kind === 'ticket',
+      );
+    };
+    const liveCardKeys = () => f.database.read(read_review_cards)!.map((card) => card.key);
+    const reviewCount = async () =>
+      ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.counts.review;
+
+    // Before settle: both child Tickets appear with their unread messages and asks; childProp also has its proposal.
+    expect(
+      ticketEntries()
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual([childMsg.id, childProp.id].sort());
+    expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
+      proposal: null,
+      messages: [{ conversation_id: 'conv-child-msg' }],
+      ask: { conversation_id: 'conv-child-msg' },
+    });
+    expect(ticketEntries().find((e) => e.id === childProp.id)).toMatchObject({
+      proposal: { ticket_id: childProp.id },
+      messages: [{ conversation_id: 'conv-child-prop' }],
+      ask: { conversation_id: 'conv-child-prop' },
+    });
+    expect(await reviewCount()).toBe(3); // Chief ask + 2 child Tickets
+
+    // Settle the Manager: childMsg leaves Review completely; childProp keeps only its parked proposal.
+    f.database.write((tx) => tx.run("UPDATE managers SET settled=1 WHERE id='m-settled'"));
+    expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
+    expect(ticketEntries()[0]).toMatchObject({
+      id: childProp.id,
+      proposal: { ticket_id: childProp.id },
+      messages: [],
+      ask: null,
+    });
+    expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
+    expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);
+    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:`);
+    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:question`);
+    expect(liveCardKeys()).toContain(`ticket:${childProp.id}:proposal`);
+    expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:`);
+
+    // Moving childMsg to a live Manager restores its unread message and ask in Review.
+    f.database.write((tx) =>
+      tx.run("UPDATE tickets SET manager_id='m-live' WHERE id=?", [childMsg.id]),
+    );
+    expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
+      messages: [{ conversation_id: 'conv-child-msg' }],
+      ask: { conversation_id: 'conv-child-msg' },
+    });
+
+    // Moving childMsg back into the settled Manager drops it again, and reopening the Manager restores both.
+    f.database.write((tx) =>
+      tx.run("UPDATE tickets SET manager_id='m-settled' WHERE id=?", [childMsg.id]),
+    );
+    expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
+    f.database.write((tx) => tx.run("UPDATE managers SET settled=0 WHERE id='m-settled'"));
+    expect(
+      ticketEntries()
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual([childMsg.id, childProp.id].sort());
+    expect(ticketEntries().find((e) => e.id === childProp.id)?.messages).toHaveLength(1);
+  } finally {
+    await f.app.close();
+    f.navigation.close();
+  }
+});
+
+// Distinct risk: clients previously loaded only a 60-card Review window and guessed counts for
+// skipped entries beyond 60. This proves the server evaluates skips across all entries with no cap.
+test('server-evaluated skips stay exact beyond 60 Review entries when an item past 60 changes', async () => {
+  const f = await setup(false);
+  try {
+    const ids: string[] = [];
+    for (let index = 0; index < 65; index += 1) {
+      const ticket = propose(
+        f.database,
+        create(f.database, {
+          title: `Ticket ${index}`,
+          settle_kickoff: false,
+          stated_ceiling: 'needs_what_changes',
+        }),
+        `Brief ${index}`,
+      );
+      ids.push(ticket.id);
+    }
+    const before = f.database.read(read_review_queue);
+    expect(before.available).toBe(true);
+    expect(before.counts).toEqual({
+      new_entries: 65,
+      skipped_entries: 0,
+      new_cards: 65,
+      skipped_cards: 0,
+    });
+    // Skip all 65 using the server's stamped marks.
+    const skips: ReviewSkipEntry[] = before.entries.map((entry) => ({
+      kind: entry.kind,
+      id: entry.id,
+      marks: entry.skip_mark,
+      at: 100,
+      whole: true,
+    }));
+    f.database.write((tx) => write_review_skips(tx, skips));
+    const allSkipped = f.database.read(read_review_queue);
+    expect(allSkipped.counts).toEqual({
+      new_entries: 0,
+      skipped_entries: 65,
+      new_cards: 0,
+      skipped_cards: 65,
+    });
+    // Replace the proposal on the 65th item (past the old 60-card window cap).
+    const lastId = ids[64];
+    f.database.write((tx) =>
+      tx.run(
+        'UPDATE tickets SET pending_proposal_revision = pending_proposal_revision + 1 WHERE id = ?',
+        [lastId],
+      ),
+    );
+    const after = f.database.read(read_review_queue);
+    expect(after.counts).toEqual({
+      new_entries: 1,
+      skipped_entries: 64,
+      new_cards: 1,
+      skipped_cards: 64,
+    });
+    expect(after.entries.find((entry) => entry.id === lastId)?.skipped).toBe(false);
   } finally {
     await f.app.close();
     f.navigation.close();

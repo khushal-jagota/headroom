@@ -1,11 +1,13 @@
 import AppWithQueryClient from "./AppWithQueryClient.svelte";
+import UpdateCover from "./components/UpdateCover.svelte";
 
 import { ensureDebug } from "./lib/debug";
-import { mount, tick } from "svelte";
+import { mount, tick, unmount } from "svelte";
 import { queries } from "./lib/queryCatalogue";
 import { queryClient } from "./lib/queryClient";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
+import { readUpdateSession } from "./lib/updates/cover";
 
 ensureDebug();
 // Backend names and marks come from this list. Asking before mount keeps first paint steady.
@@ -17,9 +19,12 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+const handoff = readUpdateSession().progress;
+const bootCover = handoff ? mount(UpdateCover, { target: document.body, props: { view: handoff.view, boot: true } }) : null;
 // In the desktop app, the last session goes back into the cache before the first paint.
 void Promise.all([restoreSavedSession(queryClient), restoreUpdateHandoff()]).finally(async () => {
   mount(AppWithQueryClient, { target: document.getElementById("app") as HTMLElement });
   await tick();
+  if (bootCover) void unmount(bootCover);
   document.documentElement.dataset.panelsReady = "true";
 });

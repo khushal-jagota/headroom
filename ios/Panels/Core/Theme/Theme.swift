@@ -137,7 +137,7 @@ enum PanelsTheme {
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: UInt32) { self.init(.sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255, opacity: 1) }
 }
 
@@ -281,12 +281,19 @@ extension PanelsTheme {
         static let meter = Color(hex: 0x2a2a2a)
         static let budget = Color(hex: 0x424242)
         static let remaining = Color(hex: 0x676767)
-        static let palette = [Color(hex: 0x9aadd2), Color(hex: 0x647998), Color(hex: 0x414f65)]
-        static let activePalette = [Color(hex: 0xbccceb), Color(hex: 0x839bbd), Color(hex: 0x667d9e)]
-        static let composition = [Color(hex: 0x9aadd2), Color(hex: 0xd9b170), Color(hex: 0x79b0b0)]
+        static let chartPrimary = Color(hex: 0x0064bb)
+        static let chartGood = Color(hex: 0x248346)
+        static let chartBad = Color(hex: 0xad2d27)
+        static let chartAttention = Color(hex: 0xaf7402)
+        static let seriesNames = ["blue", "orange", "teal", "plum", "ochre", "violet", "green", "red", "sky", "magenta"]
+        static let palette = [chartPrimary, Color(hex: 0xc66828), Color(hex: 0x1c9987), Color(hex: 0x9e1d50), Color(hex: 0x8a6700), Color(hex: 0x965cc8), Color(hex: 0x5a9831), chartBad, Color(hex: 0x438cbf), Color(hex: 0x872c8a)]
         static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false) -> Color {
-            let slot = name == "blue" ? 0 : name == "blue-muted" ? 1 : name == "blue-dark" ? 2 : index % 3
-            return (composed ? composition : active ? activePalette : palette)[slot]
+            let hue = name == "blue-muted" ? "orange" : name == "blue-dark" ? "teal" : name
+            let slot = hue.flatMap { seriesNames.firstIndex(of: $0) } ?? index % palette.count
+            return palette[slot]
+        }
+        static func chartTone(_ name: String) -> Color {
+            switch name { case "good": chartGood; case "bad": chartBad; case "attention": chartAttention; case "info": chartPrimary; default: PanelsTheme.muted }
         }
         static let reading: CGFloat = 40
         static let compactReading: CGFloat = 32

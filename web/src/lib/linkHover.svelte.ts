@@ -1,8 +1,10 @@
-/** The link pop-up: a hover on a link says what the link is and where a press takes it.
+/** The link pop-up names a link and says where a press takes it if it leaves Panels.
  *
- * One pop-up serves the whole window. The Panels page reports the links under the pointer,
- * and so does the artifact viewer for links inside an artifact. The pop-up waits a moment
- * before it shows, like a browser tooltip, and stays out of the way of a quick pass.
+ * One pop-up serves the whole window. It is for links that someone wrote: on the Panels
+ * page, links in rendered Markdown and links that opt in with `data-link-hover-on`, such as
+ * the sidebar icons. Panels' own controls that are built as links get no pop-up. Inside an
+ * artifact, every link is written, so every link gets it. Keyboard focus on a sidebar icon
+ * shows the pop-up immediately. Pointer hover waits a moment.
  *
  * The rules that name a link are plain functions, so every case is testable without a
  * browser. Names come from what the app already holds. The one read is the title of an HTML
@@ -18,8 +20,8 @@ export type LinkDescription = {
   what: string;
   /** More about what it is, such as the kind of file and whose it is. */
   detail: string | null;
-  /** Where a press takes it. */
-  where: string;
+  /** Where a press takes it when it leaves Panels. */
+  where: string | null;
   /** The address, when it says something the other lines do not. */
   address: string | null;
   /** The Panels file the link opens, whose own title can replace its file name. */
@@ -44,8 +46,6 @@ const KIND_NAMES: Record<FilePreviewKind, string> = {
   external: "Web page"
 };
 
-const OPENS_HERE = "Opens here";
-
 function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescription {
   const resolved = resolvePreview(file);
   const owner = file.kind === "ticket-file"
@@ -57,14 +57,14 @@ function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescrip
   return {
     what: resolved.label,
     detail: `${kind} in ${owner}`,
-    where: resolved.kind === "download" ? "Opens the file in your browser" : OPENS_HERE,
+    where: resolved.kind === "download" ? "Opens the file in your browser" : null,
     address: null,
     file
   };
 }
 
 function screen(what: string, detail: string | null = null): LinkDescription {
-  return { what, detail, where: OPENS_HERE, address: null, file: null };
+  return { what, detail, where: null, address: null, file: null };
 }
 
 /** The screen a Panels address opens. */
@@ -77,11 +77,9 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
   if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
   if (selection?.kind === "chief") return screen("Chief of Staff");
-  if (selection?.kind === "utility") return screen("Usage");
   if (destination.name === "workspace") return screen("Workspace");
   if (destination.name === "review") return screen("Review");
-  if (destination.name === "settings") return screen("Settings");
-  if (destination.name === "backends") return screen("Usage");
+  if (destination.name === "settings") return screen(destination.params.section === "usage" ? "Usage" : "Settings");
   return screen("Panels");
 }
 
@@ -104,7 +102,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
       }
     }
     if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenDescription(url.hash, names);
-    return { what: "Panels", detail: null, where: OPENS_HERE, address: url.pathname + url.search + url.hash, file: null };
+    return { what: "Panels", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
   }
   if (url.protocol === "http:" || url.protocol === "https:") {
     return {
@@ -174,18 +172,24 @@ async function readHead(href: string): Promise<string> {
 /** How long the pointer rests on a link before the pop-up shows. */
 export const LINK_HOVER_DELAY_MS = 500;
 
-/** The link under the pointer: its address, and where it is on the Panels page. */
-export type HoveredLink = { url: URL; rect: () => DOMRect };
+/** The link to describe, its position on the page, and whether to skip the hover delay. */
+export type HoveredLink = { url: URL; rect: () => DOMRect; immediate?: boolean };
 
-/** The link the pointer rests on, or null. The pop-up reads it. */
+/** The link under the pointer or in keyboard focus. */
 export const linkHover = $state<{ link: HoveredLink | null }>({ link: null });
 
-/** The pointer is on a link. */
-export function hoverLink(link: HoveredLink): void {
+/** Show the pop-up for this link. */
+function hoverLink(link: HoveredLink): void {
   untrack(() => { linkHover.link = link; });
 }
 
-/** The pointer left the link, or the page moved under it. */
+/** Name an icon link as soon as keyboard focus reaches it. */
+export function focusLink(anchor: HTMLAnchorElement): void {
+  if (!anchor.matches(":focus-visible")) return;
+  hoverLink({ url: new URL(anchor.href), rect: () => anchor.getBoundingClientRect(), immediate: true });
+}
+
+/** The pointer or focus left the link, or the page moved under it. */
 export function leaveLink(): void {
   untrack(() => { if (linkHover.link) linkHover.link = null; });
 }
@@ -195,15 +199,18 @@ export function linkHoverAvailable(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
+/** Which links in a window get the pop-up: every link, as in an artifact, or only the
+ *  written ones, as on the Panels page. */
+export type LinkHoverScope = "every" | "written";
+
 /** Report the links under the pointer in one window, and where each sits on the Panels
  *  page. `offset` places that window's content on the page: nothing for the page itself,
  *  the frame's content box for an artifact. Returns the way to stop. */
-export function watchLinkHover(inside: Window, offset: () => { left: number; top: number } = () => ({ left: 0, top: 0 })): () => void {
+export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: () => { left: number; top: number } = () => ({ left: 0, top: 0 })): () => void {
   function over(event: PointerEvent): void {
     if (event.pointerType !== "mouse") return;
     const anchor = linkUnder(event.target);
-    // A link that shows its own preview gets no pop-up over it.
-    if (!anchor || anchor.hasAttribute("data-own-preview")) return;
+    if (!anchor || !getsLinkHover(anchor, scope)) return;
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
     hoverLink({
@@ -233,6 +240,13 @@ export function watchLinkHover(inside: Window, offset: () => { left: number; top
   return () => {
     for (const [name, listener, capture] of events) inside.removeEventListener(name, listener, capture);
   };
+}
+
+/** Whether a link gets the pop-up. On the Panels page, a link gets it only inside rendered
+ *  Markdown, whose root is `.markdown`, or when it opts in with `data-link-hover-on`. */
+export function getsLinkHover(anchor: Pick<Element, "closest" | "hasAttribute">, scope: LinkHoverScope): boolean {
+  if (scope === "every") return true;
+  return anchor.hasAttribute("data-link-hover-on") || anchor.closest(".markdown") !== null;
 }
 
 /** The link under a pointer event, or null. */
