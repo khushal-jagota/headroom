@@ -1057,7 +1057,7 @@ and stays out.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
 not use the app's outbox, which only drains in the foreground app. A failure shows its
-reason and Try Again. Try Again sends the exact message of the first attempt, with its
+reason and Try Again. Try Again reuses the first request body, with the same message
 identity and finished uploads, so the server cannot record it twice. New text, another
 destination or a refusal makes a new message.
 

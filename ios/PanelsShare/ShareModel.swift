@@ -18,9 +18,8 @@ import Observation
     private var sentAt = Date()
     /// Finished video uploads, kept when a later upload fails.
     private var uploads: [String: String] = [:]
-    /// The exact message of the first send attempt. Try Again sends it unchanged, because
-    /// the server can already hold it and refuses the same identity with other content.
-    private var frozen: ConversationSend?
+    /// Try Again reuses the first POST body, because the server can already hold the message.
+    private var frozenBody: ConversationSendBody?
     @ObservationIgnored private let finish: () -> Void
 
     /// No client means the app has not published a home address yet.
@@ -52,8 +51,8 @@ import Observation
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
         do {
-            let outgoing: ConversationSend
-            if let frozen { outgoing = frozen }
+            let body: ConversationSendBody
+            if let frozenBody { body = frozenBody }
             else {
                 let included = items.filter { $0.error == nil }
                 let text = ([message.trimmingCharacters(in: .whitespacesAndNewlines)] + included.compactMap(\.text))
@@ -66,12 +65,13 @@ import Observation
                         uploads: &finished)
                     uploads = finished
                 } catch { uploads = finished; throw error }
-                outgoing = ConversationSend(conversationId: nil,
+                let outgoing = ConversationSend(conversationId: nil,
                     content: (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + pieces,
                     senderMessageId: senderMessageID, sentAtUnixMilliseconds: Int64(sentAt.timeIntervalSince1970 * 1000))
-                frozen = outgoing
+                body = try ConversationSendBody(outgoing)
+                frozenBody = body
             }
-            let delivery = try await client.sendConversation(owner, message: outgoing)
+            let delivery = try await client.sendConversation(owner, body: body)
             switch delivery.fate {
             case "refused":
                 phase = .failed("Not delivered: " + ConversationDelivery.refusalText(delivery.refusalReason) + ".")
@@ -93,6 +93,6 @@ import Observation
         senderMessageID = UUID().uuidString
         sentAt = Date()
         uploads = [:]
-        frozen = nil
+        frozenBody = nil
     }
 }

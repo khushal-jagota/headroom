@@ -20,6 +20,18 @@ protocol MessageTransport: Sendable {
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse)
 }
 
+struct ConversationSendBody: Sendable {
+    let data: Data
+    let containsImages: Bool
+
+    init(_ message: ConversationSend) throws {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        data = try encoder.encode(message)
+        containsImages = message.content.contains { $0.piece == "image" }
+    }
+}
+
 extension MessageTransport {
     static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
@@ -69,15 +81,18 @@ extension MessageTransport {
     }
 
     func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery {
+        try await sendConversation(owner, body: ConversationSendBody(message))
+    }
+
+    func sendConversation(_ owner: ConversationOwner, body: ConversationSendBody) async throws -> ConversationDelivery {
         var request = try self.request(try url(owner.path + "/send"))
         request.httpMethod = "POST"
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(message)
+        request.httpBody = body.data
         let (data, response) = try await self.data(for: request, navigation: false)
         do { try Self.validate(response, data: data) }
-        catch let error as APIError where error.status == 422 && message.content.contains(where: { $0.piece == "image" }) {
+        catch let error as APIError where error.status == 422 && body.containsImages {
             // FastAPI admission errors use `detail`; other requests keep ordinary error handling.
             let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String
             let reason = detail.map { " " + $0 + "." } ?? ""
