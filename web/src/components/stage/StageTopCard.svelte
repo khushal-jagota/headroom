@@ -15,8 +15,7 @@
 </script>
 
 {#if desktopWindow}
-  <!-- The window's drag region: the ground's top edge and the top line, under everything, so
-       every control drawn over it takes the click instead. -->
+  <!-- This strip is the workspace window's only drag area. Controls opt out with no-drag. -->
   <div class="window-drag-region" aria-hidden="true"></div>
 {/if}
 <div class="stage-top-card" class:stage-top-card--away={stageSidebar.hidden} data-stage-top-card>
@@ -34,7 +33,7 @@
   .window-drag-region { position:absolute; z-index:0; top:0; left:0; right:0; height:var(--window-top-row); -webkit-app-region:drag; }
   /* The card: the list's bubbles' colour, the gap from the window's top and left, as wide as the
      list's bubbles. With the sidebar away it narrows to the sidebar button and its fill goes. */
-  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); -webkit-app-region:drag;
+  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail);
     transition:width var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
   /* The sidebar button: the glyph alone at rest, a fill under the pointer. Its glyph stands on
