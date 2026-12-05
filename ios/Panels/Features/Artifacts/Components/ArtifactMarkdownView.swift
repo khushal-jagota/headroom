@@ -165,9 +165,8 @@ private struct ArtifactChartView: View {
         .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius).stroke(PanelsTheme.Web.border, lineWidth: 1))
     }
 
-    /// Bars use the page chart composition palette; lines its series palette. Both start with the
-    /// accent, and every series past the third keeps the darkest blue, as on the web.
-    private func color(_ index: Int) -> Color { PanelsTheme.PageKit.seriesColor(nil, index: min(index, 2), composed: !chart.isLine) }
+    /// Bars and lines share the page chart series palette.
+    private func color(_ index: Int) -> Color { PanelsTheme.PageKit.seriesColor(nil, index: index, composed: !chart.isLine) }
 
     private var plot: some View {
         Chart {
@@ -196,11 +195,11 @@ private struct ArtifactChartView: View {
                         if let value = datum.values[series.key] {
                             if chart.stacked {
                                 BarMark(x: .value("Label", datum.id), y: .value("Value", value))
-                                    .foregroundStyle(color(index))
+                                    .foregroundStyle(Color.clear)
                                     .accessibilityLabel("\(series.name), \(datum.label)").accessibilityValue(chart.reading(value))
                             } else {
                                 BarMark(x: .value("Label", datum.id), y: .value("Value", value))
-                                    .foregroundStyle(color(index)).cornerRadius(PanelsTheme.Radius.sm)
+                                    .foregroundStyle(Color.clear)
                                     .position(by: .value("Series", series.key))
                                     .accessibilityLabel("\(series.name), \(datum.label)").accessibilityValue(chart.reading(value))
                             }
@@ -227,6 +226,49 @@ private struct ArtifactChartView: View {
             }
         }
         .chartLegend(.hidden)
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                if !chart.isLine, let frame = proxy.plotFrame {
+                    let plot = geometry[frame]
+                    Canvas { context, _ in
+                        let slot = plot.width / CGFloat(max(1, chart.data.count))
+                        let groupWidth = min(40, slot * 0.7)
+                        for datum in chart.data {
+                            guard let x = proxy.position(forX: datum.id), let zero = proxy.position(forY: 0.0) else { continue }
+                            if chart.stacked {
+                                for positive in [true, false] {
+                                    let parts = chart.series.enumerated().compactMap { index, series -> (Int, Double)? in
+                                        guard let value = datum.values[series.key], positive ? value > 0 : value < 0 else { return nil }
+                                        return (index, value)
+                                    }
+                                    let total = parts.reduce(0.0) { $0 + $1.1 }
+                                    guard let end = proxy.position(forY: total), !parts.isEmpty else { continue }
+                                    let rect = CGRect(x: plot.minX + x - groupWidth / 2, y: plot.minY + min(zero, end), width: groupWidth, height: abs(end - zero))
+                                    let cap = UnevenRoundedRectangle(topLeadingRadius: positive ? 6 : 0, bottomLeadingRadius: positive ? 0 : 6, bottomTrailingRadius: positive ? 0 : 6, topTrailingRadius: positive ? 6 : 0)
+                                    var clipped = context
+                                    clipped.clip(to: cap.path(in: rect))
+                                    var start = 0.0
+                                    for (index, value) in parts {
+                                        guard let from = proxy.position(forY: start), let to = proxy.position(forY: start + value) else { continue }
+                                        let part = CGRect(x: rect.minX, y: plot.minY + min(from, to), width: rect.width, height: abs(to - from) + 0.5)
+                                        clipped.fill(Path(part), with: .color(color(index)))
+                                        start += value
+                                    }
+                                }
+                            } else {
+                                let width = groupWidth / CGFloat(max(1, chart.series.count))
+                                for (index, series) in chart.series.enumerated() {
+                                    guard let value = datum.values[series.key], let end = proxy.position(forY: value) else { continue }
+                                    let rect = CGRect(x: plot.minX + x - groupWidth / 2 + CGFloat(index) * width, y: plot.minY + min(zero, end), width: max(0, width - 2), height: abs(end - zero))
+                                    let cap = UnevenRoundedRectangle(topLeadingRadius: value >= 0 ? 6 : 0, bottomLeadingRadius: value < 0 ? 6 : 0, bottomTrailingRadius: value < 0 ? 6 : 0, topTrailingRadius: value >= 0 ? 6 : 0)
+                                    context.fill(cap.path(in: rect), with: .color(color(index)))
+                                }
+                            }
+                        }
+                    }.allowsHitTesting(false)
+                }
+            }
+        }
     }
 
     /// Every label while they fit; past six, about five evenly spaced, as Chart.js skips ticks.

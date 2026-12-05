@@ -4159,13 +4159,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 
 /* Charts: the Surface, the title at the meta size, the key straight under it, quiet grid and
- * axes, and two series of the same lightness in different hues. Charts elsewhere (pages,
- * artifacts) keep their own look. The plot reads these names from the canvas, so
- * scoping them here recolours only this chart. The selectors outrank the Markdown heading and
+ * axes. The selectors outrank the Markdown heading and
  * list rules the chart's own elements also match. */
 [data-conversation-pane] .chat-thread .chat-chart .chart-host {
   --accent-bright: var(--cv-data-1);
-  --chart-compare-second: var(--cv-data-2);
   --chart-grid: var(--cv-chart-grid);
   --chart-muted: var(--cv-t3);
   --chart-axis: var(--cv-t3);

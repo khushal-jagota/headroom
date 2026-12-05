@@ -9,17 +9,12 @@ import { AnimatedCounter } from './animated-counter';
 import { motionTokens } from '../lib/motion-tokens';
 import { readingSuffix, formatReading, allocationData, seriesKey } from '../presentation';
 
-const BLUES = ['blue', 'blue-muted', 'blue-dark'];
-export const seriesColor = (series: ChartSeries, index: number, palette = 'allocation', active = false) =>
-  series.color && !BLUES.includes(series.color) ? `var(--chart-series-${series.color})`
-    : `var(--chart-${palette}-${series.color ?? (index === 0 ? 'blue' : index === 1 ? 'blue-muted' : 'blue-dark')}${active ? '-active' : ''})`;
-
-/** The line palette, in order (assets/tokens.css). A line with a legend takes its named hue,
- *  or the next hue by its place in the authored list, so hiding a line repaints no other. */
-export const LINE_PALETTE = ['blue', 'orange', 'sky', 'red', 'teal', 'plum', 'green', 'violet', 'ochre', 'magenta'] as const;
-export const lineColor = (series: ChartSeries, index: number) =>
-  series.color === 'blue-muted' || series.color === 'blue-dark' ? seriesColor(series, index)
-    : `var(--chart-series-${series.color ?? LINE_PALETTE[index % LINE_PALETTE.length]})`;
+export const LINE_PALETTE = ['blue', 'orange', 'teal', 'plum', 'ochre', 'violet', 'green', 'red', 'sky', 'magenta'] as const;
+export const seriesColor = (series: ChartSeries, index: number, _palette = 'allocation', _active = false) => {
+  const name = series.color === 'blue-muted' ? 'orange' : series.color === 'blue-dark' ? 'teal' : series.color ?? LINE_PALETTE[index % LINE_PALETTE.length];
+  return `var(--chart-series-${name})`;
+};
+export const lineColor = seriesColor;
 
 function useTransition() {
   return useReducedMotion() ? { duration: 0 } : motionTokens.spring.smooth;
@@ -30,7 +25,7 @@ export function ProgressCard({ block, value, summary }: { block: ChartBlock; val
   const validTarget = target !== undefined && Number.isFinite(target) && target > 0;
   const good = block.binding ? summary?.meets_expectation === true : value !== undefined && validTarget && value >= target;
   const unavailableComparison = block.binding && summary?.meets_expectation == null;
-  const tone = unavailableComparison ? 'var(--chart-muted)' : good ? 'var(--accent-done)' : 'var(--accent-bright)';
+  const tone = unavailableComparison ? 'var(--chart-muted)' : good ? 'var(--chart-good)' : 'var(--chart-primary)';
   return <div className="meter-plot">
     <div className="meter-track" role="progressbar" aria-label={block.title ?? 'Progress'}
       aria-valuemin={0} aria-valuemax={validTarget ? target : undefined} aria-valuenow={value === undefined || !validTarget ? undefined : Math.max(0, Math.min(value, target))}
@@ -52,7 +47,7 @@ export function TimeBudgetCard({ block, value, summary }: { block: ChartBlock; v
   const remaining = block.binding ? summary?.difference == null ? undefined : -summary.difference : value === undefined || !validBudget ? undefined : budget - value;
   const over = block.binding ? summary?.meets_expectation === false : remaining !== undefined && remaining < 0;
   const unavailableComparison = block.binding && summary?.meets_expectation == null;
-  const tone = unavailableComparison ? 'var(--chart-muted)' : over ? 'var(--accent-error)' : 'var(--accent-bright)';
+  const tone = unavailableComparison ? 'var(--chart-muted)' : over ? 'var(--chart-bad)' : 'var(--chart-primary)';
   const transition = useTransition(), circumference = 2 * Math.PI * 80;
   const values = value === undefined || value < 0 || !validBudget || remaining === undefined ? [] : [Math.min(value, budget), Math.max(0, remaining)];
   const names = ['Spent', remaining !== undefined && remaining < 0 ? 'Over budget' : 'Remaining'];
@@ -65,7 +60,7 @@ export function TimeBudgetCard({ block, value, summary }: { block: ChartBlock; v
           const start = offset; offset += amount / budget!;
           return <g key={i}>
             <motion.circle cx="100" cy="100" r="80" fill="none" transform="rotate(-90 100 100)" initial={false}
-              animate={{ strokeDasharray: `${Math.max(0, amount / budget! * circumference - (amount === budget ? 0 : 5))} ${circumference}`, strokeDashoffset: -start * circumference, stroke: i === 0 ? tone : 'var(--chart-budget-track)', strokeWidth: active === i ? 16 : 12, opacity: active === null || active === i ? 1 : .5 }}
+              animate={{ strokeDasharray: `${Math.max(0, amount / budget! * circumference)} ${circumference}`, strokeDashoffset: -start * circumference, stroke: i === 0 ? tone : 'var(--chart-budget-track)', strokeWidth: active === i ? 16 : 12, opacity: active === null || active === i ? 1 : .5 }}
               transition={transition} style={{ pointerEvents: 'none' }} />
             {amount > 0 && <circle data-segment={i} cx="100" cy="100" r="80" fill="none" stroke="transparent" strokeWidth="28" transform="rotate(-90 100 100)"
               strokeDasharray={`${amount / budget! * circumference} ${circumference}`} strokeDashoffset={-start * circumference} style={{ pointerEvents: 'stroke' }} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(i); else setInspection({ source: 'touch-segment', key: i }); }}
@@ -89,7 +84,7 @@ export function TimeBudgetCard({ block, value, summary }: { block: ChartBlock; v
         onClick={event => { const origin = pointerOrigin.current; pointerOrigin.current = null; if (origin?.target === event.currentTarget && origin.type !== 'mouse') setInspection({ source: 'touch-legend', key: i }); }}
         animate={{ opacity: active === null || active === i ? 1 : .5 }} transition={transition}
         aria-label={`${name}, ${amount === undefined ? 'No reading' : formatReading(block, amount)}`}>
-        <i style={{ background: i === 0 ? tone : unavailableComparison ? 'var(--chart-muted)' : over ? 'var(--accent-error)' : 'var(--chart-budget-remaining)' }} /><span>{name}</span><strong>{amount === undefined ? '—' : formatReading(block, amount)}</strong>
+        <i style={{ background: i === 0 ? tone : unavailableComparison ? 'var(--chart-muted)' : over ? 'var(--chart-bad)' : 'var(--chart-budget-remaining)' }} /><span>{name}</span><strong>{amount === undefined ? '—' : formatReading(block, amount)}</strong>
       </motion.button>;
     })}</div>
   </div>;
@@ -121,7 +116,7 @@ export function AllocationCard({ block, data, series, range, activeKey = null }:
         const start = offset; offset += fraction;
         return <g key={key}>
           <motion.circle cx="100" cy="100" r="80" fill="none" transform="rotate(-90 100 100)" initial={false}
-            animate={{ strokeDasharray: `${Math.max(0, fraction * circumference - (fraction === 1 ? 0 : 5))} ${circumference}`, strokeDashoffset: -start * circumference, strokeWidth: active === key ? 16 : 12, stroke: active === key ? seriesColor(item, index, 'allocation', true) : color, opacity: active === null || active === key ? 1 : .5 }} transition={transition} style={{ pointerEvents: 'none' }} />
+            animate={{ strokeDasharray: `${Math.max(0, fraction * circumference)} ${circumference}`, strokeDashoffset: -start * circumference, strokeWidth: active === key ? 16 : 12, stroke: active === key ? seriesColor(item, index, 'allocation', true) : color, opacity: active === null || active === key ? 1 : .5 }} transition={transition} style={{ pointerEvents: 'none' }} />
           {fraction > 0 && <circle data-segment={key} cx="100" cy="100" r="80" fill="none" stroke="transparent" strokeWidth="28" transform="rotate(-90 100 100)"
             strokeDasharray={`${fraction * circumference} ${circumference}`} strokeDashoffset={-start * circumference} style={{ pointerEvents: 'stroke' }} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(key); else setInspection({ source: 'touch-segment', key }); }}
               onPointerMove={event => { if (event.pointerType === 'mouse') inspectMouse(key); }}
