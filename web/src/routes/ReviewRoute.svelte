@@ -22,7 +22,7 @@
   import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, type WebReviewCard } from "../lib/review/queue";
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { queries } from "../lib/queryCatalogue";
-  import { REVIEW_PASS_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
+  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
 
@@ -129,6 +129,13 @@
   });
   const currentItem = $derived<ReviewItem | null>(landingCard ?? currentCard?.item ?? null);
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
+  // The top line's place: "Review", then where the shown card stands among those in this pass.
+  const placeFacts = $derived.by(() => {
+    const waiting = cards.filter((card) => !hidden(card));
+    const at = currentCard ? waiting.findIndex((card) => card.key === currentCard.key) : -1;
+    return at < 0 || showFinal ? ["Review"] : ["Review", `${at + 1} of ${waiting.length}`];
+  });
+  setContext(REVIEW_PLACE_CONTEXT, { facts: () => placeFacts });
 
   function choiceQueue() {
     return {
@@ -478,7 +485,7 @@
             {:else}
               {@const ticket = currentItem}
               {#key ticket.ticket_id}
-                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} inlineDecision={Boolean(ticket.proposal) || ticket.messages.length > 0 || Boolean(ticket.ask)}>
+                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy}>
                   {#if ticket.ask}
                     {@const ask = ticket.ask}
                     <div data-deck-part out:deckPartOut={{ deck }}>

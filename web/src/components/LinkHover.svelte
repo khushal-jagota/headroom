@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-  import { isDesktopWindow } from "../lib/desktopWindow/windowState.svelte";
+  import { isDesktopWindow } from "../lib/stage/frame.svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import {
     describeLink,

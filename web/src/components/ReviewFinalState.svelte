@@ -2,7 +2,7 @@
   import ReviewChiefMessage from './ReviewChiefMessage.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import Button from './Button.svelte';
-  import WindowPageRow from './desktopWindow/WindowPageRow.svelte';
+  import ReviewTopLine from './ReviewTopLine.svelte';
   import { reviewFinalStatus, NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from '../lib/review/return';
   import type { ReviewSummary } from '../lib/navigation/contracts';
   import { workspaceAddress } from '../lib/workspaceAddress';
@@ -22,13 +22,9 @@
   const count = $derived(summary ? summary.new + summary.skipped : null);
 </script>
 
-<WindowPageRow>
-  <div class="review-final-band column">
-    <div data-window-row-actions>
-      <Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open Chief</Button>
-    </div>
-  </div>
-</WindowPageRow>
+<ReviewTopLine>
+  {#snippet controls()}<Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open Chief</Button>{/snippet}
+</ReviewTopLine>
 <div class="review-final" data-review-empty data-review-final-count={blank ? 'pending' : count ?? 'unknown'}>
   <div class="review-final-hero">
     <div class="column">
@@ -52,13 +48,11 @@
 
 <style>
   .column { width:100%; padding-inline:var(--page-gutter); }
-  .review-final-band { min-height:var(--page-band-height); display:flex; align-items:center; justify-content:flex-end; flex:none; }
-  .review-final-band > div { margin-right:calc(var(--space-3) * -1); }
   .review-final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
   .review-final-hero { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; }
   .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top) - var(--page-band-height))); }
-  /* The desktop window lifts the action band out of the page flow. */
-  :global(:root[data-desktop-window]) .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); }
+  /* The wide layout lifts the top line out of the page flow. */
+  @media (min-width:721px) { .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); } }
   h2 { margin:0; font-size:var(--type-review-hero); line-height:1.1; letter-spacing:var(--tracking-review-hero); font-variant-numeric:tabular-nums; }
   h2 span { display:block; }
   .lead { color:var(--tone-strong); font-weight:700; }
@@ -70,7 +64,6 @@
   .review-final-working { margin:0 0 var(--space-3); color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   @container (max-width:720px) {
     .column { padding-inline:var(--space-4); }
-    .review-final-band > div { margin-right:0; }
   }
   @container (max-width:600px) {
     h2 { font-size:var(--type-review-hero-compact); }

@@ -55,9 +55,11 @@ if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PA
 
 registerAppScheme();
 
-// Electron places the lights' top-left corner. This puts them where a native 52px toolbar puts
-// them, measured on macOS 27: the first light's left edge at x 19 and their centres at y 26.
-const TRAFFIC_LIGHT_POSITION = { x: 19, y: 19 };
+// Electron places the lights' top-left corner. The lights stand in the sidebar's top card (the
+// web app's Stage, --stage-gap 8 and --stage-card-height 44 in assets/tokens.css): the first
+// light's left edge 14 inside the card, at x 22, and their centres on the card's centre, y 30.
+// A light is 14 tall, so its top is at y 23.
+const TRAFFIC_LIGHT_POSITION = { x: 22, y: 23 };
 
 let mainWindow: BrowserWindow | null = null;
 let startingFirstWindow = true;

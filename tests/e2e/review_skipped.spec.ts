@@ -9,6 +9,8 @@ import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
 const CARD = `${FRONT} [data-review-ticket-card]`;
+// The front card's line, its actions included, stands on the Stage's top line in the wide layout.
+const TOP_LINE = '[data-stage-top-line]';
 const SHOTS = process.env.REVIEW_SKIPPED_SHOTS;
 
 async function waitingMessages(server: ServerHandle, count: number): Promise<string[]> {
@@ -47,7 +49,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await skip();
   const second = await text();
   expect(second).not.toBe(first);
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review skipped (1)');
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (1)');
   await shot('1-skipped-one-band-button');
 
   // Reload: the skipped Ticket stays out of the main pass.
@@ -76,12 +78,12 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.goto(`${server.base}/#/review`);
   await page.reload();
   await expect(title()).toHaveText(first);
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
   await shot('4-changed-item-is-new-again');
 
   // The skipped pass offers the way back to the new card, and ends on a page with both buttons.
-  await page.locator(`${FRONT} [data-review-pass]`).first().click();
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review new');
+  await page.locator(`${TOP_LINE} [data-review-pass]`).first().click();
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
   await shot('5-skipped-pass-band-button');
   await page.keyboard.press('s');
@@ -101,7 +103,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await other.waitForTimeout(500);
   await other.keyboard.press('s');
   await expect(other.locator('[data-review-final-status]')).toContainText('3 skipped');
-  await expect(page.locator(`${FRONT} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
   await expect(title()).toHaveText(first);
   await shot('7-other-tab-skip-keeps-card');
 });
@@ -118,7 +120,7 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   };
   const phone = await open(), desk = await open();
   const title = (page: typeof phone) => page.locator(`${CARD} .review-ticket-title`).first();
-  const band = (page: typeof phone) => page.locator(`${FRONT} [data-review-pass]`);
+  const band = (page: typeof phone) => page.locator(`${TOP_LINE} [data-review-pass]`);
   const first = ((await title(phone).textContent()) ?? '').trim();
   await expect(title(desk)).toHaveText(first);
   await phone.keyboard.press('s');

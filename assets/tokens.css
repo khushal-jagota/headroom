@@ -496,6 +496,10 @@
   --motion-move: cubic-bezier(.45, 0, .55, 1);
 }
 
+/* In the desktop app on a Mac the sidebar button stands after the window buttons; in full
+ * screen they are gone, and it takes their place. */
+:root[data-desktop-window]:not([data-window-full-screen]) { --stage-toggle-left: var(--window-lights-toggle-left); }
+
 /* The main pane's page system: one column, one type ladder, one end at the composer.
  * Every page (Chief, Manager, Ticket, review) draws from these. */
 :root {
@@ -509,22 +513,42 @@
   /* The page's top band: the one line above the title (where it lives) on the left and the
    * page's own utilities on the right. One height on every page. */
   --page-band-height: 48px;
-  /* The desktop window's top row: no fill, no divider, a drag region. The traffic lights sit
-   * centred on it, the app name starts after them, and each page's top row is pinned on it. */
-  --window-top-row: 52px;
-  /* Where the sidebar button starts: where a native toolbar's first control starts. Measured on
-   * macOS 27 (Finder, Safari, System Settings): the lights are 14px with 9px between them and
-   * run from x 19 to 79, and the first control starts at x 96, a clear gap after them. */
-  --window-controls-left: 96px;
-  /* A native toolbar button: a 36px round control with an 18x14 glyph. */
-  --window-control-size: 36px;
+  /* The Stage, the frame every page stands in (web/src/lib/stage/frame.svelte.ts). A ground
+   * darker than the page holds three surfaces, each --stage-gap from the window's edges and
+   * from each other: the sidebar's top card (the window's own controls), the list and its
+   * bottom card, and the page, one inset panel with rounded corners. */
+  --stage-ground: #090909;
+  --stage-gap: 8px;
+  --stage-radius: 12px;
+  /* The top card's height, and the page's top line's: their words share one centre line. */
+  --stage-card-height: 44px;
+  /* The page's top line: its place 20px in, its last action 14px from the panel's edge, and a
+   * fade into the page under it. */
+  --stage-line-pad-start: 20px;
+  --stage-line-pad-end: 14px;
+  --stage-line-fade: 16px;
+  /* Under every page's title (32px), a line (a recap, tabs, a note) 10px down and at least
+   * 50px tall, a recap's line and its meta line. The page's body starts 28px further, so it
+   * starts at one height on every page; only a longer recap pushes it down. */
+  --page-sub-gap: 10px;
+  --page-head-height: 92px;
+  --page-body-gap: 28px;
+  /* The sidebar button's place in the top card: its glyph on the cards' one text edge (22px
+   * from the window), or after the window buttons in the desktop app. */
+  --stage-toggle-left: 7px;
+  /* What is left of the top card while the sidebar is away: the sidebar button and its room. */
+  --stage-chip-width: calc(var(--stage-toggle-left) + var(--window-control-size) + var(--space-2));
+  /* The desktop window's drag region: the ground's edge and the top line (52px). Its window
+   * buttons sit centred in the top card. */
+  --window-top-row: calc(var(--stage-gap) + var(--stage-card-height));
+  /* The window buttons: three 14px lights 9px apart, the first 14px inside the top card, so
+   * they start on the cards' text edge. A native toolbar's first control starts 14px after
+   * them (x 96, measured on macOS 27 in Finder, Safari and System Settings). */
+  --window-lights-toggle-left: 88px;
+  /* A sidebar button: a 32px control with an 18x14 glyph, the staging's icon square. */
+  --window-control-size: 32px;
   --window-control-glyph-width: 18px;
   --window-control-glyph-height: 14px;
-  /* The fade under the top row, always on, in the page colour: the rail's bottom fade's depth. */
-  --window-scroll-fade: var(--rail-list-fade);
-  /* The first card and the page title start this far under the top row (y 68), so nothing
-   * sits under the fade at rest. */
-  --window-content-top: var(--window-scroll-fade);
   /* The space before a section head (from the header, or the section above), and from a head
    * to its content. A page of blocks without heads keeps 32px between them. */
   --page-section-gap: 40px;

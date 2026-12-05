@@ -184,7 +184,8 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
 
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');
-  const settled = page.locator('.settled-head');
+  // Settled opens in the sidebar's bottom card.
+  const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();
   await settled.click();
   const row = page.locator(`[data-settled-item="${item.id}"]`);

@@ -141,187 +141,49 @@ describe("manager rail projection", () => {
 
   });
 
-  it("acknowledges manual folds during a frozen rail exit and admits late pages without another entrance", async () => {
+  it("fades a leaving row on the exit beat, and never publishes a stale Empty while it fades", async () => {
     let presented: WorkspaceRailPresentation = {rail:buildWorkspaceRail([card("departing")]), settledOpen:false};
-    const plays: {node:string; frames:Keyframe[]; duration:number; delay:number; canceled:boolean; finish:()=>void}[] = [];
-    const attributes = new Set<string>();
-    let focused: unknown = null;
-    let bodyHeight = 80;
-    let prefersReduced = false;
+    const plays: {node:string; duration:number; finish:()=>void}[] = [];
     class Surface {
-      activeHeight: {effect:{target:Surface}|null; frames:Keyframe[]} | null = null;
       dataset: Record<string,string> = {};
       parentElement = null;
-      style = {overflow:"", height:"", setProperty() {}, removeProperty(key:string) { if (key === "overflow" || key === "height") this[key] = ""; }};
+      style = {setProperty() {}, removeProperty() {}};
       classList = {add() {}, remove() {}, contains:()=>false};
       constructor(readonly name:string) { this.dataset.railMotion = name; }
-      getBoundingClientRect() {
-        const bodyOpen = presented.settledBodyOpen ?? presented.settledOpen;
-        return {height:this.name === "settled-section" && this.activeHeight?.effect ? parseFloat(String(this.activeHeight.frames[0].height)) : this.name === "settled-section" && this.style.height ? parseFloat(this.style.height) : this.name === "settled-section" ? 20 + (bodyOpen && presented.rail.settledItems.length ? bodyHeight : 0) : 20, top:0,left:0};
-      }
+      getBoundingClientRect() { return {height:20, top:0, left:0}; }
       closest() { return null; }
-      contains(value:unknown) { return this === body && value === focused; }
-      focus() { focused = this; }
-      querySelector(selector:string) {
-        if (this !== section) return null;
-        if (selector === ".settled-head") return header;
-        if (selector === ".settled-chevron") return chevron;
-        if (selector === "[data-settled-scroll]") return (presented.settledBodyOpen ?? presented.settledOpen) ? body : null;
-        return null;
-      }
-      animate(frames:Keyframe[], options:KeyframeAnimationOptions) {
+      querySelector() { return null; }
+      animate(_frames:Keyframe[], options:KeyframeAnimationOptions) {
         let finish!:()=>void;
         const finished = new Promise<void>(resolve => finish = resolve);
-        const play = {node:this.name,frames,duration:Number(options.duration),delay:options.delay ?? 0,canceled:false,finish};
-        plays.push(play);
-        const animation = {finished,frames,effect:{target:this} as {target:Surface}|null,cancel:()=>{play.canceled=true;if(this.activeHeight===animation)this.activeHeight=null;finish();}};
-        if (frames[0].height !== undefined) {
-          this.activeHeight = animation;
-          void finished.then(()=>{if(this.activeHeight===animation)this.activeHeight=null;});
-        }
-        return animation;
+        plays.push({node:this.name, duration:Number(options.duration), finish});
+        return {finished, effect:{target:this}, cancel:()=>finish()};
       }
     }
-    const section = new Surface("settled-section"), header = new Surface("header"), chevron = new Surface("chevron"), body = new Surface("body");
-    const departing = new Surface("row:departing"), late = new Surface("settled:late");
-    const railRoot = {
-      querySelector:(selector:string)=>selector === ".settled" ? section : null,
-      querySelectorAll:()=>[section, ...(presented.rail.chiefGroups.length ? [departing] : []),
-        ...((presented.settledBodyOpen ?? presented.settledOpen) && presented.rail.settledItems.length ? [late] : [])],
-      setAttribute:(key:string)=>attributes.add(key), removeAttribute:(key:string)=>attributes.delete(key)
-    } as unknown as HTMLElement;
     vi.stubGlobal("HTMLElement", Surface);
-    vi.stubGlobal("getComputedStyle", (node:Surface)=>({backgroundColor:"white",color:"black",opacity:"1",
-      transform:node === chevron && presented.settledOpen ? "rotate(180deg)" : "none"}));
-    vi.stubGlobal("document", {get activeElement() { return focused; },createElement:()=>({getContext:()=>({fillStyle:"",fillRect() {},getImageData:()=>({data:[255,255,255,255]})})})});
-    vi.stubGlobal("window", {matchMedia:()=>({get matches() {return prefersReduced;},addEventListener() {},removeEventListener() {}})});
+    vi.stubGlobal("getComputedStyle", ()=>({backgroundColor:"white",color:"black",opacity:"1",transform:"none"}));
+    vi.stubGlobal("document", {activeElement:null,createElement:()=>({getContext:()=>({fillStyle:"",fillRect() {},getImageData:()=>({data:[255,255,255,255]})})})});
+    vi.stubGlobal("window", {matchMedia:()=>({matches:false,addEventListener() {},removeEventListener() {}})});
     const flush = async () => { for (let i=0;i<12;i++) await tick(); };
-    const motion = createRailMotionController(()=>railRoot, ()=>presented, next=>presented=next);
+    const departing = new Surface("row:departing"), heading = new Surface("heading:chief:agent");
+    const railRoot = {querySelector:()=>null, querySelectorAll:()=>[departing,
+      ...(presented.rail.chiefGroups.some(group=>group.key==='agent')?[heading]:[])],
+      setAttribute() {}, removeAttribute() {}} as unknown as HTMLElement;
+    const published:string[]=[];
+    const motion=createRailMotionController(()=>railRoot,()=>presented,next=>{
+      presented=next;published.push(next.rail.chiefGroups[0]?.key ?? 'absent');
+    });
     try {
-      motion.update({rail:buildWorkspaceRail([]), settledOpen:false});
-      const unrelated = plays.find(play=>play.node === "row:departing")!;
-      expect(unrelated.duration).toBe(160);
-      motion.freeze(true);
-      motion.setSettledOpen(true);
-      expect(presented.settledOpen).toBe(true);
+      motion.update({rail:buildWorkspaceRail([card("departing",{ticket_status:"empty",group:"empty"})]),settledOpen:false});
+      const exit=plays[0];
+      expect(exit.node).toBe('heading:chief:agent');
+      expect(exit.duration).toBe(160);
+      motion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent"})]),settledOpen:false});
+      exit.finish(); await flush();
+      expect(published).not.toContain('empty');
+      expect(presented.rail.chiefGroups[0].cards[0].title).toBe('Latest Agent');
+      for(const play of plays.slice(1))play.finish();
       await flush();
-      const fold = plays.filter(play=>play.node === "chevron" || play.node === "body");
-      expect(fold.map(play=>[play.duration,play.delay])).toEqual([[340,0],[340,0]]);
-      for (const play of fold) play.finish();
-      await flush();
-      // A coherent first page arrives after the fold beat. The Worker exit
-      // remains unresolved and hovered, but it cannot hold this page back.
-      const child = card("child", {conversation_id:"child-conversation",conversation_signal:{working:false,message_for_owner:true}});
-      const page:WorkspaceRailPresentation = {rail:buildWorkspaceRail([], [item("late", {settled:true,tickets:[child]})]), settledOpen:false};
-      motion.update(page);
-      expect(presented.rail.settledItems.map(item=>item.id)).toEqual(["late"]);
-      expect(presented.settledOpen).toBe(true);
-      await flush();
-      const lateResize = plays[3];
-      expect(lateResize.node).toBe("settled-section");
-      expect(lateResize.frames).toEqual([{height:"20px"}, {height:"100px"}]);
-      expect(lateResize.duration).toBe(340);
-      // A signal-only refresh retains its beat; new natural geometry retargets
-      // only height, and an obsolete completion cannot release the new owner.
-      motion.update(page);
-      await flush();
-      expect(plays).toHaveLength(4);
-      expect(lateResize.canceled).toBe(false);
-      bodyHeight = 120;
-      motion.update(page);
-      await flush();
-      const retarget = plays[4];
-      expect(lateResize.canceled).toBe(true);
-      expect(retarget.node).toBe("settled-section");
-      expect(retarget.frames[1]).toEqual({height:"140px"});
-      lateResize.finish();
-      await flush();
-      expect(section.style.overflow).toBe("hidden");
-      retarget.finish();
-      await flush();
-      expect(section.style.height).toBe("");
-      expect(section.style.overflow).toBe("");
-      focused = {};
-      motion.setSettledOpen(false);
-      expect(presented.settledOpen).toBe(false);
-      expect(presented.settledBodyOpen).toBe(true);
-      expect(focused).toBe(header);
-      await flush();
-      const closing = plays.slice(5);
-      expect(closing.map(play=>[play.duration,play.delay])).toEqual([[340,0],[340,0],[340,0]]);
-      // Navigation withdraws the Settled scope. The manager body stays during its fade.
-      const readChild = {...child,conversation_signal:{working:false,message_for_owner:false}};
-      motion.update({...page,rail:buildWorkspaceRail([], [item("late", {settled:true,tickets:[readChild]})])});
-      const closed:WorkspaceRailPresentation = {rail:buildWorkspaceRail([]),settledOpen:false};
-      motion.update(closed);
-      await flush();
-      expect(presented.settledBodyOpen).toBe(true);
-      expect(presented.rail.settledItems.map(item=>item.id)).toEqual(["late"]);
-      motion.setSettledOpen(true);
-      expect(closing.every(play=>play.canceled)).toBe(true);
-      expect(unrelated.canceled).toBe(false);
-      const reopened = {...page,rail:buildWorkspaceRail([], [item("late", {settled:true,title:"Fresh page",tickets:[readChild]})])};
-      motion.update(reopened);
-      expect(presented.rail.settledItems[0].title).toBe("Fresh page");
-      await flush();
-      for (const play of plays.slice(8)) play.finish();
-      await flush();
-      expect(presented.settledOpen).toBe(true);
-      expect(presented.settledBodyOpen).toBe(true);
-      // The old queued snapshot is allowed to finish its Worker transition,
-      // but its closed flag cannot revert the newer manual choice.
-      motion.freeze(false);
-      unrelated.finish();
-      await flush();
-      expect(presented.settledOpen).toBe(true);
-      expect(presented.rail.chiefGroups).toEqual([]);
-      expect(presented.rail.settledItems.map(item=>item.id)).toEqual(["late"]);
-      expect(plays.some(play=>play.node === "settled:late")).toBe(false);
-      expect(attributes.has("data-rail-motion-busy")).toBe(false);
-      const beforeClose = plays.length;
-      motion.setSettledOpen(false);
-      await flush();
-      motion.update(closed);
-      await flush();
-      expect(presented.rail.settledItems[0].title).toBe("Fresh page");
-      expect(presented.settledBodyOpen).toBe(true);
-      for (const play of plays.slice(beforeClose)) play.finish();
-      await flush();
-      expect(presented.settledBodyOpen).toBe(false);
-      expect(presented.rail.settledItems).toEqual([]);
-      prefersReduced = true;
-      const beforeReduced = plays.length;
-      motion.setSettledOpen(true);
-      motion.update(reopened);
-      await flush();
-      motion.setSettledOpen(false);
-      await flush();
-      expect(presented.settledBodyOpen).toBe(false);
-      expect(plays).toHaveLength(beforeReduced);
-      // Reuse this animation host to prove that an exit fade cannot publish stale Empty.
-      motion.dispose();
-      prefersReduced = false;
-      presented = {rail:buildWorkspaceRail([card("departing")]),settledOpen:false};
-      const heading = new Surface("heading:chief:agent");
-      const latestRoot = {...railRoot,querySelector:()=>null,querySelectorAll:()=>[
-        departing,...(presented.rail.chiefGroups.some(group=>group.key==='agent')?[heading]:[])
-      ]} as unknown as HTMLElement;
-      const published:string[]=[];
-      const latestMotion=createRailMotionController(()=>latestRoot,()=>presented,next=>{
-        presented=next;published.push(next.rail.chiefGroups[0]?.key ?? 'absent');
-      });
-      try {
-        const beforeExit=plays.length;
-        latestMotion.update({rail:buildWorkspaceRail([card("departing",{ticket_status:"empty",group:"empty"})]),settledOpen:false});
-        const exit=plays[beforeExit];
-        expect(exit.node).toBe('heading:chief:agent');
-        latestMotion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent"})]),settledOpen:false});
-        exit.finish(); await flush();
-        expect(published).not.toContain('empty');
-        expect(presented.rail.chiefGroups[0].cards[0].title).toBe('Latest Agent');
-        for(const play of plays.slice(beforeExit+1))play.finish();
-        await flush();
-      } finally {latestMotion.dispose();}
     } finally { motion.dispose(); vi.unstubAllGlobals(); }
   });
 

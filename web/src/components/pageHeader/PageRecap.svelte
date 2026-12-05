@@ -88,7 +88,7 @@
 </div>
 
 <style>
-  .page-recap { max-width:var(--page-prose-measure); margin-top:var(--space-2); overflow-wrap:anywhere; }
+  .page-recap { max-width:var(--page-prose-measure); margin-top:var(--page-sub-gap); overflow-wrap:anywhere; }
   /* A long recap ends in an ellipsis. Editing shows the whole text again. */
   .page-recap :global(.ticket-recap--clamped:not(:focus-within)) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--clamp-lines); line-clamp:var(--clamp-lines); }
   .page-recap-pending { min-height:calc(var(--type-body) * var(--leading-body)); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-body); line-height:var(--leading-body); animation:page-recap-in var(--motion-base) var(--motion-ease); }
