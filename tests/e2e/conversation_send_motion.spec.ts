@@ -51,15 +51,21 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
         frames.push({ time, count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)), composerHeight: composer.getBoundingClientRect().height });
       };
       // The viewport restores the scroll position after resize, before the frame appears.
-      // Read after that layout work and drop a read if the next frame already started.
+      // Give the read priority so a busy frame does not delay it past the start of the slide.
+      const { scheduler } = window as Window & {
+        scheduler: { postTask: (callback: () => void, options: { priority: 'user-blocking' }) => Promise<void> };
+      };
       let latestFrame = 0;
       const read = (frameTime: number) => {
         latestFrame = frameTime;
         if (frameTime - start < 2500) requestAnimationFrame(read);
-        setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
+        void scheduler.postTask(() => {
+          if (latestFrame === frameTime) capture(frameTime);
+        }, { priority: 'user-blocking' });
       };
       requestAnimationFrame(read);
     });
+    await page.waitForFunction(() => (window as any).__frames.length > 0);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(2800 + answerAfterMs);
     const { frames: all, responseEnd } = await page.evaluate(() => {
