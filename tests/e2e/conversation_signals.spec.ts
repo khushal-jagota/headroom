@@ -21,6 +21,7 @@ import {
   expect,
   openPage,
   openReviewPass,
+  startReviewNew,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -492,6 +493,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await bindConversation(server, 'ticket', identity, replacement);
   await connectedMessage(server, conversation, sender, 'An unread message in the earlier conversation.');
   await page.reload();
+  await startReviewNew(page);
   const historical = page.locator('[data-review-item-type="message"]');
   await expect(historical).toHaveAttribute('data-conversation-id', conversation);
   // A card of its own lifts Open conversation onto the Stage's top line; inside a Ticket card it stays inline.

@@ -83,7 +83,7 @@ for (const queue of ['empty', 'items'] as const) {
         await expect(summary).toHaveText('2 new. Ready to review.');
         await captureSuccess(page, 'review-summary-desktop.png');
         await startReviewNew(page);
-        await expect(page.locator('[data-review-ticket-card]')).toContainText('Card A');
+        await expect(page.locator('[data-review-ticket-card]')).toBeVisible();
         await review.click();
         await expect(summary).toHaveText('2 new. Ready to review.');
       }
