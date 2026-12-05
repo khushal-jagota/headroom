@@ -182,9 +182,9 @@
   --chart-surface: #1d1d1d;
   /* A trend line says its status as staging did: green where it meets its target, red
    * where it is below, amber where it is due. */
-  --chart-line-good: var(--accent-done);
-  --chart-line-bad: var(--accent-error);
-  --chart-line-attention: var(--accent-attention);
+  --chart-line-good: var(--chart-good);
+  --chart-line-bad: var(--chart-bad);
+  --chart-line-attention: var(--chart-attention);
   --chart-surface-raised: #252525;
   --chart-surface-muted: #1b1b1b;
   --chart-card-border: transparent;
@@ -202,30 +202,26 @@
   --chart-meter-track: #242424;
   --chart-budget-track: #424242;
   --chart-budget-remaining: #676767;
-  --chart-allocation-blue: #9aadd2;
-  --chart-allocation-blue-muted: #647998;
-  --chart-allocation-blue-dark: #414f65;
-  --chart-allocation-blue-active: #bccceb;
-  --chart-allocation-blue-muted-active: #839bbd;
-  --chart-allocation-blue-dark-active: #667d9e;
-  /* Stacked parts must be told apart, so the three slots are three hues, not three blues.
-   * The slot names stay, because authored series name them. */
-  --chart-composition-blue: #9aadd2;
-  --chart-composition-blue-muted: #d9b170;
-  --chart-composition-blue-dark: #79b0b0;
-  /* A line chart with a legend: ten named hues, in this order for unnamed lines. Lightness
-   * alternates, so neighbours stay apart for colour-blind readers (validated on the chart
-   * surface: adjacent CVD ΔE 11.6, normal-vision 23.1, all above 3:1). Past ten they repeat. */
-  --chart-series-blue: #7291d7;
-  --chart-series-orange: #ac6811;
-  --chart-series-sky: #46a3cb;
-  --chart-series-red: #c15c57;
-  --chart-series-teal: #3bb1a5;
-  --chart-series-plum: #a9557f;
-  --chart-series-green: #71a453;
-  --chart-series-violet: #8e71c0;
-  --chart-series-ochre: #ac942f;
-  --chart-series-magenta: #a264a6;
+  /* Shared chart mark palette. Named series retain their hue. */
+  --chart-series-blue: #0064bb;
+  --chart-series-orange: #c66828;
+  --chart-series-teal: #1c9987;
+  --chart-series-plum: #9e1d50;
+  --chart-series-ochre: #8a6700;
+  --chart-series-violet: #965cc8;
+  --chart-series-green: #5a9831;
+  --chart-series-red: #ad2d27;
+  --chart-series-sky: #438cbf;
+  --chart-series-magenta: #872c8a;
+  --chart-primary: var(--chart-series-blue);
+  --chart-good: #248346;
+  --chart-bad: #ad2d27;
+  --chart-attention: #af7402;
+  --chart-mark-radius: 6px;
+  --chart-swatch-radius: 3px;
+  --chart-ring-swatch-radius: 2px;
+  --chart-progress-radius: 4px;
+  --chart-inactive-opacity: .45;
   --accent-done: #7fa564;  /* the green done marks */
   --accent-error: #c97c77; /* red marks for errored ticket stages */
   /* The one pure white in the palette: the row dot for a worker waiting on a permission

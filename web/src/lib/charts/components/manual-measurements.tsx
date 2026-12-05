@@ -14,7 +14,7 @@ import { GaugeVisual } from './gauge-visual';
 import inspectionStyles from './line-chart.module.css';
 import './manual-measurements.css';
 
-const blue = 'var(--accent-bright)', green = 'var(--accent-done)', red = 'var(--accent-error)';
+const blue = 'var(--chart-primary)', green = 'var(--chart-good)', red = 'var(--chart-bad)';
 const formatCompactNumber = (number: number) => new Intl.NumberFormat('en', { notation: 'compact' }).format(number);
 const dateLabel = (date: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 const dayBefore = (date: string, days: number) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() - days); return value.toISOString().slice(0, 10); };
@@ -244,7 +244,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
   const comparison = current === undefined ? 'No reading' : comparisonText(block, current, currentTarget);
   const toneColor = (value: number | undefined, comparedTarget: number | undefined) => {
     const tone = chartTone(block, value, comparedTarget);
-    return tone === 'good' ? green : tone === 'attention' ? 'var(--accent-attention)' : tone === 'bad' ? red : blue;
+    return tone === 'good' ? green : tone === 'attention' ? 'var(--chart-attention)' : tone === 'bad' ? red : blue;
   };
   const completion = current === undefined || currentTarget === undefined || chartTone(block, current, currentTarget) !== 'good' ? ''
     : current === currentTarget ? 'Target reached' : block.direction === 'atmost' ? comparison : `${numberText(current - currentTarget)} beyond target`;
@@ -265,13 +265,13 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
   const card = <article className="manual-measurement" data-embedded={foldable || integrated || undefined} data-compact={compact || block.placement === 'supporting' || undefined} data-manual-model={block.manual!.model} aria-busy={pending || undefined}>
     {foldable ? range && <div className="card-heading">{range}</div> : <div className="card-heading"><h3>{title}</h3>{range}</div>}
     {cumulative ? <><GaugeVisual className="radial" trackClassName="radial-track" fillClassName="radial-fill" readoutClassName="radial-center"
-      svgProps={{ role: 'meter', 'aria-label': title, 'aria-valuemin': Math.min(0, current ?? 0), 'aria-valuemax': currentTarget, 'aria-valuenow': current === undefined || currentTarget === undefined ? undefined : Math.min(current, currentTarget), 'aria-valuetext': current === undefined ? 'No reading' : `${current}${currentTarget === undefined ? '' : ` of ${currentTarget}`}${chartTone(block, current, currentTarget) === 'good' ? ', target reached' : ''}` }}
+      svgProps={{ style: { '--radial-tone': toneColor(current, currentTarget) } as React.CSSProperties, role: 'meter', 'aria-label': title, 'aria-valuemin': Math.min(0, current ?? 0), 'aria-valuemax': currentTarget, 'aria-valuenow': current === undefined || currentTarget === undefined ? undefined : Math.min(current, currentTarget), 'aria-valuetext': current === undefined ? 'No reading' : `${current}${currentTarget === undefined ? '' : ` of ${currentTarget}`}${chartTone(block, current, currentTarget) === 'good' ? ', target reached' : ''}` }}
       fillProps={{ pathLength: '1', initial: false, animate: { strokeDasharray: `${Math.max(0, Math.min(1, fraction))} 1`, stroke: toneColor(current, currentTarget), opacity: current === undefined || currentTarget === undefined || fraction <= 0 ? 0 : 1 }, transition: reduce ? { duration: 0 } : motionTokens.spring.smooth }}>
       {inline}{currentTarget !== undefined && <span className="denominator">of {numberText(currentTarget)}</span>}
-    </GaugeVisual><div className="radial-footer"><span className="completion" style={{ color: toneColor(current, currentTarget) }} role="status">{completion}</span>{adds}</div></> : <>
+    </GaugeVisual><div className="radial-footer"><span className="completion" style={{ color: ({ good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--accent-bright)' })[chartTone(block, current, currentTarget)] }} role="status">{completion}</span>{adds}</div></> : <>
       <div className="reading-row">{inline}{!reading && adds}</div>
       {reading ? <div className="reading-chart"><LineChart data={dates.map((date, index) => ({ key: date, label: dateLabel(date), axisLabel: dateLabel(date), values: { actual: readings[index], target: targets[index] }, comparisons: { actual: readings[index] === undefined || targets[index] === undefined ? null : chartTone(block, readings[index], targets[index]) === 'good' } }))}
-        series={[{ key: 'actual', label: block.series?.[0]?.name ?? 'Reading', color: blue, area: true, datedComparisons: true, goodColor: green, badColor: block.below_target_tone === 'attention' ? 'var(--accent-attention)' : red, neutralColor: blue }, ...(targets.every(value => value === undefined) ? [] : [{ key: 'target', label: 'Target', color: 'var(--text-faintest)', dashed: true, area: false }])]}
+        series={[{ key: 'actual', label: block.series?.[0]?.name ?? 'Reading', color: blue, area: true, datedComparisons: true, goodColor: green, badColor: block.below_target_tone === 'attention' ? 'var(--chart-attention)' : red, neutralColor: blue }, ...(targets.every(value => value === undefined) ? [] : [{ key: 'target', label: 'Target', color: 'var(--text-faintest)', dashed: true, area: false }])]}
         label={title} height={196} domain={[minimum, maximum]} formatValue={value => `${value.toFixed(block.format?.decimals ?? 0)}${suffix}`} onSelect={index => void select(dates[index], true)} /></div>
         : <div className="bar-chart" data-maximum={maximum}><div className="bar-grid" aria-hidden="true">
           {(block.reference?.length || target === undefined || (maximum - target) / span > .09) && <span style={{ bottom: '100%' }}>{formatCompactNumber(maximum)}</span>}

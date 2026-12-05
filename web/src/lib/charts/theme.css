@@ -6,9 +6,6 @@
   --foreground:var(--text-strong); --surface:var(--chart-surface); --surface-raised:var(--chart-surface-raised);
   --text-secondary:var(--chart-secondary); --text-muted:var(--chart-muted);
   --border:var(--chart-grid); --border-strong:var(--chart-border-strong);
-  /* The second of two compared series: warm sand against the periwinkle first, a clear step
-     apart in hue and lightness and over 3:1 on the card (checked for colour-blind readers). */
-  --chart-compare-second:#e8d2b0;
   --accent:var(--accent-bright); --accent-strong:var(--accent-text); --success:var(--accent-done); --danger:var(--accent-error); --warning:var(--accent-attention);
   --font-body:var(--font-ui); --font-display:var(--font-ui); --tracking-body:0; --tracking-display:-.02em;
   --text-xs:var(--type-small); --text-sm:var(--type-row); --text-3xl:var(--page-reading); --shadow-floating:var(--shadow-float); --leading-body:1.5;
@@ -32,7 +29,7 @@
   /* A snapshot's key: above the plot, a swatch per series and its name in the legend tone. */
   .metric-card .snapshot-legend, .support-disclosure .snapshot-legend { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); list-style:none; margin:var(--space-2) 0 var(--space-3); padding:0; color:var(--chart-legend); font-size:var(--type-small); }
   .metric-card .snapshot-legend li, .support-disclosure .snapshot-legend li { display:inline-flex; align-items:center; gap:var(--space-2); margin:0; padding:0; min-width:0; overflow-wrap:anywhere; }
-  .metric-card .snapshot-legend-swatch, .support-disclosure .snapshot-legend-swatch { flex:none; inline-size:10px; block-size:10px; border-radius:var(--radius-sm); background:var(--series); }
+  .metric-card .snapshot-legend-swatch, .support-disclosure .snapshot-legend-swatch { flex:none; inline-size:10px; block-size:10px; border-radius:var(--chart-swatch-radius); background:var(--series); }
   .snapshot-legend-swatch[data-dashed] { block-size:3px; inline-size:14px; border-radius:0; background:repeating-linear-gradient(to right, var(--series) 0 4px, transparent 4px 6px); }
   /* A legend that toggles: each entry is a quiet button. An off line keeps its place, its
      label steps down a tone, and its swatch empties to an outline. */
@@ -96,7 +93,7 @@
   .meter-value { display:flex; align-items:baseline; gap:12px; line-height:32px; min-height:32px; }
   .meter-denominator { font-size:var(--type-body); color:var(--tone-tertiary); }
   .meter-plot { margin:0; }
-  .meter-track { height:12px; background:var(--chart-meter-track); border-radius:12px; overflow:hidden; }
+  .meter-track { height:12px; background:var(--chart-meter-track); border-radius:var(--chart-progress-radius); overflow:hidden; }
   .meter-fill { height:100%; border-radius:inherit; }
   .meter-scale { display:flex; justify-content:space-between; margin-top:12px; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
   .ring-layout { display:flex; gap:16px; align-items:center; padding:28px 0 0; min-height:218px; }
@@ -106,7 +103,7 @@
   .ring-center>span:last-child { color:var(--tone-tertiary); font-size:var(--type-small); }
   .allocation-legend { display:flex; flex-direction:column; gap:12px; flex:1; min-width:0; }
   .allocation-legend button { border:0; background:none; color:var(--tone-tertiary); font:inherit; font-size:var(--type-small); font-weight:var(--weight-small); display:flex; align-items:center; gap:8px; padding:8px 0; border-radius:4px; cursor:pointer; text-align:left; }
-  .allocation-legend i { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+  .allocation-legend i { width:7px; height:7px; border-radius:var(--chart-ring-swatch-radius); flex-shrink:0; }
   .allocation-legend strong { margin-left:auto; font-weight:var(--weight-small); font-variant-numeric:tabular-nums; color:inherit; white-space:nowrap; }
   .allocation-legend button[data-selected=true] { color:var(--text-strong); }
   .allocation-legend button[data-selected=true] i { filter:brightness(1.25); }
@@ -144,3 +141,8 @@
   .completion-summary .completion-context { margin-top:var(--space-1); font-size:var(--type-small); line-height:18px; min-height:18px; }
 
 }
+
+.chart-host [class*=success] { --gauge-color:var(--chart-good); }
+.chart-host [class*=danger] { --gauge-color:var(--chart-bad); }
+.chart-host [class*=warning] { --gauge-color:var(--chart-attention); }
+.chart-host [class*=accent] { --gauge-color:var(--chart-primary); }
