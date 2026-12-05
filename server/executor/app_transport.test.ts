@@ -57,6 +57,7 @@ test('only an explicit credentialed close commits the original executor handover
     status: () => null,
     archive: unexpected,
     prefetch_archive: unexpected,
+    authorize: vi.fn(() => 120_000),
     report: vi.fn((report: Parameters<MachineUpdateServiceContract['report']>[0]) => ({
       request_id: report.request_id,
       target_revision: report.application_revision,
@@ -108,6 +109,32 @@ test('only an explicit credentialed close commits the original executor handover
     expect(current.json()).toEqual({ confirmed: true });
     expect(service.report).toHaveBeenCalledOnce();
     expect(row()).toEqual(before);
+    const authorize = (headers: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/executor/update/authorize',
+        remoteAddress: '127.0.0.1',
+        headers,
+        payload: {
+          request_id: 'trial',
+          application_revision: 'a'.repeat(40),
+          archive_sha256: 'b'.repeat(64),
+          identity: {
+            application_revision: 'c'.repeat(40),
+            protocol_version: PROTOCOL_VERSION,
+            spool_format_version: 5,
+            executor_incarnation: '11111111-1111-4111-8111-111111111111',
+          },
+        },
+      });
+    expect(
+      (await authorize({ ...credentialed, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+    ).toBe(403);
+    expect(service.authorize).not.toHaveBeenCalled();
+    const authorized = await authorize(credentialed);
+    expect(authorized.statusCode).toBe(200);
+    expect(authorized.json()).toEqual({ remaining_ms: 120_000 });
+    expect(service.authorize).toHaveBeenCalledOnce();
     ensure.mockClear();
     const refused = await app.inject({
       method: 'POST',

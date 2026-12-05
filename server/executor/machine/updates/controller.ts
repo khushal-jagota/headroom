@@ -169,12 +169,14 @@ export class MachineUpdateController {
     target: MacUpdateTarget,
     phase: MacUpdatePhase,
     detail: string | null = null,
+    trial_authorization = false,
   ): Promise<boolean> {
     const body = encode_bounded(
       {
         request_id: target.request_id,
         application_revision: target.application_revision,
         phase,
+        ...(trial_authorization ? { trial_authorization } : {}),
         detail:
           detail === null
             ? null
@@ -207,6 +209,46 @@ export class MachineUpdateController {
       },
     );
     return reply?.confirmed === true;
+  }
+  private async authorize_trial(session: HttpSessions, target: MacUpdateTarget): Promise<boolean> {
+    if (!this.options.presence.leased()) return false;
+    const started = performance.now();
+    const body = encode_bounded(
+      {
+        request_id: target.request_id,
+        application_revision: target.application_revision,
+        archive_sha256: target.archive_sha256,
+        identity: this.options.presence.identity,
+      },
+      'MacUpdateAuthorization',
+    );
+    return session.request(
+      {
+        loop: 'lease',
+        method: 'POST',
+        path: '/api/executor/update/authorize',
+        body,
+        headers: { 'Content-Type': 'application/json' },
+        read_timeout: settings.REQUEST_TIMEOUT_SECONDS,
+        signal: this.signal,
+      },
+      this.options.authentication_headers(),
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_MACHINE_UPDATE_RESPONSE_BYTES);
+        if (response.statusCode === 409) return false;
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+        const reply: { remaining_ms?: number } | null = JSON.parse(
+          new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+        );
+        // Subtract the whole round trip. The executor does not need the home’s wall clock.
+        const remaining = reply?.remaining_ms;
+        return (
+          typeof remaining === 'number' &&
+          Number.isSafeInteger(remaining) &&
+          remaining > performance.now() - started
+        );
+      },
+    );
   }
   private is_running_build(target: MacUpdatePrefetch): boolean {
     const identity = this.options.presence.identity;
@@ -380,9 +422,25 @@ export class MachineUpdateController {
       return;
     }
     const identity = this.options.presence.identity;
+    const ready = this.options.runtime.ready_path;
+    if (ready !== null && !this.supervisor_kept) {
+      // The offer can change while this process still belongs to the original trial.
+      if (this.confirmed !== null) {
+        if (this.confirmed !== target.request_id) return;
+      } else {
+        const pending = await read_record(this.options.files, join(this.root, 'pending.json'));
+        if (
+          pending?.request_id !== target.request_id ||
+          pending.application_revision !== target.application_revision ||
+          pending.archive_sha256 !== target.archive_sha256 ||
+          identity.application_revision !== target.application_revision ||
+          !this.is_running_build(target)
+        )
+          return;
+      }
+    }
     if (this.is_running_build(target)) {
       if (!target.activate || !this.options.presence.leased()) return;
-      const ready = this.options.runtime.ready_path;
       if (ready !== null && !this.supervisor_kept && this.confirmed !== target.request_id) {
         // A response means the home accepted this exact leased identity. Only the
         // fixed supervisor's later selection makes this machine current.
@@ -421,7 +479,7 @@ export class MachineUpdateController {
     if (!this.options.runtime.child)
       throw new Error('Mac runtime update requires its fixed supervisor.');
     try {
-      await this.report(session, target, 'downloading');
+      await this.report(session, target, 'downloading', null, check.trial_authorization === true);
     } catch (error) {
       this.signal.throwIfAborted();
       console.warn('Mac update progress report failed:', failure_detail(error));
@@ -484,6 +542,8 @@ export class MachineUpdateController {
       connection_generation: identity.connection_generation,
       archive_sha256: target.archive_sha256,
     };
+    this.signal.throwIfAborted();
+    if (check.trial_authorization && !(await this.authorize_trial(session, target))) return;
     this.signal.throwIfAborted();
     // The replacement is a restart under a new incarnation. Ordinary shutdown stops the
     // Workers within its bound, and the home recovers their interrupted turns as after any restart.

@@ -104,6 +104,9 @@ function service_for(machine_id: string): MachineUpdateServiceContract {
       if (sha256 !== spec.archive_sha) throw new UpdateConflict('unknown fixture archive');
       return spec.archive;
     },
+    authorize: () => {
+      throw new Error('Unexpected fixture authorization');
+    },
     report: (report, health: ReturnType<HomeExecutor['health']> | null) => {
       const value = [
         as_object(report, 'MacUpdateReport'),

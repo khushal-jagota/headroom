@@ -393,6 +393,12 @@ export function native_wire_fixtures(): WireTypes {
       connection_generation: 0,
       archive_sha256: '1'.repeat(64),
     },
+    MacUpdateAuthorization: {
+      request_id: 'update',
+      application_revision: 'fixture',
+      archive_sha256: '1'.repeat(64),
+      identity,
+    },
     MacUpdateCheck: update_check,
     MacUpdatePrefetch: prefetch,
     MacUpdateReport: {

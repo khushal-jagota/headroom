@@ -11,12 +11,14 @@ import type {
 } from '../contracts.ts';
 
 import type {
+  MacUpdateAuthorization,
   MacUpdateCheck,
   MacUpdateReport,
   MacUpdateStatus,
 } from '../../../executor/wire.generated.ts';
 export type {
   MacRuntimeManifest,
+  MacUpdateAuthorization,
   MacUpdateCheck,
   MacUpdatePhase,
   MacUpdatePrefetch,
@@ -52,6 +54,7 @@ export interface MachineUpdateServiceContract {
   prepare(release: PublishedUpdate): Promise<void>;
   check(): MacUpdateCheck;
   status(): MacUpdateStatus | null;
+  authorize(request: MacUpdateAuthorization, health: MachineUpdateHealthRead): number;
   report(report: MacUpdateReport, health: MachineUpdateHealthRead | null): MacUpdateStatus;
   archive(request_id: string): string;
   prefetch_archive(archive_sha256: string): string;

@@ -724,16 +724,28 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       { config: { uncompressed: true } },
       (request, reply) => archive(request, reply, true),
     );
-    app.post('/api/executor/update', { config: { uncompressed: true } }, async (request, reply) => {
-      const { endpoint, updates } = await updates_for(request);
-      let bytes: Uint8Array;
+    const update_body = async (request: FastifyRequest) => {
       try {
-        bytes = await body(request, MAX_MACHINE_UPDATE_RESPONSE_BYTES);
+        return await body(request, MAX_MACHINE_UPDATE_RESPONSE_BYTES);
       } catch (error) {
         if (error instanceof BodyTooLarge)
           throw new HttpError(413, 'Machine update report exceeds its size limit');
         throw error;
       }
+    };
+    app.post('/api/executor/update/authorize', async (request, reply) => {
+      const { endpoint, updates } = await updates_for(request);
+      const bytes = await update_body(request);
+      try {
+        const authorization = decode_json(bytes, 'MacUpdateAuthorization');
+        return reply.send({ remaining_ms: updates.authorize(authorization, endpoint.health()) });
+      } catch (error) {
+        update_failure(error);
+      }
+    });
+    app.post('/api/executor/update', { config: { uncompressed: true } }, async (request, reply) => {
+      const { endpoint, updates } = await updates_for(request);
+      const bytes = await update_body(request);
       let report: WireTypes['MacUpdateReport'];
       try {
         report = decode_json(bytes, 'MacUpdateReport');
