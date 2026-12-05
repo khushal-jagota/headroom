@@ -28,11 +28,12 @@ describe("the shortcut table", () => {
     expect(shortcutFor(press("s", { ctrlKey: true }), false)).toBeNull();
   });
 
-  it("keeps plain keys apart: F, ⇧F and S, and ? or ⌘/ for the sheet", () => {
+  it("keeps plain keys apart: F, ⇧F, N, S and ⇧S, and ? or ⌘/ for the sheet", () => {
     expect(shortcutFor(press("f"), true)).toBe("lens");
     expect(shortcutFor(press("F", { shiftKey: true }), true)).toBe("focus");
     expect(shortcutFor(press("s"), true)).toBe("skip");
-    expect(shortcutFor(press("S", { shiftKey: true }), true)).toBeNull();
+    expect(shortcutFor(press("n"), true)).toBe("reviewNew");
+    expect(shortcutFor(press("S", { shiftKey: true }), true)).toBe("reviewSkipped");
     expect(shortcutFor(press("?", { shiftKey: true }), true)).toBe("sheet");
     expect(shortcutFor(press("/", { metaKey: true }), true)).toBe("sheet");
     expect(shortcutFor(press("/", { ctrlKey: true, shiftKey: true }), false)).toBe("sheet");
