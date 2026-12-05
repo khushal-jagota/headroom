@@ -66,3 +66,11 @@ The write-pause proofs need live's real update press, installer, home trial and 
 - `watch_update.py` ignores the attempt that already ended before it started. Before, an earlier refusal ended the watch at once.
 - `release_feed.py` speaks HTTP/1.1. An HTTP/1.0 close-after-body feed crashed a copy home (live code) in Node's undici during a 1 GB asset download.
 - **Not covered on a copy:** the machine *service trial* (rewrite of the executor unit's ExecStart and restart). The copy machine runs in a transient scope whose name does not match `*.machine.service`, so `installed_machine_service` returns null and the supervisor swaps only its child. Production takes the service-trial path, and only that path calls `prune_runtimes`. The publish workflow's historical machine job covers it on CI.
+
+## Added for the 5 Dec rehearsal
+
+- Keep the copy under the Ticket worktree. The copy, credential and digest helpers allow that worktree while they reject other live paths.
+- If the Ticket path exceeds the Unix socket limit, use a unique temporary alias in the user service runtime directory. Keep the actual data in the worktree. Pass the alias database path in `extra_env` as `PLAN_DB_PATH`. Give the machine the matching socket as `REHEARSAL_EXECUTOR_SOCKET` and set `executor_socket` in the shim's config for restarts. Remove the alias after the home and machine stop. Set a valid `PLAN_WORKER_UNIT_PREFIX` in `extra_env` if the copy directory name contains punctuation.
+- `browser_check.mjs` accepts Manager targets with a title and no conversation ID. It checks their workspace title in the browser.
+- `post_update_browser.mjs` checks that an isolated Review skip produces a live change and a versioned queue reread. It then uses browser-local Update responses to check the candidate's confirmation, progress on reopen, and targeted machine retry. Run it after the real copy update. It presses no real second update.
+- `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.

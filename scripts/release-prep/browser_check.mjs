@@ -88,6 +88,11 @@ for (const t of targets) {
       r.review_cards = await page.locator('[data-deck-item]').count();
       r.api_failures = responses.slice(from).filter((x) => x.status >= 400).map((x) => `${x.status} ${x.url.split('?')[0]}`);
       r.pass = !responses.slice(from).some((x) => x.status >= 500 && !x.url.startsWith('/api/conversation/backends'));
+    } else if (t.kind === 'manager' && !t.conversation_id) {
+      const workspace = page.locator(`[data-manager-workspace="${t.id}"]`);
+      await workspace.getByText(t.title, { exact: true }).first().waitFor({ state: 'visible', timeout: 15000 });
+      r.complete_seconds = (Date.now() - started) / 1000;
+      r.pass = true;
     } else {
       const pane = page.locator(`[data-conversation-pane][data-conversation-id="${t.conversation_id}"]`);
       await pane.waitFor({ state: 'attached', timeout: 60000 });
