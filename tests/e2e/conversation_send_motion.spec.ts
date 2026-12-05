@@ -82,11 +82,18 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     const drawn = all.findIndex((frame) => frame.count > all[0].count);
     expect(drawn).toBeGreaterThan(0);
     const frames = all.slice(drawn - 1).map((frame) => ({
+      time: frame.time,
       previousTop: frame.count > all[0].count ? frame.beforeLastTop : frame.lastTop,
       sentTop: frame.count > all[0].count ? frame.lastTop : NaN,
     }));
     expect(frames.length).toBeGreaterThan(10);
-    expect(frames[0].previousTop).toBeCloseTo(frames[1].previousTop, -1);
+    // The first sample with the new row can already include part of the 240 ms slide.
+    // Cap the allowance at a quarter of the slide so a long gap cannot hide a jump.
+    const [beforeSend, firstSent] = frames;
+    const slideDistance = beforeSend.previousTop - frames.at(-1)!.previousTop;
+    const elapsed = firstSent.time - beforeSend.time;
+    const onsetAllowance = 5 + Math.max(0, slideDistance) * Math.min(elapsed / 240, 0.25);
+    expect(Math.abs(firstSent.previousTop - beforeSend.previousTop), 'history movement at send onset').toBeLessThan(onsetAllowance);
     // No frame puts the history, or the sent message, lower than the frame before.
     for (let index = 1; index < frames.length; index++) {
       expect(frames[index].previousTop, `history at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].previousTop + 1);
