@@ -5,7 +5,7 @@
   import LazyRegion from "./components/LazyRegion.svelte";
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { recoverSavedReviewDecisions } from "./lib/review/decision";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
@@ -16,14 +16,18 @@
   import BoardRoute from "./routes/BoardRoute.svelte";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
+  import UpdateCover from "./components/UpdateCover.svelte";
+  import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { focusLink, leaveLink } from "./lib/linkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
-  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation } from "./lib/updates/logic/presentation";
-  import { settleUpdateStarting, updateStarting } from "./lib/updates/api";
+  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting } from "./lib/updates/api";
+  import { readUpdateSession, saveUpdateSession, updateCoverView } from "./lib/updates/cover";
+  import type { UpdateStatus } from "./lib/updates/contracts";
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
 
@@ -41,8 +45,8 @@
   import WindowTopRow from "./components/desktopWindow/WindowTopRow.svelte";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
-    if (!$updatePause.blocked) return;
-    event.preventDefault();
+    if (!shellBlocked) return;
+    if (!(event.target instanceof Element && event.target.closest("[data-update-cover]"))) event.preventDefault();
     event.stopImmediatePropagation();
   };
   onMount(() => {
@@ -55,7 +59,10 @@
   // The server's Review count. The queue's own window holds the same members.
   let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? 0 : 0);
 
-  const pausedForPolling = $derived($updatePause.blocked);
+  const initialUpdateSession = readUpdateSession();
+  let updateSession = $state.raw(initialUpdateSession);
+  let coverOnScreen = $state(!!initialUpdateSession.progress);
+  const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
@@ -71,20 +78,63 @@
     const status = updates.data;
     updates.dataUpdatedAt;
     observeRunningAppSha(status?.app_sha ?? null);
-    settleUpdateStarting(status);
+    settleUpdateStarting(status, updates.dataUpdatedAt);
     updateClock = Date.now();
     const resume = observeUpdateAdmission(status, $releaseState.pageBehindServer, isUpdateScreenReplacement());
     if (resume === "reload") requestReleaseReload();
     else if (resume === "recover") void recoverUpdateWrites(status!.app_sha);
   });
-  // Advance either deadline even when no more changes arrive from the home.
   $effect(() => {
-    const deadline = updateConfirmationUntil(updates.data) ?? Date.parse(updates.data?.deadline_at ?? "");
-    if (!Number.isFinite(deadline) || deadline <= Date.now()) return;
-    return atUpdateDeadline(deadline, () => { updateClock = Date.now(); });
+    const deadline = Date.parse(updates.data?.deadline_at ?? $updateAccepted?.deadline_at ?? updateSession.progress?.deadlineAt ?? "");
+    const expires = updateConfirmationUntil(updateSession.success);
+    const cancelDeadline = Number.isFinite(deadline) && deadline > Date.now()
+      ? atUpdateDeadline(deadline, () => { updateClock = Date.now(); }) : undefined;
+    const cancelExpiry = expires !== null && expires > Date.now()
+      ? atUpdateDeadline(expires, () => { updateClock = Date.now(); }) : undefined;
+    return () => { cancelDeadline?.(); cancelExpiry?.(); };
   });
+  const cover = $derived(updateCoverView({
+    status: updates.data, connection: $connectionStatus, starting: $updateStarting !== null,
+    accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
+    session: updateSession, now: updateClock,
+  }));
+  const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover);
+  $effect(() => {
+    const view = cover;
+    const status = updates.data;
+    const previous = untrack(() => updateSession);
+    const progress = view && view.phase !== "failed" ? {
+      deadlineAt: status?.deadline_at ?? $updateAccepted?.deadline_at ?? previous.progress?.deadlineAt ?? null,
+      view,
+    } : null;
+    const observedAttempt = $updateAccepted?.attempt_id ??
+      (status?.attempt?.state === "preparing" || status?.attempt?.state === "installing"
+        ? status.attempt.attempt_id : previous.observedAttempt);
+    const success = updateSuccess(status, previous.success, observedAttempt, Date.now(), !!view || coverOnScreen);
+    const continued = status && status.attempt?.attempt_id !== previous.continued ? null : previous.continued;
+    const next = { progress, observedAttempt, success, continued };
+    if (JSON.stringify(next) !== JSON.stringify(previous)) updateSession = next;
+    if (view) {
+      coverOnScreen = true;
+      confirmDialog?.close();
+    }
+  });
+  $effect(() => saveUpdateSession(updateSession));
+  let confirmDialog: UpdateConfirm;
+  let updateError = $state<string | null>(null);
+  async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data): Promise<void> {
+    if (!status) return;
+    updateError = null;
+    try { await performUpdateAction(status, { action }); }
+    catch (cause) { updateError = cause instanceof Error ? cause.message : "The update action failed."; }
+  }
+  function continueAfterFailure(): void {
+    updateError = null;
+    updateSession = { ...updateSession, continued: updates.data?.attempt?.attempt_id ?? null };
+  }
   const update = $derived(updatePresentation({ status: updates.data, connection: $connectionStatus,
-    pageIsBehind: $releaseState.pageBehindServer, starting: $updateStarting !== null, now: updateClock }));
+    pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
+    success: updateSession.success, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
   const routeModule = $derived.by(() => {
     switch (route.name) {
@@ -144,7 +194,7 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
-    if ($updatePause.blocked) return;
+    if (shellBlocked) return;
     if (keyTogglesRailFocus(event)) {
       event.preventDefault();
       cycleRailFocus();
@@ -204,10 +254,10 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={$updatePause.blocked} aria-busy={$updatePause.blocked}>
+<div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
   <!-- The desktop window's top row; nothing in a browser. -->
   <WindowTopRow {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} />
-  <main class="shell-content" class:update-dimmed={update.dimmed} class:update-in-progress={update.state === "updating"}>
+  <main class="shell-content" class:update-dimmed={update.dimmed}>
     <BoardRoute address={workspaceRouteAddress} externalPane={route.name === "workspace" ? undefined : destinationPane} railFoot={foot} {railStatus}
       settingsRail={route.name === "settings" ? settingsRail : undefined} settingsInSection={route.params.chosen === "true"} />
   </main>
@@ -224,7 +274,7 @@
         {/each}
       </div>
     {/if}
-    <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health} showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} />
+    {@render updateCard()}
     <div class="compact-bar-row">
       <a href="#/review" class="bar-item" data-screen="review" aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
       <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}>Workspace</a>
@@ -233,7 +283,10 @@
   </nav>
 </div>
 
-<UpdatePause />
+<UpdatePause covered={!!cover || coverOnScreen} />
+<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => void runUpdate("install", status)} />
+<UpdateCover view={cover} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
+  onhidden={() => { if (!cover) coverOnScreen = false; }} />
 <LinkHover />
 
 {#snippet foot()}
@@ -258,7 +311,15 @@
 
 <!-- The desktop card sits between the active work and Settled. Phone has its own above the bar. -->
 {#snippet railStatus()}
-  <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health} showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} />
+  {@render updateCard()}
+{/snippet}
+
+{#snippet updateCard()}
+  <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health}
+    showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
+    actionError={updateError}
+    oninstall={() => { if (updates.data) void confirmDialog.open(updates.data); }}
+    onretry={(action) => void runUpdate(action)} />
 {/snippet}
 
 {#snippet destinationPane()}
@@ -284,7 +345,6 @@
   .shell-content :global(.board-workspace-right) { transition: opacity var(--motion-slow) var(--motion-ease); }
   .shell-content.update-dimmed :global(.board-workspace-right) { opacity: .5; }
   /* A read that fails while Panels restarts is the update, which the card already says. */
-  .shell-content.update-in-progress :global(.board-workspace-right .error-line) { visibility: hidden; }
   @media (prefers-reduced-motion: reduce) {
     .shell-content :global(.board-workspace-right) { transition: none; }
   }

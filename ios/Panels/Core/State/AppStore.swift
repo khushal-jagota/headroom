@@ -13,7 +13,10 @@ import SwiftUI
     let pageEdits = PageSessionRoute()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
-    var contentCovered: Bool { serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) }
+    var contentCovered: Bool {
+        serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) ||
+            updateActions.cover(updateStatus, connected: updateConnected) != nil
+    }
     var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live) }
     /// Workspace rows from the last view that carried the rail windows. A scope
     /// without them, such as Review alone, keeps the last coherent Workspace.
@@ -49,6 +52,7 @@ import SwiftUI
     var executorHealth: ExecutorHealth? { healthResource.value }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
+    var updateConnected: Bool { connection == "Following changes" && updateFailure == nil }
     var errors: [String: ServerReadFailure] = [:]
     var serverUnreachable: Bool {
         errors.values.contains { $0.isServerUnreachable } || chiefResource.failure?.isServerUnreachable == true ||

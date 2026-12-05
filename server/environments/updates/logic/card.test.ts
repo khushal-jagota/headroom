@@ -160,7 +160,7 @@ test('only an offer warns about the devices its limits leave behind', () => {
       ],
     }).warnings,
   ).toEqual([
-    'Your iPhone needs the TestFlight update first.',
+    'Update the iPhone app in TestFlight first.',
     'Your desktop app needs an update first.',
     'Office needs an update to continue.',
   ]);
@@ -176,4 +176,25 @@ test('only an offer warns about the devices its limits leave behind', () => {
   const old_phone = [{ kind: 'ios' as const, device_id: 'phone', version: '1', build: 19 }];
   expect(at('available', { client_versions: old_phone }).warnings).toEqual([]);
   expect(at('updating', { ...offer, client_versions: old_phone }).warnings).toEqual([]);
+});
+
+test('keeps old card fields readable and only promises restoration after the previous version is available', () => {
+  const failed = { ...attempt, state: 'failed' as const, detail: 'Health check failed' };
+  const running = { attempt: failed, app_sha: failed.from_sha, writes_admitted: true };
+  const restored = at('failed', running);
+  expect(restored.experience?.failure).toEqual({
+    detail: 'Health check failed',
+    previous_version_available: true,
+  });
+  expect(restored).toMatchObject({ title: "Update didn't install", machines: [], warnings: [] });
+  for (const facts of [
+    { ...running, app_sha: failed.to_sha },
+    { ...running, writes_admitted: false },
+    { ...running, attempt: { ...failed, rollback_failed: true } },
+  ]) {
+    expect(at('failed', facts).experience?.failure?.previous_version_available).toBe(false);
+  }
+  expect(
+    at('updating', { attempt: { ...failed, state: 'installing' } }).experience?.failure,
+  ).toBeNull();
 });

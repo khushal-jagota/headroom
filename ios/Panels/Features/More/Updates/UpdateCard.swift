@@ -1,113 +1,185 @@
 import SwiftUI
 
-struct UpdateCard: View {
+/// The server's update appears here until the owner confirms it or a restart starts.
+struct UpdatesView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var offer: PanelsUpdateStatus?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                if let status = store.updateStatus {
-                    let starting = store.updateActions.starting(status, now: context.date)
-                    let expected = status.expectedRestart(now: context.date, starting: starting)
-                    let connected = store.connection == "Following changes" && store.updateFailure == nil
-                    let title = !connected ? (expected ? "Updating…" : "Can't reach Panels") : (starting ? "Updating…" : status.title)
-                    Label {
-                        MoreSelectableText(title, color: status.needsAttention ? PanelsTheme.error : PanelsTheme.strong)
-                    } icon: {
-                        Image(systemName: status.needsAttention ? "exclamationmark.triangle" : "arrow.triangle.2.circlepath")
-                            .foregroundStyle(status.needsAttention ? PanelsTheme.error : PanelsTheme.strong)
+        List {
+            if let status = store.updateStatus {
+                let copy = status.copy
+                if status.isOffered {
+                    let behind = status.phoneIsBehind(Int(NativeBuildGate.build))
+                    Section {
+                        summary(status.offerTitle, lead: behind ? copy.phone.behind : copy.confirm.lead)
+                        if behind {
+                            Link(copy.phone.testflight, destination: URL(string: "itms-beta://")!)
+                                .accessibilityIdentifier("updates.testflight")
+                        }
+                        else { updateButton(status) }
+                    }.listRowBackground(PanelsTheme.raised)
+                    if behind {
+                        Section { updateButton(status) }.listRowBackground(PanelsTheme.raised)
                     }
-                    if let impact = status.card?.impact {
-                        self.impact(impact)
-                    }
-                    machineRows(status.card?.machines ?? [], status: status, actionable: connected)
-                    warnings(status.card?.warnings ?? [])
-                    if let detail = status.card?.detail, !detail.isEmpty {
-                        MoreSelectableText(detail, style: .footnote, color: PanelsTheme.faint)
-                    }
-                    if connected && status.allowedActions.contains("update") && status.available != nil {
-                        Button("Update") { perform(.install, status: status) }
-                            .accessibilityIdentifier("updates.install")
-                            .disabled(store.updateActions.busy(status, now: context.date))
-                    }
-                    if connected && status.allowedActions.contains("retry") && status.attempt != nil {
-                        Button("Try again") { perform(.retryServer, status: status) }
-                            .accessibilityIdentifier("updates.retry-server")
-                            .disabled(store.updateActions.busy(status, now: context.date))
-                    }
-                    if !connected && !expected {
-                        Button("Try now") { Task { await store.updateResource.refresh() } }
-                    }
-                } else {
-                    MoreSelectableText(store.updateFailure == nil ? "Connecting to Panels" : "Update status unavailable")
+                } else if status.state == "failed" {
+                    Section {
+                        summary(copy.failed.title, lead: status.card?.experience?.failure?.previousVersionAvailable == true ? copy.failed.restored : "")
+                        if status.canRetryServer {
+                            updateAction(copy.failed.retry, id: "updates.retry-server", action: .retryServer, status: status)
+                        }
+                    }.listRowBackground(PanelsTheme.raised)
+                } else if status.machineFailure == nil {
+                    Section {
+                        if status.state == "updating" {
+                            summary(copy.updating.title, lead: "")
+                        } else if status.state == "check_unavailable" || status.state == "not_checked" {
+                            summary(status.title, lead: status.card?.detail ?? "")
+                        } else {
+                            summary(copy.current, lead: "")
+                        }
+                    }.listRowBackground(PanelsTheme.raised)
+                }
+                if let failure = status.machineFailure {
+                    Section {
+                        summary(failure.phoneTitle, lead: failure.phoneLead)
+                        if failure.canRetry {
+                            updateAction(copy.failed.retry, id: "updates.retry-machines", action: .retryMachines, status: status)
+                        }
+                    }.listRowBackground(PanelsTheme.raised)
+                }
+            } else {
+                Section {
+                    summary(store.updateFailure == nil ? "Connecting to Panels" : "Update status unavailable", lead: "")
                     Button("Try now") { Task { await store.updateResource.refresh() } }
-                }
-                if let error = store.updateActions.error {
-                    MoreSelectableText(error, style: .footnote, color: PanelsTheme.error)
-                        .accessibilityIdentifier("updates.error")
-                }
+                }.listRowBackground(PanelsTheme.raised)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, PanelsTheme.Space.xs)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("updates.card")
-            // The rebuilt app's in-list action buttons, as ScreenRetryButton. Each stays its own target in the row.
-            .buttonStyle(.bordered)
+            if let error = store.updateActions.error {
+                MoreSelectableText(error, style: .footnote, color: PanelsTheme.error)
+                    .accessibilityIdentifier("updates.error")
+            }
+        }
+        .accessibilityIdentifier("updates.card")
+        .panelsNavigationTitle("Updates").panelsScreen()
+        .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
+            get: { offer != nil }, set: { if !$0 { offer = nil } }
+        ), presenting: offer) { status in
+            Button(status.copy.confirm.cancel, role: .cancel) { offer = nil }
+            Button(status.copy.confirm.action) { store.runUpdate(.install, status: status) }
+        } message: { status in
+            Text(status.confirmationMessage)
         }
     }
 
-    private func impact(_ value: PanelsUpdateStatus.Card.Impact) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            MoreSelectableText(value.sentence, color: PanelsTheme.strong)
-            if !value.agents.isEmpty {
-                MoreSelectableText(value.agents.joined(separator: ", "), style: .footnote, color: PanelsTheme.faint)
+    private func summary(_ title: String, lead: String) -> some View {
+        VStack(spacing: PanelsTheme.Space.xs) {
+            UpdateAppIcon(size: 60)
+                .padding(.bottom, PanelsTheme.Space.sm)
+            Text(title).font(.headline).foregroundStyle(PanelsTheme.strong)
+            if !lead.isEmpty {
+                Text(lead).font(.footnote).foregroundStyle(PanelsTheme.faint)
             }
         }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, PanelsTheme.Space.lg)
     }
-    private func warnings(_ values: [String]) -> some View {
-        ForEach(values, id: \.self) { warning in
-            MoreSelectableText(warning, style: .footnote, color: PanelsTheme.error)
-        }
+
+    private func updateButton(_ status: PanelsUpdateStatus) -> some View {
+        Button(status.copy.phone.update) { offer = status }
+            .accessibilityIdentifier("updates.install")
+            .disabled(!store.updateConnected || store.updateActions.busy(status))
     }
-    private func machineRows(_ rows: [PanelsUpdateStatus.Machine], status: PanelsUpdateStatus, actionable: Bool) -> some View {
-        ForEach(rows) { machine in
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.xs))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-                layout {
-                    MoreSelectableText(machine.name, color: PanelsTheme.strong)
-                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: PanelsTheme.Space.sm) }
-                    MoreSelectableText(machine.label ?? "", color: ["failed", "unavailable"].contains(machine.state) ? PanelsTheme.error : PanelsTheme.faint)
-                }
-                if let detail = machine.detail { MoreSelectableText(detail, style: .footnote, color: PanelsTheme.faint) }
-                if actionable && machine.canRetry && machine.attemptId != nil {
-                    Button("Try again") { perform(.retryMachine(machine), status: status) }
-                        .accessibilityIdentifier("updates.retry-machine.\(machine.machineId)")
-                        .disabled(store.updateActions.busy(status))
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("updates.machine.\(machine.machineId)")
-        }
-    }
-    private func perform(_ action: PanelsUpdateAction, status: PanelsUpdateStatus) {
-        let api = store.client
-        let resource = store.updateResource
-        Task {
-            guard api.baseURL == store.baseURL else { return }
-            await store.updateActions.perform(action, status: status, api: api) { await resource.refresh() }
-        }
+
+    private func updateAction(_ title: String, id: String, action: PanelsUpdateAction, status: PanelsUpdateStatus) -> some View {
+        Button(title) { store.runUpdate(action, status: status) }
+            .accessibilityIdentifier(id)
+            .disabled(!store.updateConnected || store.updateActions.busy(status))
     }
 }
 
-/// The Updates screen behind Settings' Updates row: the shared update card.
-struct UpdatesView: View {
+struct UpdateAppIcon: View {
+    let size: CGFloat
+
     var body: some View {
-        List {
-            Section { UpdateCard() }.listRowBackground(PanelsTheme.raised)
+        Image("update-app-icon")
+            .resizable()
+            .frame(width: size, height: size)
+            .clipShape(.rect(cornerRadius: size * 0.23))
+            .accessibilityHidden(true)
+    }
+}
+
+struct NativeUpdateCover: View {
+    let store: AppStore
+    let update: PanelsUpdateCover
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: PanelsTheme.Space.xs) {
+            UpdateAppIcon(size: 64)
+                .padding(.bottom, PanelsTheme.Space.lg)
+            Text(update.title)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(PanelsTheme.strong)
+                .contentTransition(.opacity)
+                .accessibilityAddTraits(.isHeader)
+            if !update.lead.isEmpty {
+                Text(update.lead).foregroundStyle(PanelsTheme.faint).contentTransition(.opacity)
+            }
+            if let detail = update.detail, !detail.isEmpty {
+                Text(detail).font(.footnote).foregroundStyle(PanelsTheme.faint).textSelection(.enabled)
+            }
+            if update.phase == .failed {
+                if let proceed = update.proceed {
+                    Button(proceed) { store.updateActions.proceed(store.updateStatus) }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .padding(.top, PanelsTheme.Space.lg)
+                        .accessibilityIdentifier("updates.continue")
+                }
+                if let retry = update.retry, let status = store.updateStatus {
+                    Button(retry) { store.runUpdate(.retryServer, status: status) }
+                        .buttonStyle(.borderless)
+                        .padding(.top, PanelsTheme.Space.sm)
+                        .accessibilityIdentifier("updates.cover.retry")
+                }
+                if let error = store.updateActions.error {
+                    Text(error).font(.footnote).foregroundStyle(PanelsTheme.error)
+                }
+            } else {
+                progress
+                    .padding(.top, PanelsTheme.Space.lg)
+            }
         }
-        .panelsNavigationTitle("Updates").panelsScreen()
+        .multilineTextAlignment(.center)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: update.phase)
+        .padding(.horizontal, PanelsTheme.Space.xl)
+    }
+
+    private var progress: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let elapsed = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+                Capsule().fill(PanelsTheme.faint).frame(width: width * 0.3)
+                    .offset(x: width * (reduceMotion ? 0.0 : elapsed * 1.3 - 0.3))
+            }
+        }
+        .frame(width: 180, height: 4)
+        .background(PanelsTheme.raised, in: Capsule())
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+extension AppStore {
+    func runUpdate(_ action: PanelsUpdateAction, status: PanelsUpdateStatus) {
+        let api = client
+        let resource = updateResource
+        Task {
+            guard api.baseURL == baseURL else { return }
+            await updateActions.perform(action, status: status, api: api) { await resource.refresh() }
+        }
     }
 }

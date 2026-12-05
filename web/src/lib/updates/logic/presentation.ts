@@ -1,21 +1,21 @@
 import { UPDATE_CONFIRMATION_MS } from "../config";
 import type { ConnectionStatus } from "../../liveSocket";
 import type { UpdateStatus } from "../contracts";
+import { update_copy } from "../../../../../server/environments/updates/logic/card";
 
 /** What the one update card shows. `null` is no card. */
 export type UpdateCardState =
-  | "check_unavailable" | "available" | "updating" | "refresh_needed"
-  | "failed" | "unreachable" | "offline" | "machines";
+  | "check_unavailable" | "available" | "refresh_needed"
+  | "failed" | "unreachable" | "offline" | "machine_failed" | "done";
 export type UpdatePresentation = { state: UpdateCardState | null; dimmed: boolean };
 
 /** What the card's action button does. */
-export type UpdateCardAction = "install" | "refresh" | "retry" | "reconnect";
+export type UpdateCardAction = "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
 export type UpdateCard = {
   word: string;
   tone: "changing" | "settled" | "wrong" | "done";
   action?: { label: string; does: UpdateCardAction };
   detail?: string;
-  track?: boolean;
 };
 
 export type UpdatePresentationInput = {
@@ -23,47 +23,65 @@ export type UpdatePresentationInput = {
   connection: ConnectionStatus;
   /** The running SHA differs from the SHA this page booted with. */
   pageIsBehind: boolean;
-  /** The owner pressed an action that starts an update and the server has not answered yet. */
-  starting: boolean;
+  covered: boolean;
+  success: { attemptId: string; currentAt: number | null } | null;
   now: number;
 };
 
-/** The same receipt expires at the same time across reloads. */
-export function updateConfirmationUntil(status: UpdateStatus | undefined): number | null {
+export type UpdateSuccess = UpdatePresentationInput["success"];
+export const updateWords = (status: UpdateStatus | undefined) => status?.card?.experience?.copy ?? update_copy;
+
+/** An observed machine transition starts the clock. A later visit uses the original receipt. */
+export function updateSuccess(
+  status: UpdateStatus | undefined, previous: UpdateSuccess, observedAttempt: string | null, now: number, covered = false,
+): UpdateSuccess {
   const attempt = status?.attempt;
-  if (!status?.app_sha || attempt?.state !== "done" || attempt.to_sha !== status.app_sha) return null;
+  if (!status) return previous;
+  if (!status.app_sha || attempt?.state !== "done" || attempt.to_sha !== status.app_sha) return null;
+  const attemptId = attempt.attempt_id;
+  if ((covered && observedAttempt === attemptId) || status.machines.some(machine => machine.state !== "current"))
+    return { attemptId, currentAt: null };
+  if (previous?.attemptId === attemptId) return { attemptId, currentAt: previous.currentAt ?? now };
   const completed = Date.parse(attempt.completed_at ?? "");
-  return Number.isFinite(completed) ? completed + UPDATE_CONFIRMATION_MS : null;
+  if (observedAttempt === attemptId) return { attemptId, currentAt: now };
+  return Number.isFinite(completed) ? { attemptId, currentAt: completed } : null;
+}
+
+export function updateConfirmationUntil(success: UpdateSuccess): number | null {
+  return success?.currentAt != null ? success.currentAt + UPDATE_CONFIRMATION_MS : null;
 }
 
 /** The server owns update facts. Only the connection and this page's version overlay them. */
-export function updatePresentation({ status, connection, pageIsBehind, starting, now }: UpdatePresentationInput): UpdatePresentation {
-  // The operating system has no network. The server is not at fault, and the words say so.
+export function updatePresentation({ status, connection, pageIsBehind, covered, success, now }: UpdatePresentationInput): UpdatePresentation {
+  if (covered) return { state: null, dimmed: false };
   if (connection === "offline") return { state: "offline", dimmed: true };
-  // A lost stream shows the card at once.
-  if (connection === "unreachable") {
-    // A restart drops the connection. Until the server's deadline that is still the update.
-    const deadline = Date.parse(status?.deadline_at ?? "");
-    const updating = (starting || status?.state === "updating") && Number.isFinite(deadline) && now < deadline;
-    return { state: updating ? "updating" : "unreachable", dimmed: true };
-  }
-  if (starting) return { state: "updating", dimmed: false };
+  if (connection === "unreachable") return { state: "unreachable", dimmed: true };
   if (!status) return { state: null, dimmed: false };
-  if (status.state === "up_to_date" || status.state === "not_checked" || status.state === "check_unavailable") {
-    const until = updateConfirmationUntil(status);
-    const recent = until !== null && now >= until - UPDATE_CONFIRMATION_MS && now < until;
-    if (recent || status.machines.some(machine => machine.state !== "current"))
-      return { state: "machines", dimmed: false };
-    if (status.state !== "check_unavailable")
-      return { state: pageIsBehind ? "refresh_needed" : null, dimmed: false };
-  }
-  return { state: status.state, dimmed: false };
+  if (pageIsBehind) return { state: "refresh_needed", dimmed: false };
+  if (status.state === "available" || status.state === "failed") return { state: status.state, dimmed: false };
+  if (machineFailureCard(status)) return { state: "machine_failed", dimmed: false };
+  const until = updateConfirmationUntil(success);
+  if (success && (until === null || now < until)) return { state: "done", dimmed: false };
+  return { state: status.state === "check_unavailable" ? status.state : null, dimmed: false };
 }
 
-/**
- * The card for a state. The server builds the card's words. This page adds only what the
- * browser alone knows: no network, a lost connection, an old page, and the moment after a press.
- */
+export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard | null {
+  const experience = status?.card?.experience;
+  const failed = status?.card?.experience?.machine_failure;
+  if (failed) return {
+    word: failed.title, tone: "wrong",
+    action: failed.can_retry ? { label: updateWords(status).failed.retry, does: "retry_machines" } : undefined,
+  };
+  if (experience) return null;
+  // Older cards have machine rows with their own retry permission.
+  const rows = status?.card?.machines.filter(machine => machine.state === "failed" || machine.state === "unavailable") ?? [];
+  if (!rows.length) return null;
+  return {
+    word: `${rows.length === 1 ? rows[0].name : `${rows.length} machines`} didn't update`, tone: "wrong",
+    action: rows.some(machine => machine.can_retry) ? { label: updateWords(status).failed.retry, does: "retry_machines" } : undefined,
+  };
+}
+
 export function updateCard(state: UpdateCardState, status: UpdateStatus | undefined): UpdateCard {
   switch (state) {
     case "refresh_needed":
@@ -72,15 +90,18 @@ export function updateCard(state: UpdateCardState, status: UpdateStatus | undefi
       return { word: "Can't reach Panels", tone: "wrong", detail: "Trying again every few seconds", action: { label: "Try now", does: "reconnect" } };
     case "offline":
       return { word: "This device is offline", tone: "wrong", detail: "Panels reconnects when the network is back", action: { label: "Try now", does: "reconnect" } };
+    case "done":
+      return { word: updateWords(status).current, tone: "done" };
+    case "machine_failed":
+      return machineFailureCard(status) ?? { word: "", tone: "wrong" };
   }
-  // A press, or a restart inside its deadline, is updating before the server can say so.
-  if (!status || (state === "updating" && status.state !== "updating"))
-    return { word: "Updating…", tone: "changing", track: true };
-  // A server older than this page has no card. A reload loads its own words.
-  const card = status.card;
+  const card = status?.card;
   if (!card) return updateCard("refresh_needed", status);
-  return { word: card.title, tone: card.tone, track: card.track || undefined,
-    detail: card.detail ?? undefined, action: card.action ?? undefined };
+  return {
+    word: card.title, tone: card.tone,
+    detail: state === "check_unavailable" ? card.detail ?? undefined : undefined,
+    action: card.action ?? undefined,
+  };
 }
 
 /**

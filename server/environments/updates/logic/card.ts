@@ -2,10 +2,78 @@
 import type {
   MachineUpdateState,
   UpdateCardFacts,
+  UpdateCardExperience,
   UpdateCardMachine,
   UpdateCardView,
   UpdateInterruption,
 } from '../view_contracts.ts';
+
+export const update_copy = {
+  confirm: {
+    title: 'Update Panels?',
+    lead: "Panels restarts and can't be used until it's back.",
+    interruption: 'Running agents stop, then pick up again.',
+    cancel: 'Cancel',
+    action: 'Update',
+  },
+  updating: { title: 'Updating Panels', lead: "Panels reopens by itself when it's done." },
+  late: {
+    title: "Panels isn't back yet",
+    lead: "It's taking longer than usual. Panels reopens by itself when it's back.",
+  },
+  failed: {
+    title: "The update didn't install",
+    restored: 'Panels is back on the version you had.',
+    retry: 'Try again',
+    continue: 'Continue',
+    card: "Update didn't install",
+    row: "Didn't install",
+  },
+  current: 'Panels is up to date',
+  phone: {
+    update: 'Update Panels',
+    behind: 'Update this app in TestFlight first.',
+    testflight: 'Open TestFlight',
+  },
+} satisfies UpdateCardExperience['copy'];
+
+function experience(facts: UpdateCardFacts): UpdateCardExperience {
+  const attempt = facts.attempt;
+  const failed = facts.machines.filter(
+    (machine) =>
+      machine.state === 'failed' ||
+      (machine.state === 'unavailable' && machine.attempt_id !== null),
+  );
+  const names = failed.map((machine) => machine.name);
+  const last_name = names.at(-1);
+  const phone_title =
+    names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${last_name}` : last_name;
+  return {
+    copy: update_copy,
+    failure:
+      attempt?.state === 'failed'
+        ? {
+            detail: attempt.detail,
+            previous_version_available:
+              !!attempt.from_sha &&
+              attempt.from_sha === facts.app_sha &&
+              attempt.rollback_failed !== true &&
+              facts.writes_admitted !== false,
+          }
+        : null,
+    machine_failure: phone_title
+      ? {
+          title: `${names.length === 1 ? phone_title : `${names.length} machines`} didn't update`,
+          phone_title: `${phone_title} didn't update`,
+          phone_lead:
+            names.length === 1
+              ? 'It keeps running the version it had.'
+              : 'They keep running the version they had.',
+          can_retry: failed.some((machine) => machine.can_retry),
+        }
+      : null,
+  };
+}
 
 export function update_card(facts: UpdateCardFacts): UpdateCardView {
   const allows = (action: UpdateCardFacts['allowed_actions'][number]) =>
@@ -14,6 +82,7 @@ export function update_card(facts: UpdateCardFacts): UpdateCardView {
     detail: null,
     action: null,
     track: false,
+    experience: experience(facts),
     impact: impact(facts),
     warnings: facts.state === 'available' ? device_warnings(facts) : [],
     machines: card_machines(facts).map((machine) => ({
@@ -29,7 +98,7 @@ export function update_card(facts: UpdateCardFacts): UpdateCardView {
         tone: 'settled',
         action:
           allows('update') && facts.available !== null
-            ? { label: 'Update', does: 'install' }
+            ? { label: update_copy.confirm.action, does: 'install' }
             : null,
       };
     case 'updating':
@@ -37,11 +106,13 @@ export function update_card(facts: UpdateCardFacts): UpdateCardView {
     case 'failed':
       return {
         ...card,
-        title: "Update didn't install",
+        title: update_copy.failed.card,
         tone: 'wrong',
         detail: facts.detail ?? facts.attempt?.detail ?? null,
         action:
-          allows('retry') && facts.attempt !== null ? { label: 'Try again', does: 'retry' } : null,
+          allows('retry') && facts.attempt !== null
+            ? { label: update_copy.failed.retry, does: 'retry' }
+            : null,
       };
     default:
       return { ...card, ...settled(facts) };
@@ -128,7 +199,7 @@ function device_warnings(facts: UpdateCardFacts): string[] {
       client.build !== undefined &&
       client.build < limits.ios.minimum_build
     )
-      warnings.add('Your iPhone needs the TestFlight update first.');
+      warnings.add('Update the iPhone app in TestFlight first.');
     else if (
       client.kind === 'desktop' &&
       client.bridge_version !== undefined &&

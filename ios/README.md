@@ -411,16 +411,11 @@ visible during refresh; a failed read keeps the previous allowance and says so.
 Refresh gives haptic feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
 The Panels server row at the top of Settings displays deployment status without
-opening a page. Beside it, the Updates row opens the shared update card. Only that row
-tells of an update: a short line while one is offered or running. The Sidebar's gear,
-Review and the rest of the app stay quiet. The card shows machine rows and device
-warnings. It shows the server’s interruption sentence while an update is offered or running,
-and beside a failed server update's Try again, which stops the agents again. Update opens the confirmation in the shared
-sheet, which waits on the install and shows a refusal inside it. Server and machine
-failures offer their own Try again action. A machine retry retains that machine’s target,
-even when a later server attempt differs. Actions run once and never enter the message
-outbox. After a refused or uncertain action, the app reads status again before another
-press. An expected server restart retains update progress until the server’s deadline.
+opening a page. The Updates row opens the software update page. Its detail names
+an offer or a failure. An update starts after the native confirmation alert.
+A full-screen view follows the restart and shows a late or failed update if needed.
+Machine failures have one retry action that uses each machine’s own target.
+Update actions run once and never enter the message outbox.
 VPS has its own navigation row.
 
 VPS reads machine measurements, CPU history, services and paged processes. Its
@@ -900,7 +895,7 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-The shared update card behind Settings' Updates row offers server updates and targeted machine retries. Existing scheduled-task detail
+Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
 shows the schedule's machine when one is saved.
 
 Usage reads the current date-range summary and refreshes pricing through the rates
@@ -980,8 +975,8 @@ ios/scripts/test-offline-simulator.py --review
 
 `PANELS_UPDATES_SMOKE=1` serves the update fixture and also starts the connection
 control that the expected-restart part needs. No other setting is necessary. The review
-captures Settings' Updates row and the Updates screen with an offer and with none. Its
-update writes go only to the loopback fixture.
+captures the Settings row, TestFlight priority, confirmation, failure, and a restart
+that starts from another device. Its update writes go only to the loopback fixture.
 
 ## Decision notes
 
