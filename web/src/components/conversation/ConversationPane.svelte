@@ -13,7 +13,7 @@
   import ConversationComposer from "./ConversationComposer.svelte";
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
-  import { wideLayout } from "../../lib/stage/frame.svelte";
+  import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
@@ -374,6 +374,12 @@
    *  the dock's row holds its options, Focus / Full and Close. A phone keeps the
    *  conversation's own head. */
   let inStage = $derived(wideLayout.current && conversationState !== null);
+  // An open conversation stands over the page, so the top line names the page.
+  $effect(() => {
+    if (!inStage || conversationState !== "opened") return;
+    stageConversation.opened = true;
+    return () => { stageConversation.opened = false; };
+  });
   let unreadPreview = $derived(dockPreviewText(reader?.status
     ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
       ? reader.status.rest.latest_owner_message_preview : null

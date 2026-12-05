@@ -21,6 +21,17 @@ describe("the Stage's top card", () => {
     insideTheDesktopWindow();
     expect(render(StageTopCard, { props: { reviewCount: 2 } }).body).toContain("window-drag-region");
   });
+
+  it("hides and shows the sidebar on ⌃⌘S only", () => {
+    const key = (init: Partial<KeyboardEvent>) => keyTogglesStageSidebar({ key: "s", ctrlKey: true, metaKey: true, altKey: false, shiftKey: false, repeat: false, defaultPrevented: false, ...init } as KeyboardEvent);
+    expect(key({})).toBe(true);
+    expect(key({ key: "S" })).toBe(true);
+    expect(key({ ctrlKey: false })).toBe(false);
+    expect(key({ metaKey: false })).toBe(false);
+    expect(key({ shiftKey: true })).toBe(false);
+    expect(key({ repeat: true })).toBe(false);
+    expect(key({ key: "\\" })).toBe(false);
+  });
 });
 
 describe("the top line", () => {
@@ -35,23 +46,12 @@ describe("the top line", () => {
     releaseFirst();
     expect(shownTopLine()).toBeNull();
   });
-
-  it("hides and shows the sidebar on ⌃⌘S only", () => {
-    const key = (init: Partial<KeyboardEvent>) => keyTogglesStageSidebar({ key: "s", ctrlKey: true, metaKey: true, altKey: false, shiftKey: false, repeat: false, defaultPrevented: false, ...init } as KeyboardEvent);
-    expect(key({})).toBe(true);
-    expect(key({ key: "S" })).toBe(true);
-    expect(key({ ctrlKey: false })).toBe(false);
-    expect(key({ metaKey: false })).toBe(false);
-    expect(key({ shiftKey: true })).toBe(false);
-    expect(key({ repeat: true })).toBe(false);
-    expect(key({ key: "\\" })).toBe(false);
-  });
 });
 
 describe("a narrow top line", () => {
   // A place 300 wide, three actions 100 wide, the "•••" button 30 wide, 12 between parts.
   const line = (rowWidth: number) => foldedActionCount({
-    rowWidth, contextWidth: 300, contextMinWidth: 140, actionWidths: [100, 100, 100], actionGap: 0, rowGap: 12, moreWidth: 30
+    rowWidth, contextWidth: 300, contextMinWidth: 140, actionWidths: [100, 100, 100], rowGap: 12, moreWidth: 30
   });
 
   it("shortens the place to 140 before any action folds", () => {
@@ -66,6 +66,6 @@ describe("a narrow top line", () => {
   });
 
   it("keeps a place shorter than the floor at its own width", () => {
-    expect(foldedActionCount({ rowWidth: 80 + 12 + 300, contextWidth: 80, contextMinWidth: 140, actionWidths: [100, 100, 100], actionGap: 0, rowGap: 12, moreWidth: 30 })).toBe(0);
+    expect(foldedActionCount({ rowWidth: 80 + 12 + 300, contextWidth: 80, contextMinWidth: 140, actionWidths: [100, 100, 100], rowGap: 12, moreWidth: 30 })).toBe(0);
   });
 });

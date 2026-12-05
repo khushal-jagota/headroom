@@ -26,6 +26,7 @@
 
 <style>
   .manager-workspace-head { padding-top:0; }
+  @media (min-width:721px) { .manager-workspace-head { min-height:var(--page-head-height); } }
   .manager-workspace-title { font-family:var(--font-ui); font-size:var(--type-page-title); font-weight:var(--weight-page-title); line-height:1.25; letter-spacing:-0.02em; margin-top:var(--space-1); overflow-wrap:anywhere; }
   /* No padding on the clamped block itself: ClampedText measures its scrollHeight
      against a line count, so padding there reports an empty recap as overflowing. */

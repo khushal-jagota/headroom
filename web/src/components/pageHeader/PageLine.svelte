@@ -4,7 +4,7 @@
    *  page's name joins the place while its large title is out of view (stageTopLineName). */
   import type { Snippet } from "svelte";
   import TopLine from "../stage/TopLine.svelte";
-  import { stageTopLineName } from "../../lib/stage/frame.svelte";
+  import { stageTopLineName, stageTopLineNameShown } from "../../lib/stage/frame.svelte";
 
   let { mark, facts, stateFact = null, controls, foldControls = false }: {
     /** A mark that leads the facts, such as the machine's icon. */
@@ -28,7 +28,7 @@
         <span class="page-facts-text" data-page-facts>{#each facts as fact, index (index)}{#if index > 0}<span class="page-facts-separator" aria-hidden="true">·</span>{/if}<span>{fact}</span>{/each}</span>
         {#if stateFact}<span class="page-facts-separator" aria-hidden="true">·</span><span class="page-facts-state" data-page-state>{stateFact}</span>{/if}
         {#if stageTopLineName.text}
-          <span class="page-line-name" class:page-line-name--shown={stageTopLineName.shown} aria-hidden={!stageTopLineName.shown} data-page-line-name>
+          <span class="page-line-name" class:page-line-name--shown={stageTopLineNameShown()} aria-hidden={!stageTopLineNameShown()} data-page-line-name>
             <span class="page-line-name-separator" aria-hidden="true">›</span><span class="page-line-name-text">{stageTopLineName.text}</span>
           </span>
         {/if}

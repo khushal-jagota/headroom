@@ -15,7 +15,7 @@
   import InlineEdit from './InlineEdit.svelte';
   import ClampedText from './ClampedText.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
-  let {item,onSkip,busy=false,inlineDecision=false,children}:{item:NavigationReviewTicketItem;onSkip:()=>void;busy?:boolean;inlineDecision?:boolean;children:Snippet}=$props();
+  let {item,onSkip,busy=false,children}:{item:NavigationReviewTicketItem;onSkip:()=>void;busy?:boolean;children:Snippet}=$props();
   const navigation=navigationApplication()!;
   const deck=getContext<Deck>(DECK_CONTEXT);
   let record=$derived(navigation.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).rawTicketsById.get(item.ticket_id)?.value : undefined);
@@ -38,7 +38,7 @@
       </div>
     {/snippet}
   </ReviewTopLine>
-  <div class="review-ticket-heading"><div class="review-ticket-heading-main">
+  <div class="review-ticket-heading review-page-head"><div class="review-ticket-heading-main">
     <div class="review-ticket-title" data-page-title><InlineEdit value={item.title} placeholder="Untitled" onSave={saveTitle}/></div>
     {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
     {#if item.messages.length}<div class="review-recap-request" data-deck-part out:deckGapOut={{deck}}><RequestRecapAction kind="ticket" id={item.ticket_id}/></div>{/if}

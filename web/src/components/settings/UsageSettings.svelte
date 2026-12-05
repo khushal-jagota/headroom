@@ -93,8 +93,8 @@
     <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : refreshing || recorded.isFetching} {drivers}
       onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
   {/snippet}
+  {#snippet sub()}<UsageHeader {tab} {days} onDays={selectWindow} />{/snippet}
 <section class="usage-settings" data-screen="usage">
-  <UsageHeader {tab} {days} onDays={selectWindow} />
     {#if refreshError}<p class="error" role="alert">{refreshError}</p>{/if}
     {#if tab === "limits"}
       {#if limits.error}<p class="error" role="alert">Could not read limits. {limits.data ? "Showing the last figures." : ""}</p>{/if}
@@ -113,6 +113,5 @@
 </SettingsPage>
 <style>
   .observed { margin:0 0 var(--space-3); min-height:1.4em; color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
-  .usage-settings { margin-top:var(--page-head-gap); }
   .error { color:var(--accent-error); font-size:var(--type-body); }
 </style>

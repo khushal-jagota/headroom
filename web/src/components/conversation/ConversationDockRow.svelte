@@ -58,10 +58,10 @@
 </div>
 
 <style>
-  /* The row: 44px over the composer, under the dock's rule, the state on the left and the
-     control on the right edge. */
+  /* The row: 48px from the dock's rule to the composer (the layer's 4px above it, its 40px
+     line, 4px under it), the state on the left and the control on the right edge. */
   .c2-rest { position:relative; display:flex; flex:none; flex-direction:column; align-items:stretch; gap:var(--cv-s1);
-    width:100%; min-width:0; padding:0 0 var(--cv-s2); color:var(--cv-system-ink); cursor:pointer;
+    width:100%; min-width:0; padding:0 0 var(--cv-s1); color:var(--cv-system-ink); cursor:pointer;
     font:var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); font-variant-numeric:tabular-nums; }
   .c2-rest--opened { cursor:default; }
   /* A short canvas gradient carries the page into the dock, so a line scrolling under it is

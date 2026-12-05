@@ -1,8 +1,8 @@
 <script lang="ts">
   /** The page panel's top line: whatever line the open page lifted (TopLine), across the panel's
    *  whole width, over a fade into the page. Every page uses it and nothing else at its top,
-   *  so it never moves between pages. It keeps stageTopLineName: the page's name joins the place
-   *  once the large title has scrolled under the line, and while a conversation is open.
+   *  so it never moves between pages. It keeps stageTopLineName: the page's name, and whether the
+   *  large title has scrolled under the line.
    *
    *  A narrow line shortens its place first (one line, an ellipsis, down to a floor), then
    *  folds its actions, last first, into a "•••" menu at the line's end. A page marks the parts:
@@ -48,7 +48,6 @@
       contextWidth: place ? place.scrollWidth : 0,
       contextMinWidth: TOP_LINE_PLACE_MIN_WIDTH_PX,
       actionWidths: widths,
-      actionGap: 0,
       rowGap: place ? TOP_LINE_GAP_PX : 0,
       moreWidth: moreButton.getBoundingClientRect().width + 2
     });
@@ -76,38 +75,51 @@
     return () => { cancelAnimationFrame(frame); sizes.disconnect(); changes.disconnect(); };
   });
 
-  // The page's name: its large title (`data-page-title`) in the panel. It joins the place once
-  // the title has passed under the line, and while a conversation is open over the page.
+  // The page's name: its large title (`data-page-title`) in the panel. One observer follows
+  // which element is the title, one its words, and one whether it has passed under the line.
   $effect(() => {
     if (!line) return;
     const panel = line.parentElement;
     if (!panel) return;
+    const lineBox = line;
+    let title: HTMLElement | null = null;
+    let words: MutationObserver | null = null;
+    let sight: IntersectionObserver | null = null;
     let frame = 0;
-    const read = () => {
-      frame = 0;
-      const title = panel.querySelector<HTMLElement>("[data-page-title]");
-      const open = panel.querySelector('[data-conversation-state="opened"]') !== null;
+    const readText = () => {
       const text = title?.innerText.replace(/\s+/g, " ").trim() ?? "";
-      const gone = !!title && title.getBoundingClientRect().bottom < line!.getBoundingClientRect().bottom + TOP_LINE_NAME_CLEARANCE_PX;
       if (stageTopLineName.text !== text) stageTopLineName.text = text;
-      const named = !!text && (open || gone);
-      if (stageTopLineName.shown !== named) stageTopLineName.shown = named;
     };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(read); };
-    panel.addEventListener("scroll", schedule, { capture: true, passive: true });
-    const changes = new MutationObserver(schedule);
-    changes.observe(panel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-conversation-state"] });
-    const sizes = new ResizeObserver(schedule);
-    sizes.observe(panel);
+    const follow = () => {
+      frame = 0;
+      const found = panel.querySelector<HTMLElement>("[data-page-title]");
+      if (found === title) return;
+      words?.disconnect();
+      sight?.disconnect();
+      title = found;
+      readText();
+      stageTopLineName.titleGone = false;
+      if (!title) return;
+      words = new MutationObserver(readText);
+      words.observe(title, { childList: true, subtree: true, characterData: true });
+      const top = lineBox.offsetHeight + TOP_LINE_NAME_CLEARANCE_PX;
+      sight = new IntersectionObserver(([entry]) => {
+        const edge = entry.rootBounds?.top ?? 0;
+        stageTopLineName.titleGone = !entry.isIntersecting && entry.boundingClientRect.bottom <= edge;
+      }, { root: panel, rootMargin: `-${top}px 0px 0px 0px` });
+      sight.observe(title);
+    };
+    const pages = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(follow); });
+    pages.observe(panel, { childList: true, subtree: true });
     // Untracked: the effect writes the name, so it must not depend on it.
-    untrack(read);
+    untrack(follow);
     return () => {
       cancelAnimationFrame(frame);
-      panel.removeEventListener("scroll", schedule, { capture: true });
-      changes.disconnect();
-      sizes.disconnect();
+      pages.disconnect();
+      words?.disconnect();
+      sight?.disconnect();
       stageTopLineName.text = "";
-      stageTopLineName.shown = false;
+      stageTopLineName.titleGone = false;
     };
   });
 

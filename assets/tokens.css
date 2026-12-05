@@ -527,8 +527,12 @@
   --stage-line-pad-start: 20px;
   --stage-line-pad-end: 14px;
   --stage-line-fade: 16px;
-  /* Every page's title starts under the line and its fade. */
-  --stage-content-top: calc(var(--stage-card-height) + var(--stage-line-fade));
+  /* Under every page's title (32px), a line (a recap, tabs, a note) 10px down and at least
+   * 50px tall, a recap's line and its meta line. The page's body starts 28px further, so it
+   * starts at one height on every page; only a longer recap pushes it down. */
+  --page-sub-gap: 10px;
+  --page-head-height: 92px;
+  --page-body-gap: 28px;
   /* The sidebar button's place in the top card: its glyph on the cards' one text edge (22px
    * from the window), or after the window buttons in the desktop app. */
   --stage-toggle-left: 7px;

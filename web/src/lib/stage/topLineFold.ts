@@ -9,10 +9,8 @@ export type TopLineMeasure = {
   contextWidth: number;
   /** The floor the place may shorten to. */
   contextMinWidth: number;
-  /** Each action's width, in the order the line shows them. */
+  /** Each action's width with the space before it, in the order the line shows them. */
   actionWidths: readonly number[];
-  /** The space between two actions. */
-  actionGap: number;
   /** The space between the place and the actions. */
   rowGap: number;
   /** The "•••" button's width. */
@@ -25,7 +23,7 @@ export function foldedActionCount(measure: TopLineMeasure): number {
   const fits = (shown: number): boolean => {
     const folded = shown < measure.actionWidths.length;
     const parts = [...measure.actionWidths.slice(0, shown), ...(folded ? [measure.moreWidth] : [])];
-    const actions = parts.reduce((sum, width) => sum + width, 0) + Math.max(0, parts.length - 1) * measure.actionGap;
+    const actions = parts.reduce((sum, width) => sum + width, 0);
     const gap = context > 0 && parts.length > 0 ? measure.rowGap : 0;
     return context + gap + actions <= measure.rowWidth;
   };

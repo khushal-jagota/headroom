@@ -3321,7 +3321,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .disclosure-band-body { padding-bottom:var(--space-4); }
 
 /* One moving decoration per scroller keeps selection distinct from the rail content. */
-.approved-rail :is(.active-work-scroll, .settled-body, .rail-utilities) { position:relative; isolation:isolate; }
+.approved-rail :is(.active-work-scroll, .settled-body) { position:relative; isolation:isolate; }
 /* One quiet fill marks the open item and a fainter one follows the pointer, each on the row's
    own box with the row's own radius. Nothing else is lit: the Manager you are inside has no
    mark of its own (owner). */
@@ -3343,34 +3343,14 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .approved-rail .settled-row:hover .settled-title, .approved-rail .settled-title[aria-current="page"] { color:var(--rail-tone-bright); }
 
 /* === The main pane's page system ==========================================
- * One column, one top band, one type ladder and one end at the composer, on every page
+ * One column, one top line (the Stage's), one type ladder and one end at the composer, on every page
  * (Chief, Manager, Ticket, review). Values live in tokens.css. Component styles load
  * after this file, so the rules that restyle another component's markup are written one
  * step more specific than that component's own. */
 
-/* The top band: where the page lives on the left, the page's own utilities on the right.
- * The same height on every page, so every title starts on the same line. */
-.page-band {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-3);
-  min-height: var(--page-band-height);
-}
-/* Where the line and the actions do not fit side by side, the actions wrap under the line,
- * at the right, and wrap among themselves: no button ever leaves the window. */
-.page-band-place {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-.page-band-place > * { min-width: 0; }
-
 /* THE EYEBROW — one pattern on every page that has one: Small words in the tertiary tone,
  * joined by " · ". No icon except the machine marker, which leads the line. */
 .page-eyebrow,
-.manager-page .page-band-place .page-eyebrow,
 .ticket-screen .ticket-head .worker-eyebrow {
   display: flex;
   align-items: center;
@@ -3394,19 +3374,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .page-eyebrow a { color: inherit; text-decoration: none; }
 .page-eyebrow a:hover { color: var(--tone-strong); }
 
-.page-band .page-band-actions {
-  flex: 0 1 auto;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  margin-left: auto;
-}
-/* The band's actions are quiet text buttons (ghosts): the last one's label ends on the
- * column's edge, its hover fill reaching past it. */
-.manager-page .page-band .page-band-actions { margin-right: calc(var(--button-pad-x) * -1); }
 /* THE PAGE TITLE — 26/600, the strong tone, one line height on every page. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title,
 .page-title {
@@ -3481,11 +3448,20 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .review-screen .review-recap {
   max-width: var(--page-prose-measure);
-  margin-top: var(--space-2);
+  margin-top: var(--page-sub-gap);
   color: var(--tone-primary);
   font-size: var(--type-body);
   font-weight: var(--weight-body);
   line-height: var(--leading-body);
+}
+
+/* The page's head in the Stage: the title and the line under it hold --page-head-height, and
+ * the body starts --page-body-gap under them, so it starts at one height on every page. */
+@media (min-width: 721px) {
+  .review-page-head { min-height: var(--page-head-height); margin-bottom: var(--page-body-gap); }
+  .review-page-head .review-recap { margin-bottom: 0; }
+  .review-screen .review-page-head .review-ticket-title { margin-top: 0; }
+  .manager-page .manager-column .manager-workers { margin-top: var(--page-body-gap); }
 }
 
 /* The page's side of the dock: scroll room and artifact edges. The dock itself is the
@@ -4628,7 +4604,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   width: min(var(--page-measure), calc(100% - 2 * var(--space-5)));
   transform: translateX(-50%);
   height: 1px;
-  background: rgb(255 255 255 / 16%);
+  background: rgb(255 255 255 / 8%);
   opacity: var(--conversation-dock-line, 1);
   pointer-events: none;
 }

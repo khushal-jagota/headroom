@@ -7,6 +7,7 @@
 import { untrack, type Snippet } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import { artifactViewerWindow } from "../artifactViewer.svelte";
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 
 /** True only inside the desktop app's main frame on a Mac. Read when a component starts, never at import. */
 export function isDesktopWindow(): boolean {
@@ -15,7 +16,8 @@ export function isDesktopWindow(): boolean {
 
 /** The wide layout, where the Stage stands. A phone (720px or less) keeps its own bottom bar,
  *  and each page keeps its top line in place. */
-export const wideLayout = new MediaQuery("(min-width: 721px)", true);
+const compactLayout = new MediaQuery(COMPACT_LAYOUT_MEDIA_QUERY, false);
+export const wideLayout = { get current(): boolean { return !compactLayout.current; } };
 
 /** Whether the sidebar is hidden while no artifact is open. Kept for this run of the app
  *  only (owner: not across a restart). */
@@ -62,10 +64,17 @@ export function shownTopLine(): Snippet | null {
   return topLines.at(-1)?.snippet ?? null;
 }
 
-/** The page's name, as its large title says it, and whether it shows on the top line: while
- *  the title is out of view, and while a conversation is open over the page. StageTopLine
- *  keeps it; the page's line (PageLine) shows it after the place. */
-export const stageTopLineName = $state({ text: "", shown: false });
+/** The page's name, as its large title says it, and whether that title has passed under the
+ *  top line. StageTopLine keeps it; the page's line (PageLine) shows it after the place. */
+export const stageTopLineName = $state({ text: "", titleGone: false });
+
+/** Whether a conversation stands open over the page. ConversationPane keeps it. */
+export const stageConversation = $state({ opened: false });
+
+/** The name joins the place while the title is out of view, and while a conversation is open. */
+export function stageTopLineNameShown(): boolean {
+  return !!stageTopLineName.text && (stageTopLineName.titleGone || stageConversation.opened);
+}
 
 /** What opens in the sidebar's bottom card (StageBottomCard), one at a time. */
 export type StageDrawer = "settled" | "usage" | "settings";

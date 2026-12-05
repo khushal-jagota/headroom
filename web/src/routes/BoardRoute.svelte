@@ -323,7 +323,7 @@
 
 <section class="board-screen" data-screen="workspace">
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--settings={settingsSection !== null} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         <StageTopCard {reviewCount} {unreachable} />
         <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace">
           <div class="rail-work">
@@ -343,8 +343,8 @@
           </div>
           <StageBottomCard {place} {reviewCount} {onReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
             {#snippet settled()}
-              <div class="settled" data-rail-motion="settled-section" class:settled--open={settledOpen}>
-                {#if presentation.settledBodyOpen ?? settledOpen}
+              <div class="settled" data-rail-motion="settled-section">
+                {#if rail.settledItems.length}
                   <div class="settled-body" data-settled-scroll use:navigationScrollWindow={{window:settledWindow,activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
                   {#each rail.settledItems as item (item.id)}
                     <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
@@ -355,10 +355,10 @@
                       <button class="reopen" type="button" disabled={busyItem === item.id} aria-label={`Reopen ${item.title}`} onclick={() => void settle(item,false)}>Reopen</button>
                     </div>
                     </div>
-                  {:else}
-                    <p class="settled-none">Nothing is settled.</p>
                   {/each}
                   </div>
+                {:else if settledOpen && settledWindow}
+                  <p class="settled-none">Nothing is settled.</p>
                 {/if}
               </div>
             {/snippet}
@@ -452,7 +452,7 @@
   .rail-work .rail-work::before { top:0; bottom:auto; height:var(--rail-edge-fade); background:linear-gradient(to bottom, var(--rail-column), transparent); }
   .rail-work .rail-work::after { bottom:0; height:var(--rail-list-fade); background:linear-gradient(to top, var(--rail-column) 4px, transparent); }
   @media(min-width:721px) {
-    .rail-work .rail-work::before { height:var(--rail-list-fade); background:linear-gradient(to bottom, var(--stage-ground) 4px, transparent); }
+    .rail-work .rail-work::before { background:linear-gradient(to bottom, var(--stage-ground) 4px, transparent); }
     .rail-work .rail-work::after { background:linear-gradient(to top, var(--stage-ground) 4px, transparent); }
   }
   /* The rail's lists scroll themselves. The wrapper clips their bleed, scrollbar

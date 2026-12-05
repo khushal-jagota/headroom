@@ -22,7 +22,7 @@
   {/if}
 </header>
 <style>
-  .usage-header { display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; margin-bottom:var(--page-block-gap); }
+  .usage-header { display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; }
   .metrics a { text-decoration:none; }
   a:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--space-1); }
 </style>

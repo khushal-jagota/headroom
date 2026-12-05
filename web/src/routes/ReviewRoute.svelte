@@ -485,7 +485,7 @@
             {:else}
               {@const ticket = currentItem}
               {#key ticket.ticket_id}
-                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} inlineDecision={Boolean(ticket.proposal) || ticket.messages.length > 0 || Boolean(ticket.ask)}>
+                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy}>
                   {#if ticket.ask}
                     {@const ask = ticket.ask}
                     <div data-deck-part out:deckPartOut={{ deck }}>

@@ -20,7 +20,7 @@
 </nav>
 
 <style>
-  .settings-sections { display:flex; flex-direction:column; gap:2px; padding:var(--space-1) 0 var(--space-2); }
+  .settings-sections { display:flex; flex-direction:column; gap:0; padding:var(--space-1) 0 var(--space-2); }
   .settings-sections-group { padding:var(--space-2) 9px 3px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); }
   .settings-sections-item { display:flex; align-items:center; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); }

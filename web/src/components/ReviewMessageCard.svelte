@@ -146,9 +146,11 @@
       </div>
     {/snippet}
   </ReviewTopLine>
-  <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
-  {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
-  <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
+  <div class="review-page-head">
+    <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
+    {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
+    <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
+  </div>
   {/if}
   <!-- The bar under an artifact holds no placeholder: it appears when the reply can be written. -->
   <SkeletonRegion shape="block" loading={!loaded && !error && !replyOnly} loadingText="Loading messages...">
