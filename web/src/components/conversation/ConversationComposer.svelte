@@ -583,7 +583,7 @@
     }
     sentText = wordsOnTheWay;
     sentAttachmentNames = attachmentNamesOnTheWay;
-    // The field is about to be swapped for the greyed copy, which takes no focus.
+    // The field is disabled until the send answers, so its cursor is inactive.
     theCursorIsInTheBox = false;
     const sentFromKey = draftKey;
     sendsInFlight += 1;
