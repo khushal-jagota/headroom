@@ -118,6 +118,8 @@
 
   @media (max-width:640px) {
     .account { padding-inline:var(--space-4); }
+    .head { flex-wrap:wrap; row-gap:0; }
+    .state.is-failed { flex-basis:100%; margin-left:26px; padding-left:0; text-align:left; }
     .window { grid-template-columns:minmax(0,1fr) 56px 68px; grid-template-rows:auto auto; column-gap:var(--space-3); row-gap:0; padding:var(--space-1) 0; }
     .window-label { grid-column:1; grid-row:1; }
     .reset { grid-column:1; grid-row:2; text-align:left; }
