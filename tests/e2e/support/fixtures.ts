@@ -117,7 +117,7 @@ export async function openPage(
 /** Enter the new pass through the same summary control as the owner. */
 export async function startReviewNew(page: Page): Promise<void> {
   await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-return="new"]').click({ timeout: WAIT_MS });
-  await page.locator('[data-deck-leaving]').waitFor({ state: 'detached', timeout: WAIT_MS });
+  await page.locator('[data-review-empty]').waitFor({ state: 'detached', timeout: WAIT_MS });
 }
 
 export async function openReviewPass(context: BrowserContext, server: ServerHandle, readySelector: string): Promise<Page> {
