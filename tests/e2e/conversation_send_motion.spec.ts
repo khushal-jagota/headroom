@@ -41,7 +41,7 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     await field.fill('Okay, I will do that.');
     // Let the draft finish resizing the composer before measuring the send itself.
     await page.waitForTimeout(600);
-    await page.evaluate(() => {
+    await page.evaluate(() => new Promise<void>((ready) => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
       const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
       const frames: Frame[] = [];
@@ -51,6 +51,7 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
       const capture = (time: number) => {
         const prompts = [...thread.querySelectorAll('[data-conversation-row="prompt"], [data-conversation-outgoing]')];
         frames.push({ time, count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)), composerHeight: composer.getBoundingClientRect().height });
+        if (frames.length === 1) ready();
       };
       // The viewport restores the scroll position after resize, before the frame appears.
       // Give the read priority so a busy frame does not delay it past the start of the slide.
@@ -66,8 +67,7 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
         }, { priority: 'user-blocking' });
       };
       requestAnimationFrame(read);
-    });
-    await page.waitForFunction(() => (window as any).__frames.length > 0);
+    }));
     await page.keyboard.press('Enter');
     await page.waitForTimeout(2800 + answerAfterMs);
     const { frames: all, responseEnd } = await page.evaluate(() => {
