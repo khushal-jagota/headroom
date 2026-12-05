@@ -4,7 +4,7 @@ The native app uses the same server as the browser. The server accepts a range o
 
 Every native request identifies its installation and build through the common client header. It also sends the older build header for servers that predate the common contract. One server boundary checks that build before a read, action, or stream reaches its endpoint. An unsupported app asks for an update from TestFlight. The app keeps unsent drafts and stops queued actions until a supported app replaces it. Network failures keep their separate retry behavior.
 
-The minimum build is part of the server source. A check before publication requires a fresh compatibility review when backend code changes. The review names the oldest supported build and gives the evidence, or explains the break that requires a higher minimum. This check forces a decision but does not replace a signed-device check.
+The minimum build is 19. Build 18 uses an older navigation projection and expects Review data in the navigation response. A check before publication requires a fresh compatibility review when backend code changes. The review names the oldest supported build and gives the evidence, or explains the break that requires a higher minimum. This check forces a decision but does not replace a signed-device check.
 
 The metadata answer publishes the accepted iPhone build alongside the desktop and machine limits. Legacy apps that send no build identity cannot use this protection. The first build with the gate must reach the phone before later server releases can reliably refuse it.
 
