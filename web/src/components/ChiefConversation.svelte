@@ -25,7 +25,6 @@
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
   import {
-    readBackends,
     type BackendSnapshot,
     type DeliveredMessage,
     type OwnerSendBody
@@ -82,13 +81,9 @@
     conversationId=null;
   }
 
-  $effect(() => {
-    void readBackends()
-      .then((snapshots) => (backends = snapshots))
-      .catch(() => {
-        // The pickers fall back to the value already in force.
-      });
-  });
+  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
+  const backendCards = createQuery(() => queries.backends());
+  $effect(() => { if (backendCards.data) backends = backendCards.data; });
 </script>
 
 <div class="chief-workspace-host" bind:this={root}>

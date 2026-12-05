@@ -17,7 +17,6 @@
 
   import type { ConversationState } from "../lib/conversation/conversationState";
   import {
-    readBackends,
     type BackendSnapshot,
     type DeliveredMessage,
     type OwnerSendBody
@@ -129,11 +128,9 @@
     }
   });
 
-  onMount(() => {
-    void readBackends()
-      .then((snapshots) => (backends = snapshots))
-      .catch(() => undefined);
-  });
+  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
+  const backendCards = createQuery(() => queries.backends());
+  $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   let settleBusy = $state(false);
   let settleError = $state("");

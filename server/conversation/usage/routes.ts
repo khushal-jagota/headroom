@@ -182,11 +182,23 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
           state.usage_refresh.start(
             pairs,
             async (pair) => {
-              await refresh_backend_usage(
-                backends,
-                pair.machine_id,
-                pair.backend_key as BackendInstanceId,
-              );
+              const backend_key = pair.backend_key as BackendInstanceId;
+              try {
+                await refresh_backend_usage(backends, pair.machine_id, backend_key);
+              } catch (error) {
+                // A refresh that throws read nothing. Keep it as a failure, so no screen calls it new.
+                state.keep_failed_usage(
+                  {
+                    backend_key,
+                    outcome: 'failed',
+                    detail: error instanceof Error ? error.message : String(error),
+                    observed_at: null,
+                    windows: [],
+                  },
+                  pair.machine_id,
+                );
+                throw error;
+              }
             },
             refresh.announce,
           ),

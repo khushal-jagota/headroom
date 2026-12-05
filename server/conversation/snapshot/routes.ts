@@ -202,7 +202,10 @@ export async function refresh_backend_usage(
       windows: [],
     };
     runtime.backend_state?.keep_usage_result(result, machine_id);
-    return { result, snapshot: null };
+    // An away machine still answers with its saved card, which its screens mark as away.
+    const snapshot =
+      source === null ? null : await source.snapshot(backend_key, { refresh: true, signal });
+    return { result, snapshot };
   }
   const snapshot = await source.snapshot(backend_key, { refresh: true, signal });
   const result = await machine_usage_refresh(runtime, machine_id, backend_key, signal);
