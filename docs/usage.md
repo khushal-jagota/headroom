@@ -41,10 +41,10 @@ The catalog also lets models be enabled or disabled. A disabled model is refused
 
 ## Where it shows up
 
-The Usage label in the shell, at `#/backends`, and the same page inside the Workspace.
+Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and Limits tabs. The Usage icon in the sidebar's bottom card opens a short card of the same limits: each account, its limits as bars, the percent left, and the one refresh. Old `#/backends` and Workspace Usage addresses redirect to the Settings section.
 
 ## Code
 
-`server/conversation/usage/`, `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the one refresh), and `web/src/routes/BackendsRoute.svelte` with `web/src/components/usage/UsageLedger.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/conversation/BackendSignInBlock.svelte`, with the session in `web/src/lib/conversation/backendSignInSession.ts`.
+`server/conversation/usage/`, `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the one refresh), and `web/src/components/settings/UsageSettings.svelte` with `web/src/components/usage/UsageLedger.svelte`; the sidebar's card is `web/src/components/usage/UsageCard.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/conversation/BackendSignInBlock.svelte`, with the session in `web/src/lib/conversation/backendSignInSession.ts`.
 
 _Last verified: 2026-12-05._

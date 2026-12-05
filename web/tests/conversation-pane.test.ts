@@ -95,17 +95,17 @@ describe("the header", () => {
     reader.close();
   });
 
-  it("carries the title alone, never who does the work", () => {
+  it("leaves the name to the Stage's top line in the wide layout, and never says who does the work", () => {
     const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", title: "Vylo pricing", subtitle: "Coding worker" } }).body;
-    expect(body).toMatch(/data-conversation-title[^>]*>Vylo pricing</);
+    expect(body).not.toContain("data-conversation-title");
     expect(body).not.toContain("Coding worker");
   });
 
   it("says the dock's state while the Worker is set up: no setup step, Machine offline when the Mac is away", () => {
     const workerSetup = { step: "preparing_workspace" as const, began_at: 1, machine_id: "mac" };
-    const setting = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened", workerSetup } }).body.replace(/<!--[^]*?-->/g, "");
+    const setting = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", workerSetup } }).body.replace(/<!--[^]*?-->/g, "");
     // The shared system line with its spinner; the clock joins once the page is live.
-    expect(setting).toMatch(/data-conversation-head-status="setting-up"[^>]*><div class="cv-system-line[^>]*><div[^>]*><span[^>]*data-conversation-system-mark="spinner"[^]*?<span class="cv-system-line-words[^>]*>Setting up</);
+    expect(setting).toMatch(/<div class="cv-system-line[^>]*data-conversation-rest-line[^>]*><div[^>]*><span[^>]*data-conversation-system-mark="spinner"[^]*?<span class="cv-system-line-words[^>]*>Setting up</);
     expect(setting).not.toContain("preparing workspace");
     for (const conversationState of ["opened", "rest"] as const) {
       const body = render(PaneWithQueryClient, { props: { ...base, conversationState, workerSetup, activityUncertain: true } }).body.replace(/<!--[^]*?-->/g, "");
@@ -115,19 +115,18 @@ describe("the header", () => {
     }
   });
 
-  it("always shows the Focus/Full control", () => {
-    for (const conversationState of ["opened", "rest"] as const) {
-      const body = render(PaneWithQueryClient, { props: { ...base, conversationState } }).body;
-      expect(body).toContain('data-conversation-lens-choice="focus"');
-      expect(body).toContain('data-conversation-lens-choice="full"');
-    }
+  it("shows Focus/Full in the dock's row while the conversation is open", () => {
+    const opened = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened" } }).body;
+    expect(opened).toMatch(/data-conversation-rest-bar[^]*data-conversation-lens-choice="focus"[^]*data-conversation-lens-choice="full"/);
+    expect(render(PaneWithQueryClient, { props: { ...base, conversationState: "rest" } }).body).not.toContain("data-conversation-lens-choice");
   });
 
-  it("says Close as a word alone, with no arrow", () => {
+  it("says Close where Open was, its arrow turned over", () => {
     const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "opened" } }).body;
     const close = body.slice(body.indexOf("data-conversation-collapse"), body.indexOf("</button>", body.indexOf("data-conversation-collapse")));
     expect(close).toContain(">Close</span>");
-    expect(close).not.toContain("<svg");
+    expect(close).toContain("data-conversation-open-arrow");
+    expect(body).toContain("c2-rest--opened");
   });
 
   it("leads the options menu with Stop the agent while a turn is open, which stops through onStop", () => {

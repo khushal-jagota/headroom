@@ -11,7 +11,9 @@
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
   import ConversationComposer from "./ConversationComposer.svelte";
-  import ConversationRestBar from "./ConversationRestBar.svelte";
+  import ConversationDockRow from "./ConversationDockRow.svelte";
+  import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
+  import { wideLayout } from "../../lib/stage/frame.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
@@ -368,6 +370,10 @@
     opensIt: conversationState === "rest",
     label: conversationState === "rest" ? "Open the conversation full height" : "Close the conversation"
   });
+  /** In the wide layout the Stage carries the open conversation: the top line names it, and
+   *  the dock's row holds its options, Focus / Full and Close. A phone keeps the
+   *  conversation's own head. */
+  let inStage = $derived(wideLayout.current && conversationState !== null);
   let unreadPreview = $derived(dockPreviewText(reader?.status
     ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
       ? reader.status.rest.latest_owner_message_preview : null
@@ -459,6 +465,124 @@
   onkeydown={onWindowKeydown}
 />
 
+{#snippet notices()}
+  {#if reader?.preparingHistory}
+    <span class="cv-state" role="status"><SystemLine mark="spinner">Preparing conversation history</SystemLine></span>
+  {:else if connectionTrouble}
+    <span class="cv-state" data-conversation-connection role="img" aria-label="Connection trouble" title="Connection trouble">
+      <svg class="cv-glyph cv-glyph--danger" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2a8 8 0 0 1 11 0" /><path d="M4.6 8.6a5 5 0 0 1 6.8 0" /><path d="M8 11.6v.1" /><path d="m3 3 10 10" /></svg>
+    </span>
+  {/if}
+{/snippet}
+<!-- The conversation's options: in its own head on a phone, in the dock's row in the wide
+     layout while it is open. -->
+{#snippet optionsMenu()}
+  {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
+    <div class="chat-overflow" bind:this={menuElement}>
+      <button
+        type="button"
+        class="cv-icon-button"
+        bind:this={menuButton}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-label="Conversation options"
+        title="Conversation options"
+        onclick={() => (menuOpen ? closeMenu() : (menuOpen = true))}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true" class="cv-dots">
+          <circle cx="3.5" cy="8" r="1.25" />
+          <circle cx="8" cy="8" r="1.25" />
+          <circle cx="12.5" cy="8" r="1.25" />
+        </svg>
+      </button>
+      {#if menuOpen}
+        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")}>
+          {#if !readOnly}
+            <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
+              {#if running && onStop}
+                <!-- v14 (2): while a turn is open (working, or waiting on an ask) the menu
+                     leads with Stop; an ask has no Stop button of its own. -->
+                <button
+                  type="button"
+                  class="chat-overflow-item"
+                  role="menuitem"
+                  data-conversation-stop={true}
+                  data-conversation-menu-stop
+                  onclick={stopFromTheMenu}
+                >Stop the agent</button>
+              {/if}
+              {#if confirmArmed}
+                <button
+                  type="button"
+                  class="chat-overflow-item chat-overflow-item--confirm"
+                  role="menuitem"
+                  data-conversation-new-confirm
+                  onclick={confirmNewConversation}
+                >Confirm — this ends the current one</button>
+              {:else}
+                <button
+                  type="button"
+                  class="chat-overflow-item"
+                  role="menuitem"
+                  data-conversation-new-arm
+                  onclick={() => (confirmArmed = true)}
+                >New conversation</button>
+              {/if}
+            </div>
+          {/if}
+          <!-- The earlier conversations sit under the actions rather than in a row
+               above the card: the card is already named by the screen it is on. A
+               read-only pane keeps this section and loses the one above it, so the
+               way back to the current conversation is where it was left. -->
+          {#if historyOwner}
+            <div class="chat-overflow-section">
+              <span class="chat-overflow-label" aria-hidden="true">Earlier conversations</span>
+              <ConversationHistoryPicker owner={historyOwner} bind:selected={selectedPastConversationId} label={pastConversationsLabel} {conversationExists} />
+            </div>
+          {:else if pastConversations.length > 0}
+            <label class="chat-overflow-section chat-overflow-history" data-conversation-history>
+              <span class="chat-overflow-label">Earlier conversations</span>
+              <select
+                aria-label={pastConversationsLabel}
+                value={selectedPastConversationId ?? CURRENT_CONVERSATION}
+                onchange={openConversation}
+              >
+                <option value={CURRENT_CONVERSATION}>
+                  {selectedPastConversationId === null && !conversationExists
+                    ? "Current · new conversation"
+                    : "Current conversation"}
+                </option>
+                {#each pastConversations as entry (entry.conversation_id)}
+                  <option value={entry.conversation_id}>{pastConversationName(entry)}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          {#if workspaceFolder}
+            <!-- A fact, not an action: where the agent works. The path wraps, because
+                 either truncated end can be the part that identifies it. -->
+            <div class="chat-overflow-section chat-overflow-fact" data-conversation-workspace>
+              <span class="chat-overflow-label">Workspace</span>
+              <div class="chat-overflow-fact-row">
+                <span class="chat-overflow-path">{workspaceFolder}</span>
+                <button type="button" class="cv-icon-button cv-icon-button--small" data-conversation-workspace-copy
+                  aria-label={workspaceCopied ? "Workspace path copied" : "Copy the workspace path"}
+                  title={workspaceCopied ? "Copied" : "Copy"}
+                  onclick={() => void copyWorkspace(workspaceFolder)}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    {#if workspaceCopied}<path d="m3.5 8.5 3 3 6-7" />
+                    {:else}<rect x="5.5" y="5.5" width="8" height="8" rx="1.75" /><path d="M10.5 3.5v-.25A1.75 1.75 0 0 0 8.75 1.5h-5.5A1.75 1.75 0 0 0 1.5 3.25v5.5A1.75 1.75 0 0 0 3.25 10.5h.25" />{/if}
+                  </svg>
+                </button>
+              </div>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <div
   class="chat-panel"
   data-conversation-pane
@@ -469,6 +593,7 @@
   data-conversation-lens={lens}
   bind:this={paneElement}
 >
+  {#if !inStage}
   <div class="chat-head">
     <div class="chat-head-identity" data-conversation-head-identity>
       <span class="chat-head-name">
@@ -483,39 +608,9 @@
           <SystemLine mark={headStatus.mark === "spinner" ? "spinner" : headStatus.mark === null ? null : "dot"}>{headStatus.text}</SystemLine>
         </span>
       {/if}
-      {#if reader?.preparingHistory}
-        <span class="cv-state" role="status"><SystemLine mark="spinner">Preparing conversation history</SystemLine></span>
-      {:else if connectionTrouble}
-        <span class="cv-state" data-conversation-connection role="img" aria-label="Connection trouble" title="Connection trouble">
-          <svg class="cv-glyph cv-glyph--danger" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2a8 8 0 0 1 11 0" /><path d="M4.6 8.6a5 5 0 0 1 6.8 0" /><path d="M8 11.6v.1" /><path d="m3 3 10 10" /></svg>
-        </span>
-      {/if}
+      {@render notices()}
     </div>
-    <!-- Two named choices rather than one control whose label is the state it is in:
-         which lens you are in and which you can move to are both on the screen. -->
-    <div
-      class="cv-segmented"
-      role="group"
-      aria-label="How much of the conversation to show (F)"
-      data-conversation-lens-group
-    >
-      <button
-        type="button"
-        class="cv-segment"
-        data-conversation-lens-choice="focus"
-        aria-pressed={lens === "focus"}
-        title="What is said to you (F)"
-        onclick={() => (lens = "focus")}
-      >Focus</button>
-      <button
-        type="button"
-        class="cv-segment"
-        data-conversation-lens-choice="full"
-        aria-pressed={lens === "full"}
-        title="Also the work as it happens (F)"
-        onclick={() => (lens = "full")}
-      >Full</button>
-    </div>
+    <ConversationLensSwitch bind:lens />
     <div class="chat-head-right">
       {#if stateControl !== null && conversationState !== "rest"}
         <!-- "Close" returns to the dock: a quiet text button, the label alone. -->
@@ -532,112 +627,10 @@
           <span class="chat-head-collapse-label">{stateControl.opensIt ? "Open" : "Close"}</span>
         </button>
       {/if}
-      {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
-        <div class="chat-overflow" bind:this={menuElement}>
-          <button
-            type="button"
-            class="cv-icon-button"
-            bind:this={menuButton}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-label="Conversation options"
-            title="Conversation options"
-            onclick={() => (menuOpen ? closeMenu() : (menuOpen = true))}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true" class="cv-dots">
-              <circle cx="3.5" cy="8" r="1.25" />
-              <circle cx="8" cy="8" r="1.25" />
-              <circle cx="12.5" cy="8" r="1.25" />
-            </svg>
-          </button>
-          {#if menuOpen}
-            <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")}>
-              {#if !readOnly}
-                <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
-                  {#if running && onStop}
-                    <!-- v14 (2): while a turn is open (working, or waiting on an ask) the menu
-                         leads with Stop; an ask has no Stop button of its own. -->
-                    <button
-                      type="button"
-                      class="chat-overflow-item"
-                      role="menuitem"
-                      data-conversation-stop={true}
-                      data-conversation-menu-stop
-                      onclick={stopFromTheMenu}
-                    >Stop the agent</button>
-                  {/if}
-                  {#if confirmArmed}
-                    <button
-                      type="button"
-                      class="chat-overflow-item chat-overflow-item--confirm"
-                      role="menuitem"
-                      data-conversation-new-confirm
-                      onclick={confirmNewConversation}
-                    >Confirm — this ends the current one</button>
-                  {:else}
-                    <button
-                      type="button"
-                      class="chat-overflow-item"
-                      role="menuitem"
-                      data-conversation-new-arm
-                      onclick={() => (confirmArmed = true)}
-                    >New conversation</button>
-                  {/if}
-                </div>
-              {/if}
-              <!-- The earlier conversations sit under the actions rather than in a row
-                   above the card: the card is already named by the screen it is on. A
-                   read-only pane keeps this section and loses the one above it, so the
-                   way back to the current conversation is where it was left. -->
-              {#if historyOwner}
-                <div class="chat-overflow-section">
-                  <span class="chat-overflow-label" aria-hidden="true">Earlier conversations</span>
-                  <ConversationHistoryPicker owner={historyOwner} bind:selected={selectedPastConversationId} label={pastConversationsLabel} {conversationExists} />
-                </div>
-              {:else if pastConversations.length > 0}
-                <label class="chat-overflow-section chat-overflow-history" data-conversation-history>
-                  <span class="chat-overflow-label">Earlier conversations</span>
-                  <select
-                    aria-label={pastConversationsLabel}
-                    value={selectedPastConversationId ?? CURRENT_CONVERSATION}
-                    onchange={openConversation}
-                  >
-                    <option value={CURRENT_CONVERSATION}>
-                      {selectedPastConversationId === null && !conversationExists
-                        ? "Current · new conversation"
-                        : "Current conversation"}
-                    </option>
-                    {#each pastConversations as entry (entry.conversation_id)}
-                      <option value={entry.conversation_id}>{pastConversationName(entry)}</option>
-                    {/each}
-                  </select>
-                </label>
-              {/if}
-              {#if workspaceFolder}
-                <!-- A fact, not an action: where the agent works. The path wraps, because
-                     either truncated end can be the part that identifies it. -->
-                <div class="chat-overflow-section chat-overflow-fact" data-conversation-workspace>
-                  <span class="chat-overflow-label">Workspace</span>
-                  <div class="chat-overflow-fact-row">
-                    <span class="chat-overflow-path">{workspaceFolder}</span>
-                    <button type="button" class="cv-icon-button cv-icon-button--small" data-conversation-workspace-copy
-                      aria-label={workspaceCopied ? "Workspace path copied" : "Copy the workspace path"}
-                      title={workspaceCopied ? "Copied" : "Copy"}
-                      onclick={() => void copyWorkspace(workspaceFolder)}>
-                      <svg viewBox="0 0 16 16" aria-hidden="true">
-                        {#if workspaceCopied}<path d="m3.5 8.5 3 3 6-7" />
-                        {:else}<rect x="5.5" y="5.5" width="8" height="8" rx="1.75" /><path d="M10.5 3.5v-.25A1.75 1.75 0 0 0 8.75 1.5h-5.5A1.75 1.75 0 0 0 1.5 3.25v5.5A1.75 1.75 0 0 0 3.25 10.5h.25" />{/if}
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-              {/if}
-            </div>
-          {/if}
-        </div>
-      {/if}
+      {@render optionsMenu()}
     </div>
   </div>
+  {/if}
 
   <div class="conversation-reader" hidden={conversationState === "rest" || !transcriptVisible}>
   <!-- The conversation is never taken off the screen to say that it is loading. A
@@ -686,9 +679,9 @@
   </div>
 
   <!-- Activity and the latest unread preview belong to the dock surface above the input. -->
-  {#if conversationState === "rest"}
-    <ConversationRestBar preview={unreadPreview} status={dockStatus}
-      askBelow={ask !== null || userInput !== null} onOpen={moveThroughTheStates} />
+  {#if conversationState === "rest" || (inStage && conversationState === "opened")}
+    <ConversationDockRow opened={conversationState === "opened"} preview={unreadPreview} status={dockStatus} bind:lens {notices} options={optionsMenu}
+      askBelow={ask !== null || userInput !== null} onToggle={moveThroughTheStates} />
   {/if}
 
   <!-- The way back to the newest line is a 32px round icon button centred on the column,
@@ -845,31 +838,6 @@
   }
   .chat-head-collapse:hover, .chat-head-collapse:focus-visible { color: var(--cv-ink); background-color: var(--cv-control); }
   .chat-head-collapse:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
-
-  /* --- Lens: Focus and Full. No track and no fill at rest: only the shown lens has a fill.
-     Segments are 28 tall, radius 8, padding 0 12, 2px apart. */
-  .cv-segmented {
-    display: inline-flex;
-    flex: none;
-    gap: 2px;
-    padding: 2px;
-    margin-inline-end: var(--cv-s1);
-  }
-  .cv-segment {
-    min-height: 28px;
-    height: 28px;
-    padding: 0 var(--cv-s3);
-    border: 0;
-    border-radius: var(--cv-r-md);
-    background: transparent;
-    color: #d0d0d0;
-    font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
-    cursor: pointer;
-    transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
-  }
-  .cv-segment:hover { background: #242424; color: var(--cv-ink); }
-  .cv-segment[aria-pressed="true"], .cv-segment[aria-pressed="true"]:hover { background: #424242; color: #ffffff; font-weight: var(--cv-weight-label); }
-  .cv-segment:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
 
   .conversation-read-only {
     flex: none;

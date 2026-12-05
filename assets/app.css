@@ -223,41 +223,10 @@ strong {
  * that holds a page, and the page itself all clip. Only the page's own document scrolls. */
 .shell { position:relative; height:100dvh; min-height:0; display:flex; flex-direction:column; overflow:clip; }
 .shell-content { flex:1; min-width:0; min-height:0; padding:0; }
-/* The foot as on staging: the icon row 8px under Settled and 12px off the rail's bottom (with
-   the rail's own 8px). Each destination is staging's 32px square; the first glyph (2px inside
-   its 18px box, 7px inside its button) stands on the names' text edge. */
-.rail-foot { position:relative; flex:none; container:rail-foot / inline-size; padding:var(--space-2) var(--rail-edge) var(--space-1) calc(var(--rail-edge) + var(--rail-pad) - 9px); }
-/* The destinations share the link pop-up. The Focus switch has its own label. */
-.rail-utilities { display:flex; align-items:center; gap:var(--space-1); }
-/* A destination's hit and hover shape: staging's 32px square around its 18px icon. */
-.utility { position:relative; display:flex; flex:0 1 32px; align-items:center; justify-content:center; gap:6px; min-width:28px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); text-decoration:none; cursor:pointer; transition:color var(--motion-fast) var(--motion-ease),background var(--motion-fast) var(--motion-ease); }
-.utility:hover { background:var(--wash-hover); color:var(--tone-strong); }
-.utility[aria-current="page"],.utility[aria-expanded="true"] { border-color:transparent; background:var(--wash-selected); color:var(--tone-strong); }
-.utility:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
-.utility svg,.sheet-item svg { width:18px; height:18px; flex:none; }
+.sheet-item svg { width:18px; height:18px; flex:none; }
 .count-badge { position:absolute; top:-2px; right:-2px; min-width:18px; height:18px; padding:0 5px; border-radius:var(--radius-pill); background:var(--accent-bright); color:var(--surface-ink); box-shadow:0 0 0 2px var(--surface-1); font-size:var(--type-small); font-weight:var(--weight-needs-you); line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
-/* On the rail the count sits beside its icon, never on top of it: the needs-you accent as
-   text on its own quiet slate. It is the rail's one badge. */
-.rail-utilities .utility:has(> .count-badge:not(.hidden)) { flex:none; padding:0 7px; }
-/* When something waits for review, the Review destination wears the accent (owner): the same
-   periwinkle as the Review mark on a Ticket that needs your approval. */
-.rail-utilities .utility[data-screen="review"]:has(> .count-badge:not(.hidden)) { color:var(--accent-bright); }
-.rail-utilities .utility[data-screen="review"]:has(> .count-badge:not(.hidden)):hover { color:var(--accent-text); }
-.rail-utilities .count-badge { position:static; min-width:20px; height:18px; padding:0 6px; border-radius:var(--radius-pill); background:var(--accent-badge); color:var(--accent-bright); box-shadow:none; font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
 .count-badge.hidden { display:none; }
-/* A narrow rail (the resizer allows 232px) has no room for the count beside its icon: the row
-   is staging's then (below 263px), six 32px squares that give a little (to 28px) where they must, the count
-   on the review icon's corner as on staging, so every icon fits whole at every rail width. */
-@container rail-foot (max-width: 237px) {
-  .rail-foot .rail-utilities { margin-left:-1px; }
-  .rail-utilities .utility:has(> .count-badge:not(.hidden)) { flex:0 1 32px; padding:0; }
-  /* A narrow sidebar shows no count over Review (owner): the icon's accent says reviews wait. */
-  .rail-utilities .count-badge { display:none; }
-}
 .utility-label { position:absolute; bottom:calc(100% + var(--space-2)); left:50%; z-index:6; padding:2px var(--space-2); border:0; border-radius:6px; background:var(--rail-float-surface); box-shadow:var(--rail-preview-shadow); color:var(--tone-primary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:16px; white-space:nowrap; pointer-events:none; opacity:0; transform:translateX(-50%); transition:opacity var(--motion-fast) var(--motion-ease); }
-/* Focus sits at the end of the dock's icon row. */
-.rail-foot { display:flex; align-items:center; gap:var(--space-2); }
-.rail-foot .rail-utilities { flex:1 1 auto; min-width:0; }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
 .focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(255 255 255 / 8%); transition:background var(--motion-fast) var(--motion-ease); }
@@ -1184,18 +1153,17 @@ select {
   margin-right: calc(var(--space-3) * -1);
 }
 
+/* In the top line the controls hold their own edge (PageLine). */
+.review-ticket-decision-line--top {
+  padding: 0;
+  margin-right: 0;
+}
+
 /* Inside the decision card the line joins the card's own action row. */
 .review-ticket-decision-line--inline {
   padding: 0;
   margin-right: 0;
   gap: var(--space-2);
-}
-
-/* The review chamber's breadcrumb slot: the page band's height, the eyebrow's voice. */
-.review-eyebrow {
-  display: flex;
-  align-items: center;
-  min-height: var(--page-band-height);
 }
 
 /* The keyboard hint, centered and faint, at the foot of the chamber. */
@@ -3500,12 +3468,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   padding: var(--page-card-pad);
 }
 
-/* The review chamber's line above the title is the same band. */
-.review-eyebrow {
-  min-height: var(--page-band-height);
-  margin-top: 0;
-  margin-bottom: 0;
-}
 .review-screen { padding-top: var(--page-top); }
 /* Every page header starts --page-top down the pane. */
 .manager-page .manager-column { padding-top: var(--page-top); }
@@ -4747,73 +4709,34 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: inherit;
 }
 
-/* === The desktop window ====================================================================
- * Only inside the desktop app: its preload marks the root `data-desktop-window`, and
- * `data-window-inactive` / `data-window-full-screen` as the window changes. A browser matches
- * none of these rules. The window has one 52px top row (--window-top-row): the traffic lights,
- * the app name and the sidebar button (WindowTopRow), and each page's own row pinned on the
- * same line (WindowPageRowSlot, which also draws the fade under it). Everything else starts
- * under the row; the open conversation alone runs to the window's top, its header the page row.
- * BoardRoute holds the sidebar's part. */
-
-/* Every page header starts --window-content-top under the top row (y 68), level with the
- * sidebar's first card: the pages that have their own top padding take the row's height. */
-:root[data-desktop-window] { --page-top: var(--window-content-top); }
-/* A Ticket's or a Manager's reading area starts under the row, so its open conversation can still
- * reach the top; anything else in the pane (a destination, a loading or failed page) starts under it. */
-:root[data-desktop-window] :is(.ticket-reading, .manager-reading) { margin-top: var(--window-top-row); }
-:root[data-desktop-window] .board-workspace-right:not(:has(.ticket-reading, .manager-reading)) { padding-top: var(--window-top-row); }
-:root[data-desktop-window] .destination-pane--document { padding-top: 0; }
-/* The row above each title has moved onto the top row, so the title is the page's first line. */
-:root[data-desktop-window] :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
-:root[data-desktop-window] .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
-:root[data-desktop-window] .settings-page .settings-page-eyebrow { margin-top: 0; }
-
-/* An artifact's or a file's own bar stands directly under the top row, so nothing fades over it. */
-:root[data-desktop-window] .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .window-page-row-slot::after { display: none; }
-/* An open Review artifact makes the card inert. The card's lifted row goes with it, so its
- * actions cannot act behind the artifact. */
-:root[data-desktop-window] .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .window-page-row-slot .window-page-row { visibility: hidden; }
-
-/* With the sidebar hidden, every reading column keeps clear of the sidebar button: the page's
- * scroll areas and the conversation take the insets BoardRoute sets, so their scrollbars stay
- * at the window's edge while the column moves in. */
-:root[data-desktop-window] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) {
-  transition: padding-left var(--motion-slow) var(--motion-ease), padding-right var(--motion-slow) var(--motion-ease);
-}
-:root[data-desktop-window] .board-workspace-shell--rail-hidden :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer) {
-  padding-inline: var(--window-column-inset-start) var(--window-column-inset-end);
-}
-:root[data-desktop-window] .board-workspace-shell--rail-hidden .destination-pane--document {
-  padding-inline: calc(var(--page-gutter) + var(--window-column-inset-start)) calc(var(--page-gutter) + var(--window-column-inset-end));
-}
-:root[data-desktop-window] .board-workspace-shell--rail-hidden :is(.manager-page, .ticket-page) > .conversation-layer::after {
-  left: var(--window-column-inset-start);
-  right: var(--window-column-inset-end);
-  width: min(var(--page-measure), calc(100% - var(--window-column-inset-start) - var(--window-column-inset-end) - 2 * var(--space-5)));
-  margin-inline: auto;
-  transform: none;
+/* === The Stage ==============================================================================
+ * The frame every page stands in, in the wide layout (web/src/lib/stage/frame.svelte.ts).
+ * BoardRoute draws the ground, the sidebar's cards and the page panel; StageTopLine draws the
+ * panel's top line (--stage-card-height) and the fade under it. Every page starts under them,
+ * so its title, the line under the title, its body and its composer stand in one place on every
+ * page. The open conversation alone runs to the panel's top, under the line. */
+@media (min-width: 721px) {
+  :root { --page-top: var(--stage-line-fade); }
+  /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
+   * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
+  :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading)) { padding-top: var(--stage-card-height); }
+  .destination-pane--document { padding-top: 0; }
+  /* The line above each title has moved onto the top line, so the title is the page's first line. */
+  :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
+  .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
+  /* The open conversation runs to the panel's top, under the top line, which names it and
+   * holds its options; its transcript scrolls away under the line's fade. */
+  [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
+  /* An artifact's or a file's own bar stands directly under the top line, so nothing fades over it. */
+  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .stage-top-line::after { display: none; }
+  /* An open Review artifact makes the card inert. The card's lifted line goes with it, so its
+   * actions cannot act behind the artifact. */
+  .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .stage-top-line .stage-top-line-content { visibility: hidden; }
 }
 
-/* The open conversation's own header is the page row: on the window-control line, its divider
- * at the foot of the top row, in the reading column. */
-:root[data-desktop-window] [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: 0; }
-:root[data-desktop-window] [data-conversation-dock-state="opened"] .chat-head {
-  height: var(--window-top-row);
-  box-shadow: 0 var(--border-hairline) 0 var(--border-color);
-}
-:root[data-desktop-window] :is(.chat-head, .chat-overflow-menu) :is(button, a, input, select, summary, label, [tabindex]) { -webkit-app-region: no-drag; }
-:root[data-desktop-window] .chat-overflow-menu { -webkit-app-region: no-drag; }
-:root[data-desktop-window][data-window-inactive] .chat-head :is(.chat-head-title, .cv-state, .cv-segment, .chat-head-collapse) { color: var(--tone-faint); }
-:root[data-desktop-window][data-window-inactive] .chat-head .cv-icon-button { color: var(--tone-tertiary); }
-
-/* Full-window layers keep their own controls out of the top row's drag region: the media
- * viewer's bar starts under the row, and a dialog's controls take their own clicks. */
+/* In the desktop app, full-window layers keep their own controls out of the drag region: the
+ * media viewer's bar starts under it, and a dialog's controls take their own clicks. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
-:root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .window-page-row-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
-
-/* An artifact's coming and going changes these insets behind its fade, at once. */
-:root[data-desktop-window][data-artifact-viewer-swap] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) { transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  :root[data-desktop-window] :is(.ticket-doc, .manager-doc, .review-scroll, .board-workspace-utility, .conversation-layer, .destination-pane--document) { transition: none; }
+:root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
 }

@@ -12,14 +12,12 @@
   import { connectionStatus } from "./lib/liveSocket";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import type { WorkspaceAddress } from "./lib/workspaceAddress";
-  import type { UsageTab } from "./lib/usageAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
-  import { focusLink, leaveLink } from "./lib/linkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
@@ -34,15 +32,12 @@
   import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
   import { SHELL_DESTINATIONS } from "./lib/shellDestinations";
   import { cycleRailFocus, keyTogglesRailFocus } from "./lib/railFocus.svelte";
-  import RailFocusSwitch from "./components/RailFocusSwitch.svelte";
   import { rememberPlace } from "./lib/settings/returnPlace";
-  import { clearSettingsSearch } from "./lib/settings/search.svelte";
   import type { SettingsSection } from "./lib/settings/address";
-  import SettingsRail from "./components/settings/SettingsRail.svelte";
-  // VPS lives in Settings (owner): the dock and the More sheet no longer list it; #/vps still opens it.
-  const DOCK_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
+  import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
+  // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
+  const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
-  import WindowTopRow from "./components/desktopWindow/WindowTopRow.svelte";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
     if (!shellBlocked) return;
@@ -140,13 +135,11 @@
     switch (route.name) {
       case "review": return cachedImport("./ReviewRoute.svelte", () => import("./routes/ReviewRoute.svelte"));
       case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
-      case "backends": return cachedImport("./BackendsRoute.svelte", () => import("./routes/BackendsRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
       default: return null;
     }
   });
-  let routeShape = $derived(route.name === "review" ? "block" as const
-    : route.name === "backends" ? "rows" as const : "document" as const);
+  let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
   let moreOpen = $state(false);
   let moreMenuElement = $state<HTMLDivElement | null>(null);
@@ -160,8 +153,10 @@
   }
   const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, view: "managers", openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
-  let selectedDestination = $derived(route.name === "backends" ? "usage" : route.name === "workspace" ? route.workspace?.selection.kind === "utility" ? route.workspace.selection.utility : "workspace" : route.name);
-  let desktopFoot = $state<HTMLElement | null>(null);
+  let settingsSection = $derived(route.name === "settings" ? route.params.section as SettingsSection : null);
+  let selectedDestination = $derived(settingsSection === "usage" ? "usage" : route.name);
+  // The wide layout's places sit in the sidebar's bottom card.
+  const desktopFoot = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-stage-bottom-row]");
   let compactFoot = $state<HTMLElement | null>(null);
   let compact = $state(false);
 
@@ -177,12 +172,12 @@
   function onWindowFocusIn(event: FocusEvent): void {
     const element = event.target as HTMLElement;
     if (element === document.body) return;
-    lastNavigationFocus = desktopFoot?.contains(element) || compactFoot?.contains(element) ? element : null;
+    lastNavigationFocus = desktopFoot()?.contains(element) || compactFoot?.contains(element) ? element : null;
   }
 
   function onWindowPointerDown(event: PointerEvent): void {
     const target = event.target as Node;
-    if (!desktopFoot?.contains(target) && !compactFoot?.contains(target)) lastNavigationFocus = null;
+    if (!desktopFoot()?.contains(target) && !compactFoot?.contains(target)) lastNavigationFocus = null;
     if (
       moreOpen &&
       moreMenuElement &&
@@ -216,7 +211,7 @@
       const focusedElement = activeElement === document.body && lastNavigationFocus
         && lastNavigationFocus.getClientRects().length === 0 ? lastNavigationFocus : activeElement;
       const focusedScreen = focusedElement?.closest<HTMLElement>("[data-screen]")?.dataset.screen;
-      const restoreFocus = moreOpen || desktopFoot?.contains(focusedElement) || compactFoot?.contains(focusedElement);
+      const restoreFocus = moreOpen || desktopFoot()?.contains(focusedElement) || compactFoot?.contains(focusedElement);
       compact = media.matches;
       moreOpen = false;
       if (restoreFocus) void tick().then(() => {
@@ -227,15 +222,14 @@
           target = document.querySelector<HTMLElement>('.workspace-rail [aria-current="page"]')
             ?? document.querySelector<HTMLElement>(".workspace-rail [data-chief-destination]");
         } else if (!compact && focusedScreen && focusedScreen !== "more") {
-          target = desktopFoot?.querySelector<HTMLElement>(`[data-screen="${focusedScreen}"]`) ?? null;
+          target = desktopFoot()?.querySelector<HTMLElement>(`[data-screen="${focusedScreen}"]`) ?? null;
         }
-        (target ?? (compact ? moreButtonElement : desktopFoot?.querySelector<HTMLElement>("a")))?.focus({ preventScroll: true });
+        (target ?? (compact ? moreButtonElement : desktopFoot()?.querySelector<HTMLElement>("a")))?.focus({ preventScroll: true });
       });
     };
     syncCompact();
     media.addEventListener("change", syncCompact);
     const onHash = () => {
-      clearSettingsSearch();
       route = parseRoute();
       closeMore();
     };
@@ -255,11 +249,9 @@
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
 <div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
-  <!-- The desktop window's top row; nothing in a browser. -->
-  <WindowTopRow {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} />
   <main class="shell-content" class:update-dimmed={update.dimmed}>
-    <BoardRoute address={workspaceRouteAddress} externalPane={route.name === "workspace" ? undefined : destinationPane} railFoot={foot} {railStatus}
-      settingsRail={route.name === "settings" ? settingsRail : undefined} settingsInSection={route.params.chosen === "true"} />
+    <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
+      {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {settingsSection} />
   </main>
   {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
@@ -268,7 +260,7 @@
         <div class="sheet-grab" aria-hidden="true"></div>
         {#each ["System"] as group}
           <div class="sheet-group">{group}</div>
-          {#each DOCK_DESTINATIONS.filter(destination => destination.group === group) as destination}
+          {#each SHEET_DESTINATIONS.filter(destination => destination.group === group) as destination}
             <a class="sheet-item" href={destination.href} aria-current={selectedDestination === destination.key ? "page" : undefined}><DestinationIcon name={destination.key} />{destination.label}</a>
           {/each}
         {/each}
@@ -289,27 +281,7 @@
   onhidden={() => { if (!cover) coverOnScreen = false; }} />
 <LinkHover />
 
-{#snippet foot()}
-  <div class="rail-foot" bind:this={desktopFoot}>
-    <nav class="rail-utilities workspace-utility-nav" aria-label="Destinations">
-      {#each DOCK_DESTINATIONS as destination}
-        <a href={destination.href} class="utility" data-screen={destination.key} aria-label={destination.label} aria-current={selectedDestination === destination.key ? "page" : undefined} data-link-hover-on
-          onfocus={(event) => focusLink(event.currentTarget)} onblur={leaveLink}>
-          <DestinationIcon name={destination.key} />
-          {#if destination.key === "review"}<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span>{/if}
-        </a>
-      {/each}
-    </nav>
-    <RailFocusSwitch />
-  </div>
-{/snippet}
-
-<!-- Settings takes the workspace rail's place while it is open. -->
-{#snippet settingsRail()}
-  <SettingsRail section={route.params.section as SettingsSection} />
-{/snippet}
-
-<!-- The desktop card sits between the active work and Settled. Phone has its own above the bar. -->
+<!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
 {#snippet railStatus()}
   {@render updateCard()}
 {/snippet}
@@ -324,14 +296,14 @@
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" data-utility-scroll class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
-          {#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}
-        {:else if route.name === "backends"}
-          {#await import("./routes/BackendsRoute.svelte") then view}<view.default tab={route.params.tab as UsageTab} />{:catch error}<ErrorLine {error} />{/await}
+          <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
+          {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
+          {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "preview"}
           {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else}<div class="quiet-line">no such screen</div>{/if}

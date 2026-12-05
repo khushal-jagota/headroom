@@ -1,22 +1,22 @@
 <script lang="ts">
-  // Svelte/query translation of T3 mobile UsageRouteScreen and runtime/state/usage.
+  // Usage, a Settings section: recorded tokens and cost on every machine, and each account's
+  // limits. Svelte/query translation of T3 mobile UsageRouteScreen and runtime/state/usage.
   import { onMount } from "svelte";
   import { createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import SkeletonRegion from "../components/SkeletonRegion.svelte";
-  import UsageHeader from "../components/usage/UsageHeader.svelte";
-  import RecordedUsage from "../components/usage/RecordedUsage.svelte";
-  import UsageLedger from "../components/usage/UsageLedger.svelte";
-  import type { UsageTab } from "../lib/usageAddress";
-  import { prefixHref, type UtilityHref } from "../lib/utilityAddress";
-  import { queries } from "../lib/queryCatalogue";
-  import { type UsageDays } from "../lib/conversation/recordedUsageWire";
-  import { observedLine, refreshUsageAccounts } from "../lib/usage/usageAccounts";
-  import { refreshUsage } from "../lib/usage/usage";
-  import { makeWindow } from "../lib/usage/usageFormat";
-  import { mergeUsageSummaries, type MachineUsage } from "../lib/usage/usageMerge";
-  let { tab = "limits", href = prefixHref("#/backends") }: {
-    tab?: UsageTab; href?: UtilityHref;
-  } = $props();
+  import SkeletonRegion from "../SkeletonRegion.svelte";
+  import SettingsPage from "./SettingsPage.svelte";
+  import UsageHeader from "../usage/UsageHeader.svelte";
+  import UsageActions from "../usage/UsageActions.svelte";
+  import RecordedUsage from "../usage/RecordedUsage.svelte";
+  import UsageLedger from "../usage/UsageLedger.svelte";
+  import type { UsageTab } from "../../lib/usageAddress";
+  import { queries } from "../../lib/queryCatalogue";
+  import { type UsageDays } from "../../lib/conversation/recordedUsageWire";
+  import { observedLine, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
+  import { refreshUsage } from "../../lib/usage/usage";
+  import { makeWindow } from "../../lib/usage/usageFormat";
+  import { mergeUsageSummaries, type MachineUsage } from "../../lib/usage/usageMerge";
+  let { tab = "limits" }: { tab?: UsageTab } = $props();
   const queryClient = useQueryClient();
   const machines = createQuery(() => queries.machines());
   const driversQuery = createQuery(() => queries.drivers());
@@ -88,9 +88,13 @@
   }
   onMount(() => { const timer = setInterval(() => now = Date.now(), 60_000); return () => clearInterval(timer); });
 </script>
-<section class="backends-page" data-screen="backends">
-  <UsageHeader {tab} {href} {days} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : refreshing || recorded.isFetching} {drivers}
-    onDays={selectWindow} onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
+<SettingsPage title="Usage">
+  {#snippet lineControls()}
+    <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : refreshing || recorded.isFetching} {drivers}
+      onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
+  {/snippet}
+<section class="usage-settings" data-screen="usage">
+  <UsageHeader {tab} {days} onDays={selectWindow} />
     {#if refreshError}<p class="error" role="alert">{refreshError}</p>{/if}
     {#if tab === "limits"}
       {#if limits.error}<p class="error" role="alert">Could not read limits. {limits.data ? "Showing the last figures." : ""}</p>{/if}
@@ -106,7 +110,9 @@
       </SkeletonRegion>
     {/if}
 </section>
+</SettingsPage>
 <style>
   .observed { margin:0 0 var(--space-3); min-height:1.4em; color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
-  .backends-page { width:100%; max-width:var(--page-measure); min-width:0; margin-inline:auto; padding-block:var(--page-top) var(--space-7); }.error { color:var(--accent-error); font-size:var(--type-body); }
+  .usage-settings { margin-top:var(--page-head-gap); }
+  .error { color:var(--accent-error); font-size:var(--type-body); }
 </style>

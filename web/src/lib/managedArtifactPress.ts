@@ -1,7 +1,7 @@
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
 import { resolvePreview, targetFromPreviewHref, type ManagedFileTarget } from "./filePreview";
 import { isPlainLinkClick, type ClickedLink, type LinkClick } from "./linkClick";
-import { isDesktopWindow } from "./desktopWindow/windowState.svelte";
+import { isDesktopWindow } from "./stage/frame.svelte";
 
 export type RegisterManagedArtifactFrame = (frame: HTMLIFrameElement) => () => void;
 

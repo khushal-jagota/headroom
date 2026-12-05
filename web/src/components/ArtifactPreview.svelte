@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { resolvePreview, type ManagedFileTarget } from "../lib/filePreview";
-  import { isDesktopWindow } from "../lib/desktopWindow/windowState.svelte";
+  import { isDesktopWindow } from "../lib/stage/frame.svelte";
   import { untrack } from "svelte";
   import {
     artifactViewerOpened,

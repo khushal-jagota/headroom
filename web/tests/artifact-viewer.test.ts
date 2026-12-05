@@ -13,7 +13,7 @@ import {
   framePageLabel,
   viewerKeyAction
 } from "../src/lib/artifactViewer.svelte";
-import { toggleWindowSidebar, windowSidebar } from "../src/lib/desktopWindow/windowState.svelte";
+import { toggleStageSidebar, stageSidebar } from "../src/lib/stage/frame.svelte";
 
 const web = { protocol: "https:", host: "panels.test" };
 const app = { protocol: "panels:", host: "screens" };
@@ -126,15 +126,15 @@ describe("the frame's history after it reaches a page of another site", () => {
 
 describe("the sidebar while an artifact is open", () => {
   it("steps aside for the viewer, comes back on the reader's toggle, and returns to rest on close", () => {
-    expect(windowSidebar.hidden).toBe(false);
+    expect(stageSidebar.hidden).toBe(false);
     const close = artifactViewerOpened();
-    expect(windowSidebar.hidden).toBe(true);
-    toggleWindowSidebar();
-    expect(windowSidebar.hidden).toBe(false);
+    expect(stageSidebar.hidden).toBe(true);
+    toggleStageSidebar();
+    expect(stageSidebar.hidden).toBe(false);
     close();
-    expect(windowSidebar.hidden).toBe(false);
+    expect(stageSidebar.hidden).toBe(false);
     const again = artifactViewerOpened();
-    expect(windowSidebar.hidden).toBe(true);
+    expect(stageSidebar.hidden).toBe(true);
     again();
   });
 });

@@ -208,10 +208,11 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       await paneMarks(pane, paneSignal, true, true);
     }
     await captureSuccess(page, join(evidence, `${conversation}-${layout}-page-message.png`));
-    const rest = pane.locator('[data-conversation-rest-bar]');
-    if (await rest.isVisible()) {
+    // The dock's row stays while the conversation is open in the wide layout; its Open says it is at rest.
+    const expand = pane.locator('[data-conversation-expand]');
+    if (await expand.isVisible()) {
       const request = page.waitForRequest(readPattern, { timeout: WAIT_MS });
-      await pane.locator('[data-conversation-expand]').click();
+      await expand.click();
       await request;
       await expect(page.locator('[data-conversation-state="opened"]')).toBeVisible();
     }
@@ -492,7 +493,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await page.reload();
   const historical = page.locator('[data-review-item-type="message"]');
   await expect(historical).toHaveAttribute('data-conversation-id', conversation);
-  await historical.getByRole('link', { name: 'Open conversation', exact: false }).click();
+  // A card of its own lifts Open conversation onto the Stage's top line; inside a Ticket card it stays inline.
+  await page.locator('[data-review-item-type="message"] [data-open-conversation], [data-stage-top-line] [data-open-conversation]').first().click();
   const pane = page.locator('[data-conversation-pane]');
   await expect(pane).toHaveAttribute('data-conversation-id', conversation);
   await expect(pane).toHaveAttribute('data-conversation-read-only', 'true');
