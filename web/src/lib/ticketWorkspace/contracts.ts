@@ -1,5 +1,7 @@
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
+import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
+
 export interface WorkspaceProposal {
   field: string;
   body: string;
@@ -59,8 +61,7 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
   title: string;
   worker_type: string | null;
   workflow: WorkflowControlsManifest;
-  /** The API answers `macos` for an external machine; see `EXTERNAL_LOCALE`. */
-  locale: "vps" | "macos";
+  locale: TicketLocale;
   machine_id: string;
   employee_configuration_editable: boolean;
   stage: string;
