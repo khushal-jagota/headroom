@@ -427,6 +427,7 @@ test('a newer target replaces a download in progress', async () => {
   await f.exit_requested;
   held.resolve();
   expect(f.download_paths).toEqual([f.target.archive_path, newer]);
+  expect(f.authorizations).toEqual([]);
   expect(JSON.parse(readFileSync(join(f.root, 'updates', 'pending.json'), 'utf8')).request_id).toBe(
     'newer',
   );
