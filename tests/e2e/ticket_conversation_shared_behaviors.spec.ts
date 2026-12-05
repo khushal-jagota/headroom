@@ -408,3 +408,35 @@ test('test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_threa
   await expect(thread).toHaveCount(1, { timeout: WAIT_MS });
   await captureSuccess(page, 'ticket-queued-delivered-once.png');
 });
+
+// Closing the open conversation from outside it, and its options in the page's ••• menu.
+// Whether a press lands outside the pane is real hit-testing across the Stage's top line, the
+// sidebar and the page, which only a browser with the full layout has.
+test('test_a_press_outside_the_open_conversation_closes_it_and_its_options_are_in_the_page_menu', async ({
+  signalServer,
+  newContext,
+}) => {
+  const ticketId = await createTicketConversation(signalServer, { conversationId: 'e2e-ticket-outside-press', title: 'Close from outside' });
+  const page = await openTicketConversation(signalServer, ticketId, await newContext(), '[data-conversation-input]');
+  const opened = page.locator('[data-conversation-pane][data-conversation-state="opened"]');
+  await expect(page.locator('[data-conversation-rest-bar] [aria-label="Conversation options"]')).toHaveCount(0);
+
+  // The page's ••• carries the conversation's options. Pressing it, and its rows, keeps the conversation open.
+  await page.locator('[data-stage-top-line] [data-page-actions]').click();
+  const newConversation = page.locator('[data-page-action="conversation-new"]');
+  await expect(newConversation).toHaveText('New conversation');
+  await newConversation.click();
+  await expect(newConversation).toHaveText('Confirm — this ends the current one');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+  await expect(opened).toHaveCount(1);
+
+  // The top line and the sidebar's empty foot are outside the conversation.
+  await page.locator('[data-stage-top-line] [data-page-facts]').click();
+  await expect(opened).toHaveCount(0);
+  await openConversationLayer(page);
+  const sidebar = page.locator('.board-workspace-left .active-work-scroll');
+  const box = await sidebar.boundingBox();
+  await sidebar.click({ position: { x: 8, y: (box?.height ?? 16) - 8 } });
+  await expect(opened).toHaveCount(0);
+});

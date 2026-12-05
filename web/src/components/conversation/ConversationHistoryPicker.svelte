@@ -4,8 +4,11 @@
   import type { HistoryOwnerKind, ConversationHistoryPage } from '../../lib/catalogs/history';
   import { CATALOG_PAGE_SIZE, CATALOG_ROW_HEIGHT, CATALOG_WINDOW_STEP, CATALOG_OVERSCAN_ROWS } from '../../lib/catalogs/config';
   import ListboxPicker, { type ListboxPickerController, type ListboxPickerItem } from './ListboxPicker.svelte';
-  let { owner, selected = $bindable(null), label, conversationExists }: {
+  let { owner, selected = $bindable(null), label, conversationExists, hideTrigger = false, anchor = null, controller = $bindable() }: {
     owner:{kind:HistoryOwnerKind;id:string}; selected?:string|null; label:string; conversationExists:boolean;
+    /** Opened from elsewhere (the page's ••• menu) through the controller: no trigger of its
+     *  own, and the panel stands under the anchor, at its right edge. */
+    hideTrigger?:boolean; anchor?:HTMLElement|null; controller?:ListboxPickerController;
   }=$props();
   const CURRENT='__current__';
   let offset=$state(0);
@@ -15,7 +18,6 @@
   let activeIndex=$state<number|undefined>(undefined);
   let total=$state(1);
   let selectedLabel=$state('');
-  let controller=$state<ListboxPickerController>();
   const locale=Intl.DateTimeFormat().resolvedOptions().locale;
   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   let path=$derived(`/api/conversation-history/${owner.kind}/${encodeURIComponent(owner.id)}?limit=${CATALOG_PAGE_SIZE}&offset=${offset}&locale=${encodeURIComponent(locale)}&timezone=${encodeURIComponent(timezone)}${selectedSeek ? `&selected=${encodeURIComponent(selectedSeek)}`:''}${prefix ? `&prefix=${encodeURIComponent(prefix)}&after=${after}`:''}`);
@@ -47,7 +49,7 @@
 </script>
 <div data-conversation-history>
   <ListboxPicker {items} selectedValue={selected ?? CURRENT} {label} listLabel={label}
-    bind:controller pageWindow={{offset:itemOffset,total,rowHeight:CATALOG_ROW_HEIGHT,activeIndex,onWindow:windowAt,onTypeahead:seek}}
+    bind:controller {hideTrigger} {anchor} below={hideTrigger} align={hideTrigger ? "right" : "left"} pageWindow={{offset:itemOffset,total,rowHeight:CATALOG_ROW_HEIGHT,activeIndex,onWindow:windowAt,onTypeahead:seek}}
     panelBusy={page.isFetching} onOpen={()=>{ selectedSeek=selected; prefix=null; }}
     onChoose={(value)=>{selected=value===CURRENT ? null:value; selectedLabel=items.find(item=>item.value===value)?.name ?? ''; controller?.close();}}
     panelAttributes={{'data-history-picker':'true'}}>
@@ -57,6 +59,6 @@
   </ListboxPicker>
 </div>
 <style>
-  div :global([data-history-picker]) { width:min(440px,calc(100vw - 32px)); }
+  div :global(.listbox-picker-panel[data-history-picker]) { width:min(440px,calc(100vw - 32px)); }
   div :global(.listbox-picker-option > span:first-child) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>

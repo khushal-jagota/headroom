@@ -8,9 +8,9 @@
   /** The dock's row over the composer. Closed, it says what the conversation is doing, with
    *  Open at its end and the latest unread message under it; a click anywhere on it opens the
    *  conversation. Open (in the wide layout, where the Stage's top line names the
-   *  conversation), the rule and the status leave, and its options, Focus / Full and Close
-   *  stay, Close where Open was. It says one of the dock's states (dockStatusFrom), also while a proposal waits. */
-  let { opened = false, preview = null, status, askBelow = false, lens = $bindable("focus"), notices, options, onToggle }: {
+   *  conversation and its ••• menu holds the conversation's options), the rule and the status
+   *  leave, and Focus / Full and Close stay, Close where Open was. It says one of the dock's states (dockStatusFrom), also while a proposal waits. */
+  let { opened = false, preview = null, status, askBelow = false, lens = $bindable("focus"), notices, onToggle }: {
     opened?: boolean;
     preview?: string | null;
     status: DockStatus;
@@ -20,8 +20,6 @@
     lens?: ConversationLens;
     /** What the open conversation must still say (history being prepared, connection trouble). */
     notices?: Snippet;
-    /** The open conversation's options menu. */
-    options?: Snippet;
     onToggle: () => void;
   } = $props();
 
@@ -42,7 +40,7 @@
     </span>
     {#if opened}
       {#if notices}<span class="c2-rest-notices">{@render notices()}</span>{/if}
-      <span class="c2-rest-lens">{@render options?.()}<ConversationLensSwitch bind:lens /></span>
+      <span class="c2-rest-lens"><ConversationLensSwitch bind:lens /></span>
     {/if}
     <button type="button" class="c2-rest-control" data-conversation-state-control
       data-conversation-expand={!opened || undefined} data-conversation-collapse={opened || undefined}

@@ -44,7 +44,7 @@
     <PageLine facts={[place]} {stateFact}>
       {#snippet controls()}
         <WorkMoveDialog bind:this={move} {owner} currentMachineId={machineId} trigger="status" />
-        {#if groups[0].length}<PageActionsMenu {groups} />{/if}
+        <PageActionsMenu {groups} />
       {/snippet}
     </PageLine>
   {/snippet}

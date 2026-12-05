@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
+import { conversationMenuRows } from "../src/lib/pageHeader/logic/conversationMenu";
 
 const quiet: ConversationStateFacts = { readOnly: false, activityUncertain: false, activity: "idle", workerSetup: false, elapsed: null };
 
@@ -151,5 +152,21 @@ describe("the options menu's workspace fact", () => {
     expect(written).toEqual(["/Users/k/panels"]);
     expect(await copyText("/x", { writeText: async () => { throw new Error("denied"); } })).toBe(false);
     expect(await copyText("/x", undefined)).toBe(false);
+  });
+});
+
+describe("the open conversation's options in the page's ••• menu", () => {
+  const actions = { stop: () => {}, startNew: () => {}, openHistory: () => {}, copyWorkspace: () => {} };
+  const rows = (readOnly: boolean, stoppable: boolean) => conversationMenuRows(
+    { readOnly, stoppable, hasHistory: true, workspaceFolder: "/srv/t/worktree" }, actions)
+    .map(row => "run" in row && row.confirm ? `${row.label} (asks)` : row.label);
+
+  it("leads with Stop while a turn is open, and asks before New conversation ends the current one", () => {
+    expect(rows(false, true)).toEqual(["Stop the agent", "New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
+    expect(rows(false, false)).toEqual(["New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
+  });
+
+  it("offers a read-only conversation nothing that changes it", () => {
+    expect(rows(true, true)).toEqual(["Earlier conversations…", "Copy workspace path"]);
   });
 });

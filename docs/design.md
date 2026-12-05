@@ -52,7 +52,7 @@ The ground is darker than the page, and the page is one inset panel with rounded
 
 The page's top line says where the page lives on the left and holds the actions of what is on screen on the right. The page's name joins the place when its title scrolls under the line and while a conversation is open. The top line, the title, the line under it, the body and the composer stand at the same place on every page, so nothing moves between pages. The line under the title keeps its height when it is empty, so the body starts at one height; only a recap longer than one line pushes it down. A narrow line shortens its place first, then folds its last actions into a "•••" menu. A phone keeps its bottom bar, and each page keeps its line in place.
 
-The conversation opens from the bottom, and the top line does not change. Closed, the dock row is a rule, the status and Open, and a click anywhere on it opens the conversation. Open, the rule and the status leave; the conversation's options, Focus / Full and Close stay, Close where Open was. Escape closes it.
+The conversation opens from the bottom, and the top line does not change. Closed, the dock row is a rule, the status and Open, and a click anywhere on it opens the conversation. Open, the rule and the status leave; Focus / Full and Close stay, Close where Open was. The conversation's options (Stop the agent, New conversation, Earlier conversations, Copy workspace path) lead the page's ••• menu while it is open. A click anywhere outside the conversation closes it: beside it, on the top line or in the sidebar. In the Mac app the top line is where the window is dragged, so a click there moves the window instead. Escape and ⌘J close it too. A phone keeps the conversation's own header and its ••• menu.
 
 ## Keys
 
@@ -70,7 +70,7 @@ its age · Ask for a recap
 ```
 
 - **One line above the title.** In the wide layout it is the Stage's top line. It says where the page lives and never wraps. A Ticket shows its machine's icon, its Project and its type. A Manager shows its Project, and Chief shows "All projects". Backlogged or Settled joins these facts when true.
-- **One menu.** The page's actions are behind •••. A machine move that is running, or not yet seen, also shows on the line.
+- **One menu.** The page's actions are behind •••. While the conversation is open, its options lead the same menu. A machine move that is running, or not yet seen, also shows on the line.
 - **The ask sits with the recap.** The recap carries its age and the ask for a new one. While an asked recap is awaited, its place says "Writing a new recap". The wait ends on its own if no recap comes.
 - **No working mark here.** The head of the page does not show whether the agent is working. The conversation does.
 - **Outcomes stay below.** A failed ask, a cleanup result or an action that failed is told under the recap.
