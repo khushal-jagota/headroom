@@ -38,9 +38,6 @@ import XCTest
         await model.send()
         XCTAssertTrue(finished)
         XCTAssertEqual(ShareRequestStub.sends.count, 2)
-        for (index, body) in ShareRequestStub.sends.enumerated() {
-            print("SHARE_BASELINE_BODY_\(index): \(body.base64EncodedString())")
-        }
         XCTAssertEqual(ShareRequestStub.sends[0], ShareRequestStub.sends[1], "Try Again must send the same body")
         XCTAssertEqual(ShareRequestStub.reservations, 1, "Try Again must not upload the video again")
     }
