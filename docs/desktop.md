@@ -73,11 +73,13 @@ A link pop-up names what the link opens. It says where the link opens when it le
 
 ## App updates
 
-The native side uses electron-updater to download the newest stable desktop release quietly. It selects desktop release tags explicitly, so a server release cannot become an app update. macOS stages one update for each run of the app, and the update counts as ready only after macOS verifies it. A ready update installs when the app quits, or after the app remains without a window. A reopened window cancels that delay. A ready update also adds Restart to Update to the app menu. A failed check or download leaves the installed app usable.
+The Mac app checks the desktop release feed in the background. It checks again while a verified ZIP waits. It checks the ZIP checksum, the bundle version, and the same signing requirement as the running app. A newer ZIP replaces the waiting ZIP after those checks pass. The app gives macOS the exact verified ZIP only when it is ready to install.
 
-The main process owns the restart dialog when new screens require a newer shell. New screens wait until the installed bridge meets their requirement. The dialog offers a restart only after a verified update meets that requirement. If the staged update is too old, the dialog offers a restart that installs it, and the relaunched app fetches the newer release. If no update can be ready, a dialog says so and offers Try Again. While the server waits for a newer app, the app checks again and repeats a dismissed dialog every few minutes. These actions stay native, so artifact pages gain no bridge action. An installed app without this behavior updates when it quits, so the server's refusal tells the reader to quit with Cmd+Q and open the app again.
+The sidebar uses the same Update offer for a Mac-only update and a combined update. One confirmation covers the app restart. The native process keeps the run through screen reloads and follows the server's recorded attempt and its selected machines. When those updates finish, the app restarts into the verified build. A failed Mac download or verification keeps the running copy and offers Try again in the same screen.
 
-Panels supports the publisher’s official desktop builds. The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and matching updater metadata on GitHub Releases. The ZIP remains the update package. Manual runs produce three signed builds for a private feed. The third declares the next bridge version. Manual runs publish no release. See the [private update proof](../ops/desktop/private-update-proof.md).
+An idle app can still install a ready update at quit or after ten continuous minutes without a window. A ready update also adds Restart to Update to the app menu. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
+
+The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and updater metadata on GitHub Releases. Manual runs produce private proof builds. See the [private update proof](../ops/desktop/private-update-proof.md).
 
 ## Notifications
 
@@ -87,7 +89,7 @@ The native side holds a live stream to the server, `/api/notifications/desktop`,
 
 ## Artifacts and the bridge
 
-Artifact HTML runs at the screens' own origin, so a script in an artifact can reach the bridge. The address read and `liveConnection` are available in the app and setup. The identity that `liveConnection` returns holds version facts, not authority, and an artifact's own requests already carry it. All calls that can change the server answer only a top-level page at `panels://setup`. A frame check alone does not protect them: an artifact can call `parent.panels` in the app’s top frame. The separate setup origin protects the calls. Setup serves only bundled files and never serves artifacts. New calls that act must preserve this boundary.
+Artifact HTML runs at the screens' own origin, so a script in an artifact can reach the bridge. The address read and `liveConnection` are available in the app and setup. The identity that `liveConnection` returns holds version facts, not authority, and an artifact's own requests already carry it. All calls that can change the server answer only a top-level page at `panels://setup`. A frame check alone does not protect them: an artifact can call `parent.panels` in the app’s top frame. The separate setup origin protects the calls. The bundled Update page uses its own top-level origin, with no server or artifact content. That page alone can confirm or retry a native update.
 
 ## Where the code lives
 

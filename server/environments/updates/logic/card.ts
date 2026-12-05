@@ -6,7 +6,7 @@ import type {
   UpdateCardMachine,
   UpdateCardView,
   UpdateInterruption,
-} from '../view_contracts.ts';
+} from '../view_contracts.d.ts';
 
 export const update_copy = {
   confirm: {

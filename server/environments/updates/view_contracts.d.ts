@@ -1,5 +1,8 @@
 /** Shared update view contracts. These types have no server runtime dependencies. */
-import type { ClientCompatibility, ClientIdentity } from '../../client_versions/contracts.ts';
+import type {
+  ClientCompatibility,
+  ClientIdentity,
+} from '../../client_versions/view_contracts.d.ts';
 export type UpdateState =
   'not_checked' | 'check_unavailable' | 'up_to_date' | 'available' | 'updating' | 'failed';
 export type UpdateAction = 'update' | 'retry';

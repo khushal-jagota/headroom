@@ -38,6 +38,7 @@
   // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
+  import { desktopBridge } from "./desktop/bridge";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
     if (!shellBlocked) return;
@@ -116,6 +117,16 @@
   });
   $effect(() => saveUpdateSession(updateSession));
   let confirmDialog: UpdateConfirm;
+  let macAvailable = $state(false);
+  async function openUpdate(): Promise<void> {
+    if (await desktopBridge()?.macUpdateAvailable?.().catch(() => false)) {
+      if (await window.__panelsPrepareScreenReplacement?.() === false) {
+        updateError = "Panels could not save the current screen for the update. Try again.";
+        return;
+      }
+      location.assign("panels://update/");
+    } else if (updates.data) void confirmDialog.open(updates.data);
+  }
   let updateError = $state<string | null>(null);
   async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data): Promise<void> {
     if (!status) return;
@@ -129,7 +140,7 @@
   }
   const update = $derived(updatePresentation({ status: updates.data, connection: $connectionStatus,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
-    success: updateSession.success, now: updateClock }));
+    macAvailable, success: updateSession.success, now: updateClock }));
   let route = $state<ShellDestination>(parseRoute());
   const routeModule = $derived.by(() => {
     switch (route.name) {
@@ -203,6 +214,13 @@
 
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
+    const bridge = desktopBridge();
+    let macOfferTimer: number | undefined;
+    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+      const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
+      readMacOffer();
+      macOfferTimer = window.setInterval(readMacOffer, 2_000);
+    }
     void recoverSavedReviewDecisions();
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
@@ -237,6 +255,7 @@
     startChangeStream();
     startReleaseMonitor();
     return () => {
+      window.clearInterval(macOfferTimer);
       stopHandoff();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
@@ -276,7 +295,7 @@
 </div>
 
 <UpdatePause covered={!!cover || coverOnScreen} />
-<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => void runUpdate("install", status)} />
+<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate("install", status); }} />
 <UpdateCover view={cover} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) coverOnScreen = false; }} />
 <LinkHover />
@@ -290,7 +309,7 @@
   <ShellStatus connectionState={$connectionStatus} navigationHealth={navigation.state.health}
     showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
     actionError={updateError}
-    oninstall={() => { if (updates.data) void confirmDialog.open(updates.data); }}
+    oninstall={openUpdate}
     onretry={(action) => void runUpdate(action)} />
 {/snippet}
 

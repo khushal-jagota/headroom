@@ -202,6 +202,42 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+  signed-update-proof:
+    name: Signed Mac update proof (${{ matrix.scenario }})
+    needs: signed-mac-app
+    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
+    runs-on: macos-15
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [combined, mac-only, failed-signature]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: panels-desktop-mac-proof-*
+          path: ${{ runner.temp }}/proof-builds
+      - name: Exercise the signed install and relaunch
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          npm ci --prefix tests/e2e
+          node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/update-evidence" "$SCENARIO"
+      - name: Upload the native install evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-update-proof-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/update-evidence
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish the Mac app as a GitHub Release
     needs: [app-checks, signed-mac-app]

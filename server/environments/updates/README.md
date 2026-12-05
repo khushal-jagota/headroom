@@ -1,6 +1,6 @@
 # Update API
 
-The owner API separates the server attempt from each machine update. All routes require the owner.
+The owner API separates the server attempt from each machine update. All routes require the owner. The Mac app can read update status and retry a selected machine after the server raises its bridge requirement. These two routes let the app finish the update that it already confirmed.
 
 An offered release can include `available.compatibility`, with the same shape as `/api/meta` compatibility. These limits belong to the offered release. Older publications omit them, so clients must not substitute the running server's limits for a warning about the offer. The publication receipt writes the limits from the exact published source, beside `parts`.
 

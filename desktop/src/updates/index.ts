@@ -1,134 +1,145 @@
-// Native update control. No IPC channel exposes this module to screens or artifacts.
-import { BrowserWindow, dialog, autoUpdater as nativeUpdater } from 'electron';
-import { autoUpdater } from 'electron-updater';
-import { fetchDesktopCompatibility } from '../server_meta';
+import { app, autoUpdater, BrowserWindow, dialog } from 'electron';
+import { rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { DESKTOP_BRIDGE_VERSION } from '../bridge_version';
-import type { ShellUpdates } from './contracts';
-import { BLOCKED_RETRY_MS, CHECK_INTERVAL_MS, NO_WINDOW_DELAY_MS } from './configuration';
-import { updateFeed } from './feed';
+import { fetchDesktopCompatibility } from '../server_meta';
+import { BLOCKED_RETRY_MS, CHECK_INTERVAL_MS, NO_WINDOW_DELAY_MS, WAITING_CHECK_INTERVAL_MS } from './configuration';
+import type { ShellUpdates, VerifiedDesktopUpdate } from './contracts';
 import { windowlessInstall } from './lifecycle';
+import { DesktopReleaseSource, prepareNativeInstall } from './package';
 
-/** One downloaded release, with the bridge version that its own update metadata declares. */
-interface Candidate { bridgeVersion: number }
-
-/** A native caller must wait for true before it activates screens with this bridge floor. */
-export function startShellUpdates(serverAddress: () => string | null, readinessChanged: () => void = () => {}): ShellUpdates {
-  // Squirrel.Mac stages one release per process: after it stages one, it refuses further checks
-  // until the app relaunches. `verifying` waits for the native result, and only that result moves
-  // it to `verified`. So each native result belongs to the one candidate of this process.
-  let verifying: Candidate | null = null;
-  let verified: Candidate | null = null;
+export function startShellUpdates(
+  serverAddress: () => string | null,
+  runActive: () => boolean,
+  readinessChanged: () => void,
+): ShellUpdates {
+  const source = new DesktopReleaseSource();
+  let verified: VerifiedDesktopUpdate | null = null;
+  let offered = false;
+  let issue: Error | null = null;
   let checking: Promise<void> | undefined;
-  let lastCheckStarted = -Infinity;
-  let checkOutcome: 'none' | 'failed' | 'done' = 'none';
+  let installing = false;
+  let quittingForInstall = false;
   let stopped = false;
-  let requiredBridgeVersion = 0;
-  let offeredFloor = 0;
+  let lastCheckStarted = -Infinity;
+  let floor = 0;
   let remindAt = 0;
   let dialogOpen = false;
-  let serverGeneration = 0;
+  const logError = (error: unknown): void => console.warn('Desktop update:', error);
 
-  const logError = (error: unknown): void => { console.warn('Desktop update:', error); };
-  autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowPrerelease = false;
-  autoUpdater.allowDowngrade = false;
-
-  function install(relaunch: boolean): void {
-    autoUpdater.autoRunAppAfterInstall = relaunch;
-    autoUpdater.quitAndInstall();
-  }
-
-  const installLifecycle = windowlessInstall({
+  const lifecycle = windowlessInstall({
     now: Date.now,
     schedule: (callback, delay) => { const timer = setTimeout(callback, delay); timer.unref(); return timer; },
-    cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
   }, () => BrowserWindow.getAllWindows().length, () => {
-    if (!dialogOpen) install(false);
+    if (ready()) void install(false, false).catch(logError);
   }, NO_WINDOW_DELAY_MS);
 
-  /** While the server needs a newer bridge, offer the restart, or say why the app cannot update yet. */
-  async function offer(): Promise<void> {
-    const floor = requiredBridgeVersion;
-    if (stopped || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION) return;
-    if (floor === offeredFloor && Date.now() < remindAt) return;
-    const candidate = verified;
-    // A pending verification or a first check still running decides the state soon.
-    if (candidate === null && (verifying !== null || checkOutcome === 'none')) return;
-    const ready = candidate !== null && candidate.bridgeVersion >= floor;
-    const generation = serverGeneration;
-    offeredFloor = floor;
-    dialogOpen = true;
-    let retry = false;
-    try {
-      if (candidate !== null) {
-        // A staged release below the floor still needs this restart. The relaunched app can then
-        // fetch the newer release, which this process cannot stage.
-        const result = await dialog.showMessageBox({
-          type: 'info',
-          title: 'Restart Panels',
-          message: ready ? 'Panels needs to restart for its new screens.' : 'Panels needs to restart to continue its update.',
-          detail: ready ? 'Your agents keep running.' : 'Panels can ask to restart once more. Your agents keep running.',
-          buttons: ['Restart Panels', 'Later'],
-          defaultId: 0,
-          cancelId: 1,
-          noLink: true,
-        });
-        if (!stopped && generation === serverGeneration && floor === requiredBridgeVersion && verified === candidate && result.response === 0) install(true);
-      } else {
-        const result = await dialog.showMessageBox({
-          type: 'warning',
-          title: 'Update Panels',
-          message: checkOutcome === 'failed' ? 'Panels could not download its update.' : 'No Panels update for this server is available yet.',
-          detail: 'Panels tries again every few minutes. Your agents keep running.',
-          buttons: ['Try Again', 'Later'],
-          defaultId: 0,
-          cancelId: 1,
-          noLink: true,
-        });
-        retry = !stopped && result.response === 0;
-      }
-      remindAt = retry ? 0 : Date.now() + BLOCKED_RETRY_MS;
-    } finally {
-      dialogOpen = false;
-      installLifecycle.windowChanged();
-      if (retry) void check();
-      else if (generation !== serverGeneration || floor !== requiredBridgeVersion || verified !== candidate) void offer().catch(logError);
-    }
+  function ready(): boolean {
+    return !stopped && !quittingForInstall && !installing && !checking && !runActive() && !dialogOpen && offered && !!verified && !issue;
   }
 
   function check(): Promise<void> {
     if (checking) return checking;
-    // Squirrel cannot stage a second release in this process. The next launch checks again.
-    if (stopped || verified !== null || verifying !== null) return Promise.resolve();
     lastCheckStarted = Date.now();
+    lifecycle.downloadPending();
     checking = (async () => {
       try {
-        autoUpdater.setFeedURL({ provider: 'generic', url: await updateFeed() });
-        const result = await autoUpdater.checkForUpdates();
-        // The error event reports a failed download but does not consume its rejection.
-        if (!stopped && result?.isUpdateAvailable) await autoUpdater.downloadUpdate();
-        checkOutcome = 'done';
+        const release = await source.latest();
+        if (stopped) return;
+        offered = release !== null;
+        if (release && release.version !== verified?.version) {
+          const next = await source.prepare();
+          const previous = verified;
+          if (!stopped) {
+            verified = next;
+            console.info(`Desktop update: verified ${next.version}`);
+          }
+          const obsolete = stopped ? next : previous;
+          if (obsolete) void rm(obsolete.folder, { recursive: true, force: true }).catch(logError);
+        }
+        issue = null;
       } catch (error) {
-        // A download can fail after its candidate event with no native result.
-        if (verifying !== null) { verifying = null; installLifecycle.downloadPending(); }
-        checkOutcome = 'failed';
         logError(error);
+        issue = new Error('Panels could not download or verify the Mac update.', { cause: error });
       }
     })().finally(() => {
       checking = undefined;
-      void offer().catch(logError);
+      readinessChanged();
+      // Set the timer only after a successful check. A failed C never installs the retained B.
+      if (ready()) lifecycle.downloaded();
+      void offerCompatibility().catch(logError);
     });
+    readinessChanged();
     return checking;
+  }
+
+  async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate> {
+    await check();
+    if (issue) throw issue;
+    const candidate = verified;
+    if (!offered || !candidate) throw new Error('The Mac update is no longer available.');
+    if (candidate.bridgeVersion < Math.max(floor, requiredBridge))
+      throw new Error('The available Mac update does not support this server yet.');
+    return candidate;
+  }
+
+  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number): Promise<void> {
+    if (stopped || quittingForInstall || (runActive() && !confirmedRun)) return;
+    if (installing) throw new Error('The Mac app is already ready to restart.');
+    installing = true;
+    lifecycle.downloadPending();
+    readinessChanged();
+    try {
+      // Resolve a newer release even if this process already verified a previous one.
+      const candidate = await latestVerified(requiredBridge);
+      if (stopped || (confirmedRun && !runActive())) return;
+      console.info(`Desktop update: native install requested for ${candidate.version}`);
+      await prepareNativeInstall(candidate);
+      console.info(`Desktop update: macOS staged ${candidate.version}`);
+      quittingForInstall = true;
+      if (relaunch) autoUpdater.quitAndInstall();
+      else app.quit();
+    } finally {
+      installing = false;
+      readinessChanged();
+    }
+  }
+
+  async function offerCompatibility(): Promise<void> {
+    const address = serverAddress();
+    if (stopped || installing || runActive() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
+    const canRestart = ready() && verified!.bridgeVersion >= floor;
+    dialogOpen = true;
+    let tryAgain = false;
+    try {
+      const result = await dialog.showMessageBox({
+        type: canRestart ? 'info' : 'warning',
+        title: canRestart ? 'Restart Panels' : 'Update Panels',
+        message: canRestart ? 'Panels needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
+        detail: 'Your agents keep running.',
+        buttons: [canRestart ? 'Restart Panels' : 'Try Again', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (stopped || address !== serverAddress() || floor <= DESKTOP_BRIDGE_VERSION || result.response !== 0) return;
+      if (canRestart) await install(true, false);
+      else tryAgain = true;
+    } finally {
+      dialogOpen = false;
+      remindAt = tryAgain ? 0 : Date.now() + BLOCKED_RETRY_MS;
+      if (tryAgain) void check();
+      else if (ready()) lifecycle.downloaded();
+    }
   }
 
   async function requireBridgeVersion(required: number): Promise<boolean> {
     if (!Number.isSafeInteger(required) || required < 0) throw new Error('Invalid required desktop bridge version');
-    requiredBridgeVersion = required;
+    floor = required;
     if (required <= DESKTOP_BRIDGE_VERSION) return true;
-    if (verified === null && verifying === null && Date.now() - lastCheckStarted >= BLOCKED_RETRY_MS) void check();
-    // The screens' check repeats this call, so it must not wait for the dialog.
-    void offer().catch(logError);
+    if (!installing && Date.now() - lastCheckStarted >= BLOCKED_RETRY_MS) void check();
+    void offerCompatibility().catch(logError);
     return false;
   }
 
@@ -137,71 +148,48 @@ export function startShellUpdates(serverAddress: () => string | null, readinessC
     if (!address || stopped) return;
     try {
       const compatibility = await fetchDesktopCompatibility(address);
-      // A result for the previous server cannot prompt after Change Server.
-      if (stopped || address !== serverAddress()) return;
-      await requireBridgeVersion(compatibility.minimum_bridge_version);
-    } catch (error) {
-      logError(error);
-    }
+      if (!stopped && address === serverAddress()) await requireBridgeVersion(compatibility.minimum_bridge_version);
+    } catch (error) { logError(error); }
   }
 
-  // electron-updater emits this when the ZIP is ready, then hands the ZIP to Squirrel for verification.
-  const candidateDownloaded = (info: unknown): void => {
-    const { panelsBridgeVersion } = (info ?? {}) as { panelsBridgeVersion?: unknown };
-    verifying = {
-      bridgeVersion: typeof panelsBridgeVersion === 'number' && Number.isSafeInteger(panelsBridgeVersion) && panelsBridgeVersion >= 1 ? panelsBridgeVersion : 0,
-    };
-    installLifecycle.downloadPending();
-  };
-  // Squirrel emits this after it verifies the signature of the release that is verifying.
-  const nativeDownloaded = (): void => {
-    if (verifying === null) return;
-    verified = verifying;
-    verifying = null;
-    installLifecycle.downloaded();
-    readinessChanged();
-    void offer().catch(logError);
-  };
-  const nativeError = (): void => {
-    if (verifying === null) return;
-    verifying = null;
-    checkOutcome = 'failed';
-    installLifecycle.downloadPending();
-    void offer().catch(logError);
-  };
-  autoUpdater.on('error', logError);
-  autoUpdater.on('update-downloaded', candidateDownloaded);
-  nativeUpdater.on('update-downloaded', nativeDownloaded);
-  nativeUpdater.on('error', nativeError);
   const interval = setInterval(() => {
-    void check();
+    const refreshAfter = offered || issue || floor > DESKTOP_BRIDGE_VERSION ? WAITING_CHECK_INTERVAL_MS : CHECK_INTERVAL_MS;
+    if (!installing && Date.now() - lastCheckStarted >= refreshAfter) void check();
     void checkCompatibility();
-  }, CHECK_INTERVAL_MS);
+  }, WAITING_CHECK_INTERVAL_MS);
   interval.unref();
   void check();
   void checkCompatibility();
-  installLifecycle.windowChanged();
+  lifecycle.windowChanged();
 
   return {
-    windowChanged: installLifecycle.windowChanged,
+    windowChanged: lifecycle.windowChanged,
     requireBridgeVersion,
-    readyToInstall: () => !stopped && verified !== null,
-    restartToUpdate: () => { if (!stopped && verified !== null) install(true); },
+    readyToInstall: ready,
+    restartToUpdate: () => { if (ready()) void install(true, false).catch(logError); },
+    available: () => !stopped && (!installing || runActive()) && (offered || runActive()),
+    prepareForUpdate: async requiredBridge => { await latestVerified(requiredBridge); },
+    installForUpdate: requiredBridge => install(true, true, requiredBridge),
+    interceptQuit: () => {
+      if (quittingForInstall) return false;
+      if (installing) return true;
+      if (!ready()) return false;
+      void install(false, false).catch(logError);
+      return true;
+    },
     serverChanged: () => {
-      serverGeneration++;
-      requiredBridgeVersion = 0;
-      offeredFloor = 0;
+      floor = 0;
       remindAt = 0;
       void checkCompatibility();
     },
     stop: () => {
       stopped = true;
-      installLifecycle.stop();
+      lifecycle.stop();
       clearInterval(interval);
-      // Downloads can still fail while the process quits. Keep the error listener attached.
-      autoUpdater.removeListener('update-downloaded', candidateDownloaded);
-      nativeUpdater.removeListener('update-downloaded', nativeDownloaded);
-      nativeUpdater.removeListener('error', nativeError);
+      if (verified) {
+        try { rmSync(verified.folder, { recursive: true, force: true }); }
+        catch (error) { logError(error); }
+      }
     },
   };
 }

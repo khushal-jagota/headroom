@@ -19,7 +19,7 @@ import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
 import { healthy } from '../../updates/installer/health.ts';
 import { HOME_HEALTH_TIMEOUT_SECONDS } from '../../../installation/configuration.ts';
 import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
-import type { MachineUpdateState } from '../../updates/view_contracts.ts';
+import type { MachineUpdateState } from '../../updates/view_contracts.d.ts';
 import { smoke_file_turn, verify_smoke_history } from '../../../tools/smoke/steps.ts';
 import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
