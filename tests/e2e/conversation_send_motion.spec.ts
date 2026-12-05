@@ -37,6 +37,8 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     // The last send leaves its answer room under it. The next send must start from there.
     await page.waitForTimeout(1000);
     if (answerAfterMs > 0) await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
+    await field.click();
+    await field.fill('Okay, I will do that.');
     await page.evaluate(() => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
       const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
@@ -58,7 +60,7 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
       };
       requestAnimationFrame(read);
     });
-    await send('Okay, I will do that.');
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(2800 + answerAfterMs);
     const { frames: all, responseEnd } = await page.evaluate(() => {
       const send = performance.getEntriesByType('resource')
