@@ -55,6 +55,7 @@
   let screenElement = $state<HTMLElement | null>(null);
   let returning = $state(false);
   let returnError = $state<unknown>(null);
+  let chiefMessageBusy = $state(false);
 
   const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.installation_id : null);
   $effect(() => {
@@ -84,18 +85,6 @@
   const queueLoaded = $derived(!reviewQueueQuery.isPending);
   const queueAvailable = $derived(projected.available && !reviewQueueQuery.isError);
   const finalSummary = $derived<ReviewSummary | null>(queueAvailable ? projected.summary : null);
-
-  const passAction = $derived.by((): ReviewPassAction | null => {
-    if (!finalSummary) return null;
-    if (pass === 'new')
-      return finalSummary.skipped > 0
-        ? { label: `${SKIPPED_RETURN_LABEL} (${finalSummary.skipped})`, run: () => void startPass('skipped'), disabled: returning || messageBusy }
-        : null;
-    return finalSummary.new > 0
-      ? { label: NEW_RETURN_LABEL, run: () => void startPass('new'), disabled: returning || messageBusy }
-      : null;
-  });
-  setContext(REVIEW_PASS_CONTEXT, { action: () => passAction });
 
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
@@ -141,6 +130,21 @@
   });
   const currentItem = $derived<ReviewItem | null>(landingCard ?? currentCard?.item ?? null);
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
+  const showFinal = $derived(queueLoaded && (shown.kind === 'end' || !queueAvailable));
+
+  const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
+  const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
+    ? { label: NEW_RETURN_LABEL, shortcut: 'reviewNew', run: () => void startPass('new'), disabled: passActionDisabled }
+    : null);
+  const reviewSkipped = $derived<ReviewPassAction | null>(finalSummary?.skipped && (showFinal || pass === 'new')
+    ? { label: SKIPPED_RETURN_LABEL, shortcut: 'reviewSkipped', run: () => void startPass('skipped'), disabled: passActionDisabled }
+    : null);
+  setContext(REVIEW_PASS_CONTEXT, {
+    action: () => pass === 'skipped' ? reviewNew : reviewSkipped && finalSummary && {
+      ...reviewSkipped, label: `${reviewSkipped.label} (${finalSummary.skipped})`,
+    },
+  });
+
   // The top line's place: "Review", then where the shown card stands among those in this pass.
   const placeFacts = $derived.by(() => {
     const waiting = cards.filter((card) => !hidden(card));
@@ -160,8 +164,6 @@
   function chooseNext(leaving: string): void {
     if (shown.kind === 'card' && shown.key === leaving) shown = chooseShown(choiceQueue(), leaving);
   }
-
-  const showFinal = $derived(queueLoaded && (shown.kind === 'end' || !queueAvailable));
 
   // Reconcile shown card against the server queue. A card that left the server queue (read,
   // decided, answered, settled, backlogged, or deleted elsewhere) leaves immediately.
@@ -384,6 +386,10 @@
     return currentItem.proposal || currentItem.ask ? null : currentItem.messages[0] ?? null;
   });
 
+  function passShortcutAvailable(action: ReviewPassAction | null): boolean {
+    return opened && (showFinal || currentItem !== null) && !landing && !artifact.shown && action !== null && !action.disabled;
+  }
+
   // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
   // back, S skips and O opens the Ticket. The ⌘ keys work from inside the note.
   function decisionScope(): Element | null | undefined {
@@ -452,6 +458,8 @@
     window.addEventListener("pointerdown", forgetNote, true);
     window.addEventListener("focusin", forgetNote, true);
     const stops = [
+      registerShortcut({ id: "reviewNew", available: () => passShortcutAvailable(reviewNew), run: () => reviewNew?.run() }),
+      registerShortcut({ id: "reviewSkipped", available: () => passShortcutAvailable(reviewSkipped), run: () => reviewSkipped?.run() }),
       registerShortcut({
         id: "approve",
         available: (from) => decisionButton("approve", from) !== null,
@@ -526,7 +534,7 @@
         <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
           {#key coverEpoch}
           {#if showFinal}
-            <ReviewFinalState summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returning} {returnError} onReturn={next => void startPass(next)} />
+            <ReviewFinalState summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
           {:else if currentItem}
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}

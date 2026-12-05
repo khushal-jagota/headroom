@@ -3,6 +3,7 @@
    *  and esc, ? or ⌘/ closes it. */
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
+  import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../lib/review/return";
   import { keyboardOverlay } from "../../lib/keyboard/layer.svelte";
   import { keyCap, type ShortcutId } from "../../lib/keyboard/shortcuts";
 
@@ -35,6 +36,7 @@
   const REVIEW: Row[] = [
     { name: "Approve", id: "approve" }, { name: "Send it back", id: "sendBack" }, { name: "Choose stage, then reviewer", caps: ["↑↓", "↩"] },
     { name: "Skip", id: "skip" }, { name: "Open ticket", id: "openTicket" },
+    { name: NEW_RETURN_LABEL, id: "reviewNew" }, { name: SKIPPED_RETURN_LABEL, id: "reviewSkipped" },
   ];
 
   function onKeydown(event: KeyboardEvent): void {

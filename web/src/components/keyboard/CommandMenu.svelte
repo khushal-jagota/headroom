@@ -5,6 +5,7 @@
    *  key. ↑↓ move, ↩ runs, esc or ⌘K closes. */
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
+  import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../lib/review/return";
   import { keyboardOverlay, runShortcut, shortcutAction } from "../../lib/keyboard/layer.svelte";
   import type { ShortcutId } from "../../lib/keyboard/shortcuts";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
@@ -44,6 +45,7 @@
   const PAGE_ACTIONS: { id: ShortcutId; name: string }[] = [
     { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send it back" }, { id: "skip", name: "Skip" },
     { id: "openTicket", name: "Open ticket" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
+    { id: "reviewNew", name: NEW_RETURN_LABEL }, { id: "reviewSkipped", name: SKIPPED_RETURN_LABEL },
   ];
 
   function pageAction(id: ShortcutId, name: string): Row[] {

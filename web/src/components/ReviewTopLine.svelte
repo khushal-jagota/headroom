@@ -3,6 +3,7 @@
    *  card's actions on the right. */
   import { getContext, type Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import PageLine from "./pageHeader/PageLine.svelte";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassContext, type ReviewPlaceContext } from "../lib/review/pass";
 
@@ -17,7 +18,7 @@
   {#snippet controls()}
     {#if card}
       <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
-        {#if action}<Button variant="ghost" data-review-pass disabled={action.disabled} onclick={action.run}>{action.label}</Button>{/if}
+        {#if action}<Button variant="ghost" data-review-pass {...shortcutAttributes(action.shortcut, action.label)} disabled={action.disabled} onclick={action.run}>{action.label}</Button>{/if}
         {@render actions()}
       </div>
     {:else}
