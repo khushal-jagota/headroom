@@ -28,6 +28,7 @@
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
@@ -232,9 +233,9 @@
 
 <!-- The queue's own actions about this item: Open ticket and Skip (when the queue gives it). -->
 {#snippet queueActions()}
-  <Button variant="ghost" data-open-ticket href={ticketHref}>Open ticket</Button>
+  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open ticket</Button>
   {#if onSkip}
-    <Button variant="ghost" data-skip="" onclick={onSkip}>Skip</Button>
+    <Button variant="ghost" data-skip="" {...shortcutAttributes("skip")} onclick={onSkip}>Skip</Button>
   {/if}
 {/snippet}
 
@@ -307,7 +308,7 @@
         {/if}
       </div>
 
-      {#snippet revisionEditor(flashDecisions: () => void)}
+      {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean)}
         <!-- The note goes with the explicit decision. Enter flashes the decision buttons and
              Shift+Enter adds a line; the field never chooses Send it back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
@@ -319,7 +320,7 @@
             bind:images={revisionImages}
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
-            placeholder="Add a note for the worker…"
+            placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
             voice={{

@@ -11,6 +11,7 @@
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewPassButton from "./ReviewPassButton.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -194,8 +195,8 @@
       {#snippet controls()}
         <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
           <ReviewPassButton />
-          <Button variant="ghost" data-open-conversation href={reviewAskHref(item)}>Open conversation</Button>
-          <Button variant="ghost" data-skip disabled={busy} onclick={onSkip}>Skip</Button>
+          <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewAskHref(item)}>Open conversation</Button>
+          <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
         </div>
       {/snippet}
     </ReviewTopLine>

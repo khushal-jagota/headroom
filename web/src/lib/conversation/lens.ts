@@ -56,20 +56,3 @@ export function heldPromptIsInLens(
       && prompt.sender_label === ownerSenderLabel
     );
 }
-
-/** An unmodified F press toggles a lens unless an editable control owns the key. */
-export function keyTogglesConversationLens(event: KeyboardEvent): boolean {
-  if (
-    event.defaultPrevented
-    || event.repeat
-    || event.altKey
-    || event.ctrlKey
-    || event.metaKey
-    || event.shiftKey
-    || event.key.toLowerCase() !== "f"
-  ) return false;
-  const target = event.target;
-  return !(target instanceof Element && target.closest(
-    "input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), [role=\"textbox\"]"
-  ));
-}

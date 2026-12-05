@@ -103,7 +103,7 @@
         else window.open(url.href, "_blank", "noopener");
       },
       key: (action, event) => {
-        // Escape and the sidebar key belong to the page under the viewer, which knows whether
+        // Escape and the app's ⌘ keys belong to the page under the viewer, which knows whether
         // the conversation is open over it. A key pressed inside the frame never reaches it.
         if (action === "page") window.dispatchEvent(new KeyboardEvent("keydown", {
           key: event.key, code: event.code, repeat: event.repeat, metaKey: event.metaKey, ctrlKey: event.ctrlKey,

@@ -4,6 +4,7 @@
   import type { ConversationLens } from "../../lib/conversation/lens";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import SystemLine from "./SystemLine.svelte";
+  import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
   /** The dock's row over the composer. Closed, it says what the conversation is doing, with
    *  Open at its end and the latest unread message under it; a click anywhere on it opens the
    *  conversation. Open (in the wide layout, where the Stage's top line names the
@@ -46,7 +47,7 @@
     <button type="button" class="c2-rest-control" data-conversation-state-control
       data-conversation-expand={!opened || undefined} data-conversation-collapse={opened || undefined}
       aria-label={opened ? "Close the conversation" : "Open the conversation full height"}
-      title={opened ? "Close the conversation (Esc)" : "Open the conversation full height"}
+      {...shortcutAttributes("conversation", opened ? "Close" : "Open")}
       onclick={(event) => { event.stopPropagation(); onToggle(); }}>
       <span class="c2-rest-control-label">{opened ? "Close" : "Open"}</span>
       <!-- The one exception to the no-chevron rule: a 12px arrow after the label says which way

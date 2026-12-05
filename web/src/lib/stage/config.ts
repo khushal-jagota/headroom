@@ -10,5 +10,5 @@ export const TOP_LINE_GAP_PX = 12;
 /** The page's name joins the place once its large title has passed this far under the line. */
 export const TOP_LINE_NAME_CLEARANCE_PX = 18;
 
-/** The pause before the sidebar button names itself, as macOS shows a button's name. */
+/** The pause before a control with a key names itself and its key, as macOS shows a button's name. */
 export const TOOLTIP_DELAY_MS = 600;

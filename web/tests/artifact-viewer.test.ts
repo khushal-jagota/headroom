@@ -79,9 +79,15 @@ describe("a key pressed while the viewer is open", () => {
     expect(viewerKeyAction(key("ArrowLeft", { metaKey: true, shiftKey: true }), false, true)).toBeNull();
   });
 
-  it("hands the desktop sidebar key to the page", () => {
-    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true)).toBe("page");
-    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false)).toBeNull();
+  // Distinct risk: a key pressed inside the frame never reaches the page, so without this
+  // ⌘↩ in an artifact's own field, or ⌘K anywhere in it, does nothing.
+  it("hands the app's ⌘ keys to the page, also from a text field, in the browser and the app", () => {
+    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true, true)).toBe("page");
+    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false, true)).toBe("page");
+    expect(viewerKeyAction(key("Enter", { metaKey: true }), true, false, true)).toBe("page");
+    expect(viewerKeyAction(key("k", { ctrlKey: true }), false, false, false)).toBe("page");
+    expect(viewerKeyAction(key("k", { metaKey: true, defaultPrevented: true }), false, false, true)).toBeNull();
+    expect(viewerKeyAction(key("s"), false, false, true)).toBeNull();
   });
 
   it("leaves the history keys to the browser on the web", () => {
