@@ -409,17 +409,18 @@ test('test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_threa
   await captureSuccess(page, 'ticket-queued-delivered-once.png');
 });
 
-// Closing the open conversation from outside it, and its options in the page's ••• menu.
-// Whether a press lands outside the pane is real hit-testing across the Stage's top line, the
-// sidebar and the page, which only a browser with the full layout has.
-test('test_a_press_outside_the_open_conversation_closes_it_and_its_options_are_in_the_page_menu', async ({
+// The dock row works both ways: a click on its empty space opens the closed conversation and
+// closes the open one, and its options are in the page's ••• menu. Where a click lands in the
+// row, past Focus / Full, is real hit-testing in the full layout, which only a browser has.
+test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_page_menu', async ({
   signalServer,
   newContext,
 }) => {
-  const ticketId = await createTicketConversation(signalServer, { conversationId: 'e2e-ticket-outside-press', title: 'Close from outside' });
+  const ticketId = await createTicketConversation(signalServer, { conversationId: 'e2e-ticket-row-close', title: 'Close from the row' });
   const page = await openTicketConversation(signalServer, ticketId, await newContext(), '[data-conversation-input]');
   const opened = page.locator('[data-conversation-pane][data-conversation-state="opened"]');
-  await expect(page.locator('[data-conversation-rest-bar] [aria-label="Conversation options"]')).toHaveCount(0);
+  const row = page.locator('[data-conversation-rest-bar]');
+  await expect(row.locator('[aria-label="Conversation options"]')).toHaveCount(0);
 
   // The page's ••• carries the conversation's options. Pressing it, and its rows, keeps the conversation open.
   await page.locator('[data-stage-top-line] [data-page-actions]').click();
@@ -429,14 +430,16 @@ test('test_a_press_outside_the_open_conversation_closes_it_and_its_options_are_i
   await expect(newConversation).toHaveText('Confirm — this ends the current one');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+  // The top line is not the conversation's row.
+  await page.locator('[data-stage-top-line] [data-page-facts]').click();
   await expect(opened).toHaveCount(1);
 
-  // The top line and the sidebar's empty foot are outside the conversation.
-  await page.locator('[data-stage-top-line] [data-page-facts]').click();
+  // Focus / Full keeps its own job; the row's empty space closes, and the same place opens again.
+  await row.locator('[data-conversation-lens-choice="full"]').click();
+  await expect(page.locator('[data-conversation-pane][data-conversation-lens="full"]')).toHaveCount(1);
+  await expect(opened).toHaveCount(1);
+  await row.click({ position: { x: 8, y: 16 } });
   await expect(opened).toHaveCount(0);
-  await openConversationLayer(page);
-  const sidebar = page.locator('.board-workspace-left .active-work-scroll');
-  const box = await sidebar.boundingBox();
-  await sidebar.click({ position: { x: 8, y: (box?.height ?? 16) - 8 } });
-  await expect(opened).toHaveCount(0);
+  await row.click({ position: { x: 8, y: 16 } });
+  await expect(opened).toHaveCount(1);
 });

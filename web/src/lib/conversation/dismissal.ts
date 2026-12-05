@@ -3,17 +3,15 @@ import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import { visualViewportClientRect } from "../keyboardViewport";
 
 /** Dismiss on the press origin so a selection may finish outside the card. On a wide
- *  screen a press anywhere in the window but the pane is outside it: beside the pane, the
- *  top line and the sidebar. The page's ••• menu holds the conversation's options, and a
- *  dialog stands over everything, so neither is outside. In the phone layout the pane fills
- *  the width, and the strips of layer around it are where a finger lands beside or under
- *  the composer: a phone moves that near-miss tap's focus onto the field while reporting the
+ *  screen a press beside the pane is outside it. In the phone layout the pane fills the
+ *  width, and the strips of layer around it are where a finger lands beside or under the
+ *  composer: a phone moves that near-miss tap's focus onto the field while reporting the
  *  press where the finger landed, so there the whole layer is inside. */
 export function isPrimaryPressOutsideConversation(event: PointerEvent): boolean {
   if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return false;
   const inside = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches
     ? ".conversation-layer, [data-conversation-pane]" : "[data-conversation-pane]";
-  return event.target.closest(`${inside}, [data-page-actions], [data-page-actions-menu], dialog`) === null;
+  return event.target.closest(inside) === null;
 }
 
 /** Reject frames outside the current visible, unclipped part of this surface. */
@@ -34,8 +32,7 @@ function visibleArtifactFrame(frame: HTMLIFrameElement, host: HTMLElement): bool
   return right > left && bottom > top;
 }
 
-/** One surface owns both outside pointer origins, anywhere in its window, and its explicitly
- *  registered artifact. */
+/** One surface owns both outside pointer origins and its explicitly registered artifact. */
 export function createConversationDismissal(dismiss: () => void) {
   let host: HTMLElement | null = null;
   const registrations = new Set<() => void>();
@@ -64,19 +61,11 @@ export function createConversationDismissal(dismiss: () => void) {
   function outsidePress(event: PointerEvent): void {
     if (isPrimaryPressOutsideConversation(event)) dismiss();
   }
-  // A press on the surface is heard on the surface, after the dock has seen it: the dock
-  // remembers a press on its background only while the pane is at rest, and a dismissal
-  // first would turn this press into an open. The rest of the window is heard on the window.
-  function outsideSurfacePress(event: PointerEvent): void {
-    if (!(event.target instanceof Node) || !host?.contains(event.target)) outsidePress(event);
-  }
   function surface(element: HTMLElement) {
     host = element;
     element.addEventListener("pointerdown", outsidePress, true);
-    window.addEventListener("pointerdown", outsideSurfacePress, true);
     return { destroy() {
       element.removeEventListener("pointerdown", outsidePress, true);
-      window.removeEventListener("pointerdown", outsideSurfacePress, true);
       host = null;
       for (const unregister of registrations) unregister();
     } };
