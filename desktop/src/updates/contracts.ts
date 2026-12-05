@@ -26,6 +26,8 @@ export interface DesktopUpdateRun {
   stop(): void;
 }
 
+export class UpdateConnectionError extends Error {}
+
 export interface DesktopUpdateServer {
   status(signal: AbortSignal): Promise<DesktopServerStatus>;
   install(status: DesktopServerStatus, signal: AbortSignal): Promise<UpdateAttemptView>;

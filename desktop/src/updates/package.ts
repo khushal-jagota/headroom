@@ -16,6 +16,11 @@ import { updateFeed } from './feed';
 
 const run = promisify(execFile);
 
+function removeVerificationFiles(folder: string): Promise<void> {
+  // macOS can still have the signed bundle open just after codesign exits.
+  return rm(folder, { recursive: true, force: true, maxRetries: 5 });
+}
+
 /** Reuse release discovery and manifest parsing without handing a check to Squirrel. */
 export class DesktopReleaseSource extends AppUpdater {
   private verified: VerifiedDesktopUpdate | null = null;
@@ -60,7 +65,8 @@ export class DesktopReleaseSource extends AppUpdater {
       };
       return { updateFile: file };
     } catch (error) {
-      await rm(folder, { recursive: true, force: true });
+      await removeVerificationFiles(folder).catch(cleanupError =>
+        console.warn('Desktop update: could not remove failed download', cleanupError));
       throw error;
     }
   }
@@ -92,7 +98,8 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
     ]);
     if (bundleVersion.trim() !== version) throw new Error('The signed Mac bundle version did not match the offer.');
   } finally {
-    await rm(unpacked, { recursive: true, force: true });
+    await removeVerificationFiles(unpacked).catch(error =>
+      console.warn('Desktop update: could not remove verification copy', error));
   }
 }
 

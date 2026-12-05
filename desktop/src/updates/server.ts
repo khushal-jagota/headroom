@@ -1,6 +1,6 @@
 import { net } from 'electron';
 import { desktopIdentityHeaders } from '../client_identity';
-import type { DesktopUpdateServer, DesktopServerStatus } from './contracts';
+import { UpdateConnectionError, type DesktopUpdateServer, type DesktopServerStatus } from './contracts';
 
 // The native run uses the same owner endpoints and targets as the browser.
 export function desktopUpdateServer(address: string): DesktopUpdateServer {
@@ -22,6 +22,8 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
     } catch (cause) {
       throw new UpdateConnectionError('Panels cannot reach its server.', { cause });
     }
+    if (response.status === 502 || response.status === 503 || response.status === 504)
+      throw new UpdateConnectionError('Panels cannot reach its server.');
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new Error(body?.detail ?? body?.error?.message ?? `The server refused the update (${response.status}).`);
@@ -39,5 +41,3 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
     },
   };
 }
-
-export class UpdateConnectionError extends Error {}

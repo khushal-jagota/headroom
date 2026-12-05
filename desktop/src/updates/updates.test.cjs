@@ -168,6 +168,7 @@ test('a compatibility prompt cannot install a candidate below the current bridge
 
 test('one confirmed run waits for its server and selected machine, including across screen reload', async () => {
   const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const target = { machine_id: 'desk', name: 'Desk', changed: true, state: 'available', target_build_id: 'new' };
   const from = { available: { app_sha: 'new-server' }, app_sha: 'old-server', allowed_actions: ['update'], available_machines: [target] };
   const receipt = { attempt_id: 'selected', state: 'preparing', to_sha: 'new-server' };
@@ -182,7 +183,7 @@ test('one confirmed run waits for its server and selected machine, including acr
       install: async (offer) => {
         assert.strictEqual(offer, from);
         status = { ...from, attempt: receipt, writes_admitted: false };
-        return receipt;
+        throw new UpdateConnectionError('The accepted reply was lost.');
       },
       retryMachine: async (row) => {
         retriedMachines.push(row);

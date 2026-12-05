@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { MachineUpdateState, UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
-import type { DesktopServerStatus, DesktopUpdateRun, DesktopUpdateServer, DesktopUpdateView } from './contracts';
+import { UpdateConnectionError, type DesktopServerStatus, type DesktopUpdateRun,
+  type DesktopUpdateServer, type DesktopUpdateView } from './contracts';
 import { RUN_POLL_MS } from './configuration';
 
 type Step = Extract<DesktopUpdateView, { phase: 'running' | 'late' }>['step'];
@@ -33,18 +34,38 @@ export function desktopUpdateRun({
     show({ phase: late ? 'late' : 'running', step, status });
   }
 
-  async function followServer(api: DesktopUpdateServer, signal: AbortSignal): Promise<void> {
+  async function reachableStatus(api: DesktopUpdateServer, signal: AbortSignal): Promise<DesktopServerStatus> {
     for (;;) {
       signal.throwIfAborted();
-      let current: DesktopServerStatus;
       try {
-        current = await api.status(signal);
-      } catch {
+        return await api.status(signal);
+      } catch (error) {
+        if (!(error instanceof UpdateConnectionError)) throw error;
         const deadline = Date.parse(attempt?.deadline_at ?? '');
         progress('server', Number.isFinite(deadline) && Date.now() >= deadline);
         await delay(signal);
-        continue;
       }
+    }
+  }
+
+  async function acceptAttempt(api: DesktopUpdateServer, offer: DesktopServerStatus, signal: AbortSignal) {
+    const previous = attempt;
+    try {
+      return previous ? await api.retry(previous, signal) : await api.install(offer, signal);
+    } catch (error) {
+      // The server can disappear after it accepted the press but before its reply arrives.
+      if (error instanceof UpdateConnectionError) {
+        const receipt = (await reachableStatus(api, signal)).attempt;
+        if (receipt && receipt.attempt_id !== (previous ?? offer.attempt)?.attempt_id &&
+          receipt.to_sha === offer.available?.app_sha) return receipt;
+      }
+      throw error;
+    }
+  }
+
+  async function followServer(api: DesktopUpdateServer, signal: AbortSignal): Promise<void> {
+    for (;;) {
+      const current = await reachableStatus(api, signal);
       status = current;
       const receipt = current.attempt;
       if (!receipt || receipt.attempt_id !== attempt?.attempt_id || receipt.to_sha !== selected?.available?.app_sha)
@@ -87,9 +108,8 @@ export function desktopUpdateRun({
             await prepareMac(selected.available?.compatibility?.desktop_shell.minimum_bridge_version);
             signal.throwIfAborted();
             progress('server');
-            attempt = await api.install(selected, signal);
-          }
-          else if (retrying && previous === 'server') attempt = await api.retry(attempt, signal);
+            attempt = await acceptAttempt(api, selected, signal);
+          } else if (retrying && previous === 'server') attempt = await acceptAttempt(api, selected, signal);
           else if (retrying && previous === 'machines') {
             const latest = await api.status(signal);
             const failed = latest.machines.filter(row => row.attempt_id === attempt?.attempt_id &&
