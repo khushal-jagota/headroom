@@ -9,7 +9,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { refreshUsageAccounts } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
-  import { remainingPercent, usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
+  import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
 
   const limits = createQuery(() => queries.usageAccounts());
   const drivers = createQuery(() => queries.drivers());
@@ -44,7 +44,7 @@
           <p class="usage-card-note">{account.checking ? "Reading…" : "No figures yet."}</p>
         {:else}
           {#each account.windows as window (window.id)}
-            {@const left = remainingPercent(window.used_percent)}
+            {@const left = window.remaining_percent}
             <div class="usage-card-window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)}>
               <span class="usage-card-label">{window.label}</span>
               <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left}><span class="usage-card-fill" style:width={`${left}%`}></span></span>

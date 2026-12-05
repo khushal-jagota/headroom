@@ -3,6 +3,7 @@ import type { ProviderOptionDescriptor } from '../../../web/src/lib/usage/contra
 import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
 import type { BackendStateStore } from '../backend_state.ts';
 import type { BackendUsageWindow } from '../backend_usage/contracts.ts';
+import { remaining_percent } from '../backend_usage/logic/windows.ts';
 import { usage_window_model_ids } from '../backend_usage/logic/scopes.ts';
 import { usage_failure_json } from '../backend_usage/accounts.ts';
 import type { SignInSession } from '../../drivers/core/sign_in.ts';
@@ -29,6 +30,7 @@ function card_usage_windows(
           {
             kind: window.kind,
             used_percent: window.used_percent,
+            remaining_percent: remaining_percent(window.used_percent),
             resets_at: datetime_json(window.resets_at),
             model_id: window.model_scope,
             model_ids: covered[index]!,
