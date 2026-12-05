@@ -421,6 +421,7 @@
   function onWindowKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (menuOpen) {
+      event.preventDefault();
       closeMenu();
       menuButton?.focus();
       return;

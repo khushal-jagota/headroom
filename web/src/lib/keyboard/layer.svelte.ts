@@ -20,38 +20,38 @@ export type ShortcutAction = {
   id: ShortcutId;
   /** What it does. `from` is where focus stood when the key was pressed. */
   run: (from: Element | null) => void;
-  /** Whether it can run now. Unavailable, the key passes to the page as if no one took it. */
-  available?: () => boolean;
+  /** Whether it can run now, with focus where it stands. Unavailable, the key passes to the
+   *  page as if no one took it. */
+  available?: (from: Element | null) => boolean;
   /** Its name in the command menu, when the action's state changes it ("Close conversation"). */
   label?: () => string;
   /** The faint words after the name in the command menu. */
   detail?: () => string;
 };
 
-const actions = $state<ShortcutAction[]>([]);
+// Raw: the entries are the owners' own objects, so an unregister finds the one it added.
+const registry = $state.raw<{ actions: readonly ShortcutAction[] }>({ actions: [] });
 
 /** Register what a key does while its owner is on screen. Returns the unregister. Untracked,
  *  so an owner that registers from an effect does not depend on the list. */
 export function registerShortcut(action: ShortcutAction): () => void {
-  untrack(() => actions.push(action));
-  return () => untrack(() => {
-    const index = actions.indexOf(action);
-    if (index >= 0) actions.splice(index, 1);
-  });
+  untrack(() => { registry.actions = [...registry.actions, action]; });
+  return () => untrack(() => { registry.actions = registry.actions.filter((entry) => entry !== action); });
 }
 
 /** The action a key runs now, or undefined. */
-export function shortcutAction(id: ShortcutId): ShortcutAction | undefined {
+export function shortcutAction(id: ShortcutId, from: Element | null = null): ShortcutAction | undefined {
+  const actions = registry.actions;
   for (let index = actions.length - 1; index >= 0; index -= 1) {
     const action = actions[index];
-    if (action.id === id && (action.available?.() ?? true)) return action;
+    if (action.id === id && (action.available?.(from) ?? true)) return action;
   }
   return undefined;
 }
 
 /** Run a key's action as if it was pressed. */
 export function runShortcut(id: ShortcutId, from: Element | null = null): boolean {
-  const action = shortcutAction(id);
+  const action = shortcutAction(id, from);
   if (!action) return false;
   action.run(from);
   return true;
@@ -76,12 +76,19 @@ function activeElement(): Element | null {
   return element && element !== document.body ? element : null;
 }
 
+/** A layer the page draws for itself (a picker's list, a menu, a modal) has every key while
+ *  focus is in it. The layer's own overlays are not among them: `keyboardOverlay` rules those. */
+function inPageLayer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="listbox"], [role="menu"], [aria-modal="true"], dialog[open]') !== null;
+}
+
 /** Start listening. Install after any capture listener that must see keys first (the update
  *  cover's block). Returns the stop. */
 export function installKeyboardLayer(): () => void {
   function late(event: KeyboardEvent): void {
     if (event.defaultPrevented) return;
     const target = event.target;
+    if (inPageLayer(target)) return;
     if (event.key === "Escape") {
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       for (let index = closers.length - 1; index >= 0; index -= 1) {
@@ -96,10 +103,11 @@ export function installKeyboardLayer(): () => void {
     if (event.repeat || isTextBox(target)) return;
     const id = shortcutFor(event);
     if (id === null || isChord(event)) return;
-    const action = shortcutAction(id);
+    const from = activeElement();
+    const action = shortcutAction(id, from);
     if (!action) return;
     event.preventDefault();
-    action.run(activeElement());
+    action.run(from);
   }
 
   function early(event: KeyboardEvent): void {
@@ -108,11 +116,13 @@ export function installKeyboardLayer(): () => void {
       const id = shortcutFor(event)!;
       // An open layer keeps its keys. Its own chord closes it.
       if (keyboardOverlay.open && !(id === "commands" || (id === "sheet" && keyboardOverlay.open === "sheet"))) return;
-      const action = shortcutAction(id);
+      if (!keyboardOverlay.open && inPageLayer(event.target)) return;
+      const from = activeElement();
+      const action = shortcutAction(id, from);
       if (!action) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) action.run(activeElement());
+      if (!event.repeat) action.run(from);
       return;
     }
     if (keyboardOverlay.open) return;

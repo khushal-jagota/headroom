@@ -80,13 +80,14 @@ export function shortcutFor(press: Press, mac = isMacPlatform()): ShortcutId | n
   const mod = mac ? press.metaKey && !press.ctrlKey : press.ctrlKey && !press.metaKey;
   if (mod) {
     if (key === "Enter") return press.shiftKey ? "sendBack" : "approve";
+    // Some layouts need Shift for "/".
+    if (key === "/") return "sheet";
     if (press.shiftKey) return null;
     if (lower === "k") return "commands";
     if (lower === "i") return "review";
     if (lower === "u") return "usage";
     if (key === ",") return "settings";
     if (lower === "j") return "conversation";
-    if (key === "/") return "sheet";
     return null;
   }
   if (press.metaKey || press.ctrlKey) return null;

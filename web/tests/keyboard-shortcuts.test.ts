@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ariaKeyShortcuts, isChord, keyCap, shortcutFor } from "../src/lib/keyboard/shortcuts";
+import { registerShortcut, shortcutAction } from "../src/lib/keyboard/layer.svelte";
 
 const press = (key: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...extra });
@@ -34,6 +35,7 @@ describe("the shortcut table", () => {
     expect(shortcutFor(press("S", { shiftKey: true }), true)).toBeNull();
     expect(shortcutFor(press("?", { shiftKey: true }), true)).toBe("sheet");
     expect(shortcutFor(press("/", { metaKey: true }), true)).toBe("sheet");
+    expect(shortcutFor(press("/", { ctrlKey: true, shiftKey: true }), false)).toBe("sheet");
     expect(shortcutFor(press("/"), true)).toBe("box");
   });
 
@@ -52,5 +54,23 @@ describe("the shortcut table", () => {
     expect(keyCap("⇧F", false)).toBe("Shift+F");
     expect(ariaKeyShortcuts("sidebar", true)).toBe("Control+Meta+S");
     expect(ariaKeyShortcuts("approve", false)).toBe("Control+Enter");
+  });
+});
+
+// Distinct risk: a page's keys must leave with the page. A registration that outlives it keeps
+// firing elsewhere (Review's S skipping a card from a Ticket page), and the review of this
+// change found exactly that when the list held proxies of the owners' objects.
+describe("the keys a page registers", () => {
+  it("answer only while registered and available, the newest first", () => {
+    const older = { id: "skip" as const, run: () => undefined };
+    const newer = { id: "skip" as const, run: () => undefined, available: (from: Element | null) => from === null };
+    const stopOlder = registerShortcut(older);
+    const stopNewer = registerShortcut(newer);
+    expect(shortcutAction("skip")).toBe(newer);
+    expect(shortcutAction("skip", {} as Element)).toBe(older);
+    stopNewer();
+    expect(shortcutAction("skip")).toBe(older);
+    stopOlder();
+    expect(shortcutAction("skip")).toBeUndefined();
   });
 });

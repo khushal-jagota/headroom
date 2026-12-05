@@ -197,6 +197,7 @@
   function onWindowKeydown(event: KeyboardEvent): void {
     if (shellBlocked) return;
     if (event.key === "Escape" && moreOpen) {
+      event.preventDefault();
       closeMore();
       moreButtonElement?.focus();
     }

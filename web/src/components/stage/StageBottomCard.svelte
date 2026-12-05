@@ -132,6 +132,9 @@
   .stage-review--waiting { color:var(--tone-strong); background:color-mix(in srgb, var(--accent-bright) 13%, transparent); }
   .stage-review--waiting:hover { background:color-mix(in srgb, var(--accent-bright) 20%, transparent); }
   .stage-review-count { margin-left:auto; min-width:18px; height:18px; padding:0 6px; border-radius:var(--radius-pill); background:var(--accent-badge); color:var(--accent-bright); font-size:var(--type-small); font-weight:600; line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+  /* The key goes where the row has room for it. Where it has none (a wide count, or Ctrl+I in
+     place of ⌘I), it wraps to a second line that the place's own height hides. */
+  .stage-review { flex-wrap:wrap; align-content:flex-start; row-gap:32px; padding-block:6px; overflow:hidden; }
   .stage-review-key { display:flex; margin-left:auto; }
   .stage-review-count + .stage-review-key { margin-left:var(--space-2); }
   .stage-review--waiting .stage-review-count { background:var(--accent-bright); color:var(--surface-ink); }

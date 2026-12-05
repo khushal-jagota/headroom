@@ -26,7 +26,7 @@
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
-  import { shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
+  import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
   import { isPageBox, pageBox } from "../lib/keyboard/pageBox";
 
   /** How long the next card's note is awaited after a decision made from the note. */
@@ -387,24 +387,40 @@
       ? layerElement
       : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
   }
-  function decisionButton(kind: "approve" | "sendBack"): HTMLButtonElement | null {
+  /** The decision a key means. From the page, it is the card's own: Approve, or a message's
+   *  Send. From a note or a reply, it is the decision of the card that box belongs to. From any
+   *  other text box (a title being renamed, an ask's own words), the key is the box's. */
+  function decisionButton(kind: "approve" | "sendBack", from: Element | null): HTMLButtonElement | null {
     const item = currentItem;
     if (showFinal || landing || !item) return null;
-    const proposal = item.review_item_type === "ticket" && item.proposal;
-    if (kind === "sendBack" && !proposal) return null;
-    const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
-    const button = decisionScope()?.querySelector<HTMLButtonElement>(selector) ?? null;
-    // An open stage picker has the keys: there ⌘↩ chooses, as ↩ does.
-    return button && !button.disabled && button.getAttribute("aria-expanded") !== "true" ? button : null;
+    const scope = decisionScope();
+    if (!scope) return null;
+    let button: HTMLButtonElement | null;
+    if (isPageBox(from)) {
+      const card = from!.closest("[data-review-card]");
+      if (!card || !scope.contains(card)) return null;
+      button = card.querySelector<HTMLButtonElement>(kind === "sendBack" ? "[data-send-back]" : "[data-accept], [data-review-send]");
+    } else if (isTextBox(from)) {
+      return null;
+    } else {
+      const proposal = item.review_item_type === "ticket" && item.proposal;
+      if (kind === "sendBack" && !proposal) return null;
+      const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
+      button = scope.querySelector<HTMLButtonElement>(selector);
+    }
+    // While the stage picker is open, the keys are its own.
+    if (scope.querySelector('[data-accept][aria-expanded="true"]')) return null;
+    return button && !button.disabled ? button : null;
   }
 
   // After a decision, focus stays where the owner decided from. Decided from the note, the next
-  // card's note takes the caret; a press anywhere but the stage picker means the page.
+  // card's note takes the caret. Focus moved anywhere but the note and the stage picker, or a
+  // press outside the picker, means the page.
   let noteFollows = false;
   function decideWithKey(kind: "approve" | "sendBack", from: Element | null): void {
-    const button = decisionButton(kind);
+    const button = decisionButton(kind, from);
     if (!button) return;
-    noteFollows = isPageBox(from) && Boolean(from && decisionScope()?.contains(from));
+    noteFollows = isPageBox(from);
     button.click();
   }
   $effect(() => {
@@ -424,19 +440,22 @@
   });
 
   $effect(() => {
-    const forgetNote = (event: PointerEvent): void => {
-      if (!(event.target instanceof Element && event.target.closest("[data-ceiling-picker-panel]"))) noteFollows = false;
+    const forgetNote = (event: Event): void => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.type === "focusin" && isPageBox(target)) return;
+      if (!target?.closest("[data-ceiling-picker-panel]")) noteFollows = false;
     };
     window.addEventListener("pointerdown", forgetNote, true);
+    window.addEventListener("focusin", forgetNote, true);
     const stops = [
       registerShortcut({
         id: "approve",
-        available: () => decisionButton("approve") !== null,
+        available: (from) => decisionButton("approve", from) !== null,
         label: () => currentItem?.review_item_type === "ticket" && currentItem.proposal ? "Approve" : "Send reply",
         detail: () => currentItem?.review_item_type === "ticket" ? currentItem.title : "",
         run: (from) => decideWithKey("approve", from),
       }),
-      registerShortcut({ id: "sendBack", available: () => decisionButton("sendBack") !== null, run: (from) => decideWithKey("sendBack", from) }),
+      registerShortcut({ id: "sendBack", available: (from) => decisionButton("sendBack", from) !== null, run: (from) => decideWithKey("sendBack", from) }),
       registerShortcut({
         id: "skip",
         available: () => !showFinal && !landing && currentItem !== null,
@@ -450,6 +469,7 @@
     ];
     return () => {
       window.removeEventListener("pointerdown", forgetNote, true);
+      window.removeEventListener("focusin", forgetNote, true);
       for (const stop of stops) stop();
     };
   });
