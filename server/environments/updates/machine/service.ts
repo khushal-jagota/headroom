@@ -4,6 +4,7 @@ import {
   same_machine_build,
   valid_uuid,
 } from '../../../execution_identity.ts';
+import type { ExecutorIdentity } from '../../../execution_identity.ts';
 import { counter } from '../../../executor/logic/counters.ts';
 import { same_identity } from '../../../executor/home_presence_store.ts';
 /** Pinned Mac bytes and reports survive publication expiry and later VPS failures. */
@@ -25,6 +26,7 @@ import type { PublishedUpdate, UpdateAttempt, MachineUpdateState } from '../cont
 import { UPDATE_AVAILABILITY_REFRESH_SECONDS } from '../configuration.ts';
 import { with_zip_member } from '../zip.ts';
 import type {
+  MacUpdateAuthorization,
   MacUpdateCheck,
   MachineUpdateCompositionContext,
   MachineUpdateHealthRead,
@@ -38,12 +40,49 @@ import {
   LINUX_RUNTIME_ARCHIVE_NAME,
   LINUX_RUNTIME_PROOF_NAME,
   MACHINE_UPDATE_SCHEMA_VERSION,
+  MACHINE_TRIAL_RECOVERY_MS,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
   MAX_MACHINE_UPDATE_DETAIL_CHARACTERS,
   MAC_RUNTIME_INSPECTION_TIMEOUT_SECONDS,
   MAC_SIGNING_PROOF_NAME,
   MAX_MAC_SIGNING_PROOF_BYTES,
 } from './configuration.ts';
+
+interface MachineTrial {
+  machine_id: string;
+  attempt_id: string;
+  target: MacUpdateTarget;
+  predecessor: ExecutorIdentity | null;
+  expires_at: number;
+  legacy: boolean;
+}
+
+function terminal(phase: MacUpdateStatus['phase'] | undefined): boolean {
+  return phase === 'current' || phase === 'reverted' || phase === 'failed';
+}
+
+function matches_request(
+  target: MacUpdateTarget,
+  request: Pick<MacUpdateReport, 'request_id' | 'application_revision'>,
+): boolean {
+  return (
+    request.request_id === target.request_id &&
+    request.application_revision === target.application_revision
+  );
+}
+
+function reports_target_build(target: MacUpdateTarget, identity: ExecutorIdentity): boolean {
+  return target.build_id === undefined
+    ? identity.application_revision === target.application_revision
+    : identity.build_id === target.build_id;
+}
+
+function trial_candidate(target: MacUpdateTarget, identity: ExecutorIdentity): boolean {
+  return (
+    identity.application_revision === target.application_revision &&
+    reports_target_build(target, identity)
+  );
+}
 
 class InvalidMacArchive extends Error {}
 const target_states = new Set(['preparing', 'installing', 'done']);
@@ -225,6 +264,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     this.emit = context.emit_change;
     this.applied_path = join(this.root, 'applied.json');
     this.signal.throwIfAborted();
+    this.restore_legacy_trial();
     this.retain_applied(this.attempt());
     if (this.platform === 'linux' && this.archive_root === this.root) {
       const selected = this.selected_attempt();
@@ -352,6 +392,8 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     if (!inventory.some((machine) => machine.machine_id === machine_id))
       throw new UpdateConflict('This machine is no longer registered.');
     const service = this.for_machine(machine_id) as MachineUpdateService;
+    if (service.active_trial() !== null)
+      throw new UpdateConflict('This machine already has an active trial.');
     const attempt = service.selected_attempt();
     if (attempt === null || attempt.attempt_id !== attempt_id || attempt.state !== 'done')
       throw new UpdateConflict('The machine update changed or is not ready to retry.');
@@ -370,6 +412,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
   machine_states(release: PublishedUpdate | null = null): MachineUpdateState[] {
     return this.context.machines().map((machine) => {
       const service = this.for_machine(machine.machine_id) as MachineUpdateService;
+      const trial = release === null ? service.active_trial() : null;
       const attempt = service.selected_attempt();
       const active = service.attempt();
       const selected =
@@ -377,10 +420,12 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         attempt?.release ??
         (active !== null && target_states.has(active.state) ? active.release : null);
       const status = service.status();
-      const changed = selected !== null && !service.unchanged(selected);
-      const preparation_error = selected === null ? null : service.preparation_error(selected);
+      const changed = trial !== null || (selected !== null && !service.unchanged(selected));
+      const preparation_error =
+        trial !== null || selected === null ? null : service.preparation_error(selected);
       let state: MachineUpdateState['state'] = 'current';
-      if (selected !== null && service.artifact(selected) === null) state = 'unavailable';
+      if (trial !== null) state = machine.present ? 'updating' : 'waiting';
+      else if (selected !== null && service.artifact(selected) === null) state = 'unavailable';
       else if (changed && preparation_error !== null) state = 'failed';
       else if (
         release === null &&
@@ -401,10 +446,17 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         present: machine.present,
         build_id: machine.identity?.build_id ?? null,
         target_build_id:
-          selected === null ? null : (service.build_identity(selected).build_id ?? null),
+          trial !== null
+            ? (trial.target.build_id ?? null)
+            : selected === null
+              ? null
+              : (service.build_identity(selected).build_id ?? null),
         changed,
         state,
-        attempt_id: release !== null ? null : (attempt?.attempt_id ?? active?.attempt_id ?? null),
+        attempt_id:
+          release !== null
+            ? null
+            : (trial?.attempt_id ?? attempt?.attempt_id ?? active?.attempt_id ?? null),
         request_id: release !== null ? null : (status?.request_id ?? null),
         detail:
           preparation_error ??
@@ -413,6 +465,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
             : null),
         can_retry:
           release === null &&
+          trial === null &&
           attempt?.state === 'done' &&
           selected !== null &&
           service.artifact(selected) !== null &&
@@ -800,8 +853,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     const build_id = release.parts?.machines[key]?.build_id;
     return build_id == null ? {} : { build_id };
   }
-  private target(): MacUpdateTarget | null {
-    const attempt = this.selected_attempt();
+  private target(attempt = this.selected_attempt()): MacUpdateTarget | null {
     if (attempt === null) return null;
     const mac = this.artifact(attempt.release)!,
       request_id = attempt.mac_attempt_id!;
@@ -817,6 +869,108 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       archive_path: `/api/executor/update/${request_id}/archive`,
     };
   }
+  private get trial_path(): string {
+    return join(this.root, 'trial.json');
+  }
+
+  private read_trial(): MachineTrial | null {
+    try {
+      const trial = json(this.trial_path) as MachineTrial;
+      if (trial.machine_id !== this.machine_id)
+        throw new TypeError('Trial belongs to another machine.');
+      return trial;
+    } catch (error) {
+      if (missing(error)) return null;
+      throw error;
+    }
+  }
+
+  private save_trial(
+    attempt: UpdateAttempt,
+    target: MacUpdateTarget,
+    predecessor: ExecutorIdentity | null,
+    legacy: boolean,
+    started_at = Date.now(),
+  ): MachineTrial {
+    const trial = {
+      machine_id: this.machine_id,
+      attempt_id: attempt.attempt_id,
+      target,
+      predecessor,
+      expires_at: started_at + MACHINE_TRIAL_RECOVERY_MS,
+      legacy,
+    };
+    atomic_write_json(this.trial_path, trial);
+    this.emit();
+    return trial;
+  }
+
+  private restore_legacy_trial(): void {
+    // Older homes kept the activated attempt and its progress in separate records.
+    const retained = this.read_applied();
+    if (retained === null || this.read_trial() !== null) return;
+    const target = this.target(retained);
+    if (target === null) return;
+    const record = this.saved_report(target.request_id);
+    if (
+      record === null ||
+      record.trial_authorization === true ||
+      !['downloading', 'ready_to_restart'].includes(record.status.phase) ||
+      record.status.target_revision !== target.application_revision
+    )
+      return;
+    const started_at = Math.trunc(statSync(this.report_path(target.request_id)).mtimeMs);
+    this.save_trial(retained, { ...target, activate: true }, null, true, started_at);
+  }
+
+  private active_trial(): MachineTrial | null {
+    const trial = this.read_trial();
+    if (trial === null || terminal(this.saved_status(trial.target.request_id)?.phase)) return null;
+    if (Date.now() < trial.expires_at) return trial;
+    this.save_report(trial.target, 'failed', null, 'The machine trial expired.', {
+      trial_expired: true,
+    });
+    return null;
+  }
+
+  authorize(request: MacUpdateAuthorization, health: MachineUpdateHealthRead): number {
+    const leased = health.presence === 'present' ? health.identity : null;
+    const predecessor = {
+      ...request.identity,
+      connection_generation: request.identity.connection_generation ?? 0,
+    };
+    if (leased === null || !same_identity(leased, predecessor))
+      throw new UpdateConflict('The trial requires the predecessor’s fresh lease.');
+
+    const existing = this.active_trial();
+    if (
+      existing !== null &&
+      (!matches_request(existing.target, request) ||
+        existing.target.archive_sha256 !== request.archive_sha256 ||
+        (existing.predecessor !== null &&
+          existing.predecessor.executor_incarnation !== leased.executor_incarnation))
+    )
+      throw new UpdateConflict('This machine already has an active trial.');
+    if (existing !== null && !existing.legacy) return existing.expires_at - Date.now();
+
+    const attempt = this.selected_attempt();
+    const target = this.target(attempt);
+    const phase = target === null ? undefined : this.saved_status(target.request_id)?.phase;
+    if (
+      attempt === null ||
+      !target?.activate ||
+      !matches_request(target, request) ||
+      target.archive_sha256 !== request.archive_sha256 ||
+      reports_target_build(target, leased) ||
+      terminal(phase) ||
+      phase === 'ready_to_restart'
+    )
+      throw new UpdateConflict('The requested machine trial is no longer active.');
+    const started_at =
+      existing === null ? Date.now() : existing.expires_at - MACHINE_TRIAL_RECOVERY_MS;
+    return this.save_trial(attempt, target, leased, false, started_at).expires_at - Date.now();
+  }
+
   private prefetch_release(): PublishedUpdate | null {
     const release = this.ready_release();
     if (release === null || this.artifact(release) === null || this.unchanged(release)) return null;
@@ -833,6 +987,14 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     }
   }
   check(): MacUpdateCheck {
+    const trial = this.active_trial();
+    if (trial !== null)
+      return {
+        schema_version: MACHINE_UPDATE_SCHEMA_VERSION,
+        trial_authorization: true,
+        target: trial.target,
+        prefetch: null,
+      };
     const selected = this.selected_attempt();
     const release = selected?.release ?? this.ready_release();
     // The machine asks again after a newer home replaced the code that refused its package.
@@ -857,20 +1019,23 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     const mac = prefetched === null ? null : this.artifact(prefetched);
     let target = this.target();
     if (target !== null && selected !== null) {
-      const phase = this.saved_status(target.request_id)?.phase;
+      const saved = this.saved_report(target.request_id);
+      const phase = saved?.status.phase;
       const needs_acknowledgment = phase === 'downloading' || phase === 'ready_to_restart';
       if (
-        this.unchanged(selected.release)
+        saved?.trial_expired ||
+        (this.unchanged(selected.release)
           ? !needs_acknowledgment
           : this.preparation_error(selected.release) !== null ||
             !file(this.archive_path(selected.release)) ||
             (this.platform === 'linux' &&
-              !this.linux_owner().ready_archives.has(target.archive_sha256))
+              !this.linux_owner().ready_archives.has(target.archive_sha256)))
       )
         target = null;
     }
     return {
       schema_version: MACHINE_UPDATE_SCHEMA_VERSION,
+      trial_authorization: true,
       target,
       prefetch:
         prefetched && mac
@@ -892,6 +1057,14 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     );
   }
   private saved_status(request_id: string): MacUpdateStatus | null {
+    return this.saved_report(request_id)?.status ?? null;
+  }
+  private saved_report(request_id: string): {
+    status: MacUpdateStatus;
+    identity: ExecutorIdentity | null;
+    trial_authorization?: boolean;
+    trial_expired?: boolean;
+  } | null {
     let value: unknown;
     try {
       value = json(this.report_path(request_id));
@@ -906,13 +1079,28 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       if (!Object.hasOwn(status, key)) throw new TypeError(`missing Mac status field: ${key}`);
     // An adjacent release can save fields this one does not know.
     return {
-      request_id: status.request_id,
-      target_revision: status.target_revision,
-      phase: status.phase,
-      detail: status.detail ?? null,
-    } as MacUpdateStatus;
+      status: {
+        request_id: status.request_id,
+        target_revision: status.target_revision,
+        phase: status.phase,
+        detail: status.detail ?? null,
+      } as MacUpdateStatus,
+      identity: (value.identity as ExecutorIdentity | undefined) ?? null,
+      trial_authorization: value.trial_authorization === true,
+      trial_expired: value.trial_expired === true,
+    };
   }
   status(): MacUpdateStatus | null {
+    const trial = this.active_trial();
+    if (trial !== null)
+      return (
+        this.saved_status(trial.target.request_id) ?? {
+          request_id: trial.target.request_id,
+          target_revision: trial.target.application_revision,
+          phase: 'downloading',
+          detail: null,
+        }
+      );
     const current = this.attempt();
     if (
       current !== null &&
@@ -937,52 +1125,116 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     );
   }
   report(report: MacUpdateReport, health: MachineUpdateHealthRead | null): MacUpdateStatus {
-    const detail = report.detail ?? null,
-      identity =
-        report.identity == null
-          ? null
-          : {
-              ...report.identity,
-              connection_generation: report.identity.connection_generation ?? 0,
-            },
-      leased = health?.presence === 'present' ? health.identity : null,
-      target = this.target();
-    if (
-      target === null ||
-      report.request_id !== target.request_id ||
-      report.application_revision !== target.application_revision ||
-      (detail !== null && Array.from(detail).length > MAX_MACHINE_UPDATE_DETAIL_CHARACTERS)
-    )
+    const detail = report.detail ?? null;
+    const identity =
+      report.identity == null
+        ? null
+        : {
+            ...report.identity,
+            connection_generation: report.identity.connection_generation ?? 0,
+          };
+    const leased = health?.presence === 'present' ? health.identity : null;
+    const trial = this.active_trial();
+    const saved = this.saved_report(report.request_id);
+    if (detail !== null && Array.from(detail).length > MAX_MACHINE_UPDATE_DETAIL_CHARACTERS)
+      throw new UpdateConflict('The machine update report is too long.');
+    if (saved !== null && terminal(saved.status.phase)) {
+      if (
+        saved.trial_expired ||
+        saved.status.target_revision !== report.application_revision ||
+        saved.status.phase !== report.phase
+      )
+        throw new UpdateConflict('This machine update request already settled.');
+      if (
+        report.phase === 'current' &&
+        (identity === null ||
+          !same_identity(leased, identity) ||
+          identity.application_revision !== saved.identity?.application_revision ||
+          identity.build_id !== saved.identity?.build_id)
+      )
+        throw new UpdateConflict('The target Mac runtime is not the present, leased one.');
+      return saved.status;
+    }
+
+    const target = trial?.target ?? this.target();
+    if (target === null || !matches_request(target, report))
       throw new UpdateConflict('The Mac update report does not match its target.');
-    if (
-      report.phase === 'current' &&
-      (!target.activate ||
+
+    if (report.phase === 'current' || report.phase === 'ready_to_restart') {
+      if (
+        !target.activate ||
         identity === null ||
-        (target.build_id !== undefined
-          ? identity.build_id !== target.build_id
-          : !same_machine_build(identity, target)) ||
-        !same_identity(leased, identity))
-    )
-      throw new UpdateConflict('The target Mac runtime is not the present, leased one.');
-    if (
-      report.phase === 'ready_to_restart' &&
-      (identity === null || !same_identity(leased, identity))
-    )
-      throw new UpdateConflict('The Mac stop report does not match its present process.');
-    const result = {
+        !same_identity(leased, identity) ||
+        (trial !== null
+          ? !trial_candidate(target, identity) ||
+            trial.predecessor?.executor_incarnation === identity.executor_incarnation
+          : report.phase === 'ready_to_restart' || !reports_target_build(target, identity)) ||
+        (trial !== null && report.phase === 'current' && saved?.status.phase !== 'ready_to_restart')
+      )
+        throw new UpdateConflict('The target Mac runtime is not the present, leased one.');
+    }
+
+    if (trial !== null) {
+      if (report.phase === 'reverted' || (report.phase === 'failed' && trial.legacy)) {
+        if (
+          leased === null ||
+          trial_candidate(target, leased) ||
+          (trial.predecessor !== null &&
+            (!same_machine_build(leased, trial.predecessor) ||
+              leased.application_revision !== trial.predecessor.application_revision))
+        )
+          throw new UpdateConflict('The restored predecessor does not hold a fresh lease.');
+      } else if (report.phase !== 'current' && report.phase !== 'ready_to_restart') {
+        return (
+          saved?.status ?? {
+            request_id: target.request_id,
+            target_revision: target.application_revision,
+            phase: 'downloading',
+            detail: null,
+          }
+        );
+      }
+    } else if (
+      report.phase === 'downloading' &&
+      !report.trial_authorization &&
+      target.activate &&
+      (leased === null || !trial_candidate(target, leased))
+    ) {
+      const attempt = this.selected_attempt()!;
+      this.save_trial(attempt, target, leased, true);
+    }
+    return this.save_report(target, report.phase, identity, detail, {
+      ...(report.trial_authorization ? { trial_authorization: true } : {}),
+    });
+  }
+
+  private save_report(
+    target: MacUpdateTarget,
+    phase: MacUpdateStatus['phase'],
+    identity: ExecutorIdentity | null,
+    detail: string | null,
+    fields: { trial_expired?: true; trial_authorization?: true },
+  ): MacUpdateStatus {
+    const status = {
       request_id: target.request_id,
       target_revision: target.application_revision,
-      phase: report.phase,
+      phase,
       detail,
     };
-    atomic_write_json(this.report_path(target.request_id), {
-      status: result,
-      identity,
-    });
+    atomic_write_json(this.report_path(target.request_id), { status, identity, ...fields });
     this.emit();
-    return result;
+    return status;
   }
+
   archive(request_id: string): string {
+    const trial = this.active_trial();
+    if (
+      trial?.target.request_id === request_id &&
+      fullmatch(/[0-9a-f]{64}/, trial.target.archive_sha256)
+    ) {
+      const path = join(this.archive_root, 'archives', trial.target.archive_sha256 + '.tar.gz');
+      if (file(path)) return path;
+    }
     for (const attempt of [this.selected_attempt(), this.read_applied()])
       if (attempt !== null && attempt.mac_attempt_id === request_id) {
         const path = this.archive_path(attempt.release);

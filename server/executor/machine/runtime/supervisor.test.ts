@@ -187,6 +187,20 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         const record = await read(path);
         if (dirname(path) === join(root, 'updates/ready')) {
           ready_polls++;
+          if (kept && ready_polls === 1) {
+            // The controller sees the pending request only after the supervisor starts this trial.
+            await controller!.apply({
+              schema_version: 1,
+              prefetch: null,
+              target: {
+                ...pending,
+                archive_path: '/api/executor/update/trial/archive',
+                archive_size: 1,
+                mode: 'idle',
+                activate: true,
+              },
+            });
+          }
           if (record === null) writeFileSync(join(root, 'first-poll'), 'observed');
           else nonempty_ready_polls++;
         }
@@ -273,17 +287,6 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         session_factory: () => new Home(),
         request_exit() {},
         on_failure: failure,
-      });
-      await controller.apply({
-        schema_version: 1,
-        prefetch: null,
-        target: {
-          ...pending,
-          archive_path: '/api/executor/update/trial/archive',
-          archive_size: 1,
-          mode: 'idle',
-          activate: true,
-        },
       });
       const handover = controller.close_handover_once_kept();
       const args = [

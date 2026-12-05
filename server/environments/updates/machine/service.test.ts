@@ -74,7 +74,7 @@ test('current accepts matching leased content across revisions and rejects unlea
 
 // Earlier report-admission coverage does not prove independent machine requests,
 // restart recovery, or server-side suppression of unchanged platform downloads.
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { attempt_to_dict } from '../codec.ts';
 import { afterEach } from 'vitest';
 import type { MachineUpdateMachine, PublishedUpdate, UpdateAttempt } from '../contracts.ts';
@@ -301,6 +301,108 @@ test('retry changes only the selected machine request and survives service recon
   await reconstructed.settled();
 });
 
+test('a durable trial keeps its exact offer across replacement and releases the machine after selection', async () => {
+  const f = machine_fixture();
+  delete f.identity.build_id;
+  f.attempts.create(f.attempt);
+  f.cache();
+  const first = f.service.check().target!;
+  const predecessor = { presence: 'present', identity: f.identity } as const;
+  const authorization = { ...first, identity: f.identity };
+  const second = { ...f.attempt, attempt_id: 'next', mac_attempt_id: 'next-machine-request' };
+  const other_id = '22222222-2222-4222-8222-222222222222';
+  f.set_machines([
+    {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      name: 'One',
+      platform: 'darwin',
+      present: true,
+      identity: f.identity,
+    },
+    { machine_id: other_id, name: 'Two', platform: 'darwin', present: true, identity: f.identity },
+  ]);
+  expect(() => f.service.for_machine(other_id).authorize(authorization, predecessor)).toThrow();
+  expect(() =>
+    f.service.authorize({ ...authorization, archive_sha256: '0'.repeat(64) }, predecessor),
+  ).toThrow();
+  const original_remaining = f.service.authorize(authorization, predecessor);
+
+  f.attempts.create({ ...second, state: 'preparing' });
+  const restarted = new MachineUpdateService(f.context);
+  expect(restarted.authorize(authorization, predecessor)).toBeLessThanOrEqual(original_remaining);
+  expect(restarted.for_machine(other_id).check().target).toMatchObject({
+    request_id: second.mac_attempt_id + '-' + other_id,
+    activate: false,
+  });
+  f.attempts.change(second.attempt_id, new Set(['preparing']), (attempt) => ({
+    ...attempt,
+    state: 'done',
+  }));
+  expect(restarted.machine_states()[0]?.request_id).toBe(first.request_id);
+  unlinkSync(join(f.root, 'archives', first.archive_sha256 + '.tar.gz'));
+  expect(restarted.check().target).toEqual(first);
+
+  const candidate = {
+    ...f.identity,
+    application_revision: first.application_revision,
+    build_id: first.build_id,
+    executor_incarnation: '33333333-3333-4333-8333-333333333333',
+  };
+  const fresh = { presence: 'present', identity: candidate } as const;
+  const readiness = { ...first, phase: 'ready_to_restart', identity: candidate } as const;
+  expect(() => restarted.report(readiness, null)).toThrow();
+  expect(() =>
+    restarted.report(readiness, { ...fresh, identity: { ...candidate, build_id: '0'.repeat(64) } }),
+  ).toThrow();
+  expect(() =>
+    restarted.report({ ...readiness, request_id: second.mac_attempt_id }, fresh),
+  ).toThrow();
+  expect(() => restarted.report({ ...readiness, phase: 'current' }, fresh)).toThrow();
+  expect(restarted.report(readiness, fresh).request_id).toBe(first.request_id);
+  expect(restarted.check().target?.request_id).toBe(first.request_id);
+  const current = { ...readiness, phase: 'current' } as const;
+  expect(restarted.report(current, fresh).request_id).toBe(first.request_id);
+  expect(restarted.report(current, fresh).request_id).toBe(first.request_id);
+  expect(restarted.status()?.request_id).toBe(second.mac_attempt_id);
+  f.cache();
+  expect(restarted.check().target?.request_id).toBe(second.mac_attempt_id);
+  expect(() => restarted.authorize(authorization, predecessor)).toThrow();
+  await restarted.settled();
+});
+
+test.each(['reverted', 'expired'] as const)(
+  'a %s trial cannot hold or restart the machine',
+  async (outcome) => {
+    const f = machine_fixture();
+    delete f.identity.build_id;
+    f.attempts.create(f.attempt);
+    f.cache();
+    const first = f.service.check().target!;
+    const predecessor = { presence: 'present', identity: f.identity } as const;
+    const authorization = { ...first, identity: f.identity };
+    const remaining = f.service.authorize(authorization, predecessor);
+    const now = Date.now();
+    if (outcome === 'expired') {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + remaining + 1);
+      try {
+        expect(f.service.check().target).toBeNull();
+        expect(f.service.status()?.detail).toContain('expired');
+        expect(() => f.service.authorize(authorization, predecessor)).toThrow();
+      } finally {
+        clock.mockRestore();
+      }
+    } else {
+      const report = { ...first, phase: 'reverted' } as const;
+      expect(() => f.service.report(report, null)).toThrow();
+      expect(f.service.report(report, predecessor).phase).toBe('reverted');
+      expect(f.service.report(report, predecessor).phase).toBe('reverted');
+    }
+    f.service.retry_machine(ORIGINAL_MAC_MACHINE_ID, f.attempt.attempt_id);
+    expect(f.service.check().target?.request_id).not.toBe(first.request_id);
+    await f.service.settled();
+  },
+);
+
 test('Linux validates retained archive bytes after restart and finishes acknowledgment after the new lease', async () => {
   const f = machine_fixture('linux');
   delete f.identity.build_id;
@@ -320,11 +422,14 @@ test('Linux validates retained archive bytes after restart and finishes acknowle
     {
       request_id: first.request_id,
       application_revision: first.application_revision,
-      phase: 'ready_to_restart',
+      phase: 'downloading',
       identity: f.identity,
     },
     { presence: 'present', identity: f.identity },
   );
+  // Model an older home that saved the exact activated offer and progress, without a trial slot.
+  unlinkSync(join(f.root, 'linux', 'machines', linux_id, 'trial.json'));
+  f.attempts.create({ ...f.attempt, attempt_id: 'new-home-attempt', mac_attempt_id: 'new-offer' });
   const reconstructed = new MachineUpdateService(f.context);
   const restored = reconstructed.for_machine(linux_id);
   await reconstructed.settled();
@@ -333,6 +438,15 @@ test('Linux validates retained archive bytes after restart and finishes acknowle
   expect(reconstructed.machine_states()[0]?.state).toBe('updating');
   const target = restored.check().target;
   expect(target?.request_id).toBe(first.request_id);
+  restored.report(
+    {
+      request_id: first.request_id,
+      application_revision: first.application_revision,
+      phase: 'ready_to_restart',
+      identity: f.identity,
+    },
+    { presence: 'present', identity: f.identity },
+  );
   restored.report(
     {
       request_id: first.request_id,

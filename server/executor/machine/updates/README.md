@@ -18,8 +18,8 @@ Darwin ABI and native durability still require the later Mac check.
 Each apply and prefetch owns a dedicated update HTTP session with only the executor-ID header.
 A target does nothing here until the home activates it. Workers keep running through the download.
 A newer target replaces a download in progress, and a newer release replaces a prefetch in progress.
-Activation reuses a prefetched runtime, records the pending selection and a handoff that names a new incarnation, then requests supervisor exit.
+Activation reuses a prefetched runtime. If the home advertises trial authorization, the executor asks for it after archive verification. An accepted request lets the executor record the pending selection and handoff, then request supervisor exit. The handoff names the new incarnation.
 That exit is an ordinary host stop, so the home recovers interrupted turns as after any executor restart.
 `host/entry.ts` keeps the update exit code when cleanup fails and forces the exit after `SHUTDOWN_HARD_SECONDS`.
-Trial admission waits for the leased current report and supervisor selection.
+The candidate confirms the exact pending request with a fresh lease. The supervisor must select it before the candidate reports current.
 The host supplies explicit runtime settings and stops the controller before its separate files worker.
