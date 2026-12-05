@@ -77,11 +77,9 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
   if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
   if (selection?.kind === "chief") return screen("Chief of Staff");
-  if (selection?.kind === "utility") return screen("Usage");
   if (destination.name === "workspace") return screen("Workspace");
   if (destination.name === "review") return screen("Review");
-  if (destination.name === "settings") return screen("Settings");
-  if (destination.name === "backends") return screen("Usage");
+  if (destination.name === "settings") return screen(destination.params.section === "usage" ? "Usage" : "Settings");
   return screen("Panels");
 }
 

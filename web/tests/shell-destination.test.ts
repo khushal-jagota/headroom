@@ -7,15 +7,15 @@ describe("persistent shell addresses", () => {
     ["#/settings/backends", "#/settings/backends", "settings", { section: "backends", chosen: "true" }],
     ["#/settings", "#/settings", "settings", { section: "notifications" }],
     ["#/vps", "#/settings/diagnostics", "settings", { section: "diagnostics", chosen: "true" }],
-    ["#/backends/cost", "#/backends/cost", "backends", { tab: "cost" }],
+    ["#/backends/cost", "#/settings/usage/cost", "settings", { section: "usage", detail: "cost", chosen: "true" }],
+    ["#/workspace/utility/usage/tokens", "#/settings/usage/tokens", "settings", { section: "usage", detail: "tokens", chosen: "true" }],
   ])("normalizes %s without losing its selection", (input, hash, name, params) => {
     const destination = parseShellDestination(input);
     expect(destination).toMatchObject({ hash, name, params });
     expect(parseShellDestination(destination.hash)).toEqual(destination);
   });
 
-  it("retains Usage's mount key across tabs, and changes Settings detail keys", () => {
-    expect(parseShellDestination("#/backends/tokens").key).toBe(parseShellDestination("#/backends/cost").key);
+  it("changes Settings detail keys", () => {
     expect(parseShellDestination("#/settings/agents/chief-of-staff").key)
       .not.toBe(parseShellDestination("#/settings/workers/coding").key);
   });
@@ -27,7 +27,7 @@ describe("persistent shell addresses", () => {
     expect(parseShellDestination(input)).toMatchObject({ name: "workspace", hash: input, workspace: { openFile: { kind: "ticket-file", ticketId: "t_1", path: "artifacts/report.html" } } });
   });
 
-  it.each(["#/settings/unknown", "#/settings/config/unknown", "#/backends/config/unknown", "#/backends/unknown", "#/vps/unknown", "#/review/unknown", "#/workspace/utility/usage/unknown", "#/day/2026-07-29", "#/sprint", "#/feedback", "#/workspace/utility/feedback", "#/dev", "#/dev/goal-components", "#/dev/conversation", "#/dev/file-preview-gallery", "#/dev/goal-components/unknown"])("keeps an unavailable destination explicit: %s", hash => {
+  it.each(["#/settings/unknown", "#/settings/config/unknown", "#/backends/config/unknown", "#/vps/unknown", "#/review/unknown", "#/day/2026-07-29", "#/sprint", "#/feedback", "#/workspace/utility/feedback", "#/dev", "#/dev/goal-components", "#/dev/conversation", "#/dev/file-preview-gallery", "#/dev/goal-components/unknown"])("keeps an unavailable destination explicit: %s", hash => {
     expect(parseShellDestination(hash).name).toBe("unknown");
   });
 });

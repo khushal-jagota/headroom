@@ -12,7 +12,7 @@
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import ReviewPassButton from "./ReviewPassButton.svelte";
-  import WindowPageRow from "./desktopWindow/WindowPageRow.svelte";
+  import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import ClampedText from "./ClampedText.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
@@ -190,19 +190,20 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
-    <!-- In the desktop window the front card's row is pinned on the window's top row. -->
-    <WindowPageRow>
-    <div class="review-eyebrow review-eyebrow--decisions">
-      <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions data-window-row-actions>
-        <ReviewPassButton />
-        <Button variant="ghost" data-open-conversation href={reviewAskHref(item)}>Open conversation</Button>
-        <Button variant="ghost" data-skip disabled={busy} onclick={onSkip}>Skip</Button>
-      </div>
+    <ReviewTopLine>
+      {#snippet controls()}
+        <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
+          <ReviewPassButton />
+          <Button variant="ghost" data-open-conversation href={reviewAskHref(item)}>Open conversation</Button>
+          <Button variant="ghost" data-skip disabled={busy} onclick={onSkip}>Skip</Button>
+        </div>
+      {/snippet}
+    </ReviewTopLine>
+    <div class="review-page-head">
+      <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
+      {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
+      <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id} /></div>
     </div>
-    </WindowPageRow>
-    <h1 class="review-ticket-title">{item.title}</h1>
-    {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
-    <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id} /></div>
   {/if}
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
@@ -314,8 +315,5 @@
   .ask-own-words { margin-top:var(--space-3); }
   .ask-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .ask-note { margin:var(--space-3) 0 0; color:var(--tone-secondary); font-size:var(--type-small); }
-  .review-eyebrow--decisions { justify-content:flex-end; }
-  .review-ticket-decision-line--top { padding:0; margin-right:calc(var(--space-3) * -1); }
   .review-recap-request { display:flex; justify-content:flex-end; margin-top:var(--space-2); font-size:var(--type-sm); }
-  @media (max-width:720px) { .review-ticket-decision-line--top { margin-right:0; } }
 </style>

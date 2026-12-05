@@ -23,15 +23,36 @@ Screens are assembled from a small shared kit rather than a new layout per featu
 - chips and pills that name a Project, a count, or a state;
 - a stage mark that carries Ticket and conversation state.
 
-Settings and Usage share the core page measure and title band. Their controls use the shared button and segmented styles.
+Settings pages share the core page measure. Their controls use the shared button and segmented styles.
 
-Settings follows the ordinary settings pattern of macOS, Linear and the Claude app. While it is open, it takes the workspace rail's place: Back to Panels, a search field, and seven sections in three groups (Panels: General, Notifications; Agents: Agents, Workers; System: Machines, Backends, Diagnostics). The rail keeps its width and its foot. Each page has the line "Settings" above its title, and the title row holds the page's action. Rows are flat with hairlines between them: the label and description on the left, the control on the right. Agents and Workers list rows open a detail page. A switch saves at once and moves back with an error under its row if the save fails. Its on state is the neutral primary fill, not the accent. The workflow editor keeps an explicit save in a sticky "Unsaved changes" bar. Search finds every setting row, Agent and Worker. On a phone the section list is the first screen. Old Settings, Config, VPS and Notifications addresses redirect to their sections.
+Settings follows the ordinary settings pattern of macOS, Linear and the Claude app. Its sections open in the sidebar's bottom card, in three groups (Panels: Notifications; Agents: Agents, Workers; System: Usage, Machines, Backends, Diagnostics), above the Manager list, which stays. The Settings icon closes them and returns to the page the owner came from. Each page has "Settings" on its top line, and the title row holds the page's action. Rows are flat with hairlines between them: the label and description on the left, the control on the right. Agents and Workers list rows open a detail page. A switch saves at once and moves back with an error under its row if the save fails. Its on state is the neutral primary fill, not the accent. The workflow editor keeps an explicit save in a sticky "Unsaved changes" bar. On a phone the section list is the first screen. Old Settings, Config, VPS, Notifications and Usage addresses redirect to their sections.
 
 Diagnostics is the VPS dashboard. Its compact dashboard uses two equal columns on desktop and one on phones. Short plots retain labeled axes and explicit freshness states. Wide tables scroll within their column on phones; controls and details remain available.
 
 Some screens add layout rules in `assets/app.css`, keyed by a `data-screen` name. Most screens rely on the kit alone.
 
 Chief and Manager pages use a separate page kit for checklists, charts, tables, layouts, and text. This kit uses underline tabs with plain labels on Chief and Manager pages, below section headings or above standalone content.
+
+## The Stage
+
+Every wide page, in a browser and in the desktop app, stands in one frame, the Stage:
+
+```
+┌ top card ──────────┐ ┌ page ─────────────────────────────────┐
+│ ● ● ●  ▯       ◐ ·· │ │ where it lives › name        actions │  top line
+└────────────────────┘ │                                       │
+  Chief, Managers      │ Title                                 │
+  (the list)           │ …                                     │
+┌ bottom card ───────┐ │ ── Idle ─────────────────────── Open ^ │  dock row
+│ Review 2  ▤  ▥  ⚙  │ │ [ Write a message                   ] │
+└────────────────────┘ └───────────────────────────────────────┘
+```
+
+The ground is darker than the page, and the page is one inset panel with rounded corners. The sidebar's top card holds the window's own controls: the window buttons in the app, the sidebar button, and the three-stop Focus switch, all on one left edge. With the sidebar away, the card goes and the sidebar button stays on the page with the Review count. Its bottom card holds the places outside the list: Review, a named button with its count, tinted while items wait, and Settled, Usage and Settings as icons. Each icon opens upward in the card to the height of its content, one at a time, and the same icon closes it. The Usage card shows each account's limits as bars with the percent left, and one refresh.
+
+The page's top line says where the page lives on the left and holds the actions of what is on screen on the right. The page's name joins the place when its title scrolls under the line and while a conversation is open. The top line, the title, the line under it, the body and the composer stand at the same place on every page, so nothing moves between pages. The line under the title keeps its height when it is empty, so the body starts at one height; only a recap longer than one line pushes it down. A narrow line shortens its place first, then folds its last actions into a "•••" menu. A phone keeps its bottom bar, and each page keeps its line in place.
+
+The conversation opens from the bottom, and the top line does not change. Closed, the dock row is a rule, the status and Open, and a click anywhere on it opens the conversation. Open, the rule and the status leave; the conversation's options, Focus / Full and Close stay, Close where Open was. Escape closes it.
 
 ## The head of a work page
 
@@ -44,7 +65,7 @@ The recap
 its age · Ask for a recap
 ```
 
-- **One line above the title.** It says where the page lives and never wraps. A Ticket shows its machine's icon, its Project and its type. A Manager shows its Project, and Chief shows "All projects". Backlogged or Settled joins these facts when true.
+- **One line above the title.** In the wide layout it is the Stage's top line. It says where the page lives and never wraps. A Ticket shows its machine's icon, its Project and its type. A Manager shows its Project, and Chief shows "All projects". Backlogged or Settled joins these facts when true.
 - **One menu.** The page's actions are behind •••. A machine move that is running, or not yet seen, also shows on the line.
 - **The ask sits with the recap.** The recap carries its age and the ask for a new one. While an asked recap is awaited, its place says "Writing a new recap". The wait ends on its own if no recap comes.
 - **No working mark here.** The head of the page does not show whether the agent is working. The conversation does.
@@ -68,4 +89,4 @@ Focus mode hides tool noise and Full shows the notebook. The toggle is a lens on
 
 `assets/tokens.css`, `assets/app.css`, and `web/src/components/` for the kit, including `ScreenHeader`, `ListRow`, `StageMark`, `Button`, `SkeletonRegion`, `Disclosure`, and `conversation/`. The page kit is in `web/src/components/pageKit/`. The head of a work page is in `web/src/components/pageHeader/`.
 
-_Last verified: 2026-11-04._
+_Last verified: 2026-12-05._

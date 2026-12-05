@@ -6,7 +6,7 @@ import RecordedUsage from "../src/components/usage/RecordedUsage.svelte";
 import UsageLedger from "../src/components/usage/UsageLedger.svelte";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import UsageHeader from "../src/components/usage/UsageHeader.svelte";
-import { prefixHref } from "../src/lib/utilityAddress";
+import UsageActions from "../src/components/usage/UsageActions.svelte";
 import * as wire from "../src/lib/conversation/recordedUsageWire";
 import { refreshUsage } from "../src/lib/usage/usage";
 import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
@@ -107,16 +107,17 @@ describe("T3 Svelte presentation", () => {
     expect(checking).toContain("week: checking");
   });
   it("offers no Config tab, and on Limits one Refresh button with no provider filter or period", () => {
-    const props = { href: prefixHref("#/backends"), days: 1 as const, providerKeys: ["codex"], selectedProviders: ["codex"], busy: true,
-      drivers: DRIVERS, onDays: () => {}, onProviders: () => {}, onRefresh: () => {} };
-    const body = render(UsageHeader, { props: { ...props, tab: "limits" } }).body;
-    expect(body).toContain('href="#/backends/tokens"');
-    expect(body).not.toContain('href="#/backends/config"');
-    expect(body).not.toContain("24h");
-    expect(body).not.toContain("All providers");
-    expect(body).toMatch(/<button[^>]*disabled[^>]*aria-busy="true"[^>]*><svg[^>]*spinning[^>]*>.*?<\/svg>(<!---->)?<span>Refresh<\/span>/s);
-    const tokens = render(UsageHeader, { props: { ...props, tab: "tokens" } }).body;
-    for (const text of ["24h", "All providers", "<span>Refresh</span>"]) expect(tokens).toContain(text);
+    const actions = { providerKeys: ["codex"], selectedProviders: ["codex"], busy: true, drivers: DRIVERS, onProviders: () => {}, onRefresh: () => {} };
+    const header = render(UsageHeader, { props: { tab: "limits", days: 1, onDays: () => {} } }).body;
+    expect(header).toContain('href="#/settings/usage/tokens"');
+    expect(header).not.toContain('href="#/settings/usage/config"');
+    expect(header).not.toContain("24h");
+    const limits = render(UsageActions, { props: { ...actions, tab: "limits" } }).body;
+    expect(limits).not.toContain("All providers");
+    expect(limits).toMatch(/<button[^>]*disabled[^>]*aria-busy="true"[^>]*><svg[^>]*spinning[^>]*>.*?<\/svg>(<!---->)?<span>Refresh<\/span>/s);
+    expect(render(UsageHeader, { props: { tab: "tokens", days: 1, onDays: () => {} } }).body).toContain("24h");
+    const tokens = render(UsageActions, { props: { ...actions, tab: "tokens" } }).body;
+    for (const text of ["All providers", "<span>Refresh</span>"]) expect(tokens).toContain(text);
   });
 });
 
@@ -139,9 +140,9 @@ describe("usage names and colours come from the drivers", () => {
     expect(body).toMatch(/<i[^>]*style="background: #d97757;"[^>]*><\/i>Claude<\/span>/);
   });
   it("names a source in the provider filter by its driver label", () => {
-    const body = render(UsageHeader, { props: { tab: "tokens", href: prefixHref("#/backends"), days: 1,
-      providerKeys: ["codex", "claude", "grok"], selectedProviders: ["codex"], busy: false, drivers: DRIVERS, onDays: () => {}, onProviders: () => {}, onRefresh: () => {} } }).body;
-    for (const label of ["Codex", "Claude", "Grok Build", "Tokens"]) expect(body).toContain(label);
+    const body = render(UsageActions, { props: { tab: "tokens",
+      providerKeys: ["codex", "claude", "grok"], selectedProviders: ["codex"], busy: false, drivers: DRIVERS, onProviders: () => {}, onRefresh: () => {} } }).body;
+    for (const label of ["Codex", "Claude", "Grok Build"]) expect(body).toContain(label);
     expect(body).not.toContain("Claude Code");
   });
   it("stacks codex, claude, then grok, with a saved Hermes source on top, named and neutral", () => {

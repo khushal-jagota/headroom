@@ -23,6 +23,8 @@ import {
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
+// The front card's line, its Skip included, stands on the Stage's top line in the wide layout.
+const TOP_LINE = '[data-stage-top-line]';
 
 /** A key request made in a finished turn of `conversationId`, as its owner's agent. */
 async function keyRequest(server: ServerHandle, headers: { Authorization: string }, conversationId: string): Promise<string> {
@@ -82,9 +84,9 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await captureSuccess(page, 'review-key-request-manager-card.png');
 
   // The screen counts both: skipping each ends on two skipped, as the badge says.
-  await page.locator(`${FRONT} [data-skip]`).first().click();
+  await page.locator(`${TOP_LINE} [data-skip]`).first().click();
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
-  await page.locator(`${FRONT} [data-skip]`).first().click();
+  await page.locator(`${TOP_LINE} [data-skip]`).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');
   await expect(badge).toHaveText('2');
 
@@ -111,7 +113,7 @@ test('test_a_tickets_only_waiting_item_can_be_a_key_request', async ({ signalSer
   await expect(form).toHaveAttribute('data-credential-state', 'pending');
   await expect(form.locator('[data-credential-requester]')).toHaveText('From Measure weekly sign-ups');
   await captureSuccess(page, 'review-key-request-ticket-card.png');
-  await page.locator(`${FRONT} [data-skip]`).first().click();
+  await page.locator(`${TOP_LINE} [data-skip]`).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('1 skipped');
   await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
 });

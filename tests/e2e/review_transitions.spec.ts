@@ -29,6 +29,9 @@ interface Frame {
 }
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
+// In the wide layout the front card's line (Skip, Open ticket) stands on the Stage's top line;
+// on a phone it stays in the card.
+const FRONT_SKIP = `${FRONT} button, [data-stage-top-line] button`;
 
 async function waitingMessages(server: ServerHandle, count: number): Promise<void> {
   const project = await api.post(server, '/api/projects', { name: 'Transitions' });
@@ -115,7 +118,7 @@ for (const delay of [0, 400]) {
     await waitingMessages(server, 3);
     const context = await newContext();
     if (delay) {
-      // Match the desktop preload, including its window row above the Review scroll area.
+      // Match the desktop preload.
       await context.addInitScript(() => {
         const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
         if (document.documentElement) mark();
@@ -130,8 +133,8 @@ for (const delay of [0, 400]) {
     page.setDefaultTimeout(WAIT_MS);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(800);
-    const button = (name: RegExp) => delay && name.source === '^Skip$'
-      ? page.getByRole('button', { name: 'Skip', exact: true }).first()
+    const button = (name: RegExp) => name.source === '^Skip$'
+      ? page.locator('[data-stage-top-line]').getByRole('button', { name: 'Skip', exact: true }).first()
       : page.locator(`${FRONT} button`, { hasText: name }).first();
     const card = '[data-deck-item]:not([data-deck-leaving]) [data-review-card]';
     const final = '[data-review-return]';
@@ -186,14 +189,14 @@ for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phon
             shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
             height: box.height,
             top: box.top,
-            bar: node.querySelector('[data-review-top-decisions]')?.getBoundingClientRect().top ?? null,
+            bar: (node.querySelector('[data-review-top-decisions]') ?? document.querySelector('[data-stage-top-line] [data-review-top-decisions]'))?.getBoundingClientRect().top ?? null,
           });
         }
         if (!w.__stop) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
-    await page.locator(`${FRONT} button`, { hasText: /^Skip$/ }).first().click();
+    await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
     await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
     await page.waitForTimeout(900);
     const frames = await page.evaluate(() => {
@@ -222,6 +225,6 @@ test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load',
   await page.waitForTimeout(800);
   // Review reads one server queue. Refuse every later read of it, direct or versioned.
   await context.route(/\/api\/review\/queue|\/api\/resource-body\?key=%2Fapi%2Freview%2Fqueue/, (route) => route.abort());
-  await page.locator(`${FRONT} button`, { hasText: /^Skip$/ }).first().click();
+  await page.locator('[data-stage-top-line] button', { hasText: /^Skip$/ }).first().click();
   await expect(page.locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
 });

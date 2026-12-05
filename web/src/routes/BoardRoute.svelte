@@ -19,9 +19,8 @@
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
-  import { RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, RAIL_SETTLED_MAX_HEIGHT_SHARE, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
+  import { RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
   import { correctedWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
-  import { parseUtilityPath, type UtilityHref, type WorkspaceUtility } from "../lib/utilityAddress";
   import type { ManagedFileTarget } from "../lib/filePreview";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
@@ -31,15 +30,29 @@
   import { cachedImport } from "../lib/lazyViews";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
-  import WindowPageRowSlot from "../components/desktopWindow/WindowPageRowSlot.svelte";
-  import { isDesktopWindow, windowSidebar } from "../lib/desktopWindow/windowState.svelte";
-  import { artifactViewerWindow, layoutChangesJump } from "../lib/artifactViewer.svelte";
+  import StageTopLine from "../components/stage/StageTopLine.svelte";
+  import StageTopCard from "../components/stage/StageTopCard.svelte";
+  import StageBottomCard from "../components/stage/StageBottomCard.svelte";
+  import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import type { SettingsSection } from "../lib/settings/address";
+  import { layoutChangesJump } from "../lib/artifactViewer.svelte";
 
   import type { Snippet } from "svelte";
-  // While Settings is open, `settingsRail` takes the rail's content. The column keeps its
-  // width and its foot. `settingsInSection` is false on the bare Settings address, where a
-  // phone shows the section list as its first screen.
-  let { address, externalPane, railFoot, railStatus, settingsRail, settingsInSection = false }: { address: WorkspaceAddress; externalPane?: Snippet; railFoot?: Snippet; railStatus?: Snippet; settingsRail?: Snippet; settingsInSection?: boolean } = $props();
+  // The Stage: the sidebar's two cards and the list between them, and the page panel. A page
+  // outside the workspace (Review, Settings, a file) comes in as `externalPane`.
+  let { address, place, externalPane, railStatus, reviewCount, unreachable = false, onReview = false, settingsSection = null }: {
+    address: WorkspaceAddress;
+    /** The address on screen. */
+    place: string;
+    externalPane?: Snippet;
+    railStatus?: Snippet;
+    reviewCount: number;
+    /** Panels cannot be reached: the hidden sidebar's button says so. */
+    unreachable?: boolean;
+    onReview?: boolean;
+    /** The Settings section on screen, or null away from Settings. */
+    settingsSection?: SettingsSection | null;
+  } = $props();
   const navigation = (() => {
     const context = navigationApplication();
     if (!context) throw new Error("Workspace requires the application navigation owner");
@@ -66,25 +79,8 @@
   const selectedPaneModule = $derived.by(() => {
     if (opening.markedTicketId) return cachedImport("./TicketRoute.svelte", () => import("./TicketRoute.svelte"));
     if (managerId) return cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
-    switch (opening.markedUtility) {
-      case "usage": return cachedImport("./BackendsRoute.svelte", () => import("./BackendsRoute.svelte"));
-      default: return null;
-    }
+    return null;
   });
-  let paneShape = $derived(opening.markedUtility === "usage" ? "rows" as const : "document" as const);
-  // The screen's own position, read the same way its standalone page reads it. The
-  // address is parsed before it reaches here, so a placement is always present.
-  let placement = $derived(
-    opening.markedUtility === null
-      ? null
-      : parseUtilityPath(opening.markedUtility, opening.markedUtilityPath)
-  );
-  // An embedded screen links through this instead of writing its page address. The
-  // whole Workspace address is rebuilt each time, so the rail's current list survives
-  // every click inside the screen.
-  function utilityHref(utility: WorkspaceUtility): UtilityHref {
-    return segments => workspaceAddress({ kind: "utility", utility, path: segments }, opening.view);
-  }
   // A link of the shape #/workspace/<id> is read as a Ticket, and a manager id of
   // that shape used to open the Ticket page saying "ticket not found". The publication
   // knows which ids are managers, so the address is corrected here, where that is
@@ -127,7 +123,9 @@
   }
   let rail = $derived(presentation.rail);
   let settledOpen = $derived(presentation.settledOpen);
-  let requestedSettledOpen = $state(false);
+  // Settled opens in the bottom card. Its list is asked for only while it is open.
+  let drawer = $state<StageDrawer | null>(null);
+  let requestedSettledOpen = $derived(drawer === "settled");
   $effect(()=>{
     const windows:ViewWindowRequest[]=[viewWindow('rail_parents',null,{limit:60,...railWindows.parents}),viewWindow('rail_tickets',{kind:'chief',id:'chief'},{...railWindows.chief})];
     for(const key of parentWindow?.members ?? [])windows.push(viewWindow('rail_tickets',{kind:'manager',id:key.id},{limit:60,...railWindows[key.id]}));
@@ -153,13 +151,11 @@
   let railWidth = $state<number | null>(null);
   let measuredRailWidth = $state(272);
   let resizing = $state(false);
-  // The desktop window can hide the sidebar (its top row's button, ⌃⌘S), and an open
-  // artifact covers the whole window, sidebar included, in the app and the browser. The grid
-  // track animates only while it hides or shows, so a resize from the grip stays immediate.
-  // An artifact's own coming and going never slides it: the file fades over the whole window,
-  // and the sidebar steps aside behind it at once.
-  const desktopWindow = isDesktopWindow();
-  const railHidden = $derived(desktopWindow ? windowSidebar.hidden : artifactViewerWindow.open > 0);
+  // The sidebar hides from the top card's button (⌃⌘S), and an open artifact covers the whole
+  // window, sidebar included. The grid track animates only while it hides or shows, so a
+  // resize from the grip stays immediate. An artifact's own coming and going never slides it:
+  // the file fades over the whole window, and the sidebar steps aside behind it at once.
+  const railHidden = $derived(stageSidebar.hidden);
   let railMoving = $state(false);
   let railHiddenBefore: boolean | null = null;
   $effect(() => {
@@ -315,9 +311,6 @@
     enterHover({ target, title:worker.title, kicker:"Worker", worker }, immediate);
   }
 
-  // Settings replaces the rail's rows, so a preview opened from one of them has nothing left to point at.
-  $effect(() => { if (settingsRail) untrack(() => dismissHover()); });
-
   async function settle(item: WorkspaceRailItem, settled: boolean): Promise<void> {
     busyItem = item.id; settleError = ""; dismissHover();
     try {
@@ -330,10 +323,10 @@
 
 <section class="board-screen" data-screen="workspace">
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={(Boolean(externalPane) || opening.markedUtility !== null) && !(settingsRail && !settingsInSection)} class:board-workspace-shell--settings={Boolean(settingsRail)} class:board-workspace-shell--settings-list={Boolean(settingsRail) && !settingsInSection} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
-        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" style:--settled-max-height={`${RAIL_SETTLED_MAX_HEIGHT_SHARE * 100}%`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+        <StageTopCard {reviewCount} {unreachable} />
+        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace">
           <div class="rail-work">
-          {#if settingsRail}{@render settingsRail()}{:else}
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
             <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
@@ -345,17 +338,13 @@
             </div>
           </div>
           </ResourceState>
-          {/if}
           <!-- Outside the loading region, so the one card never remounts and shows while the workspace cannot load. -->
           {#if railStatus}<div class="rail-status">{@render railStatus()}</div>{/if}
           </div>
-          <!-- The dock: Settled and the destinations, one grouping at the foot of the column. -->
-          <div class="rail-dock">
-            <div class="rail-dock-inner">
-            {#if workspace && !settingsRail}
-              <div class="settled" data-rail-motion="settled-section" class:settled--open={settledOpen}>
-                <button type="button" class="settled-head" aria-expanded={settledOpen} onclick={() => { requestedSettledOpen = !requestedSettledOpen; motion.setSettledOpen(requestedSettledOpen); }}><span>Settled <span class="settled-count"><span class="count" data-settled-count>{workspace?.globalCounts?.settled ?? rail.settledItems.length}</span></span></span><svg class="settled-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
-                {#if presentation.settledBodyOpen ?? settledOpen}
+          <StageBottomCard {place} {reviewCount} {onReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
+            {#snippet settled()}
+              <div class="settled" data-rail-motion="settled-section">
+                {#if rail.settledItems.length}
                   <div class="settled-body" data-settled-scroll use:navigationScrollWindow={{window:settledWindow,activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
                   {#each rail.settledItems as item (item.id)}
                     <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
@@ -368,12 +357,12 @@
                     </div>
                   {/each}
                   </div>
+                {:else if settledOpen && settledWindow}
+                  <p class="settled-none">Nothing is settled.</p>
                 {/if}
               </div>
-            {/if}
-            <div class="rail-dock-foot">{#if railFoot}{@render railFoot()}{/if}</div>
-            </div>
-          </div>
+            {/snippet}
+          </StageBottomCard>
         </section>
         <!-- A focusable separator implements the WAI-ARIA window splitter keyboard pattern. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -383,7 +372,6 @@
           class:board-workspace-right--ticket={Boolean(opening.markedTicketId)}
           class:board-workspace-right--chief={opening.chiefMarked && !managerId}
           class:board-workspace-right--item={itemPane}
-          class:board-workspace-right--utility={opening.markedUtility !== null}
           class="board-workspace-right"
           aria-label={opening.chiefMarked && !managerId ? "Chief of Staff conversation" : itemPane ? "Manager workspace" : "Workspace inspector"}
         >
@@ -391,24 +379,8 @@
             {@render externalPane()}
           {:else if opening.chiefMarked && !managerId}
             <ChiefConversation requestedConversationId={address.selectedConversationId ?? null} openedFile={address.openFile} onOpenFile={openFileOnTicket} />
-          {:else if opening.markedUtility !== null && selectedPaneModule && placement}
-          <!-- The pane owns the scroll for a utility screen. These screens are written as
-               pages that let the document scroll, so without this they have no scroller of
-               their own, and borrowing one from the loading region would make the pane
-               depend on how a skeleton happens to be styled. -->
-          <div class="board-workspace-utility" data-utility-scroll>
-          <LazyRegion promise={selectedPaneModule} shape={paneShape}>
-          {#if placement.utility === "usage"}
-            {#await import("./BackendsRoute.svelte") then view}
-<view.default {...placement.usage} href={utilityHref("usage")} />
-{:catch error}
-<ErrorLine {error} />
-{/await}
-          {/if}
-          </LazyRegion>
-          </div>
           {:else if selectedPaneModule}
-          <LazyRegion promise={selectedPaneModule} shape={paneShape} layout="fill">
+          <LazyRegion promise={selectedPaneModule} shape="document" layout="fill">
           {#if opening.markedTicketId}
             {#key opening.markedTicketId}
               {#await import("./TicketRoute.svelte") then view}
@@ -445,7 +417,7 @@
               <span>Select a manager or Worker to inspect it.</span>
             </div>
           {/if}
-          {#if desktopWindow}<WindowPageRowSlot />{/if}
+          {#if wideLayout.current}<StageTopLine />{/if}
         </section>
       </div>
     </div>
@@ -453,32 +425,36 @@
 
 <WorkspaceRailHover headline={hoverHeadline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={currentHoverTitle} kicker={currentHoverKicker} signal={hoverSignal} conversationId={hoverConversationId} worker={hoverWorker} recap={hoverRecap} recapUpdatedAt={hoverChief ? chiefSettings.data?.recap_updated_at : hoveredItem?.recap_updated_at} rail={railElement} recapTarget={hoverRecapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
 <style>
-  /* The pane's own scroller for a utility screen. It is here, scoped to this component,
-     rather than in the shared stylesheet, so no skeleton rule can take it away. */
-  .board-workspace-utility { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; }
-  /* Whatever stands in the pane takes the pane's height, so a screen that is still
-     arriving reserves the whole pane rather than stopping part of the way down. The
-     selector names no class: the only element this reaches is the block the screen is
-     mounted in, beside a text-only status node. */
-  .board-workspace-utility > :global(div) { flex:1 0 auto; min-height:0; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
   .workspace-rail { position:relative; z-index:1; }
   .board-workspace-right { position:relative; z-index:0; }
-  /* Bubbles. The column has no surface of its own: it takes the page's colour, so the sidebar
-     and the page are one surface, and every Manager (the Chief first) is a rounded bubble in
-     the old sidebar colour, 8px from the column's sides and 8px from the next. The dock
-     (Settled and the destinations) is the last bubble, at the foot. No line divides the column
-     from the page (owner). */
+  /* The Stage (lib/stage/frame.svelte.ts): a ground darker than the page, and on it the
+     sidebar's top card, the list between the cards, the bottom card, and the page, one inset
+     panel with rounded corners. Each stands --stage-gap from the window's edges and from the
+     next. The list's Managers are bubbles in the cards' colour. */
+  @media(min-width:721px) {
+    .approved-rail-shell { background:var(--stage-ground); }
+    .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
+    .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
+    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--motion-slow) var(--motion-ease); }
+  }
   .approved-rail { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
+  @media(min-width:721px) {
+    /* The list starts under the top card and ends at the bottom card. */
+    .approved-rail { background:transparent; padding-top:calc(var(--stage-gap) + var(--stage-card-height)); }
+  }
   .rail-work { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
-  /* The list's two edges fade into the page's colour: a fixed layer over the list's box, the
-     same whatever is scrolled where (8px at the top; at the bottom --rail-list-fade, where the
-     list meets the dock). The list's own bottom padding is as tall as that fade, so every
-     bubble and row scrolls fully clear of it. Nothing is measured; the list simply scrolls. */
+  /* The list's two edges fade into the ground: under the top card, and into the bottom card,
+     a fixed layer over the list's box, the same whatever is scrolled where. The list's own
+     padding is as deep as each fade, so every bubble scrolls fully clear of it at rest. */
   .rail-work .rail-work::before, .rail-work .rail-work::after { content:""; position:absolute; z-index:3; left:0; right:0; pointer-events:none; }
   .rail-work .rail-work::before { top:0; bottom:auto; height:var(--rail-edge-fade); background:linear-gradient(to bottom, var(--rail-column), transparent); }
   .rail-work .rail-work::after { bottom:0; height:var(--rail-list-fade); background:linear-gradient(to top, var(--rail-column) 4px, transparent); }
+  @media(min-width:721px) {
+    .rail-work .rail-work::before { background:linear-gradient(to bottom, var(--stage-ground) 4px, transparent); }
+    .rail-work .rail-work::after { background:linear-gradient(to top, var(--stage-ground) 4px, transparent); }
+  }
   /* The rail's lists scroll themselves. The wrapper clips their bleed, scrollbar
      included, without becoming a scroller that a hover could slide sideways. */
   .rail-work > :global(.skeleton-region--fill > .skeleton-content) { overflow:clip; }
@@ -487,43 +463,33 @@
      equal, the same scrolled or not: a 4px styled scrollbar (Chromium, Safari) runs in the
      right gutter at the column's outer edge with the bubbles 8px in on both sides; an overlay
      scrollbar takes no gutter (4px in on both sides); a classic one keeps its own width on both
-     sides. The dock keeps the same gutters, so it lines up with the bubbles in every case. */
+     sides. The cards keep the same insets, so they line up with the bubbles in every case. */
   .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable both-edges; scrollbar-width:auto; scrollbar-color:auto; padding:var(--rail-bubble-gap) calc(var(--rail-bubble-gap) - var(--rail-scrollbar-width)) var(--rail-list-fade); scroll-padding-block:var(--rail-edge-fade) var(--rail-list-fade); }
+  @media(min-width:721px) {
+    .active-work-scroll { scroll-padding-block:var(--rail-list-fade); }
+  }
   .active-work-scroll::-webkit-scrollbar { width:var(--rail-scrollbar-width); }
   .active-work-scroll::-webkit-scrollbar-track { background:transparent; }
   .active-work-scroll::-webkit-scrollbar-thumb { border-radius:var(--radius-pill); background:transparent; }
   .active-work-scroll:is(:hover, :active)::-webkit-scrollbar-thumb { background:var(--border-hover); }
   @supports not selector(::-webkit-scrollbar) { .active-work-scroll { scrollbar-width:thin; scrollbar-color:var(--border-color) transparent; } }
 
-  .settled-body { min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:thin; }
+  /* Settled, in the bottom card: its list scrolls once it is half the window tall. */
+  .settled { position:relative; display:flex; flex-direction:column; min-height:0; margin:0; border:0; padding:0; }
+  .settled-body { max-height:50dvh; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:thin; }
+  .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* The grip straddles the rail's edge above both panes. It keeps a compositing layer of its own:
      without one Chromium squashes it with the page under it and, after some page changes, kept
-     showing stale fragments of the old page in the 5px of it over the page for seconds. */
-  .rail-grip { position:absolute; top:0; bottom:0; width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; background:transparent; border:0; padding:0; touch-action:none; }
+     showing stale fragments of the old page in the 5px of it over the page for seconds. It
+     starts under the top card. */
+  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; background:transparent; border:0; padding:0; touch-action:none; }
   .rail-grip::after { content:""; position:absolute; top:50%; left:50%; width:var(--space-1); height:var(--space-6); transform:translate(-50%,-50%) scaleY(var(--rail-grip-rest-scale)); border-radius:var(--radius-pill); background:var(--border-color); opacity:0; pointer-events:none; transition:opacity var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease),transform var(--motion-enter) var(--motion-ease); }
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
   .resizing { user-select:none; cursor:col-resize; }
   .rail-status { flex:none; padding:var(--space-2) var(--rail-edge) 0; }
-  /* The dock: Settled and the destinations share one bubble like a Manager's, 8px from the
-     column's sides and foot, and the list fades into the page above it. Its fills sit 4px
-     inside it, concentric with its 12px corners; its words and first icon stand on the rail's
-     one text edge. The destinations sit directly under Settled, no gap (owner). */
-  .rail-dock { position:relative; z-index:4; flex:0 1 auto; display:flex; flex-direction:column; min-height:0; max-height:var(--settled-max-height); overflow:visible; padding:0 var(--rail-bubble-gap) var(--rail-bubble-gap); }
-  .rail-dock-inner { display:flex; flex-direction:column; flex:0 1 auto; min-height:0; padding:var(--rail-bubble-pad); border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); }
-  .settled { position:relative; display:flex; flex-direction:column; flex:0 1 auto; min-height:0; margin:0; border:0; padding:0; }
-  .rail-dock-foot { flex:none; }
-  .rail-dock-foot :global(.rail-foot) { padding:0 0 0 calc(var(--rail-pad) - 9px); }
-  /* Settled: one row in the rail's row voice, staging's 32px tall, its count a plain Small
-     numeral after it. */
-  .settled-head { flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); box-sizing:border-box; height:32px; min-height:0; padding:0 var(--rail-pad); margin-inline:0; border:0; border-radius:var(--radius-md); background:none; width:100%; font:inherit; font-size:var(--type-row); font-weight:var(--weight-body); line-height:20px; color:var(--rail-tone-rest); cursor:pointer; }
-  .settled-head:hover { background:var(--wash-hover); color:var(--rail-tone-bright); }
-  .settled-count { position:relative; display:inline-block; }
-  .settled-chevron { width:14px; height:14px; flex:none; color:var(--rail-tone-label); transition:transform var(--motion-base) var(--motion-ease); }
-  .settled--open .settled-chevron { transform:rotate(90deg); }
-  .count { flex:none; margin-left:5px; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--rail-tone-label); font-variant-numeric:tabular-nums; }
   .settled-item + .settled-item { margin-top:var(--rail-row-gap); }
-  .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; min-height:var(--rail-row-height); padding:5px var(--rail-pad); margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
+  .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; min-height:var(--rail-row-height); padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
   .settled-row:hover { color:var(--rail-tone-bright); }
   .settled-title,.reopen { border:0; background:none; font:inherit; cursor:pointer; color:var(--text-faintest); padding:0; }
   .settled-title { flex:1; display:flex; align-items:center; gap:var(--space-2); text-align:left; min-width:0; color:var(--rail-tone-rest); }
@@ -531,22 +497,10 @@
   .reopen { opacity:0; margin-left:auto; color:var(--rail-tone-label); font-size:var(--type-small); }
   .settled-row:hover .reopen,.settled-row:focus-within .reopen { opacity:1; }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-  /* The desktop window (desktop/src/preload.ts marks the root; a browser never matches these).
-     The sidebar starts under the window's top row, its first card --window-content-top under
-     it (y 68), with a fade of the same depth under the row; the grip starts under the row too,
-     so the row stays a drag region. */
-  :global(:root[data-desktop-window]) .approved-rail { padding-top:var(--window-top-row); }
-  :global(:root[data-desktop-window]) .active-work-scroll { padding-top:var(--window-content-top); scroll-padding-block:var(--window-scroll-fade) var(--rail-list-fade); }
-  :global(:root[data-desktop-window]) .rail-work .rail-work::before { height:var(--window-scroll-fade); }
-  :global(:root[data-desktop-window]) .workspace-rail :global(.settings-rail) { padding-top:var(--window-content-top); }
-  :global(:root[data-desktop-window]) .rail-grip { top:var(--window-top-row); }
   /* Hidden, the sidebar slides out and fades while the page moves with it: the rail keeps its
      width and slides by it as its track closes, so the cards never re-wrap. At rest it has no
-     transform, which would capture its fixed row preview. The reading column then keeps clear
-     of the top row's sidebar button: these insets narrow its left side where it would come
-     closer, and keep its right edge where it was.
-     In the browser the sidebar hides the same way while an artifact is open, which covers
-     the whole window. */
+     transform, which would capture its fixed row preview. An open artifact covers the whole
+     window, and the sidebar hides the same way behind it. */
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
@@ -554,15 +508,11 @@
     .board-workspace-shell--rail-hidden .workspace-rail { transform:translateX(-100%); opacity:0; visibility:hidden; pointer-events:none; transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
   }
-  :global(:root[data-desktop-window]) .board-workspace-shell--rail-hidden {
-    --window-column-inset-end:calc(max(var(--space-5), (100% - var(--page-measure)) / 2) - var(--space-5));
-    --window-column-inset-start:calc(max(var(--space-5), (100% - var(--page-measure)) / 2, var(--window-controls-clear, 0px)) - var(--space-5));
-  }
   :global(:root[data-artifact-viewer-swap]) .workspace-rail,
   :global(:root[data-artifact-viewer-swap]) .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
-    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }
+    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .board-workspace-right { transition:none; }
   }
   @media(max-width:720px) {
     /* Phone shows the card above the bottom bar instead. */
@@ -574,8 +524,5 @@
     .board-workspace-shell--ticket .approved-rail,
     .board-workspace-shell--destination .approved-rail { display:none; }
     .board-workspace-right--destination { display:flex; padding:0; }
-    /* Settings on a phone: the section list is the first screen, and a section replaces it. */
-    .board-workspace-shell--settings .rail-dock { display:none; }
-    .board-workspace-shell--settings-list .board-workspace-right { display:none; }
   }
 </style>
