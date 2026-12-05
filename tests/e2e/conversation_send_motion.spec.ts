@@ -4,7 +4,7 @@
  * The risk is a frame in which the page gets shorter and the history slides down before the
  * new message gets its own room at the top. Only real layout in a browser shows it, and the
  * server must answer the send for the message to change from sending to sent. The test
- * reads the thread on every animation frame across one send, with the server's answer held
+ * samples the thread after layout across one send, with the server's answer held
  * back and not held back, and reuses the Ticket conversation of the signal host.
  *
  * A send from the docked composer also opens the pane, which grows from the dock to the full
@@ -17,7 +17,7 @@ import type { Page } from '@playwright/test';
 import { bindConversation, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
 import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
 
-type Frame = { count: number; lastTop: number; beforeLastTop: number };
+type Frame = { time: number; count: number; lastTop: number; beforeLastTop: number; composerHeight: number };
 
 for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow answer', 390, 600]] as const) {
   test(`a sent message moves the thread once (${name})`, async ({ signalServer, newContext }, testInfo) => {
@@ -39,20 +39,35 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     if (answerAfterMs > 0) await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
     await page.evaluate(() => {
       const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
+      const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
       const frames: Frame[] = [];
       (window as any).__frames = frames;
       const start = performance.now();
       const top = (element: Element | undefined) => (element ? element.getBoundingClientRect().top - thread.getBoundingClientRect().top : NaN);
-      const read = () => {
+      const capture = (time: number) => {
         const prompts = [...thread.querySelectorAll('[data-conversation-row="prompt"], [data-conversation-outgoing]')];
-        frames.push({ count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)) });
-        if (performance.now() - start < 2500) requestAnimationFrame(read);
+        frames.push({ time, count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)), composerHeight: composer.getBoundingClientRect().height });
+      };
+      // The viewport restores the scroll position after resize, before the frame appears.
+      // Read after that layout work and drop a read if the next frame already started.
+      let latestFrame = 0;
+      const read = (frameTime: number) => {
+        latestFrame = frameTime;
+        if (frameTime - start < 2500) requestAnimationFrame(read);
+        setTimeout(() => { if (latestFrame === frameTime) capture(frameTime); }, 0);
       };
       requestAnimationFrame(read);
     });
     await send('Okay, I will do that.');
     await page.waitForTimeout(2800 + answerAfterMs);
-    const all: Frame[] = await page.evaluate(() => (window as any).__frames);
+    const { frames: all, responseEnd } = await page.evaluate(() => {
+      const send = performance.getEntriesByType('resource')
+        .filter((entry) => entry.name.endsWith('/conversation/send')).at(-1) as PerformanceResourceTiming | undefined;
+      return { frames: (window as any).__frames as Frame[], responseEnd: send?.responseEnd };
+    });
+    const trace = testInfo.outputPath('frames.json');
+    writeFileSync(trace, JSON.stringify({ responseEnd, frames: all }));
+    await testInfo.attach('frames.json', { path: trace, contentType: 'application/json' });
     // From the last frame before the new message was drawn, follow the message that was last then.
     const drawn = all.findIndex((frame) => frame.count > all[0].count);
     expect(drawn).toBeGreaterThan(0);
@@ -69,7 +84,6 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
     }
     // It ends with the sent message near the top, as the thread has always placed it.
     expect(frames.at(-1)!.sentTop).toBeLessThanOrEqual(40);
-    await testInfo.attach('frames.json', { body: JSON.stringify(all), contentType: 'application/json' });
   });
 }
 
