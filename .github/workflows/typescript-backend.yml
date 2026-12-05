@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-send-motion-proof
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -85,8 +85,7 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
-          mkdir -p "$BROWSER_EVIDENCE_DIR/repeat"
-          BROWSER_EVIDENCE_DIR="$BROWSER_EVIDENCE_DIR/repeat" PANELS_E2E_FAILURE_DIR="$PANELS_E2E_FAILURE_DIR/repeat" node_modules/.bin/playwright test conversation_send_motion.spec.ts --grep 'a sent message moves the thread once' --repeat-each=3 --workers=1
+          node_modules/.bin/playwright test
           BROWSER
       - name: Preserve browser evidence
         if: always()
