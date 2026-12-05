@@ -5,13 +5,9 @@
     type ModelPickerView
   } from "../../lib/conversation/modelPicker";
   import { effortOptionsFor } from "../../lib/conversation/composer";
-  import {
-    backendRefreshControl,
-    backendUsageOutcomeLabel,
-    refreshBackendSnapshots
-  } from "../../lib/conversation/backendRefresh";
-  import { type BackendModel, type BackendSnapshot, type ConversationBackendKey } from "../../lib/conversation/wire";
-  import { backendLabel } from "../../lib/drivers/presentation";
+  import { readBackends, type BackendModel, type BackendSnapshot, type ConversationBackendKey } from "../../lib/conversation/wire";
+  import { failureNote, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
+  import RefreshIcon from "../RefreshIcon.svelte";
   import BackendMark from "./BackendMark.svelte";
   import ListboxPicker, {
     type ListboxPickerController,
@@ -91,9 +87,20 @@
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
   let chosenValue = $derived(showing === "models" ? displayed.model : currentEffort ?? "");
   let triggerFace = $derived(view.face);
-  let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null));
+  // The Usage page's refresh. It spins while this picker asked, or while any account it shows
+  // is being checked by a refresh started anywhere.
+  let usageChecking = $derived(showUsage && snapshots.some((snapshot) => snapshot.cached_usage?.checking === true));
+  let usageBusy = $derived(refreshing || usageChecking);
+  /** An account whose refresh failed keeps its figures, and the foot names it. */
+  let usageFailures = $derived(showUsage
+    ? view.backends.flatMap((backend) => {
+        const usage = snapshotFor(backend.key)?.cached_usage;
+        const note = usage && !usage.checking ? failureNote(usage, Date.now()) : null;
+        return note && showsBackendUsage(backend.key) ? [`${backend.name}: ${note}`] : [];
+      }).join(" · ") || null
+    : null);
+  let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures);
   let pickerBusy = $derived(disabled);
-  let refreshControl = $derived(backendRefreshControl(refreshing));
 
   function snapshotFor(key: ConversationBackendKey): BackendSnapshot | null {
     return snapshots.find((snapshot) => snapshot.backend_key === key) ?? null;
@@ -101,11 +108,6 @@
 
   function showsBackendUsage(key: ConversationBackendKey): boolean {
     return snapshotFor(key)?.identity?.status !== "unauthenticated";
-  }
-
-  /** A refresh outcome names its backend as the rail does. */
-  function backendNameFor(key: ConversationBackendKey): string {
-    return view.backends.find((backend) => backend.key === key)?.name ?? backendLabel(key, undefined);
   }
 
   function hasModelUsage(modelId: string): boolean {
@@ -171,16 +173,10 @@
     refreshing = true;
     feedback = null;
     try {
-      if (onRetry) {
-        await onRetry();
-      } else {
-        const result = await refreshBackendSnapshots();
-        if (result.snapshots !== null) snapshots = result.snapshots;
-        feedback = result.error ?? (result.outcomes
-          .filter(outcome => outcome.outcome !== "succeeded")
-          .map(outcome => `${backendNameFor(outcome.backend_key)}: ${backendUsageOutcomeLabel(outcome.outcome)}`)
-          .join(" · ") || null);
-      }
+      // The one refresh: every machine's cards and every account's figures.
+      await refreshUsageAccounts();
+      if (onRetry) await onRetry();
+      else snapshots = await readBackends();
     } catch (error) {
       feedback = error instanceof Error ? error.message : "The read failed. Check again.";
     } finally { refreshing = false; }
@@ -241,24 +237,22 @@
           {#snippet icon()}<BackendMark mark={backend.mark} />{/snippet}
           {#snippet trailing()}
             {#if showUsage && showsBackendUsage(backend.key)}
-              <UsageRings windows={snapshotFor(backend.key)?.cached_usage?.windows ?? []} compact />
+              <UsageRings windows={snapshotFor(backend.key)?.cached_usage?.windows ?? []} checking={snapshotFor(backend.key)?.cached_usage?.checking ?? false} compact />
             {/if}
           {/snippet}
         </PickerRailRow>
       {/each}
       <div class="model-picker-tools">
         <PickerRailRow
-          disabled={pickerBusy || refreshing}
-          label={refreshControl.label}
+          disabled={pickerBusy || usageBusy}
+          label="Refresh"
           attributes={{
             "data-conversation-picker-refresh": "",
-            "aria-busy": refreshControl.busy ? "true" : "false"
+            "aria-busy": usageBusy ? "true" : "false"
           }}
           onclick={() => void runRefresh()}
         >
-          {#snippet icon()}
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M19 8a8 8 0 1 0 1 7M19 3v5h-5" /></svg>
-          {/snippet}
+          {#snippet icon()}<RefreshIcon spinning={usageBusy} size={13} />{/snippet}
         </PickerRailRow>
         {#if effortRows.length}
         <PickerRailRow
@@ -284,6 +278,7 @@
     {#if showUsage && showing === "models" && view.backendKey !== null && hasModelUsage(choice.value)}
       <UsageRings
         windows={snapshotFor(view.backendKey)?.cached_usage?.windows ?? []}
+        checking={snapshotFor(view.backendKey)?.cached_usage?.checking ?? false}
         modelId={choice.value}
         label={`Usage allowances for ${choice.name}`}
         compact

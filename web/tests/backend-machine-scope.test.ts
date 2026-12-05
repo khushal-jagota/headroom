@@ -3,26 +3,25 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/svelte-query";
 import { queries } from "../src/lib/queryCatalogue";
-import { readBackends, refreshBackends, startBackendSignIn, readBackendSignIn,
+import { readBackends, startBackendSignIn, readBackendSignIn,
   cancelBackendSignIn, submitBackendSignInReturnUrl } from "../src/lib/conversation/wire";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("routes cards, allowance refresh and the whole sign-in to the chosen machine", async () => {
+it("routes cards and the whole sign-in to the chosen machine", async () => {
   const fetch = vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({backends: [], sign_in: null}), {status: 200}));
   vi.stubGlobal("fetch", fetch);
   const machine = "machine two";
   await readBackends(true, machine);
-  await refreshBackends(machine);
   await startBackendSignIn("codex", machine);
   await readBackendSignIn("codex", machine);
   await cancelBackendSignIn("codex", "session/one", machine);
   await submitBackendSignInReturnUrl("codex", "session/one", "http://return.test/", machine);
   const paths = fetch.mock.calls.map(call => new URL(String(call[0]), "https://panels.test"));
-  expect(paths.map(path => path.searchParams.get("machine_id"))).toEqual(Array(6).fill(machine));
+  expect(paths.map(path => path.searchParams.get("machine_id"))).toEqual(Array(5).fill(machine));
   expect(paths[0].searchParams.get("refresh")).toBe("true");
-  expect(paths[4].pathname).toContain("session%2Fone");
-  expect(paths[5].pathname).toContain("session%2Fone/return-url");
+  expect(paths[3].pathname).toContain("session%2Fone");
+  expect(paths[4].pathname).toContain("session%2Fone/return-url");
 });
 
 // Distinct risk: discovery writes used to refetch their own mounted picker. Existing

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ManagerHeader from "../ManagerHeader.svelte";
   import Button from "../Button.svelte";
+  import RefreshIcon from "../RefreshIcon.svelte";
   import type { UsageDays } from "../../lib/conversation/recordedUsageWire";
   import { usageSourceLabel } from "../../lib/usage/usageProviders";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
@@ -23,6 +24,7 @@
     {#snippet title()}Usage{/snippet}
     {#snippet eyebrow()}{#if tab !== "limits"}<span>CLI sources on every machine</span>{/if}{/snippet}
     {#snippet actions()}
+        {#if tab !== "limits"}
         <details class="provider-filter">
           <summary>{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <span aria-hidden="true">⌄</span></summary>
           <div class="provider-popup">
@@ -32,7 +34,8 @@
             {#if !providerKeys.length}<span>No providers reported</span>{/if}
           </div>
         </details>
-        <Button variant="ghost" aria-label="Refresh usage and allowances" aria-busy={busy} disabled={busy} onclick={onRefresh} data-backends-refresh title="Refresh local usage and allowances">{busy ? "…" : "↻"}</Button>
+        {/if}
+        <Button variant="ghost" class="usage-refresh" aria-busy={busy} disabled={busy} onclick={onRefresh} data-backends-refresh><RefreshIcon spinning={busy} /><span>Refresh</span></Button>
     {/snippet}
   </ManagerHeader>
   <div class="toolbar">
@@ -41,18 +44,21 @@
         <a class="segmented-option" href={href([value])} aria-current={tab === value ? "page" : undefined}>{TAB_LABEL[value]}</a>
       {/each}
     </nav>
+      {#if tab !== "limits"}
       <div class="segmented periods" role="group" aria-label="Usage period">
         {#each USAGE_PERIODS as period}
-          <button class="segmented-option" aria-pressed={days === period.days} disabled={tab === "limits"} onclick={() => onDays(period.days)}>{period.label}</button>
+          <button class="segmented-option" aria-pressed={days === period.days} onclick={() => onDays(period.days)}>{period.label}</button>
         {/each}
       </div>
+      {/if}
   </div>
 </header>
 <style>
   .usage-header { margin-bottom:var(--page-block-gap); }
   .toolbar { display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; margin-top:var(--page-head-gap); }
   .metrics a { text-decoration:none; }
-  .periods button:disabled { opacity:.5; cursor:default; }
+  :global(.usage-refresh) { gap:var(--space-2); }
+  :global(.button.usage-refresh[aria-busy="true"]) { color:var(--tone-strong); }
   .provider-filter { position:relative; font-size:var(--type-small); color:var(--tone-secondary); }
   summary { cursor:pointer; list-style:none; white-space:nowrap; }
   summary::-webkit-details-marker { display:none; }

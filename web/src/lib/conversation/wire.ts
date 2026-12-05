@@ -503,20 +503,15 @@ export type BackendUsageWindow = {
   model_ids: string[];
 };
 
+/** The account this machine signs in to, from the same reading as the Usage page. */
 export type BackendCachedUsage = {
-  observed_at: string;
+  /** Null: the account has no figures yet. */
+  observed_at: string | null;
   windows: BackendUsageWindow[];
-};
-
-export type BackendUsageRefreshOutcome = {
-  backend_key: ConversationBackendKey;
-  outcome: "succeeded" | "unavailable" | "unauthenticated" | "failed";
-  detail: string | null;
-};
-
-export type BackendsRefreshResult = {
-  backends: BackendSnapshot[];
-  usage_outcomes: BackendUsageRefreshOutcome[];
+  /** A refresh is asking for this account now. */
+  checking: boolean;
+  /** Every machine's newest refresh for this account failed. */
+  failure: import("../usage/usageAccounts").UsageAccountFailure | null;
 };
 
 export type BackendModelEnablementResult = {
@@ -939,10 +934,6 @@ export function submitBackendSignInReturnUrl(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId),
     postJson({ return_url: returnUrl }), BACKEND_SIGN_IN_LIMIT_MS
   );
-}
-
-export function refreshBackends(machineId?: string): Promise<BackendsRefreshResult> {
-  return request<BackendsRefreshResult>(backendMachinePath("/backends/refresh", machineId), { method: "POST" }, BACKEND_READ_LIMIT_MS);
 }
 
 export function setBackendModelEnabled(
