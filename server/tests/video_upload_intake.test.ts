@@ -87,7 +87,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
       },
       {
         prefix: '/api/conversation/video-uploads',
-        routes: createVideoUploadRoutes(service, null, controller.signal),
+        routes: createVideoUploadRoutes(service, null),
       },
     ],
   });

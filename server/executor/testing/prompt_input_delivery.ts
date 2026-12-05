@@ -25,13 +25,6 @@ export async function prove_prompt_input_delivery(
   root: string,
 ): Promise<void> {
   const started = performance.now();
-  const paths = new ExecutorPaths(join(realpathSync(root), 'prompt-machine'));
-  const files = new FilesService();
-  const transport = new MachineFileTransport(client, files);
-  const inputs = new MachineInputs(transport, files, paths, (error) => {
-    throw error;
-  });
-  const store = new ConversationMessageFiles(paths.message_files_anchor);
   const image_bytes = Buffer.from('screenshot fixture');
   const file_bytes = Buffer.from('attached notes');
   const image = await endpoint.message_files.keep(reference.conversation_id, image_bytes, {
@@ -81,22 +74,62 @@ export async function prove_prompt_input_delivery(
       close: async () => {},
     };
   });
+  try {
+    const outcome = await prove_command_download(client, command, root, (store, content) => {
+      expect(content).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ stored_file_id: image.stored_file_id }),
+          expect.objectContaining({ stored_file_id: file.stored_file_id }),
+          expect.objectContaining({ text: expect.stringContaining('Look at these attachments') }),
+        ]),
+      );
+      // This is the provider boundary: files must already be readable before delivery.
+      expect(readFileSync(store.path_of(reference.conversation_id, image.stored_file_id))).toEqual(
+        image_bytes,
+      );
+      expect(readFileSync(store.path_of(reference.conversation_id, file.stored_file_id))).toEqual(
+        file_bytes,
+      );
+    });
+    expect(outcome).toMatchObject({ disposition: 'succeeded' });
+    expect(input_file).toHaveBeenCalledTimes(2);
+  } finally {
+    input_file.mockRestore();
+    console.info('PROMPT_INPUT_BOUNDARY', {
+      total_ms: performance.now() - started,
+      extra_hosts: 0,
+    });
+  }
+}
+
+export async function prove_command_download(
+  client: MachineHttpClient,
+  command: ChildCommand,
+  root: string,
+  inspect_prompt: (
+    store: ConversationMessageFiles,
+    content: Parameters<BackendChild['write_prompt']>[1],
+  ) => void | Promise<void>,
+) {
+  const reference = command.child;
+  const paths = new ExecutorPaths(
+    join(realpathSync(root), 'prompt-machine', reference.conversation_id),
+  );
+  const files = new FilesService();
+  const transport = new MachineFileTransport(client, files);
+  const inputs = new MachineInputs(transport, files, paths, (error) => {
+    throw error;
+  });
+  const store = new ConversationMessageFiles(paths.message_files_anchor);
+  let inspection_failure: unknown;
   const write_prompt = vi.fn<BackendChild['write_prompt']>(async (turn, content) => {
     expect(turn.conversation_id).toBe(reference.conversation_id);
-    expect(content).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ stored_file_id: image.stored_file_id }),
-        expect.objectContaining({ stored_file_id: file.stored_file_id }),
-        expect.objectContaining({ text: expect.stringContaining('Look at these attachments') }),
-      ]),
-    );
-    // This is the provider boundary: files must already be readable before delivery.
-    expect(readFileSync(store.path_of(reference.conversation_id, image.stored_file_id))).toEqual(
-      image_bytes,
-    );
-    expect(readFileSync(store.path_of(reference.conversation_id, file.stored_file_id))).toEqual(
-      file_bytes,
-    );
+    try {
+      await inspect_prompt(store, content);
+    } catch (error) {
+      inspection_failure = error;
+      throw error;
+    }
     return { composed_content_delivered: true, agent_acceptance_proven: true };
   });
   const child = {
@@ -119,16 +152,12 @@ export async function prove_prompt_input_delivery(
     now_ms: Date.now,
   } as unknown as MachineCommandDependencies);
   try {
-    expect(await commands.run(command)).toMatchObject({ disposition: 'succeeded' });
+    const outcome = await commands.run(command);
     expect(write_prompt).toHaveBeenCalledOnce();
-    expect(input_file).toHaveBeenCalledTimes(2);
+    if (inspection_failure) throw inspection_failure;
+    return outcome;
   } finally {
-    input_file.mockRestore();
     await files.stop({ deadline: performance.now() / 1000 + 5 });
     await files.settled();
-    console.info('PROMPT_INPUT_BOUNDARY', {
-      total_ms: performance.now() - started,
-      extra_hosts: 0,
-    });
   }
 }

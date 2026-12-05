@@ -1,6 +1,6 @@
 /** Route-owned admission of streamed attachments through the existing upload service. */
 import { isDeepStrictEqual } from 'node:util';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import {
@@ -136,7 +136,7 @@ export class VideoSendAdmission implements MessageAdmission {
   }
 
   abort_before_dispatch(): void {
-    if (!this.content_prepared)
+    if (!this.content_prepared || this.destination.message_scope !== undefined)
       for (const checked of this.checked.values())
         if (checked.conversation_id === null) this.service.finish(checked, 'refused');
   }
@@ -152,9 +152,15 @@ export class VideoSendAdmission implements MessageAdmission {
       this.service,
       checked,
       conversation_id,
-      this.inline_budget,
+      // CLI attachments must give the agent a readable path, including small rasters.
+      this.destination.message_scope === undefined ? this.inline_budget : { remaining: 0 },
       media_size,
     );
+  }
+
+  pin_message_files(tx: TransactionSql, conversation_id: string): void {
+    for (const checked of this.checked.values())
+      this.service.pin_message_file(tx, checked, conversation_id);
   }
 
   finish(fate: PromptDeliveryFate): void {
