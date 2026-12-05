@@ -10,8 +10,10 @@
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
   import { settingsHref, type SettingsSection } from "../../lib/settings/address";
   import { returnPlace } from "../../lib/settings/returnPlace";
-  import { focusLink, leaveLink } from "../../lib/linkHover.svelte";
-  import type { StageDrawer } from "../../lib/stage/frame.svelte";
+  import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
+  import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
+  import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
+  import KeyCaps from "../keyboard/KeyCaps.svelte";
 
   let { place, reviewCount, onReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
     /** The address on screen. A new one closes Settled and Usage. */
@@ -48,9 +50,27 @@
     return () => sizes.disconnect();
   });
 
+  // Closing one on a Settings page brings the Settings list back.
   function toggle(kind: "settled" | "usage"): void {
-    drawer = drawer === kind ? null : kind;
+    drawer = drawer === kind ? (settingsSection !== null ? "settings" : null) : kind;
   }
+
+  // ⌘U opens and closes Usage, and shows the sidebar if it is hidden. Esc closes Settled or
+  // Usage; the Settings list stays while its page is on screen.
+  $effect(() => {
+    const stops = [
+      registerShortcut({ id: "usage", run: () => {
+        if (stageSidebar.hidden) toggleStageSidebar();
+        toggle("usage");
+      } }),
+      registerEscapeCloser(() => {
+        if (drawer !== "settled" && drawer !== "usage") return false;
+        toggle(drawer);
+        return true;
+      }),
+    ];
+    return () => { for (const stop of stops) stop(); };
+  });
 
   function settingsPressed(event: MouseEvent): void {
     // On a Settings page with another drawer open, the icon brings the list back.
@@ -76,17 +96,20 @@
     </div>
   </div>
   <div class="stage-bottom-row" data-stage-bottom-row>
-    <a href="#/review" class="stage-review" class:stage-review--waiting={reviewCount > 0} data-screen="review" aria-current={onReview ? "page" : undefined}>
+    <a href="#/review" class="stage-review" class:stage-review--waiting={reviewCount > 0} data-screen="review" aria-current={onReview ? "page" : undefined}
+      aria-keyshortcuts={shortcutAttributes("review")["aria-keyshortcuts"]}>
       <DestinationIcon name="review" /><span>Review</span>
       {#if reviewCount > 0}<span class="stage-review-count" data-review-badge>{reviewCount}</span>{/if}
+      <!-- The place carries its key, faint, after the count. -->
+      <span class="stage-review-key" aria-hidden="true"><KeyCaps id="review" faint /></span>
     </a>
     <button type="button" class="stage-place" aria-label="Settled" title="Settled" aria-expanded={drawer === "settled"} data-stage-place="settled"
       onclick={() => toggle("settled")}><DestinationIcon name="settled" /></button>
-    <button type="button" class="stage-place" aria-label="Usage" title="Usage" aria-expanded={drawer === "usage"} data-stage-place="usage"
+    <button type="button" class="stage-place" aria-label="Usage" {...shortcutAttributes("usage")} aria-expanded={drawer === "usage"} data-stage-place="usage"
       onclick={() => toggle("usage")}><DestinationIcon name="usage" /></button>
-    <a class="stage-place" href={drawer === "settings" ? returnPlace() : settingsHref(null)} aria-label="Settings" aria-expanded={drawer === "settings"}
-      aria-current={settingsSection !== null ? "page" : undefined} data-screen="settings" data-stage-place="settings" data-link-hover-on
-      onclick={settingsPressed} onfocus={(event) => focusLink(event.currentTarget)} onblur={leaveLink}><DestinationIcon name="settings" /></a>
+    <a class="stage-place" href={drawer === "settings" ? returnPlace() : settingsHref(null)} aria-label="Settings" {...shortcutAttributes("settings")} aria-expanded={drawer === "settings"}
+      aria-current={settingsSection !== null ? "page" : undefined} data-screen="settings" data-stage-place="settings"
+      onclick={settingsPressed}><DestinationIcon name="settings" /></a>
   </div>
 </div>
 
@@ -109,6 +132,8 @@
   .stage-review--waiting { color:var(--tone-strong); background:color-mix(in srgb, var(--accent-bright) 13%, transparent); }
   .stage-review--waiting:hover { background:color-mix(in srgb, var(--accent-bright) 20%, transparent); }
   .stage-review-count { margin-left:auto; min-width:18px; height:18px; padding:0 6px; border-radius:var(--radius-pill); background:var(--accent-badge); color:var(--accent-bright); font-size:var(--type-small); font-weight:600; line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+  .stage-review-key { display:flex; margin-left:auto; }
+  .stage-review-count + .stage-review-key { margin-left:var(--space-2); }
   .stage-review--waiting .stage-review-count { background:var(--accent-bright); color:var(--surface-ink); }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-place :global(svg) { width:18px; height:18px; }

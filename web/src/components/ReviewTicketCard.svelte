@@ -10,6 +10,7 @@
   import { selectedRecap } from '../lib/navigation/views/recap.svelte';
   import RequestRecapAction from './RequestRecapAction.svelte';
   import Button from './Button.svelte';
+  import { shortcutAttributes } from '../lib/keyboard/shortcuts';
   import ReviewPassButton from './ReviewPassButton.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
   import InlineEdit from './InlineEdit.svelte';
@@ -33,8 +34,8 @@
     {#snippet controls()}
       <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
         <ReviewPassButton />
-        <Button variant="ghost" data-open-ticket href={workspaceAddress({kind:'ticket',id:item.ticket_id})}>Open ticket</Button>
-        <Button variant="ghost" data-skip disabled={busy} onclick={onSkip}>Skip</Button>
+        <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={workspaceAddress({kind:'ticket',id:item.ticket_id})}>Open ticket</Button>
+        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
       </div>
     {/snippet}
   </ReviewTopLine>

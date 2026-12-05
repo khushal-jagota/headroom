@@ -3,7 +3,7 @@ import { render } from "svelte/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageTopCard from "../src/components/stage/StageTopCard.svelte";
 import { foldedActionCount } from "../src/lib/stage/topLineFold";
-import { keyTogglesStageSidebar, liftTopLine, shownTopLine } from "../src/lib/stage/frame.svelte";
+import { liftTopLine, shownTopLine } from "../src/lib/stage/frame.svelte";
 
 function insideTheDesktopWindow(): void {
   vi.stubGlobal("document", { documentElement: { hasAttribute: (name: string) => name === "data-desktop-window" } });
@@ -20,17 +20,6 @@ describe("the Stage's top card", () => {
     expect(browser).not.toContain("window-drag-region");
     insideTheDesktopWindow();
     expect(render(StageTopCard, { props: { reviewCount: 2 } }).body).toContain("window-drag-region");
-  });
-
-  it("hides and shows the sidebar on ⌃⌘S only", () => {
-    const key = (init: Partial<KeyboardEvent>) => keyTogglesStageSidebar({ key: "s", ctrlKey: true, metaKey: true, altKey: false, shiftKey: false, repeat: false, defaultPrevented: false, ...init } as KeyboardEvent);
-    expect(key({})).toBe(true);
-    expect(key({ key: "S" })).toBe(true);
-    expect(key({ ctrlKey: false })).toBe(false);
-    expect(key({ metaKey: false })).toBe(false);
-    expect(key({ shiftKey: true })).toBe(false);
-    expect(key({ repeat: true })).toBe(false);
-    expect(key({ key: "\\" })).toBe(false);
   });
 });
 

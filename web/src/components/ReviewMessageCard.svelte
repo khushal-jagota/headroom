@@ -10,6 +10,7 @@
 <script lang="ts">
   import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewPassButton from "./ReviewPassButton.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
@@ -131,7 +132,7 @@
 <div bind:this={root} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
   {#snippet ownActions()}
     {#if embedded}<div class="review-ticket-decision-line review-ticket-decision-line--inline">
-      <Button variant="ghost" data-open-conversation href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
+      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
     </div>{/if}
     {@render decisionActions?.()}
   {/snippet}
@@ -141,8 +142,8 @@
     {#snippet controls()}
       <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
         <ReviewPassButton />
-        <Button variant="ghost" data-open-conversation href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
-        <Button variant="ghost" data-skip disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
+        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
+        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
       </div>
     {/snippet}
   </ReviewTopLine>

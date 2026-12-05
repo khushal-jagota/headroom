@@ -31,9 +31,15 @@
 
   import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
   import { SHELL_DESTINATIONS } from "./lib/shellDestinations";
-  import { cycleRailFocus, keyTogglesRailFocus } from "./lib/railFocus.svelte";
-  import { rememberPlace } from "./lib/settings/returnPlace";
-  import type { SettingsSection } from "./lib/settings/address";
+  import { cycleRailFocus } from "./lib/railFocus.svelte";
+  import { rememberPlace, returnPlace, reviewReturnPlace } from "./lib/settings/returnPlace";
+  import { settingsHref, type SettingsSection } from "./lib/settings/address";
+  import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
+  import { pageBox } from "./lib/keyboard/pageBox";
+  import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
+  import CommandMenu from "./components/keyboard/CommandMenu.svelte";
+  import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
+  import ShortcutTooltip from "./components/keyboard/ShortcutTooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
   // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
@@ -190,16 +196,30 @@
 
   function onWindowKeydown(event: KeyboardEvent): void {
     if (shellBlocked) return;
-    if (keyTogglesRailFocus(event)) {
-      event.preventDefault();
-      cycleRailFocus();
-      return;
-    }
     if (event.key === "Escape" && moreOpen) {
       closeMore();
       moreButtonElement?.focus();
     }
   }
+
+  // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
+  function toggleOverlay(name: "commands" | "sheet"): void {
+    keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
+  }
+  onMount(() => {
+    const stops = [
+      installKeyboardLayer(),
+      registerShortcut({ id: "commands", run: () => toggleOverlay("commands") }),
+      registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
+      // Review, and pressed on Review, back to where the owner was.
+      registerShortcut({ id: "review", run: () => { window.location.hash = route.name === "review" ? reviewReturnPlace() : "#/review"; } }),
+      registerShortcut({ id: "settings", run: () => { window.location.hash = settingsSection !== null ? returnPlace() : settingsHref(null); } }),
+      registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
+      registerShortcut({ id: "focus", run: cycleRailFocus }),
+      registerShortcut({ id: "box", available: () => pageBox() !== null, run: () => pageBox()?.focus() }),
+    ];
+    return () => { for (const stop of stops) stop(); };
+  });
 
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
@@ -280,6 +300,9 @@
 <UpdateCover view={cover} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) coverOnScreen = false; }} />
 <LinkHover />
+<CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
+<ShortcutSheet />
+<ShortcutTooltip />
 
 <!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
 {#snippet railStatus()}

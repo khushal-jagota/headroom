@@ -28,6 +28,7 @@
   import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalContentIdentity, syncProposalDraftState } from "../lib/review/proposalState";
   import type { SavedDecision } from "../lib/review/contracts";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
   let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, composerOnly = false }: {
     ticketId: string;
@@ -42,7 +43,7 @@
     disabled?: boolean;
     /** The Review screen's voice-enabled note field beside the decision controls.
      *  What is written there goes with Send it back, and with Approve. */
-    revisionEditor?: Snippet<[() => void]>;
+    revisionEditor?: Snippet<[() => void, boolean]>;
     /** What is written in that line now. */
     revisionText?: string;
     /** Pictures and files attached beside the note. They go with Send it back, and with Approve. */
@@ -61,7 +62,7 @@
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
   } = $props();
-  let scopePicker = $state<{openApproval: (anchor?: HTMLElement) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
+  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
@@ -220,11 +221,24 @@
     finally { done(); }
   }
   let revisionSlot = $state<HTMLElement | null>(null);
+  // Send it back needs a note. Asked for with none, the note takes the caret and says so, until
+  // something is written in it.
+  let askingForNote = $state(false);
+  $effect(() => { if (revisionText.trim() || hasAttachments) askingForNote = false; });
   function sendItBack(): void {
     if (!canReturn || holdDecisions || attachmentReadBusy) return;
     const message = revisionText;
     if (message.trim() || hasAttachments) void sendBack(message);
-    else revisionSlot?.querySelector<HTMLElement>("textarea")?.focus();
+    else {
+      askingForNote = true;
+      revisionSlot?.querySelector<HTMLElement>("textarea")?.focus();
+    }
+  }
+  // The stage picker gives focus back to where the owner was: the note when they approved from
+  // it, else the page. Never to Approve.
+  function openApproval(button: HTMLElement): void {
+    const from = document.activeElement;
+    scopePicker?.openApproval(button, from instanceof HTMLElement && revisionSlot?.contains(from) ? from : null);
   }
 
 </script>
@@ -248,10 +262,10 @@
   </div>
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
-  <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)}>
-    {#if revisionEditor}{@render revisionEditor(flashDecisions)}{:else}
+  <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)} data-asking-for-note={askingForNote || undefined}>
+    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.revision}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
-        placeholder="Add a note for the worker…"
+        placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
@@ -263,13 +277,13 @@
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
       {#if pendingDecision}<Button variant="secondary" data-check-decision disabled={disabled || busy || resolved} onclick={() => void checkDecision()}>Check decision</Button>{/if}
       {#if proposal.field !== "brief"}
-        <Button variant="secondary" data-send-back disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
+        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
           onclick={() => void sendItBack()}>Send it back</Button>
       {/if}
       <!-- Approve wears Send it back's fill (owner): its place, furthest right, marks it. -->
-      <Button variant="secondary" data-accept aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
-        onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); scopePicker?.openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : scopePicker?.openApproval(event.currentTarget as HTMLElement)}>Approve</Button>
+      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
+        onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+        onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : openApproval(event.currentTarget as HTMLElement)}>Approve</Button>
     </div>
   </div>
   <!-- The decisions are the page's foot. The panel opens above them, in the viewport. -->
@@ -308,6 +322,8 @@
   .reviewer:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
+  /* Send it back asked for a note that is not there: the note's edge takes the accent until it is written. */
+  .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
   .context { margin-top:var(--space-4); }

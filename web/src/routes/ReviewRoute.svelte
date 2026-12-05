@@ -25,6 +25,12 @@
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import type { ReviewSummary } from "../lib/navigation/contracts";
+  import { registerShortcut } from "../lib/keyboard/layer.svelte";
+  import { shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
+  import { isPageBox, pageBox } from "../lib/keyboard/pageBox";
+
+  /** How long the next card's note is awaited after a decision made from the note. */
+  const NOTE_FOLLOW_WAIT_MS = 3000;
 
   // Single server-owned Review queue, kept live by the shared change signal and revision check.
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
@@ -374,63 +380,91 @@
     return currentItem.proposal || currentItem.ask ? null : currentItem.messages[0] ?? null;
   });
 
-  function typingTarget(event: KeyboardEvent): boolean {
-    const target = event.target as HTMLElement | null;
-    if (!target) return false;
-    if (target.isContentEditable) return true;
-    return ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName);
+  // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
+  // back, S skips and O opens the Ticket. The ⌘ keys work from inside the note.
+  function decisionScope(): Element | null | undefined {
+    return artifact.shown && artifact.revealed && layerElement
+      ? layerElement
+      : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
   }
-
-  function onWindowKeydown(event: KeyboardEvent): void {
-    if (showFinal) return;
+  function decisionButton(kind: "approve" | "sendBack"): HTMLButtonElement | null {
     const item = currentItem;
-    if (!item) return;
-    if (event.repeat || event.defaultPrevented || typingTarget(event) || landing) return;
-
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-      const scope =
-        artifact.shown && artifact.revealed && layerElement
-          ? layerElement
-          : screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
-      const button = scope?.querySelector<HTMLButtonElement>(
-        item.review_item_type === "ticket" && item.proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]",
-      );
-      if (button && !button.disabled) {
-        event.preventDefault();
-        button.click();
-      }
-      return;
-    }
-
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-
-    if (event.key === "s" || event.key === "S") {
-      event.preventDefault();
-      skip(item);
-    } else if (event.key === "o" || event.key === "O") {
-      event.preventDefault();
-      openTicket(item);
-    }
+    if (showFinal || landing || !item) return null;
+    const proposal = item.review_item_type === "ticket" && item.proposal;
+    if (kind === "sendBack" && !proposal) return null;
+    const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
+    const button = decisionScope()?.querySelector<HTMLButtonElement>(selector) ?? null;
+    // An open stage picker has the keys: there ⌘↩ chooses, as ↩ does.
+    return button && !button.disabled && button.getAttribute("aria-expanded") !== "true" ? button : null;
   }
+
+  // After a decision, focus stays where the owner decided from. Decided from the note, the next
+  // card's note takes the caret; a press anywhere but the stage picker means the page.
+  let noteFollows = false;
+  function decideWithKey(kind: "approve" | "sendBack", from: Element | null): void {
+    const button = decisionButton(kind);
+    if (!button) return;
+    noteFollows = isPageBox(from) && Boolean(from && decisionScope()?.contains(from));
+    button.click();
+  }
+  $effect(() => {
+    const view = viewKey;
+    if (!noteFollows || view === 'none') return;
+    if (view === FINAL_VIEW) { noteFollows = false; return; }
+    const until = performance.now() + NOTE_FOLLOW_WAIT_MS;
+    let frame = 0;
+    const look = (): void => {
+      const card = screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
+      const box = card ? pageBox(card) : null;
+      if (box) { noteFollows = false; box.focus({ preventScroll: true }); return; }
+      if (performance.now() < until) frame = requestAnimationFrame(look);
+    };
+    frame = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(frame);
+  });
 
   $effect(() => {
-    window.addEventListener("keydown", onWindowKeydown);
-    return () => window.removeEventListener("keydown", onWindowKeydown);
+    const forgetNote = (event: PointerEvent): void => {
+      if (!(event.target instanceof Element && event.target.closest("[data-ceiling-picker-panel]"))) noteFollows = false;
+    };
+    window.addEventListener("pointerdown", forgetNote, true);
+    const stops = [
+      registerShortcut({
+        id: "approve",
+        available: () => decisionButton("approve") !== null,
+        label: () => currentItem?.review_item_type === "ticket" && currentItem.proposal ? "Approve" : "Send reply",
+        detail: () => currentItem?.review_item_type === "ticket" ? currentItem.title : "",
+        run: (from) => decideWithKey("approve", from),
+      }),
+      registerShortcut({ id: "sendBack", available: () => decisionButton("sendBack") !== null, run: (from) => decideWithKey("sendBack", from) }),
+      registerShortcut({
+        id: "skip",
+        available: () => !showFinal && !landing && currentItem !== null,
+        run: () => { noteFollows = false; if (currentItem) skip(currentItem); },
+      }),
+      registerShortcut({
+        id: "openTicket",
+        available: () => !showFinal && !landing && currentItem !== null,
+        run: () => { if (currentItem) openTicket(currentItem); },
+      }),
+    ];
+    return () => {
+      window.removeEventListener("pointerdown", forgetNote, true);
+      for (const stop of stops) stop();
+    };
   });
 </script>
 
-{#snippet messageKeys()}
-  <div class="review-keys"><kbd>⌘↩</kbd> send &nbsp;·&nbsp; <kbd>S</kbd> skip &nbsp;·&nbsp; <kbd>O</kbd> open</div>
+{#snippet keyHints(hints: [ShortcutId, string][])}
+  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
 {/snippet}
 
-{#snippet askKeys()}
-  <div class="review-keys"><kbd>S</kbd> skip &nbsp;·&nbsp; <kbd>O</kbd> open</div>
-{/snippet}
+{#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
-{#snippet proposalKeys()}
-  <div class="review-keys">
-    <kbd>⌘↩</kbd> approve &nbsp;·&nbsp; <kbd>S</kbd> skip &nbsp;·&nbsp; <kbd>O</kbd> open ticket
-  </div>
+{#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
+
+{#snippet proposalKeys(field: string)}
+  {@render keyHints([["approve", "approve"], ...(field === "brief" ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open ticket"]])}
 {/snippet}
 
 {#snippet proposalCard(proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}
@@ -504,7 +538,7 @@
                         onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
                     </div>
                   {/each}
-                  {#if ticket.proposal}{@render proposalKeys()}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
+                  {#if ticket.proposal}{@render proposalKeys(ticket.proposal.field)}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
                 </ReviewTicketCard>
               {/key}
             {/if}

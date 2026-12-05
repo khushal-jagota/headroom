@@ -36,12 +36,6 @@ export function toggleStageSidebar(): void {
   else restingSidebar.hidden = !restingSidebar.hidden;
 }
 
-/** ⌃⌘S hides and shows the sidebar, the macOS standard. */
-export function keyTogglesStageSidebar(event: KeyboardEvent): boolean {
-  return event.ctrlKey && event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
-    && !event.defaultPrevented && event.key.toLowerCase() === "s";
-}
-
 /** What the open pages hand to the top line. The newest one shows: a page that arrives while
  *  the one before it is still leaving (a Review card) takes the line at once. */
 type Lifted = { id: number; snippet: Snippet };

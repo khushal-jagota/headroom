@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cycleRailFocus, railFocus, RAIL_FOCUS_CHOICES, setRailFocus, type RailFocusSetting } from "../lib/railFocus.svelte";
+  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
   let aimed = $state<RailFocusSetting | null>(null);
   let dragging = $state(false);
@@ -83,7 +84,7 @@
   aria-valuemax={2}
   aria-valuenow={railFocus.setting}
   aria-valuetext={RAIL_FOCUS_CHOICES[railFocus.setting]}
-  aria-keyshortcuts="Shift+F"
+  {...shortcutAttributes("focus")}
   data-setting={railFocus.setting}
   data-dragging={dragging ? "" : undefined}
   onpointerdown={pointerDown}

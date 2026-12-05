@@ -7,6 +7,7 @@
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
   import type {ConversationViewReader,ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
   import { tick, setContext, type Snippet } from "svelte";
+  import { registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
@@ -25,7 +26,6 @@
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
     conversationThreadItemsForLens,
-    keyTogglesConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
   import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
@@ -395,17 +395,30 @@
 
   }
 
+  // ⌘J opens and closes the conversation, and opening puts the caret in its composer. F
+  // switches Focus and Full while it is open. Both belong to a pane on screen.
+  const paneOnScreen = (): boolean => paneElement !== null && paneElement.offsetParent !== null;
+  $effect(() => registerShortcut({
+    id: "conversation",
+    available: () => (conversationState === "rest" || conversationState === "opened") && paneOnScreen(),
+    label: () => conversationState === "opened" ? "Close conversation" : "Open conversation",
+    run: () => {
+      if (conversationState === "rest") {
+        conversationState = "opened";
+        void tick().then(() => paneElement?.querySelector<HTMLElement>("[data-conversation-input]")?.focus({ preventScroll: true }));
+        return;
+      }
+      conversationState = "rest";
+      if (document.activeElement instanceof HTMLElement && paneElement?.contains(document.activeElement)) document.activeElement.blur();
+    },
+  }));
+  $effect(() => registerShortcut({
+    id: "lens",
+    available: () => conversationState !== "rest" && paneOnScreen(),
+    run: () => { lens = lens === "focus" ? "full" : "focus"; },
+  }));
+
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (
-      keyTogglesConversationLens(event)
-      && conversationState !== "rest"
-      && paneElement !== null
-      && paneElement.offsetParent !== null
-    ) {
-      event.preventDefault();
-      lens = lens === "focus" ? "full" : "focus";
-      return;
-    }
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (menuOpen) {
       closeMenu();

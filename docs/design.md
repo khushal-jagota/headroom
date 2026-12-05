@@ -54,6 +54,10 @@ The page's top line says where the page lives on the left and holds the actions 
 
 The conversation opens from the bottom, and the top line does not change. Closed, the dock row is a rule, the status and Open, and a click anywhere on it opens the conversation. Open, the rule and the status leave; the conversation's options, Focus / Full and Close stay, Close where Open was. Escape closes it.
 
+## Keys
+
+The web app and the desktop app answer the same keys, and one table holds them: `web/src/lib/keyboard/shortcuts.ts`. The command menu (⌘K), the shortcut sheet (? or ⌘/), the tooltips and the key caps all read their keys from it. Keys are written for a Mac; on Windows and Linux, Ctrl takes the place of ⌘. One listener decides each press, in this order: an open layer (the menu, the sheet, a picker) takes keys first, then ⌘ chords, which work while typing, then esc, which closes what is open or leaves the text box, then plain keys, which never fire in a text box. A page registers its own keys while it is on screen, so Review's ⌘↩ and ⇧⌘↩ approve and send back from inside the note, and a conversation's ⌘J opens and closes it. After a decision made from the note, the next card's note takes the caret, and the stage picker never hands focus to Approve. A key pressed inside an open artifact reaches the page too, unless the artifact answers it.
+
 ## The head of a work page
 
 Ticket, Manager and Chief pages open the same way:
