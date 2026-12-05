@@ -3,20 +3,22 @@
   import ErrorLine from './ErrorLine.svelte';
   import Button from './Button.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
-  import { reviewFinalStatus, NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from '../lib/review/return';
+  import { shortcutAttributes } from '../lib/keyboard/shortcuts';
+  import type { ReviewPassAction } from '../lib/review/pass';
+  import { reviewFinalStatus } from '../lib/review/return';
   import type { ReviewSummary } from '../lib/navigation/contracts';
   import { workspaceAddress } from '../lib/workspaceAddress';
 
-  let { summary, pending = false, runningWorkerCount, returning = false, returnError = null, onReturn }: {
+  let { summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, messageBusy = $bindable(false) }: {
     summary: ReviewSummary | null;
     /** The queue view is one request behind. With no summary of its own to keep, the hero stays blank. */
     pending?: boolean;
     runningWorkerCount: number | null;
-    returning?: boolean;
     returnError?: unknown;
-    onReturn: (pass: 'new' | 'skipped') => void;
+    reviewNew: ReviewPassAction | null;
+    reviewSkipped: ReviewPassAction | null;
+    messageBusy?: boolean;
   } = $props();
-  let messageBusy = $state(false);
   const blank = $derived(pending && !summary);
   const status = $derived(blank ? ['\u00a0','\u00a0'] as const : reviewFinalStatus(summary));
   const count = $derived(summary ? summary.new + summary.skipped : null);
@@ -31,8 +33,14 @@
       <h2 data-review-final-status role="status"><span class="lead">{status[0]}</span> <span class="detail">{status[1]}</span></h2>
       {#if count !== null && count > 0}
         <div class="review-final-return">
-          {#if summary?.new}<Button variant="secondary" class="review-final-return-button" data-review-return="new" disabled={returning || messageBusy} onclick={() => onReturn('new')}>{NEW_RETURN_LABEL}</Button>{/if}
-          {#if summary?.skipped}<Button variant="secondary" class="review-final-return-button" data-review-return="skipped" disabled={returning || messageBusy} onclick={() => onReturn('skipped')}>{SKIPPED_RETURN_LABEL}</Button>{/if}
+          {#if reviewNew}
+            <Button variant="secondary" class="review-final-return-button" data-review-return="new"
+              {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}</Button>
+          {/if}
+          {#if reviewSkipped}
+            <Button variant="secondary" class="review-final-return-button" data-review-return="skipped"
+              {...shortcutAttributes(reviewSkipped.shortcut, reviewSkipped.label)} disabled={reviewSkipped.disabled} onclick={reviewSkipped.run}>{reviewSkipped.label}</Button>
+          {/if}
         </div>
       {/if}
       {#if returnError}<div class="review-final-error"><ErrorLine error={returnError} /></div>{/if}

@@ -8,7 +8,7 @@
 
 export type ShortcutId =
   | "commands" | "review" | "usage" | "settings" | "sidebar" | "focus" | "box" | "sheet"
-  | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket";
+  | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket" | "reviewNew" | "reviewSkipped";
 
 /** A chord holds ⌘ (Ctrl), so it works while typing. A plain key never fires in a text box. */
 type Shortcut = { keys: readonly string[]; chord: boolean; aria: string };
@@ -28,6 +28,8 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, Shortcut>> = {
   sendBack: { keys: ["⇧⌘↩"], chord: true, aria: "Shift+Mod+Enter" },
   skip: { keys: ["S"], chord: false, aria: "S" },
   openTicket: { keys: ["O"], chord: false, aria: "O" },
+  reviewNew: { keys: ["N"], chord: false, aria: "N" },
+  reviewSkipped: { keys: ["⇧S"], chord: false, aria: "Shift+S" },
 };
 
 /** Whether keys read as a Mac's. An iPad with a keyboard is a Mac here too. */
@@ -93,7 +95,11 @@ export function shortcutFor(press: Press, mac = isMacPlatform()): ShortcutId | n
   if (press.metaKey || press.ctrlKey) return null;
   if (key === "?") return "sheet";
   if (key === "/") return "box";
-  if (press.shiftKey) return lower === "f" ? "focus" : null;
+  if (press.shiftKey) {
+    if (lower === "s") return "reviewSkipped";
+    return lower === "f" ? "focus" : null;
+  }
+  if (lower === "n") return "reviewNew";
   if (lower === "f") return "lens";
   if (lower === "s") return "skip";
   if (lower === "o") return "openTicket";
