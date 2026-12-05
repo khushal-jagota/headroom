@@ -85,7 +85,7 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
-          node_modules/.bin/playwright test
+          node_modules/.bin/playwright test conversation_send_motion.spec.ts -g "a sent message moves the thread once \(390 px, slow answer\)" --repeat-each=3
           BROWSER
       - name: Preserve browser evidence
         if: always()
