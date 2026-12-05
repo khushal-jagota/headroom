@@ -52,7 +52,7 @@ for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow
       };
       // The viewport restores the scroll position after resize, before the frame appears.
       // Give the read priority so a busy frame does not delay it past the start of the slide.
-      const { scheduler } = window as Window & {
+      const { scheduler } = window as typeof window & {
         scheduler: { postTask: (callback: () => void, options: { priority: 'user-blocking' }) => Promise<void> };
       };
       let latestFrame = 0;
