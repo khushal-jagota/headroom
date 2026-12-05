@@ -1,9 +1,12 @@
 // Rewrite artifact_digest in a COPY's release manifest after a copy-only patch, using that release's own digest code.
 // Usage: node redigest.ts RELEASE_DIR
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const root = process.argv[2]!;
-if (root.startsWith('/home/vps/Deployments/')) throw new Error('copy only');
+const root = realpathSync(process.argv[2]!);
+const worktree = realpathSync(resolve(import.meta.dirname, '../..'));
+if (root.startsWith('/home/vps/Deployments/') && !root.startsWith(worktree + sep))
+  throw new Error('copy only');
 const { digest_app_artifact } = await import(pathToFileURL(`${root}/server/environments/release/identity.ts`).href);
 const path = `${root}/manifest.json`;
 const manifest = JSON.parse(readFileSync(path, 'utf8'));

@@ -2,7 +2,9 @@
 // default 16, the floor), like the next build (NEXT_BUILD, default 17), and with the build below the
 // floor for the update-required refusal. Run it with run_probe_server.mjs against a server from the live
 // commit and one from the candidate, each on a fresh database, then compare the two JSON files.
+// Set PROBE_NAVIGATION_PROJECTION=8 for the server-owned Review queue and live-socket checks.
 // Usage: [INSTALLED_BUILD=16 NEXT_BUILD=17] node ios_probe.mjs <base_url> <out.json>
+import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
@@ -10,10 +12,15 @@ const [base, out] = process.argv.slice(2);
 const INSTALLED = Number(process.env.INSTALLED_BUILD ?? 16);
 const NEXT = Number(process.env.NEXT_BUILD ?? 17);
 const BELOW = INSTALLED - 1;
+const projection = Number(process.env.PROBE_NAVIGATION_PROJECTION ?? 7);
+assert.ok(projection === 7 || projection === 8);
+const utcDay = (timestamp) => new Date(timestamp).toISOString().slice(0, 10);
+const now = Date.now();
 const device = randomUUID();
+const identity = (build) => ({ kind: 'ios', device_id: device, version: String(build), build });
 const native = (build) => ({
   'X-Panels-iOS-Build': String(build),
-  'X-Panels-Client': JSON.stringify({ kind: 'ios', device_id: device, version: String(build), build }),
+  'X-Panels-Client': JSON.stringify(identity(build)),
 });
 const results = [];
 const record = (name, value) => {
@@ -43,16 +50,14 @@ function shape(value) {
   return value === null ? 'null' : typeof value;
 }
 
-const view = (sections) =>
+const view = (sections, version = projection) =>
   JSON.stringify({
-    projection_version: 7,
+    projection_version: version,
     scope_generation: 0,
     locale: 'en-US',
     selected: null,
     selected_conversation_id: null,
-    review_conversation_ids: [],
-    review_skipped_keys: [],
-    review_priority_keys: [],
+    ...(version === 7 ? { review_conversation_ids: [], review_skipped_keys: [], review_priority_keys: [] } : {}),
     windows: sections,
   });
 const window = (section, owner = null) => ({
@@ -100,12 +105,23 @@ const reads = {
   ticket_start_values: [`/api/tickets/${ticket.id}/conversation/start-values`],
   navigation_snapshot: [
     '/api/navigation/view/snapshot',
-    { view: view([window('rail_parents'), window('review'), window('children', { kind: 'chief', id: 'chief' })]) },
+    { view: view([
+      window('rail_parents'),
+      ...(projection === 7 ? [window('review')] : []),
+      window('children', { kind: 'chief', id: 'chief' }),
+    ]) },
   ],
   executor_health: ['/api/executor/health'],
   updates: ['/api/updates'],
   machines: ['/api/machines'],
   notification_settings: ['/api/notifications/settings'],
+  ...(projection === 8 ? {
+    review_queue: ['/api/review/queue'],
+    usage_accounts: ['/api/conversation/usage/accounts'],
+    usage_summary: ['/api/conversation/usage/summary', {
+      sinceDay: utcDay(now - 6 * 86400_000), untilDay: utcDay(now), timeZone: 'UTC', resolution: 'day',
+    }],
+  } : {}),
 };
 for (const [name, [path, query]] of Object.entries(reads)) {
   const r = await call('GET', path, { build: INSTALLED, query });
@@ -218,6 +234,45 @@ const act = await call('PUT', '/api/notifications/apns/live-activity', {
 record('next:live_activity_report', { status: act.status, code: act.json?.error?.code ?? null, shape: shape(act.json) });
 const ar = await call('GET', '/api/notifications/settings', { build: NEXT });
 record('next:notification_settings', { status: ar.status, shape: shape(ar.json) });
+
+if (projection === 8) {
+  const legacyView = await call('GET', '/api/navigation/view/snapshot', {
+    build: BELOW,
+    query: { view: view([window('rail_parents'), window('review')], 7) },
+  });
+  record('below_floor:legacy_navigation', { status: legacyView.status, code: legacyView.json?.error?.code ?? null });
+  const socketUrl = new URL('/api/live', base);
+  socketUrl.protocol = 'ws:';
+  const probeSocket = (build) => new Promise((resolve) => {
+    const ws = new WebSocket(socketUrl);
+    const frames = new Set();
+    let error = null;
+    const timer = setTimeout(() => {
+      error = 'timed out';
+      ws.close();
+    }, 8000);
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ op: 'hello', client: identity(build) })));
+    ws.addEventListener('message', ({ data }) => {
+      const frame = JSON.parse(data);
+      frames.add(`${frame.sub ?? 'socket'}:${frame.kind}`);
+      if (frame.kind === 'ready') {
+        ws.send(JSON.stringify({ op: 'subscribe', id: 'nav', kind: 'navigation',
+          params: { view: view([window('rail_parents')]) } }));
+        ws.send(JSON.stringify({ op: 'subscribe', id: 'chief', kind: 'conversation_view',
+          conversation_id: conversations.chief.id, params: { lens: 'focus', transcript: 'true' } }));
+      }
+      if (frames.has('nav:snapshot') && frames.has('chief:snapshot')) ws.close(1000);
+    });
+    ws.addEventListener('error', () => { error = 'socket error'; });
+    ws.addEventListener('close', ({ code, reason }) => {
+      clearTimeout(timer);
+      resolve({ frames: [...frames], close: { code, reason }, error });
+    });
+  });
+  record('below_floor:live', await probeSocket(BELOW));
+  record('live:first_connection', await probeSocket(INSTALLED));
+  record('live:reconnect', await probeSocket(INSTALLED));
+}
 writeFileSync(out, JSON.stringify(results, null, 2));
 for (const r of results)
   console.log(r.name, r.status ?? '', r.fate ?? r.code ?? r.state ?? r.content_type ?? '', r.held_prompts ?? '', r.fates ? JSON.stringify(r.fates) : '');
