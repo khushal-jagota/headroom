@@ -11,7 +11,6 @@
   import RequestRecapAction from './RequestRecapAction.svelte';
   import Button from './Button.svelte';
   import { shortcutAttributes } from '../lib/keyboard/shortcuts';
-  import ReviewPassButton from './ReviewPassButton.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
   import InlineEdit from './InlineEdit.svelte';
   import ClampedText from './ClampedText.svelte';
@@ -30,13 +29,10 @@
 </script>
 <div data-review-ticket-card data-review-item-type="ticket" data-ticket-id={item.ticket_id}>
   <!-- Skip and Open ticket stand at the right of the page's top line, as staging (owner's choice). -->
-  <ReviewTopLine>
+  <ReviewTopLine card>
     {#snippet controls()}
-      <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
-        <ReviewPassButton />
-        <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={workspaceAddress({kind:'ticket',id:item.ticket_id})}>Open ticket</Button>
-        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
-      </div>
+      <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={workspaceAddress({kind:'ticket',id:item.ticket_id})}>Open ticket</Button>
+      <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
     {/snippet}
   </ReviewTopLine>
   <div class="review-ticket-heading review-page-head"><div class="review-ticket-heading-main">

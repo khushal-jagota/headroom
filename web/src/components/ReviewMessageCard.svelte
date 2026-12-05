@@ -11,7 +11,6 @@
   import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
-  import ReviewPassButton from "./ReviewPassButton.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
@@ -138,13 +137,10 @@
   {/snippet}
   {#if !embedded}
   <!-- Skip and Open conversation stand in the page's top band at the right, as staging. -->
-  <ReviewTopLine>
+  <ReviewTopLine card>
     {#snippet controls()}
-      <div class="review-ticket-decision-line review-ticket-decision-line--top" data-review-top-decisions>
-        <ReviewPassButton />
-        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
-        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
-      </div>
+      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
+      <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
     {/snippet}
   </ReviewTopLine>
   <div class="review-page-head">

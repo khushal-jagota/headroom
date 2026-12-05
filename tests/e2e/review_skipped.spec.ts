@@ -4,7 +4,7 @@
  * The server keeps the skips and marks each card skipped or new in its Review queue. Only a real browser (its reload and
  * its live revision check) against a real server (its skip list and queue read) shows them together.
  */
-import { api, bindConversation, connectedMessage, expect, openPage, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, bindConversation, captureSuccess, connectedMessage, expect, openPage, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
@@ -49,7 +49,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await skip();
   const second = await text();
   expect(second).not.toBe(first);
-  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (1)');
+  await expect(page.locator(TOP_LINE).getByRole('button', { name: 'Review skipped (1)', exact: true })).toBeVisible();
+  await captureSuccess(page, 'review-skipped-stage-top-line.png');
   await shot('1-skipped-one-band-button');
 
   // Reload: the skipped Ticket stays out of the main pass.
@@ -123,7 +124,7 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   const band = (page: typeof phone) => page.locator(`${TOP_LINE} [data-review-pass]`);
   const first = ((await title(phone).textContent()) ?? '').trim();
   await expect(title(desk)).toHaveText(first);
-  await phone.keyboard.press('s');
+  await phone.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(title(phone)).not.toHaveText(first);
   // The other device keeps the card it shows, and its count follows without a reload.
   await expect(band(desk).first()).toHaveText('Review skipped (1)');
