@@ -81,7 +81,7 @@ export async function start_production_server(
     },
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),
     enableWorkerReadiness: true,
-    areaLoops: { mover: true, measureSources: true },
+    areaLoops: { measureSources: true },
     notificationDelivery: production_notification_delivery,
     stallChecker(context) {
       if (!backends) throw new Error('Production backend composition is absent');

@@ -48,9 +48,13 @@ test.each(['approve', 'send_back'] as const)(
     );
     unavailable.mockRestore();
     expect(state(db)).toEqual(saved);
+    // The decision's note went on the attempt it opened, once.
     expect(
       db.read((sql) =>
-        sql.all('SELECT * FROM ticket_decision_messages WHERE decision_id=?', ['lost-response']),
+        sql.all(
+          "SELECT 1 FROM ticket_step_attempts a, json_each(a.decision_notes) n WHERE a.ticket_id=? AND json_extract(n.value,'$.operation_id')=?",
+          [original.id, 'lost-response'],
+        ),
       ),
     ).toHaveLength(1);
     const refused = db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 2));

@@ -1,55 +1,43 @@
-/** Worker polling composition. Other loop owners attach through the lifecycle unit. */
+/** The mover's composition. Other loop owners attach through the lifecycle unit. */
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { ChangeSignal } from './changes/index.ts';
-import {
-  WorkerStepReadinessLoop,
-  type WorkerStepStartOptions,
-} from '../runtime/worker_step_readiness_loop.ts';
+import { Mover, type MoverOptions } from '../needs/mover.ts';
 
 export class BackgroundLoops {
   private unsubscribe: (() => void) | undefined;
-  readonly worker_step_readiness_loop: WorkerStepReadinessLoop | null;
-  constructor(loop: WorkerStepReadinessLoop | null) {
-    this.worker_step_readiness_loop = loop;
+  readonly mover: Mover | null;
+  constructor(mover: Mover | null) {
+    this.mover = mover;
   }
   start(tick_seconds: number, changes: ChangeSignal): void {
-    if (!this.worker_step_readiness_loop) return;
-    this.worker_step_readiness_loop.start(tick_seconds);
-    this.unsubscribe = changes.subscribe(() => this.worker_step_readiness_loop!.wake());
+    if (!this.mover) return;
+    this.mover.start(tick_seconds);
+    this.unsubscribe = changes.subscribe(() => this.mover!.wake());
   }
   async stop(options: StopOptions): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    await this.worker_step_readiness_loop?.stop(options);
+    await this.mover?.stop(options);
   }
   settled(): Promise<void> {
-    return this.worker_step_readiness_loop?.settled() ?? Promise.resolve();
+    return this.mover?.settled() ?? Promise.resolve();
   }
 }
 
+/**
+ * One mover per home, once dispatch is admitted: it always sends supervisor notices, and starts
+ * Worker steps when Worker readiness is on.
+ */
 export function prepare_background_loops(options: {
   enable_worker_readiness: boolean;
-  test_mode: boolean;
-  dispatch_enabled: boolean;
-  automatic_tickets_created_after?: number;
-  dispatcher_owned: boolean;
-  worker: WorkerStepStartOptions | null;
-  before_poll?: () => boolean;
+  mover: Omit<MoverOptions, 'steps'> | null;
+  steps: MoverOptions['steps'];
 }): BackgroundLoops {
-  if (
-    !options.enable_worker_readiness ||
-    options.test_mode ||
-    !options.dispatch_enabled ||
-    !options.dispatcher_owned
-  ) {
-    return new BackgroundLoops(null);
-  }
-  if (options.worker === null) throw new Error('Worker readiness requires a conversation system');
+  if (options.mover === null) return new BackgroundLoops(null);
   return new BackgroundLoops(
-    new WorkerStepReadinessLoop({
-      ...options.worker,
-      automatic_tickets_created_after: options.automatic_tickets_created_after,
-      before_poll: options.before_poll,
+    new Mover({
+      ...options.mover,
+      steps: options.enable_worker_readiness ? options.steps : null,
     }),
   );
 }

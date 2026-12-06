@@ -6,6 +6,11 @@
  * slow timer backs that up. It writes need state only through `needs/data.ts`, and the recipient
  * ledger settles what it sent in the ledger's own write.
  *
+ * Steps: each open step opener whose Ticket is ready starts, one per Ticket at a time, taking
+ * machines in turn. A step never waits behind a running turn: the turn's end wakes the mover.
+ * A change that stops a live turn leaves a `stopping` step need: the mover interrupts that turn,
+ * and the next opener waits until it has stopped.
+ *
  * Notices: every open notice for one recipient goes in one message, under one submission id. A
  * start that admission refuses returns the notices to open, and the next pass offers them again.
  */
@@ -32,6 +37,15 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import { read_manager } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
+import * as tickets_data from '../tickets/data/index.ts';
+import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
+import * as worker_memory from '../runtime/worker_memory.ts';
+import {
+  start_ready_worker_step,
+  tell_a_worker_it_lost_its_memory,
+  type WorkerStepStartOptions,
+} from '../runtime/worker_step_start.ts';
 import { NOTICE_SUBMISSION_PREFIX } from './contracts.ts';
 import * as needs from './data.ts';
 
@@ -48,6 +62,10 @@ export interface MoverOptions {
     db_path: string;
     workspace_root: string | null;
   };
+  /** Worker steps, when this mover starts them. Without it the mover sends notices only. */
+  steps?: Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> | null;
+  /** True holds every pass back, as an update in progress does. */
+  before_poll?: () => boolean;
 }
 
 /** A database view that refuses work once the lifecycle owner released the database. */
@@ -220,9 +238,13 @@ export class Mover {
   private rerun = false;
   private interval = 0;
   /** Deliveries in progress, by recipient. One recipient takes one message at a time. */
-  private readonly in_flight = new Map<string, Promise<boolean>>();
+  private readonly in_flight = new Map<string, Promise<unknown>>();
+  /** The machine the last step started on, so the next pass starts on another one first. */
+  private last_destination: string | null = null;
   private readonly controllers = new Map<string, AbortController>();
   private readonly actual = new Set<Promise<void>>();
+  /** Step tasks in progress. */
+  private readonly steps = new Set<Promise<unknown>>();
   private closing: Promise<void> | undefined;
   private shutdown_settlement: Promise<void> | undefined;
 
@@ -233,10 +255,14 @@ export class Mover {
       changeSignal: 'silent',
     });
   }
-  /** One pass: offer every recipient with open notices one message. Returns their submissions. */
+  /**
+   * One pass: stop the turns that changes asked to stop, start every ready step, and offer every
+   * recipient with open notices one message. Returns the Tickets and submissions it started.
+   * Steps run on after the pass returns; `drain` waits for them.
+   */
   poll_once(): Promise<string[]> {
     this.options.assert_database_owned();
-    if (this.stopped) return Promise.resolve([]);
+    if (this.stopped || this.options.before_poll?.()) return Promise.resolve([]);
     if (this.pass) return this.pass;
     const admission = this.options.conversation_system.write_admission?.lease('save');
     if (admission && !admission.admitted) {
@@ -253,6 +279,166 @@ export class Mover {
   }
   private async poll_admitted(): Promise<string[]> {
     if (this.stopped) return [];
+    const started: string[] = [];
+    if (this.options.steps) {
+      await this.stop_turns();
+      started.push(...this.start_steps());
+      try {
+        this.tell_every_worker_that_lost_its_memory();
+      } catch (error) {
+        console.error('memory-loss notices could not be scanned for', error);
+      }
+    }
+    return [...started, ...(await this.send_notices())];
+  }
+  /** A change stopped a live turn: interrupt it if it still runs, then the stop is done. */
+  private async stop_turns(): Promise<void> {
+    const { database, conversation_system } = this.options;
+    for (const stop of database.read(needs.stopping_turns)) {
+      if (this.stopped) return;
+      if (
+        stop.conversation_id !== null &&
+        (await conversation_system.is_running(stop.conversation_id))
+      )
+        await conversation_system.interrupt(stop.conversation_id);
+      database.write((tx) => needs.turn_stopped(tx, stop.need_key));
+    }
+  }
+  /** Ready Tickets with an open step opener, taking machines in turn and admission's order. */
+  private ready_ticket_ids(destinations: Map<string, string>): string[] {
+    const database = this.options.database;
+    return database.read((sql) => {
+      let ready = needs.open_step_tickets(sql).filter((id) => {
+        try {
+          const ticket = tickets_data.read_ticket(sql, id);
+          if (
+            conversation_start.configured_ticket_execution_refusal(database, sql, ticket) !== null
+          )
+            return false;
+          if (
+            !worker_step_readiness.is_ready_for_worker_step(sql, ticket, {
+              worker_type_definition: ticket.workflow,
+            })
+          )
+            return false;
+          destinations.set(id, ticket.machine_id);
+          return true;
+        } catch (error) {
+          if (error instanceof PlannerError && error.code === 'not_found') return false;
+          throw error;
+        }
+      });
+      const starts = this.options.conversation_system.start_admission;
+      if (starts) {
+        starts.retain_deferred(
+          'worker-preparation:',
+          new Set(ready.map((id) => `worker-preparation:${id}`)),
+        );
+        ready.sort(
+          (left, right) =>
+            starts.priority([`worker-preparation:${left}`])[1] -
+            starts.priority([`worker-preparation:${right}`])[1],
+        );
+      }
+      const groups = new Map<string, string[]>();
+      for (const id of ready) {
+        const group = groups.get(destinations.get(id)!) ?? [];
+        group.push(id);
+        groups.set(destinations.get(id)!, group);
+      }
+      let order = [...groups.keys()];
+      const previous = this.last_destination === null ? -1 : order.indexOf(this.last_destination);
+      if (previous >= 0) order = [...order.slice(previous + 1), ...order.slice(0, previous + 1)];
+      ready = [];
+      while (order.length) {
+        const destination = order.shift()!;
+        const group = groups.get(destination)!;
+        ready.push(group.shift()!);
+        if (group.length) order.push(destination);
+      }
+      return ready;
+    });
+  }
+  private start_steps(): string[] {
+    const destinations = new Map<string, string>();
+    return this.ready_ticket_ids(destinations).filter((id) =>
+      this.run_ticket_task(id, destinations.get(id)!, 'step'),
+    );
+  }
+  /** Steer a memory-loss notice into each running step that compaction left unanswered. */
+  tell_every_worker_that_lost_its_memory(): string[] {
+    return this.options.database
+      .read(worker_memory.ticket_ids_holding_an_unanswered_memory_loss)
+      .filter((id) => {
+        const machine = this.options.database.read(
+          (sql) =>
+            sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [id])
+              ?.machine_id,
+        );
+        return machine !== undefined && this.run_ticket_task(id, machine, 'memory');
+      });
+  }
+  /** One task per Ticket at a time. It runs on after the pass; `drain` waits for it. */
+  private run_ticket_task(
+    ticket_id: string,
+    destination: string,
+    task: 'step' | 'memory',
+  ): boolean {
+    const key = `ticket:${ticket_id}`;
+    const steps = this.options.steps!;
+    const created_after = this.options.workspace_context.automatic_tickets_created_after;
+    if (this.stopped || this.in_flight.has(key)) return false;
+    if (
+      !this.options.database.read((sql) => automatic_ticket_admitted(sql, ticket_id, created_after))
+    )
+      return false;
+    const controller = new AbortController();
+    const operations = conversation_operation_scope(controller.signal);
+    this.controllers.set(key, controller);
+    const options = {
+      ...steps,
+      automatic_tickets_created_after: created_after,
+      signal: controller.signal,
+    };
+    const work = Promise.resolve().then<unknown>(() =>
+      task === 'memory'
+        ? tell_a_worker_it_lost_its_memory(ticket_id, options)
+        : start_ready_worker_step(ticket_id, options),
+    );
+    this.in_flight.set(key, work);
+    this.steps.add(work);
+    this.last_destination = destination;
+    const actual = work
+      .then(
+        () => {},
+        () => {},
+      )
+      .then(() => operations.settled());
+    this.actual.add(actual);
+    void actual.finally(() => this.actual.delete(actual)).catch(() => {});
+    void work
+      .catch((error) => {
+        if (error instanceof ConversationStartAborted) return;
+        console.error(
+          `worker step task ended in an unhandled failure (ticket=${ticket_id})`,
+          error,
+        );
+      })
+      .finally(() => {
+        this.in_flight.delete(key);
+        this.controllers.delete(key);
+        this.steps.delete(work);
+      });
+    return true;
+  }
+  /** Wait for the step tasks the passes started. */
+  async drain(): Promise<void> {
+    const results = await Promise.allSettled([...this.steps]);
+    for (const result of results)
+      if (result.status === 'rejected' && !(result.reason instanceof ConversationStartAborted))
+        throw result.reason;
+  }
+  private async send_notices(): Promise<string[]> {
     const { database, clock, conversation_system } = this.options;
     const read_options = {
       now: clock.nowUnix(),
@@ -264,7 +450,8 @@ export class Mover {
     for (const recipient of database.read((sql) => needs.notice_recipients(sql, read_options))) {
       if (this.stopped) break;
       if (this.in_flight.has(recipient_key(recipient))) continue;
-      if (starts !== undefined && this.in_flight.size + submissions.length >= starts.limit) break;
+      const sending = [...this.in_flight.keys()].filter((key) => !key.startsWith('ticket:')).length;
+      if (starts !== undefined && sending + submissions.length >= starts.limit) break;
       const submission = database.write(
         (tx) => needs.claim_notice_submission(tx, recipient, read_options),
         { changeSignal: 'silent' },

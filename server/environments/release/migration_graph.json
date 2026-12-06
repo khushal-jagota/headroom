@@ -204,6 +204,9 @@
     "ts_20261208_needs": [
       "ts_20261207_proposal_id"
     ],
+    "ts_20261209_step_needs": [
+      "ts_20261208_needs"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

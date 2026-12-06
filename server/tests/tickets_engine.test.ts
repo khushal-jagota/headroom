@@ -521,16 +521,22 @@ test('a late opener outcome changes only its own attempt and versions unresolved
       };
     });
   const before = capture();
-  // The note travelled in an opener whose outcome the ledger holds as uncertain.
+  // The note travelled in the newer opener, whose outcome the ledger holds as uncertain, and the
+  // attempt errored.
+  const opener = db.read(
+    (sql) =>
+      sql.get<{ opener_message_id: string }>(
+        'SELECT opener_message_id FROM ticket_step_attempts WHERE attempt_id=?',
+        [newer.step_attempt!.attempt_id],
+      )!.opener_message_id,
+  );
   db.write((tx) => {
+    step_attempts.opener_dispatched(tx, newer.step_attempt!.attempt_id, now);
     tx.run(
-      "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id='conv_note',sender_message_id='opener|decision|'||decision_id WHERE ticket_id=?",
-      [ticket.id],
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,'conv_note','{}','{}','uncertain','attempt')",
+      ['conv_note:' + opener, ticket.id],
     );
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('conv_note:opener','ticket',?,'conv_note','{}','{}','uncertain','attempt')",
-      [ticket.id],
-    );
+    step_attempts.settle_opener(tx, newer.step_attempt!.attempt_id, { kind: 'uncertain' }, now);
   });
   const unresolved = capture();
   expect(unresolved.revision).not.toEqual(before.revision);
@@ -539,7 +545,8 @@ test('a late opener outcome changes only its own attempt and versions unresolved
   ]);
   db.write((tx) =>
     tx.run(
-      "UPDATE recipient_deliveries SET state='delivered' WHERE submission_id='conv_note:opener'",
+      "UPDATE recipient_deliveries SET state='delivered' WHERE submission_id='conv_note:'||?",
+      [opener],
     ),
   );
   const resolved = capture();

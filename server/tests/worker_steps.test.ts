@@ -23,7 +23,7 @@ import {
   advance,
 } from './ticket_fixture.ts';
 import * as data from '../tickets/data/index.ts';
-import * as decisions from '../tickets/data/decision_messages.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { apply as apply_decision } from '../tickets/core/decide.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { conversation_holds_an_unanswered_memory_loss } from '../runtime/worker_memory.ts';
@@ -37,15 +37,14 @@ import {
   PromptDeliveryUncertain,
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
-import {
-  start_ready_worker_step,
-  WorkerStepReadinessLoop,
-} from '../runtime/worker_step_readiness_loop.ts';
+import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
+import { Mover, type MoverOptions } from '../needs/mover.ts';
+import { moverTestArea } from '../needs/testing.ts';
+import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { prepare_background_loops } from '../core/loops.ts';
 import Fastify from 'fastify';
 import { dirname } from 'node:path';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
-import { readinessTestRoutes } from '../runtime/testing.ts';
 import { loadConfig } from '../core/config.ts';
 import { TestClock } from '../core/clock.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
@@ -60,11 +59,30 @@ afterEach(() => vi.restoreAllMocks());
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
-    sql.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
-      ticket.id,
-    ]),
+    sql.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]),
   );
   return ticket;
+}
+/** The mover that starts this fixture's steps. */
+function mover(
+  db: ReturnType<typeof fixture>,
+  system: InMemoryConversationSystem,
+  steps: MoverOptions['steps'],
+  extra: Partial<MoverOptions> & { automatic_tickets_created_after?: number } = {},
+): Mover {
+  return new Mover({
+    database: db,
+    clock: new TestClock('2026-07-04T10:00:00+00:00'),
+    conversation_system: system,
+    assert_database_owned() {},
+    workspace_context: {
+      db_path: fixture_path(db),
+      workspace_root: dirname(fixture_path(db)),
+      automatic_tickets_created_after: extra.automatic_tickets_created_after,
+    },
+    steps,
+    ...extra,
+  });
 }
 function setup() {
   const db = fixture();
@@ -93,13 +111,13 @@ function setup() {
 // Python restart ports: the existing sequential HTTP list cannot interleave a
 // Worker proposal or replacement claim with an awaited kill, or race the link lock.
 test('the trial automatically starts only new Tickets without changing copied Tickets', async () => {
-  const { db, options } = setup();
+  const { db, system, options } = setup();
   const copied = create_ticket(db, { now: now - 1 });
   const fresh = create_ticket(db, { now });
   const before = read(db, copied.id);
   const automatic = { ...options, automatic_tickets_created_after: now };
-  const loop = new WorkerStepReadinessLoop(automatic);
-  expect(loop.poll_once()).toEqual([fresh.id]);
+  const loop = mover(db, system, options, { automatic_tickets_created_after: now });
+  expect(await loop.poll_once()).toEqual([fresh.id]);
   await loop.drain();
   expect(read(db, copied.id)).toEqual(before);
   expect(read(db, fresh.id).conversation_id).not.toBeNull();
@@ -443,7 +461,7 @@ test('a decision reaches the next opener after the turn, and restart resends an 
     }),
   );
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(true);
+  expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(true);
   system.complete_running_turn(id);
   // The opener is admitted and written, but its outcome is not known.
   const send = system.send.bind(system);
@@ -453,25 +471,21 @@ test('a decision reaches the next opener after the turn, and restart resends an 
   });
   await start_ready_worker_step(ticket.id, options);
   expect(read(db, ticket.id).step_attempt?.state).toBe('errored');
-  const note = () =>
-    db.read((sql) =>
-      sql.get<{ travel_state: string; sender_message_id: string; conversation_id: string }>(
-        "SELECT travel_state,sender_message_id,conversation_id FROM ticket_decision_messages WHERE decision_id='test-reject'",
-      ),
-    )!;
-  expect(note().travel_state).toBe('sent');
+  const opener = db.read(
+    (sql) =>
+      sql.get<{ opener_message_id: string }>(
+        "SELECT opener_message_id FROM ticket_step_attempts WHERE ticket_id=? AND state='errored'",
+        [ticket.id],
+      )!.opener_message_id,
+  );
   // The ledger holds the opener's outcome. Uncertain is never resent automatically.
   db.write((tx) =>
     tx.run(
       "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
-      [
-        `${note().conversation_id}:${decisions.receipt_sender_message_id(note().sender_message_id)}`,
-        ticket.id,
-        note().conversation_id,
-      ],
+      [`${id}:${opener}`, ticket.id, id],
     ),
   );
-  expect(db.read((sql) => decisions.unresolved_notes(sql, ticket.id))).toHaveLength(1);
+  expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   const result = await restart_worker(system, db, OWNER, ticket.id, {
     now: options.now,
@@ -483,7 +497,7 @@ test('a decision reaches the next opener after the turn, and restart resends an 
   expect(system.backend_prompt_writes(fresh)[0]!.text).toContain(
     'User sent back the What Changes proposal with this note:\nKeep the note.',
   );
-  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
+  expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
 });
 // Gap: decision tests prove note text reaches the prompt, and nothing proves a picture sent
 // with a decision does. This crosses the decision command, its saved operation, and the file store.
@@ -530,39 +544,26 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   db.write((tx) =>
-    tx.run(
-      `INSERT INTO ticket_decision_messages (decision_id,ticket_id,action,field,proposal_id,sender_kind,sender_id,request_json,message,model_text,created_at,sender_message_id)
-     SELECT 'second-note',ticket_id,action,field,proposal_id,sender_kind,sender_id,request_json,message,'Another decision note',created_at,'second-note-message' FROM ticket_decision_messages WHERE ticket_id=? LIMIT 1`,
-      [ticket.id],
-    ),
+    step_attempts.add_decision_note(tx, ticket.id, {
+      operation_id: 'second-note',
+      text: 'Another decision note',
+    }),
   );
-  const pending = db.read((sql) =>
-    sql.all<{ model_text: string }>(
-      "SELECT model_text FROM ticket_decision_messages WHERE ticket_id=? AND travel_state='waiting' ORDER BY created_at,rowid",
-      [ticket.id],
-    ),
-  );
+  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
+  const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
   expect(pending.length).toBeGreaterThan(1);
   await start_ready_worker_step(ticket.id, options);
   const id = read(db, ticket.id).conversation_id!;
   const writes = system.backend_prompt_writes(id);
   expect(writes).toHaveLength(1);
-  for (const row of pending) expect(writes[0]!.text).toContain(row.model_text);
-  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
+  for (const note of pending) expect(writes[0]!.text).toContain(note.text);
   system.complete_running_turn(id);
   advance(db, read(db, ticket.id));
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(1);
-  // The notes of the approvals that reached done were never sent, and they are closed.
-  const undelivered = db.read((sql) =>
-    sql.all<{ travel_state: string }>(
-      "SELECT travel_state FROM ticket_decision_messages WHERE ticket_id=? AND travel_state!='sent'",
-      [ticket.id],
-    ),
-  );
-  expect(undelivered.length).toBeGreaterThan(0);
-  expect(undelivered.every((row) => row.travel_state === 'closed')).toBe(true);
-  expect(db.read((sql) => decisions.has_undelivered(sql, ticket.id))).toBe(false);
+  // The approvals that reached Done opened no attempt, so their notes went nowhere.
+  expect(read(db, ticket.id).step_attempt).toBeNull();
+  expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
 });
 test('successful user-stage opener releases its claim and cannot run twice', async () => {
   const { db, system, options } = setup();
@@ -573,18 +574,18 @@ test('successful user-stage opener releases its claim and cannot run twice', asy
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
 });
 test('poll hook, in-flight deduplication, and shutdown share one loop owner', async () => {
-  const { db, options } = setup();
+  const { db, system, options } = setup();
   const ticket = create(db);
   let held = true;
-  const loop = new WorkerStepReadinessLoop({ ...options, before_poll: () => held });
-  expect(loop.poll_once()).toEqual([]);
+  const loop = mover(db, system, options, { before_poll: () => held });
+  expect(await loop.poll_once()).toEqual([]);
   held = false;
-  expect(loop.poll_once()).toEqual([ticket.id]);
-  expect(loop.poll_once()).toEqual([]);
+  expect(await loop.poll_once()).toEqual([ticket.id]);
+  expect(await loop.poll_once()).toEqual([]);
   await loop.drain();
-  expect(loop.poll_once()).toEqual([]);
+  expect(await loop.poll_once()).toEqual([]);
   await loop.stop({ deadline: performance.now() / 1000 + 1 });
-  expect(loop.poll_once()).toEqual([]);
+  expect(await loop.poll_once()).toEqual([]);
 });
 
 // The engine proof does not establish that readiness transfers its preparation
@@ -646,9 +647,9 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
     await gate.promise;
     return false;
   });
-  const loop = new WorkerStepReadinessLoop(options);
+  const loop = mover(db, system, options);
   try {
-    expect(loop.poll_once()).toEqual([
+    expect(await loop.poll_once()).toEqual([
       tickets[0]!.id,
       tickets[3]!.id,
       tickets[1]!.id,
@@ -656,11 +657,11 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
     ]);
     await new Promise((resolve) => setImmediate(resolve));
     expect(running).toHaveBeenCalledTimes(4);
-    expect(loop.poll_once()).toEqual([]);
+    expect(await loop.poll_once()).toEqual([]);
     gate.resolve();
     await loop.drain();
     running.mockRestore();
-    expect(loop.poll_once()).toContain(tickets[3]!.id);
+    expect(await loop.poll_once()).toContain(tickets[3]!.id);
     await loop.drain();
   } finally {
     gate.resolve();
@@ -668,70 +669,61 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
   }
 });
 
-test('production composition requires opt-in and dispatcher ownership; test mode never polls automatically', async () => {
-  const { db, options } = setup();
+test('the mover starts steps only with Worker readiness, and a commit wakes it', async () => {
+  const { db, system, options } = setup();
   create(db);
-  const lock_path = fixture_path(db) + '.dispatcher.lock';
-  const owner = acquireLock(lock_path);
-  expect(owner).not.toBeNull();
-  const contender = acquireLock(lock_path);
-  expect(contender).toBeNull();
   const base = {
     enable_worker_readiness: true,
-    test_mode: false,
-    dispatch_enabled: true,
-    dispatcher_owned: owner !== null,
-    worker: options,
+    mover: {
+      database: db,
+      clock: new TestClock('2026-07-04T10:00:00+00:00'),
+      conversation_system: system,
+      assert_database_owned() {},
+      workspace_context: { db_path: fixture_path(db), workspace_root: dirname(fixture_path(db)) },
+    },
+    steps: options,
   };
-  expect(
-    prepare_background_loops({ ...base, dispatcher_owned: contender !== null })
-      .worker_step_readiness_loop,
-  ).toBeNull();
-  for (const refusal of [
-    { enable_worker_readiness: false },
-    { test_mode: true },
-    { dispatch_enabled: false },
-    { dispatcher_owned: false },
-  ]) {
-    expect(prepare_background_loops({ ...base, ...refusal }).worker_step_readiness_loop).toBeNull();
-  }
+  expect(prepare_background_loops({ ...base, mover: null }).mover).toBeNull();
+  const notices_only = prepare_background_loops({ ...base, enable_worker_readiness: false });
+  expect(await notices_only.mover!.poll_once()).toEqual([]);
+  await notices_only.stop({ deadline: performance.now() / 1000 + 1 });
   const loops = prepare_background_loops(base);
   const changes = new ChangeSignal();
   loops.start(60, changes);
-  await loops.worker_step_readiness_loop!.drain();
+  await new Promise((resolve) => setImmediate(resolve));
+  await loops.mover!.settled();
   const next = create(db);
   changes.emit();
-  await new Promise((resolve) => setImmediate(resolve));
-  await loops.worker_step_readiness_loop!.drain();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await loops.mover!.settled();
   expect(read(db, next.id).step_attempt?.state).toBe('active');
   await loops.stop({ deadline: performance.now() / 1000 + 1 });
   const last = create(db);
   changes.emit();
   await new Promise((resolve) => setImmediate(resolve));
   expect(read(db, last.id).step_attempt?.state).toBe('queued');
-  owner!.close();
 });
 
 // Gap: composition admission alone cannot prove that the test HTTP door refuses a missing fake.
-test('the readiness test route refuses a missing test conversation system', async () => {
+test('the mover test route refuses a missing test conversation system', async () => {
   const db = fixture();
   const ticket = create(db);
   const app = Fastify();
   let stop: { deadline: number } | undefined;
+  const context = {
+    database: db,
+    config: loadConfig('/missing-worker-test-config', { PLAN_TEST_MODE: '1' }),
+    clock: new TestClock('2026-07-04T10:00:00+00:00'),
+    assert_database_owned() {},
+  } as unknown as OwnedAreaContext;
   await app.register(
-    readinessTestRoutes(() => {
-      if (!stop) throw new Error('Isolated readiness host has not begun shutdown');
+    moverTestArea(context, () => {
+      if (!stop) throw new Error('Isolated mover host has not begun shutdown');
       return stop;
-    }).routes,
-    {
-      database: db,
-      config: loadConfig('/missing-worker-test-config', { PLAN_TEST_MODE: '1' }),
-      clock: new TestClock('2026-07-04T10:00:00+00:00'),
-      identity: () => ({ principal: OWNER, conversationId: null }),
-    },
+    }).routes as never,
   );
   try {
-    const result = await app.inject({ method: 'POST', url: '/readiness' });
+    const result = await app.inject({ method: 'POST', url: '/mover' });
     expect(result.statusCode).toBe(400);
     expect(result.json().message).toContain('require a test conversation system');
     expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
@@ -758,7 +750,7 @@ test('an unanswered compaction steers one notice and an uncertain notice prevent
       [id],
     );
   });
-  const loop = new WorkerStepReadinessLoop(options);
+  const loop = mover(db, system, options);
   // Idle compaction carries memory on the next wake but never sends a continuation.
   expect(db.read((sql) => conversation_holds_an_unanswered_memory_loss(sql, id))).toBe(true);
   expect(loop.tell_every_worker_that_lost_its_memory()).toEqual([]);
@@ -823,8 +815,8 @@ test('loop stop aborts its observer immediately and retains raw start ownership 
     entered();
     return provider.promise;
   });
-  const loop = new WorkerStepReadinessLoop(options);
-  loop.poll_once();
+  const loop = mover(db, system, options);
+  void loop.poll_once();
   try {
     await sending;
     const departure = read(db, ticket.id);
@@ -849,7 +841,7 @@ test('loop stop aborts its observer immediately and retains raw start ownership 
       conversation_id: departure.conversation_id,
       step_attempt: { attempt_id: departure.step_attempt!.attempt_id, state: 'active' },
     });
-    expect(loop.poll_once()).toEqual([]);
+    expect(await loop.poll_once()).toEqual([]);
   } finally {
     provider.resolve(new PromptDeliveryStarted());
     await loop.stop({ deadline: performance.now() / 1000 + 1 }).catch((error: unknown) => {
@@ -894,14 +886,6 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
     ),
   );
   expect(read(db, ticket.id).step_attempt).toBeNull();
-  expect(
-    db.read((sql) =>
-      sql.all(
-        "SELECT travel_state FROM ticket_decision_messages WHERE ticket_id=? AND travel_state!='closed'",
-        [ticket.id],
-      ),
-    ),
-  ).toEqual([]);
   expect(
     db.read((sql) =>
       sql.all("SELECT 1 FROM needs WHERE ticket_id=? AND kind='error_alert'", [ticket.id]),

@@ -35,7 +35,7 @@ When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker
 
 One home holds the SQLite database, the server, and the loops that start work. The home runs on Linux x86_64 or Apple Silicon. Agents use the provider logins on the machine where they run. An extra machine can run a Ticket while the home keeps the record. See [Extra machines](executor.md).
 
-The server answers every request on one event loop, so work there holds up every request. A request's database work, and that of a worker step the readiness loop starts, therefore runs on a worker thread. A write that waits on the database lock, or a long read, then delays only its own request or step. Live conversation state stays on the loop, because it belongs to the loop. A few small reads inside routes that also talk to a conversation still run on the loop. A read does not wait on the write lock, so these stay short.
+The server answers every request on one event loop, so work there holds up every request. A request's database work, and that of a worker step the mover starts, therefore runs on a worker thread. A write that waits on the database lock, or a long read, then delays only its own request or step. Live conversation state stays on the loop, because it belongs to the loop. A few small reads inside routes that also talk to a conversation still run on the loop. A read does not wait on the write lock, so these stay short.
 
 The browser is the main surface: the Workspace with Chief, Managers, and Tickets; Review; and Settings. The `panels` command reaches the same records over HTTP, for the owner and the agents. [Notifications](notifications.md) report new items that need the owner.
 

@@ -25,7 +25,6 @@ import {
   observe_events as observe_credential_requests,
   reconcile_deliveries as reconcile_credential_requests,
 } from './credentials/requests/data.ts';
-import { Mover } from './needs/mover.ts';
 import {
   admit_notice_submission,
   is_notice_submission,
@@ -256,30 +255,12 @@ export function createAreasRuntime(
 
 /** The lifecycle composer opts into production loops at this composition point. */
 export interface AreaLoopOptions {
-  mover?: boolean;
   measureSources?: boolean;
 }
 export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOptions = {}) {
   let sources: SourceScheduleLoop | undefined;
-  let wakes: Mover | undefined;
-  let unsubscribe: (() => void) | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
-  if (options.mover) {
-    context.assert_database_owned();
-    if (!context.conversationSystem) throw new Error('The mover requires a conversation system');
-    wakes = new Mover({
-      database: context.database,
-      clock: context.clock,
-      conversation_system: context.conversationSystem,
-      assert_database_owned: context.assert_database_owned,
-      workspace_context: {
-        db_path: context.config.db_path,
-        workspace_root: context.config.workspace_root,
-        automatic_tickets_created_after: context.config.automatic_tickets_created_after,
-      },
-    });
-  }
   if (options.measureSources && context.config.automatic_tickets_created_after === undefined) {
     context.assert_database_owned();
     sources = new SourceScheduleLoop({
@@ -293,16 +274,13 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
   return {
     start(): void {
       sources?.start(context.config.tick_seconds);
-      if (!wakes) return;
-      unsubscribe = context.changes.subscribe(() => wakes?.wake());
-      wakes.start(context.config.tick_seconds);
     },
     stop(options: StopOptions): Promise<void> {
       if (closing) return closing;
       const stop = options;
       const drains: Promise<unknown>[] = [];
       actual_stop = Promise.resolve().then(async () => {
-        for (const actual of [() => wakes?.settled(), () => sources?.settled()]) {
+        for (const actual of [() => sources?.settled()]) {
           try {
             drains.push(Promise.resolve(actual()));
           } catch (error) {
@@ -323,13 +301,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
         'Shutdown deadline expired; ownership retained: area loops',
         ['area loops'],
       );
-      try {
-        unsubscribe?.();
-      } catch (error) {
-        drains.push(Promise.reject(error));
-      }
-      unsubscribe = undefined;
-      for (const close of [() => wakes?.stop(stop), () => sources?.stop(stop)]) {
+      for (const close of [() => sources?.stop(stop)]) {
         try {
           drains.push(
             Promise.resolve(close()).catch((error: unknown) => {
@@ -342,7 +314,6 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       }
       return closing;
     },
-    settled: () =>
-      actual_stop ?? Promise.all([wakes?.settled(), sources?.settled()]).then(() => {}),
+    settled: () => actual_stop ?? Promise.all([sources?.settled()]).then(() => {}),
   };
 }

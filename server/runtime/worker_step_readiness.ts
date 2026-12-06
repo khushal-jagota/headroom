@@ -6,7 +6,7 @@ import { stage_definition, gating_field } from '../tickets/logic/rules/stages.ts
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
-import { has_note_without_outcome } from '../tickets/data/decision_messages.ts';
+import { turn_is_stopping } from '../needs/data.ts';
 export function worker_step_blocker(
   sql: ReadSql,
   ticket: Ticket,
@@ -27,7 +27,7 @@ export function worker_step_blocker(
   if (ticket.ticket_status !== 'empty') {
     return `the Ticket is at ${ticket.ticket_status}, so no worker step is due`;
   }
-  if (has_note_without_outcome(sql, ticket.id)) return 'decision feedback delivery is unresolved';
+  if (turn_is_stopping(sql, ticket.id)) return 'the last turn is still being stopped';
   if (ticket.step_attempt?.state === 'waiting')
     return 'the user-owned Stage opener already ran for this Stage entry';
   if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';
