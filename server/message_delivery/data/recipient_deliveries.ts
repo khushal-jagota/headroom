@@ -250,7 +250,15 @@ function outcome_reason(outcome: Record<string, unknown>): string | null {
  */
 function settled(tx: TransactionSql, submission_id: string, state: string, reason: string | null) {
   const sender_message_id = submission_id.slice(submission_id.indexOf(':') + 1);
-  apply(tx, 'opener_settled_by_ledger', sender_message_id, state, reason, Date.now());
+  // The core's times are Unix seconds.
+  apply(
+    tx,
+    'opener_settled_by_ledger',
+    sender_message_id,
+    state,
+    reason,
+    Math.floor(Date.now() / 1000),
+  );
 }
 export function decode_recipient_message(
   sql: ReadSql,

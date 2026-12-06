@@ -119,6 +119,10 @@ const INTENTS = {
     ticket_ids: [ticket_id],
     now,
   })),
+  recovery_resumed_paired: intent(
+    step_attempts.recovery_resumed_paired_stage,
+    ([attempt_id, now], _, sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
+  ),
   recovery_restored: intent(step_attempts.restore_after_recovery, ([ticket_id, , , now]) => ({
     ticket_ids: [ticket_id],
     now,

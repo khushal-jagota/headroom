@@ -468,7 +468,7 @@ export function settle_delivery(
         delivery.user_stage_opened &&
         delivery.restored_attempt_id !== null
       )
-        step_attempts.recovery_resumed_paired_stage(tx, delivery.restored_attempt_id, options.now);
+        apply(tx, 'recovery_resumed_paired', delivery.restored_attempt_id, options.now);
       const detail =
         status === 'started'
           ? ' Recovery started with this notice in its backend prompt.'

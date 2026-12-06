@@ -42,7 +42,6 @@ const DATA_READS = new Set([
   'read_ticket',
   'read_ticket_by_conversation_id',
   'receipt_sender_message_id',
-  'recovery_resumed_paired_stage',
   'requested_ticket_launch_configuration',
   'resolve_ticket_creation_context',
   'resolve_ticket_draft_context',
