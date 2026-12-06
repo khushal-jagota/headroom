@@ -2,7 +2,7 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
-import { apply_worker_step_event } from '../tickets/data/worker_step.ts';
+import { release_for_move } from '../tickets/data/step_attempts.ts';
 import { capture_ticket_attention } from '../notifications/attention.ts';
 import { read_manager } from '../managers/data.ts';
 import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
@@ -100,12 +100,8 @@ export function write_work_destination(
         owner.id,
       ],
     );
-    apply_worker_step_event(
-      tx,
-      owner.id,
-      { kind: 'released_for_move', claim_revision: ticket.worker_step_claim_revision },
-      now,
-    );
+    if (ticket.step_attempt !== null)
+      release_for_move(tx, owner.id, ticket.step_attempt.attempt_id, now);
     capture_ticket_attention(tx, owner.id, now);
   } else {
     tx.run(

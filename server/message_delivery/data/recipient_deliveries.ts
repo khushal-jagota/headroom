@@ -4,7 +4,7 @@ import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { RecipientDeliveryStale } from '../contracts.ts';
-import { settle_step_opener } from '../../tickets/data/worker_step.ts';
+import { settle_step_opener } from '../../tickets/data/step_attempts.ts';
 /** A normalized recipient prompt and its exact native attempts. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';

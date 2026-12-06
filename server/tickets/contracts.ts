@@ -47,7 +47,19 @@ export interface DecisionOperationResponse {
 export type NextCeiling = string;
 /** Where a Ticket runs, derived from its `machine_id`: the home, or an external machine. */
 export type TicketLocale = 'vps' | 'external';
-export type WorkerStepClaim = 'none' | 'out' | 'errored';
+/**
+ * A Step Attempt is one try at the work of a Ticket's stage. Each entry into a stage opens one.
+ * queued: the work is due. active: its opener went out and the Worker owns the step. waiting: a
+ * paired stage's opener ran and the stage waits for the people in it. errored: the try failed and
+ * needs a restart. closed: over. A Ticket has at most one attempt that is not closed.
+ */
+export type StepAttemptState = 'queued' | 'active' | 'waiting' | 'errored' | 'closed';
+export interface StepAttempt {
+  attempt_id: number;
+  stage: string;
+  state: Exclude<StepAttemptState, 'closed'>;
+  error_reason: string | null;
+}
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */
 export const TICKET_NEEDS = [
@@ -107,8 +119,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   ceiling: string;
   ceiling_holder: Principal;
   ticket_status: TicketStatus;
-  worker_step_claim: WorkerStepClaim;
-  worker_step_claim_revision: number;
+  /** The open Step Attempt, or null when no step is open. */
+  step_attempt: StepAttempt | null;
   conversation_id: string | null;
   field_values: TicketFieldValues;
   field_approvals: TicketFieldApprovals;

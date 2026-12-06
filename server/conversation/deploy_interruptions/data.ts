@@ -4,14 +4,15 @@ import { manager_agent_key } from '../../managers/data.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { blocked_ticket_ids } from '../../core/ticket_blocks.ts';
 import { can_execute_machine } from '../../tickets/locale_configuration.ts';
-import { stage_definition, stage_index } from '../../tickets/logic/machine.ts';
+import { stage_definition } from '../../tickets/logic/rules/stages.ts';
+import { stage_is_beyond_ceiling } from '../../tickets/logic/rules/review.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import * as tickets from '../../tickets/data/index.ts';
-import { apply_worker_step_event } from '../../tickets/data/worker_step.ts';
-import { claim_matches, combine_capture_states, matches_occurrence } from './logic/rules.ts';
+import * as step_attempts from '../../tickets/data/step_attempts.ts';
+import { attempt_matches, combine_capture_states, matches_occurrence } from './logic/rules.ts';
 import { interruption_identity } from './identity.ts';
 import type {
   CaptureManifest,
@@ -31,7 +32,7 @@ interface InterruptionRow {
   display_name: string;
   owner_kind: OwnerKind;
   owner_id: string | null;
-  claim_revision: number | null;
+  attempt_id: number | null;
   original_status: string;
   recovery_state: RecoveryState;
   detail: string;
@@ -56,7 +57,7 @@ export function reconcile(
 ): void {
   for (const manifest of manifests) {
     import_captured_turns(tx, manifest, now, {
-      claim_error_reason: 'interrupted by a deploy',
+      attempt_error_reason: 'interrupted by a deploy',
       ended_by: 'A deployment',
     });
   }
@@ -69,7 +70,7 @@ export function reconcile(
     'SELECT DISTINCT conversation_id,turn_number FROM deploy_interruption_deliveries ' +
       "WHERE status='intent'",
   )) {
-    fail_recovery_claims(tx, delivery.conversation_id, delivery.turn_number, {
+    fail_recovery_attempts(tx, delivery.conversation_id, delivery.turn_number, {
       now,
       error_reason:
         'Panels restart interrupted this Worker; recovery delivery is uncertain. Inspect its conversation before restarting it',
@@ -89,7 +90,7 @@ export function import_captured_turns(
   manifest: CaptureManifest,
   now: number,
   options: {
-    claim_error_reason: string;
+    attempt_error_reason: string;
     ended_by: string;
     turn_notes?: ReadonlyMap<string, string>;
   },
@@ -155,39 +156,31 @@ export function import_captured_turns(
       const ticket = tx.get<{
         stage: string;
         conversation_id: string | null;
-        worker_step_claim: string;
-        worker_step_claim_revision: number;
-      }>(
-        'SELECT stage,conversation_id,worker_step_claim,worker_step_claim_revision FROM ' +
-          'tickets WHERE id=?',
-        [turn.owner_id],
-      );
+      }>('SELECT stage,conversation_id FROM tickets WHERE id=?', [turn.owner_id]);
+      const attempt = step_attempts.read_open_attempt(tx, turn.owner_id);
       if (ticket?.stage === 'done') {
         state = 'closed';
         detail += ' The Ticket is complete.';
       } else if (
         ticket &&
-        claim_matches({
+        attempt_matches({
           exact: matched,
           captured_conversation: turn.conversation_id,
           current_conversation: ticket.conversation_id,
-          captured_revision: turn.claim_revision,
-          current_revision: ticket.worker_step_claim_revision,
-          captured_claim: turn.claim,
-          current_claim: ticket.worker_step_claim,
+          captured_attempt_id: turn.attempt_id,
+          current_attempt_id: attempt?.attempt_id ?? null,
+          captured_state: turn.attempt_state,
+          current_state: attempt?.state ?? null,
           stage: ticket.stage,
         })
       ) {
-        apply_worker_step_event(
+        step_attempts.fail_attempt(
           tx,
           turn.owner_id,
-          {
-            kind: 'failed',
-            expected: { claim: 'out', revision: turn.claim_revision! },
-            reason: options.claim_error_reason,
-            notify_supervisor: false,
-          },
+          { attempt_id: turn.attempt_id, state: 'active' },
+          options.attempt_error_reason,
           now,
+          { notify_supervisor: false },
         );
       }
     }
@@ -202,7 +195,7 @@ export function import_captured_turns(
       turn.display_name,
       turn.owner_kind,
       turn.owner_id,
-      turn.claim_revision,
+      turn.attempt_id,
       turn.original_status,
       state,
       detail,
@@ -349,31 +342,27 @@ export function admit_bound_delivery(
     detail: string;
     owner_kind: OwnerKind;
     owner_id: string | null;
-    restored_claim_revision: number | null;
+    restored_attempt_id: number | null;
   }>(
-    'SELECT d.interruption_id,d.detail,d.owner_kind,d.owner_id,x.restored_claim_revision ' +
+    'SELECT d.interruption_id,d.detail,d.owner_kind,d.owner_id,x.restored_attempt_id ' +
       'FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
       "WHERE x.conversation_id=? AND x.turn_number=? AND x.status='intent' ORDER BY d.interruption_id",
     [conversation_id, turn_number],
   )) {
     if (
       admitted_ids.has(row.interruption_id) &&
-      (row.owner_kind !== 'ticket' || row.restored_claim_revision !== null)
+      (row.owner_kind !== 'ticket' || row.restored_attempt_id !== null)
     ) {
       details.push(row.detail);
     } else {
-      if (row.owner_id !== null && row.restored_claim_revision !== null)
-        apply_worker_step_event(
+      if (row.owner_id !== null && row.restored_attempt_id !== null)
+        step_attempts.fail_attempt(
           tx,
           row.owner_id,
-          {
-            kind: 'failed',
-            expected: { claim: 'out', revision: row.restored_claim_revision },
-            reason:
-              'Panels restart interrupted this Worker; recovery was suppressed. Inspect its conversation before restarting it',
-            notify_supervisor: false,
-          },
+          { attempt_id: row.restored_attempt_id, state: 'active' },
+          'Panels restart interrupted this Worker; recovery was suppressed. Inspect its conversation before restarting it',
           now,
+          { notify_supervisor: false },
         );
       tx.run(
         'DELETE FROM deploy_interruption_deliveries WHERE interruption_id=? AND conversation_id=? AND turn_number=?',
@@ -388,7 +377,7 @@ export function admit_bound_delivery(
     '\nThe previous work did not resume automatically. Inspect current work before repeating any external action. Do not replay unknown prompts or permission answers.'
   );
 }
-export function fail_recovery_claims(
+export function fail_recovery_attempts(
   tx: TransactionSql,
   conversation_id: string,
   turn_number: number,
@@ -396,30 +385,25 @@ export function fail_recovery_claims(
 ): void {
   for (const row of tx.all<{
     owner_id: string;
-    claim_revision: number;
-    restored_claim_revision: number | null;
+    attempt_id: number;
+    restored_attempt_id: number | null;
   }>(
-    'SELECT d.owner_id,d.claim_revision,x.restored_claim_revision FROM ' +
+    'SELECT d.owner_id,d.attempt_id,x.restored_attempt_id FROM ' +
       'deploy_interruption_deliveries x JOIN deploy_interruptions d ' +
       'USING(interruption_id) WHERE x.conversation_id=? AND x.turn_number=? AND ' +
-      "x.status='intent' AND d.owner_kind='ticket' AND d.claim_revision IS NOT NULL",
+      "x.status='intent' AND d.owner_kind='ticket' AND d.attempt_id IS NOT NULL",
     [conversation_id, turn_number],
   )) {
-    if (row.restored_claim_revision === null && options.notify_supervisor === false) continue;
-    apply_worker_step_event(
+    if (row.restored_attempt_id === null && options.notify_supervisor === false) continue;
+    step_attempts.fail_attempt(
       tx,
       row.owner_id,
-      {
-        kind: 'failed',
-        expected: {
-          claim: row.restored_claim_revision !== null ? 'out' : 'errored',
-          revision: row.restored_claim_revision ?? row.claim_revision + 1,
-        },
-        reason: options.error_reason,
-        notify_supervisor: options.notify_supervisor,
-        notify_existing_error: true,
-      },
+      row.restored_attempt_id !== null
+        ? { attempt_id: row.restored_attempt_id, state: 'active' }
+        : { attempt_id: row.attempt_id, state: 'errored' },
+      options.error_reason,
       options.now,
+      { notify_supervisor: options.notify_supervisor, notify_existing_error: true },
     );
   }
 }
@@ -432,7 +416,7 @@ export function settle_delivery(
   for (const fact of facts) {
     if (fact.kind !== 'attempt' || fact.operation !== 'prompt') continue;
     if (['suppressed', 'refused', 'unknown'].includes(fact.status))
-      fail_recovery_claims(tx, conversation_id, fact.turn_number, {
+      fail_recovery_attempts(tx, conversation_id, fact.turn_number, {
         now: options.now,
         error_reason: `Panels restart interrupted this Worker; recovery was ${fact.status}. Inspect its conversation before restarting it`,
         notify_supervisor: fact.status !== 'suppressed',
@@ -447,7 +431,7 @@ export function settle_delivery(
     }
     if (!['started', 'refused', 'unknown'].includes(fact.status)) continue;
     if (fact.status === 'started' && options.composed_content_delivered === false)
-      fail_recovery_claims(tx, conversation_id, fact.turn_number, {
+      fail_recovery_attempts(tx, conversation_id, fact.turn_number, {
         now: options.now,
         error_reason:
           'Panels restart interrupted this Worker; recovery could not resume (context_not_delivered). Inspect its conversation before restarting it',
@@ -456,12 +440,13 @@ export function settle_delivery(
       interruption_id: string;
       owner_id: string | null;
       owner_kind: OwnerKind;
-      restored_claim_revision: number | null;
+      restored_attempt_id: number | null;
       user_stage_opened: number;
     }>(
-      'SELECT d.interruption_id,d.owner_id,d.owner_kind,x.restored_claim_revision,' +
-        'EXISTS (SELECT 1 FROM tickets t JOIN ticket_paired_stage_openers p ' +
-        'ON p.ticket_id=t.id AND p.stage=t.stage WHERE t.id=d.owner_id) AS user_stage_opened ' +
+      'SELECT d.interruption_id,d.owner_id,d.owner_kind,x.restored_attempt_id,' +
+        "EXISTS (SELECT 1 FROM tickets t, json_each(t.workflow_json,'$.stages') s " +
+        "WHERE t.id=d.owner_id AND json_extract(s.value,'$.id')=t.stage " +
+        "AND json_extract(s.value,'$.ownership_mode')='user') AS user_stage_opened " +
         'FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
         "WHERE x.conversation_id=? AND x.turn_number=? AND x.status='intent'",
       [conversation_id, fact.turn_number],
@@ -470,21 +455,16 @@ export function settle_delivery(
         options.composed_content_delivered === false ||
         (fact.status === 'started' &&
           delivery.owner_kind === 'ticket' &&
-          delivery.restored_claim_revision === null)
+          delivery.restored_attempt_id === null)
           ? 'context_not_delivered'
           : fact.status;
       if (
         status === 'started' &&
         delivery.owner_kind === 'ticket' &&
         delivery.user_stage_opened &&
-        delivery.restored_claim_revision !== null
+        delivery.restored_attempt_id !== null
       )
-        apply_worker_step_event(
-          tx,
-          delivery.owner_id!,
-          { kind: 'recovery_resumed_user_stage', claim_revision: delivery.restored_claim_revision },
-          options.now,
-        );
+        step_attempts.recovery_resumed_paired_stage(tx, delivery.restored_attempt_id, options.now);
       const detail =
         status === 'started'
           ? ' Recovery started with this notice in its backend prompt.'
@@ -574,38 +554,27 @@ export function recovery_blocker(
     return 'the Ticket has no eligible worker step';
   if (ticket.pending_proposal !== null) return 'the Ticket has a pending proposal';
   if (blocked_ticket_ids(sql).has(ticket.id)) return 'the Ticket has a live blocker';
-  if (stage_index(definition, ticket.stage) > stage_index(definition, ticket.ceiling))
+  if (stage_is_beyond_ceiling(ticket.stage, ticket.ceiling, definition))
     return 'the Ticket Stage is beyond its ceiling';
-  if (
-    stage.ownership_mode === 'user' &&
-    !sql.get('SELECT 1 FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [
-      ticket.id,
-      ticket.stage,
-    ])
-  )
-    return 'the captured user Stage opener is unavailable';
-  if (row.claim_revision === null) return 'the captured Ticket claim is unavailable';
-  const restored = sql.get<{ restored_claim_revision: number }>(
-    'SELECT restored_claim_revision FROM deploy_interruption_deliveries WHERE ' +
+  if (row.attempt_id === null) return 'the captured Step Attempt is unavailable';
+  const restored = sql.get<{ restored_attempt_id: number }>(
+    'SELECT restored_attempt_id FROM deploy_interruption_deliveries WHERE ' +
       "interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent' AND " +
-      'restored_claim_revision IS NOT NULL',
+      'restored_attempt_id IS NOT NULL',
     [reference.interruption_id, conversation_id, options.delivery_turn_number ?? null],
   );
   if (
     options.delivery_turn_number !== undefined &&
     restored &&
-    ticket.worker_step_claim === 'out' &&
-    ticket.worker_step_claim_revision === restored.restored_claim_revision
+    ticket.step_attempt?.state === 'active' &&
+    ticket.step_attempt.attempt_id === restored.restored_attempt_id
   )
     return null;
-  if (
-    ticket.worker_step_claim !== 'errored' ||
-    ticket.worker_step_claim_revision !== row.claim_revision + 1
-  )
-    return 'the captured Ticket claim changed';
+  if (ticket.step_attempt?.state !== 'errored' || ticket.step_attempt.attempt_id !== row.attempt_id)
+    return 'the captured Step Attempt changed';
   return null;
 }
-/** Report a recovery that cannot proceed, only while the captured step still owns the claim. */
+/** Report a recovery that cannot proceed, only while the captured attempt is still open. */
 export function report_recovery_failure(
   tx: TransactionSql,
   references: readonly DeploymentRecoveryReference[],
@@ -621,7 +590,7 @@ export function report_recovery_failure(
       !row ||
       row.owner_kind !== 'ticket' ||
       row.owner_id === null ||
-      row.claim_revision === null ||
+      row.attempt_id === null ||
       !row.exact_match ||
       row.recovery_state !== 'awaiting_action'
     )
@@ -631,7 +600,7 @@ export function report_recovery_failure(
       [row.interruption_id],
     );
     if (delivery) {
-      fail_recovery_claims(tx, delivery.conversation_id, delivery.turn_number, {
+      fail_recovery_attempts(tx, delivery.conversation_id, delivery.turn_number, {
         now,
         error_reason:
           'Panels restart interrupted this Worker; recovery delivery is uncertain. Inspect its conversation before restarting it',
@@ -652,20 +621,17 @@ export function report_recovery_failure(
       ticket.conversation_id !== row.source_conversation_id ||
       ticket.stage !== reference.expected_stage ||
       ticket.pending_proposal !== null ||
-      ticket.worker_step_claim !== 'errored' ||
-      ticket.worker_step_claim_revision !== row.claim_revision + 1
+      ticket.step_attempt?.state !== 'errored' ||
+      ticket.step_attempt.attempt_id !== row.attempt_id
     )
       continue;
-    apply_worker_step_event(
+    step_attempts.fail_attempt(
       tx,
       row.owner_id,
-      {
-        kind: 'failed',
-        expected: { claim: 'errored', revision: ticket.worker_step_claim_revision },
-        notify_existing_error: true,
-        reason: `Panels restart interrupted this Worker; ${reason}. Inspect its conversation before restarting it`,
-      },
+      { attempt_id: row.attempt_id, state: 'errored' },
+      `Panels restart interrupted this Worker; ${reason}. Inspect its conversation before restarting it`,
       now,
+      { notify_existing_error: true },
     );
     tx.run(
       "UPDATE deploy_interruptions SET recovery_state='unable_to_resume',detail=detail || ? WHERE interruption_id=?",
@@ -727,62 +693,61 @@ export function admit_recovery(
       [reference.interruption_id],
     )!;
     if (row.owner_kind !== 'ticket') continue;
-    const restored = tx.get<{ restored_claim_revision: number | null }>(
-      'SELECT restored_claim_revision FROM deploy_interruption_deliveries WHERE ' +
+    const restored = tx.get<{ restored_attempt_id: number | null }>(
+      'SELECT restored_attempt_id FROM deploy_interruption_deliveries WHERE ' +
         "interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent'",
       [reference.interruption_id, conversation_id, turn_number],
     );
-    if (!restored || restored.restored_claim_revision !== null) continue;
-    let revision = apply_worker_step_event(
+    if (!restored || restored.restored_attempt_id !== null) continue;
+    let attempt_id = step_attempts.restore_after_recovery(
       tx,
       row.owner_id!,
-      {
-        kind: 'recovery_restored',
-        conversation_id,
-        expected_revision: row.claim_revision! + 1,
-      },
+      conversation_id,
+      row.attempt_id!,
       now,
     );
-    if (revision === null) {
-      const prior = tx.get<{ restored_claim_revision: number }>(
-        'SELECT x.restored_claim_revision FROM deploy_interruption_deliveries x JOIN ' +
+    if (attempt_id === null) {
+      // Another interruption of the same attempt in this turn already restored it.
+      const prior = tx.get<{ restored_attempt_id: number }>(
+        'SELECT x.restored_attempt_id FROM deploy_interruption_deliveries x JOIN ' +
           'deploy_interruptions d USING(interruption_id) WHERE x.conversation_id=? AND ' +
-          "x.status='intent' AND x.turn_number=? AND d.owner_id=? AND d.claim_revision=? AND " +
-          'x.restored_claim_revision IS NOT NULL',
-        [conversation_id, turn_number, row.owner_id, row.claim_revision],
+          "x.status='intent' AND x.turn_number=? AND d.owner_id=? AND d.attempt_id=? AND " +
+          'x.restored_attempt_id IS NOT NULL',
+        [conversation_id, turn_number, row.owner_id, row.attempt_id],
       );
       const current = tickets.read_ticket(tx, row.owner_id!);
       if (
         !prior ||
-        current.worker_step_claim !== 'out' ||
-        current.worker_step_claim_revision !== prior.restored_claim_revision
+        current.step_attempt?.state !== 'active' ||
+        current.step_attempt.attempt_id !== prior.restored_attempt_id
       )
-        return 'the captured Ticket claim changed';
-      revision = prior.restored_claim_revision;
+        return 'the captured Step Attempt changed';
+      attempt_id = prior.restored_attempt_id;
     }
     tx.run(
-      'UPDATE deploy_interruption_deliveries SET restored_claim_revision=? WHERE ' +
+      'UPDATE deploy_interruption_deliveries SET restored_attempt_id=? WHERE ' +
         "interruption_id=? AND conversation_id=? AND turn_number=? AND status='intent'",
-      [revision, reference.interruption_id, conversation_id, turn_number],
+      [attempt_id, reference.interruption_id, conversation_id, turn_number],
     );
   }
   return null;
 }
-export function recovery_claim_revisions(
+/** Each recovering Ticket and its open attempt. A change between two reads means work moved. */
+export function recovery_attempt_states(
   sql: ReadSql,
   conversation_id: string,
-): readonly (readonly [string, number])[] {
+): readonly (readonly [string, string])[] {
   return sql
-    .all<{ id: string; worker_step_claim_revision: number }>(
-      'SELECT DISTINCT t.id,t.worker_step_claim_revision FROM tickets t JOIN ' +
+    .all<{ id: string; attempt: string | null }>(
+      "SELECT DISTINCT t.id,(SELECT a.attempt_id || ':' || a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS attempt FROM tickets t JOIN " +
         "deploy_interruptions d ON d.owner_kind='ticket' AND d.owner_id=t.id WHERE " +
         'd.source_conversation_id=? ORDER BY t.id',
       [conversation_id],
     )
-    .map((row) => [row.id, row.worker_step_claim_revision] as const);
+    .map((row) => [row.id, row.attempt ?? ''] as const);
 }
 
-/** A rewritten never-ran prompt closes its Mac interruption and restores only the exact errored claim. */
+/** A rewritten never-ran prompt closes its Mac interruption and restores only the exact errored attempt. */
 export function close_machine_interruption_of_turn(
   tx: TransactionSql,
   conversation_id: string,
@@ -794,9 +759,9 @@ export function close_machine_interruption_of_turn(
     interruption_id: string;
     owner_kind: string;
     owner_id: string | null;
-    claim_revision: number | null;
+    attempt_id: number | null;
   }>(
-    "SELECT interruption_id,owner_kind,owner_id,claim_revision FROM deploy_interruptions WHERE source_conversation_id=? AND turn_number=? AND deployment_id LIKE 'mac-process:%' AND recovery_state IN ('awaiting_action','unable_to_resume') ORDER BY rowid",
+    "SELECT interruption_id,owner_kind,owner_id,attempt_id FROM deploy_interruptions WHERE source_conversation_id=? AND turn_number=? AND deployment_id LIKE 'mac-process:%' AND recovery_state IN ('awaiting_action','unable_to_resume') ORDER BY rowid",
     [conversation_id, turn_number],
   );
   for (const row of rows) {
@@ -804,16 +769,7 @@ export function close_machine_interruption_of_turn(
       "UPDATE deploy_interruptions SET recovery_state='closed',detail=detail||? WHERE interruption_id=?",
       [' ' + outcome, row.interruption_id],
     );
-    if (row.owner_kind === 'ticket' && row.owner_id !== null && row.claim_revision !== null)
-      apply_worker_step_event(
-        tx,
-        row.owner_id,
-        {
-          kind: 'recovery_restored',
-          conversation_id,
-          expected_revision: row.claim_revision + 1,
-        },
-        now,
-      );
+    if (row.owner_kind === 'ticket' && row.owner_id !== null && row.attempt_id !== null)
+      step_attempts.restore_after_recovery(tx, row.owner_id, conversation_id, row.attempt_id, now);
   }
 }

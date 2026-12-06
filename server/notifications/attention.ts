@@ -482,12 +482,15 @@ export function capture_ticket_attention(
     id: string;
     stage: string;
     workflow_json: string;
-    worker_step_claim: string;
+    step_attempt_state: string | null;
     pending_proposal: string | null;
     ceiling_holder: string;
     conversation_id: string | null;
     is_backlogged: number;
-  }>('SELECT * FROM tickets WHERE id=?', [id]);
+  }>(
+    "SELECT tickets.*,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') AS step_attempt_state FROM tickets WHERE id=?",
+    [id],
+  );
   if (!row) return;
   const workflow = options.worker_type_definition ?? workflow_from_row(row);
   const conversation =
@@ -502,7 +505,7 @@ export function capture_ticket_attention(
     awaiting_approval:
       derive_ticket_status({
         has_pending_proposal: row.pending_proposal !== null,
-        worker_step_claim: row.worker_step_claim,
+        step_attempt_state: row.step_attempt_state,
         has_live_blocker: has_live_blocker(sql, id),
       }) === 'awaiting_approval' &&
       JSON.parse(row.ceiling_holder).kind === 'owner' &&
@@ -510,7 +513,7 @@ export function capture_ticket_attention(
     assigned:
       !row.is_backlogged &&
       workflow.stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
-    errored: row.worker_step_claim === 'errored' || conversation.errored,
+    errored: row.step_attempt_state === 'errored' || conversation.errored,
   };
   for (const [kind, active] of Object.entries(flags))
     record_attention(sql, 'ticket', id, kind, active, now);

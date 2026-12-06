@@ -375,8 +375,8 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         display_name: 'Retained synthetic work',
         owner_kind: 'unknown',
         owner_id: null,
-        claim_revision: null,
-        claim: null,
+        attempt_id: null,
+        attempt_state: null,
       },
     ],
   });

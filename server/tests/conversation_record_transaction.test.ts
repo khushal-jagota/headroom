@@ -386,14 +386,11 @@ test('dispatch memory reads keep a current wake after its claim is released', ()
       'UPDATE conversations SET automatically_compacted_through_sequence=2 WHERE conversation_id=?',
       [conversation_id],
     );
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
     tx.run(
-      "UPDATE tickets SET conversation_id=?,worker_step_claim='none',worker_step_claim_revision=2 WHERE id=?",
-      [conversation_id, ticket.id],
+      "INSERT INTO ticket_step_attempts(ticket_id,stage,state,opener_message_id,opener_dispatch,opened_at,updated_at) SELECT id,stage,'closed',?,'dispatch_started',0,0 FROM tickets WHERE id=?",
+      [wake, ticket.id],
     );
-    tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,1,?,'dispatch_started')", [
-      ticket.id,
-      wake,
-    ]);
   });
   const note = store.worker_step_memory_note(conversation_id, ['unregistered', wake]);
   expect(note?.after_sender_message_id).toBe(wake);
@@ -420,11 +417,10 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
   );
   const decision_id = database.write((tx) => {
     tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
-    tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,?,?,'dispatch_started')", [
-      ticket.id,
-      100,
-      'queued-step',
-    ]);
+    tx.run(
+      "INSERT INTO ticket_step_attempts(ticket_id,stage,state,opener_message_id,opener_dispatch,opened_at,updated_at) SELECT id,stage,'closed','queued-step','dispatch_started',0,0 FROM tickets WHERE id=?",
+      [ticket.id],
+    );
     return tx.get<{ sender_message_id: string }>(
       'SELECT sender_message_id FROM ticket_decision_messages WHERE ticket_id=? LIMIT 1',
       [ticket.id],

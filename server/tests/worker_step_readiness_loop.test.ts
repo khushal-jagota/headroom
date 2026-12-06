@@ -12,13 +12,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   fixture,
   fixture_path,
-  release_claim,
-  error_claim,
+  requeue_step,
+  fail_step,
   create as create_ticket,
   edit,
   read,
   now,
-  claim,
+  start_step,
   propose,
   advance,
 } from './ticket_fixture.ts';
@@ -124,7 +124,7 @@ test('restart keeps a worker completion that lands during kill', async () => {
   expect(result.started).toBe(false);
   expect(result.not_started_because).toContain('awaiting_approval');
   expect(read(db, ticket.id)).toMatchObject({
-    worker_step_claim: 'none',
+    step_attempt: null,
     conversation_id: null,
     pending_proposal: { body: 'Completed while restart waited.' },
   });
@@ -136,12 +136,12 @@ test('restart releases the current errored claim generation after kill', async (
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const claimed = read(db, ticket.id);
-  error_claim(db, ticket.id, 'delivery uncertain');
+  fail_step(db, ticket.id, 'delivery uncertain');
   const admitted = read(db, ticket.id);
   const kill = system.kill.bind(system);
   vi.spyOn(system, 'kill').mockImplementation(async (id) => {
-    expect(release_claim(db, ticket.id, admitted)).toBe(true);
-    error_claim(db, ticket.id, 'delivery uncertain');
+    expect(requeue_step(db, ticket.id, admitted)).toBe(true);
+    fail_step(db, ticket.id, 'delivery uncertain');
     await kill(id);
   });
   const result = await restart_worker(system, db, OWNER, ticket.id, {
@@ -150,8 +150,8 @@ test('restart releases the current errored claim generation after kill', async (
   });
   expect(result.started).toBe(true);
   const restarted = read(db, ticket.id);
-  expect(restarted.worker_step_claim).toBe('out');
-  expect(restarted.worker_step_claim_revision).toBeGreaterThan(admitted.worker_step_claim_revision);
+  expect(restarted.step_attempt?.state).toBe('active');
+  expect(restarted.step_attempt!.attempt_id).toBeGreaterThan(admitted.step_attempt!.attempt_id);
   expect(restarted.conversation_id).not.toBe(claimed.conversation_id);
 });
 
@@ -188,7 +188,7 @@ test('failed restart admits messages to its retained source and requires cleanup
   expect(lifecycle()).toEqual({ retiring: 0 });
   expect(read(db, ticket.id)).toMatchObject({
     conversation_id: old_id,
-    worker_step_claim: 'errored',
+    step_attempt: expect.objectContaining({ state: 'errored' }),
   });
   expect(start).not.toHaveBeenCalled();
   const message = await send_message(
@@ -262,7 +262,7 @@ test('restart defers the next opener and only one starts a fresh conversation', 
     expect([restarted.started, next.started].filter(Boolean)).toHaveLength(1);
     const current = read(db, ticket.id);
     expect(current.stage).toBe('needs_implementation');
-    expect(current.worker_step_claim).toBe('out');
+    expect(current.step_attempt?.state).toBe('active');
     expect(current.conversation_id).not.toBeNull();
     expect(current.conversation_id).not.toBe(old_id);
     expect(system.backend_prompt_writes(old_id)).toHaveLength(1);
@@ -330,15 +330,19 @@ test('restart refuses a Mac ticket while the Mac is away without changing it', a
   expect(read(db, ticket.id)).toEqual(before);
 });
 test.each([
-  ['refused', () => new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' }), 'none'],
-  ['suppressed', () => new PromptDeliverySuppressed({ reason: 'test suppression' }), 'none'],
+  [
+    'refused',
+    () => new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' }),
+    'queued',
+  ],
+  ['suppressed', () => new PromptDeliverySuppressed({ reason: 'test suppression' }), 'queued'],
   ['uncertain', () => new PromptDeliveryUncertain(), 'errored'],
   [
     'backend_did_not_start',
     () => new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
     'errored',
   ],
-] as const)('delivery %s preserves its claim outcome', async (_name, fate, expected_claim) => {
+] as const)('delivery %s preserves its attempt outcome', async (_name, fate, expected_state) => {
   const { db, system, options } = setup();
   const ticket = create(db);
   vi.spyOn(system, 'send').mockImplementation(async (_id, _content, sent) => {
@@ -348,26 +352,24 @@ test.each([
     }
     const claimed = read(db, ticket.id);
     expect(sent.sender_message_id).toBe(
-      `worker_step_message_${ticket.id}:${claimed.worker_step_claim_revision}`,
+      `worker_step_message_${ticket.id}:${claimed.step_attempt!.attempt_id}`,
     );
     expect(
       db.read((sql) =>
         sql.get(
-          'SELECT * FROM worker_step_dispatch_intents WHERE ticket_id=? AND claim_revision=?',
-          [ticket.id, claimed.worker_step_claim_revision],
+          'SELECT opener_message_id,opener_dispatch FROM ticket_step_attempts WHERE attempt_id=?',
+          [claimed.step_attempt!.attempt_id],
         ),
       ),
     ).toEqual({
-      ticket_id: ticket.id,
-      claim_revision: claimed.worker_step_claim_revision,
-      sender_message_id: sent.sender_message_id,
-      state: 'dispatch_started',
+      opener_message_id: sent.sender_message_id,
+      opener_dispatch: 'dispatch_started',
     });
     return fate();
   });
   const result = await start_ready_worker_step(ticket.id, options);
   expect(result.started).toBe(false);
-  expect(read(db, ticket.id).worker_step_claim).toBe(expected_claim);
+  expect(read(db, ticket.id).step_attempt?.state).toBe(expected_state);
   if (_name === 'backend_did_not_start') expect(read(db, ticket.id).conversation_id).not.toBeNull();
 });
 // The 30 Nov Vibestack case: an opener queued behind a running turn arrived after the Worker
@@ -377,34 +379,37 @@ test('an occupied conversation gets no step opener until its turn ends', async (
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const taken = read(db, ticket.id);
-  release_claim(db, ticket.id, taken);
+  requeue_step(db, ticket.id, taken);
   expect(await system.is_running(taken.conversation_id!)).toBe(true);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  expect(read(db, ticket.id).worker_step_claim).toBe('none');
+  expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
   expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(0);
   system.complete_running_turn(taken.conversation_id!);
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('started');
   expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2);
-  expect(read(db, ticket.id).worker_step_claim).toBe('out');
+  expect(read(db, ticket.id).step_attempt?.state).toBe('active');
 });
 test('start refusal releases a new link and the claim', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   vi.spyOn(system, 'start_conversation').mockRejectedValue(new Error('start refused'));
   await start_ready_worker_step(ticket.id, options);
-  expect(read(db, ticket.id)).toMatchObject({ worker_step_claim: 'none', conversation_id: null });
+  expect(read(db, ticket.id)).toMatchObject({
+    step_attempt: expect.objectContaining({ state: 'queued' }),
+    conversation_id: null,
+  });
 });
 test('late uncertainty cannot overwrite a newer claim', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   vi.spyOn(system, 'send').mockImplementation(async () => {
     const taken = read(db, ticket.id);
-    release_claim(db, ticket.id, taken);
-    claim(db, ticket.id);
+    requeue_step(db, ticket.id, taken);
+    start_step(db, ticket.id);
     return new PromptDeliveryUncertain();
   });
   await start_ready_worker_step(ticket.id, options);
-  expect(read(db, ticket.id).worker_step_claim).toBe('out');
+  expect(read(db, ticket.id).step_attempt?.state).toBe('active');
 });
 test('a refused user-stage opener forgets its opener and permits a retry', async () => {
   const { db, system, options } = setup();
@@ -413,12 +418,7 @@ test('a refused user-stage opener forgets its opener and permits a retry', async
     new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
   );
   await start_ready_worker_step(ticket.id, options);
-  expect(read(db, ticket.id).worker_step_claim).toBe('none');
-  expect(
-    db.read((sql) =>
-      sql.get('SELECT 1 FROM ticket_paired_stage_openers WHERE ticket_id=?', [ticket.id]),
-    ),
-  ).toBeUndefined();
+  expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
 });
 test('a decision reaches the next opener after the turn, and restart resends an uncertain one', async () => {
   const { db, system, options } = setup();
@@ -452,7 +452,7 @@ test('a decision reaches the next opener after the turn, and restart resends an 
     return new PromptDeliveryUncertain();
   });
   await start_ready_worker_step(ticket.id, options);
-  expect(read(db, ticket.id).worker_step_claim).toBe('errored');
+  expect(read(db, ticket.id).step_attempt?.state).toBe('errored');
   const note = () =>
     db.read((sql) =>
       sql.get<{ travel_state: string; sender_message_id: string; conversation_id: string }>(
@@ -568,7 +568,7 @@ test('successful user-stage opener releases its claim and cannot run twice', asy
   const { db, system, options } = setup();
   const ticket = create(db, { worker_type: 'new_worker' });
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
-  expect(read(db, ticket.id).worker_step_claim).toBe('none');
+  expect(read(db, ticket.id).step_attempt?.state).toBe('waiting');
   system.complete_running_turn(read(db, ticket.id).conversation_id!);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
 });
@@ -609,7 +609,7 @@ test('automatic preparation transfers the claim identity, refunds refusal, and e
   });
   expect(starts.snapshots()).toEqual([]);
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe(null);
-  expect(read(db, ticket.id).worker_step_claim).toBe('none');
+  expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
   vi.mocked(system.send).mockResolvedValue(new PromptDeliveryStarted());
   expect((await explicit_start(() => start_ready_worker_step(ticket.id, options))).started).toBe(
     true,
@@ -627,7 +627,7 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
     await start_ready_worker_step(ticket.id, options);
     const taken = read(db, ticket.id);
     system.complete_running_turn(taken.conversation_id!);
-    release_claim(db, ticket.id, taken);
+    requeue_step(db, ticket.id, taken);
   }
   db.write((tx) => {
     for (const [index, ticket] of tickets.entries())
@@ -703,12 +703,12 @@ test('production composition requires opt-in and dispatcher ownership; test mode
   changes.emit();
   await new Promise((resolve) => setImmediate(resolve));
   await loops.worker_step_readiness_loop!.drain();
-  expect(read(db, next.id).worker_step_claim).toBe('out');
+  expect(read(db, next.id).step_attempt?.state).toBe('active');
   await loops.stop({ deadline: performance.now() / 1000 + 1 });
   const last = create(db);
   changes.emit();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(read(db, last.id).worker_step_claim).toBe('none');
+  expect(read(db, last.id).step_attempt?.state).toBe('queued');
   owner!.close();
 });
 
@@ -734,7 +734,7 @@ test('the readiness test route refuses a missing test conversation system', asyn
     const result = await app.inject({ method: 'POST', url: '/readiness' });
     expect(result.statusCode).toBe(400);
     expect(result.json().message).toContain('require a test conversation system');
-    expect(read(db, ticket.id).worker_step_claim).toBe('none');
+    expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
   } finally {
     stop = { deadline: performance.now() / 1000 + 1 };
     await app.close();
@@ -847,8 +847,7 @@ test('loop stop aborts its observer immediately and retains raw start ownership 
     next!.close();
     expect(read(db, ticket.id)).toMatchObject({
       conversation_id: departure.conversation_id,
-      worker_step_claim: 'out',
-      worker_step_claim_revision: departure.worker_step_claim_revision,
+      step_attempt: { attempt_id: departure.step_attempt!.attempt_id, state: 'active' },
     });
     expect(loop.poll_once()).toEqual([]);
   } finally {
@@ -870,11 +869,11 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   await start_ready_worker_step(ticket.id, options);
   const opened = read(db, ticket.id);
   const opener = db.read((sql) =>
-    sql.get<{ sender_message_id: string }>(
-      'SELECT sender_message_id FROM worker_step_dispatch_intents WHERE ticket_id=? AND claim_revision=?',
-      [ticket.id, opened.worker_step_claim_revision],
+    sql.get<{ opener_message_id: string }>(
+      'SELECT opener_message_id FROM ticket_step_attempts WHERE attempt_id=?',
+      [opened.step_attempt!.attempt_id],
     ),
-  )!.sender_message_id;
+  )!.opener_message_id;
   advance(db, opened);
   expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>
@@ -894,7 +893,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       }),
     ),
   );
-  expect(read(db, ticket.id).worker_step_claim).toBe('none');
+  expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(
     db.read((sql) =>
       sql.all(
@@ -1050,7 +1049,7 @@ test('a kickoff racing a steer shares admission order without releasing its clai
   try {
     await accepted.promise;
     expect(finished).toBe(false);
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('out');
+    expect(read(f.database, ticket.id).step_attempt?.state).toBe('active');
     expect(
       f.database
         .read((sql) =>

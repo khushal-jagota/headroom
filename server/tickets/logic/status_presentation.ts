@@ -16,16 +16,18 @@ export type TicketStatus = 'awaiting_approval' | 'errored' | 'agent_owned' | 'bl
 /**
  * The one derivation of a Ticket's status from its stored facts. Every reader calls it: the
  * Ticket read, the navigation record and notifications. A live blocker outranks a parked
- * proposal, which waits until the blockers are done. A parked proposal outranks an errored claim.
+ * proposal, which waits until the blockers are done. A parked proposal outranks an errored
+ * Step Attempt.
  */
 export function derive_ticket_status(facts: {
   has_pending_proposal: boolean;
-  worker_step_claim: string;
+  /** The state of the open Step Attempt, or null. */
+  step_attempt_state: string | null;
   has_live_blocker: boolean;
 }): TicketStatus {
   if (facts.has_pending_proposal && !facts.has_live_blocker) return 'awaiting_approval';
-  if (facts.worker_step_claim === 'errored') return 'errored';
-  if (facts.worker_step_claim === 'out') return 'agent_owned';
+  if (facts.step_attempt_state === 'errored') return 'errored';
+  if (facts.step_attempt_state === 'active') return 'agent_owned';
   if (facts.has_live_blocker) return 'blocked';
   return 'empty';
 }

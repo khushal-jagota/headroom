@@ -8,7 +8,7 @@ import { page_json } from './pages.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { blocked_ticket_ids } from '../core/ticket_blocks.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
-import { gating_field } from '../tickets/logic/machine.ts';
+import { gating_field } from '../tickets/logic/rules/stages.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
 export function manager_json(item: Manager): Record<string, unknown> {

@@ -20,9 +20,10 @@ export interface CapturedTurn {
   readonly display_name: string;
   readonly owner_kind: OwnerKind;
   readonly owner_id: string | null;
-  readonly claim_revision: number | null;
+  /** The Ticket's open Step Attempt when the turn was captured. */
+  readonly attempt_id: number | null;
   /** Raw persisted evidence. Manifest publication validates its allowed values. */
-  readonly claim: string | null;
+  readonly attempt_state: string | null;
 }
 export interface CaptureManifest {
   readonly deployment_id: string;

@@ -68,8 +68,8 @@ function manifest(overrides: Partial<CaptureManifest> = {}): CaptureManifest {
         display_name: 'Work',
         owner_kind: 'unknown',
         owner_id: null,
-        claim_revision: null,
-        claim: null,
+        attempt_id: null,
+        attempt_state: null,
       },
     ],
     ...overrides,
@@ -141,14 +141,15 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
-test('recovery restores only the captured claim and refused delivery errors that restored revision', async () => {
+test('recovery restores only the captured attempt and refused delivery errors that restored attempt', async () => {
   const f = setup();
   try {
     await f.start();
     const ticket = create(f.database);
     f.database.write((tx) => {
+      tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]);
       tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7 WHERE id=?",
+        "UPDATE ticket_step_attempts SET attempt_id=7,state='active' WHERE ticket_id=? AND state!='closed'",
         [ticket.id],
       );
       tx.run(
@@ -163,22 +164,28 @@ test('recovery restores only the captured claim and refused delivery errors that
           ...capture.turns[0],
           owner_kind: 'ticket',
           owner_id: ticket.id,
-          claim_revision: 7,
-          claim: 'out',
+          attempt_id: 7,
+          attempt_state: 'active',
         },
       ],
     };
     f.database.write((tx) => reconcile(tx, [owned], 100));
-    expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(8);
+    expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+      attempt_id: 7,
+      state: 'errored',
+    });
     const references = f.database.read(select_recoveries).get('core')!;
     expect(references).toHaveLength(1);
     f.database.write((tx) => {
       expect(admit_recovery(tx, 'core', references, 101, 2)).toBeNull();
-      expect(tx.get('SELECT restored_claim_revision FROM deploy_interruption_deliveries')).toEqual({
-        restored_claim_revision: 9,
+      expect(tx.get('SELECT restored_attempt_id FROM deploy_interruption_deliveries')).toEqual({
+        restored_attempt_id: 8,
       });
     });
-    expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(9);
+    expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+      attempt_id: 8,
+      state: 'active',
+    });
     f.database.write((tx) =>
       settle_delivery(
         tx,
@@ -196,8 +203,10 @@ test('recovery restores only the captured claim and refused delivery errors that
         { now: 102 },
       ),
     );
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
-    expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(10);
+    expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+      attempt_id: 8,
+      state: 'errored',
+    });
     expect(
       f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions')),
     ).toEqual({ recovery_state: 'unable_to_resume' });
@@ -205,14 +214,17 @@ test('recovery restores only the captured claim and refused delivery errors that
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
-test('a recovery failure reports the still-current interrupted claim once', async () => {
+test('a recovery failure reports the still-current interrupted attempt once', async () => {
   const f = setup();
   try {
     await f.start();
     const ticket = create(f.database);
     f.database.write((tx) => {
+      tx.run("UPDATE tickets SET conversation_id='core',manager_kind='chief' WHERE id=?", [
+        ticket.id,
+      ]);
       tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
+        "UPDATE ticket_step_attempts SET attempt_id=7,state='active' WHERE ticket_id=? AND state!='closed'",
         [ticket.id],
       );
       tx.run(
@@ -231,8 +243,8 @@ test('a recovery failure reports the still-current interrupted claim once', asyn
                 ...capture.turns[0],
                 owner_kind: 'ticket',
                 owner_id: ticket.id,
-                claim_revision: 7,
-                claim: 'out',
+                attempt_id: 7,
+                attempt_state: 'active',
               },
             ],
           },
@@ -267,8 +279,11 @@ test.each(['refused', 'start error'] as const)(
       await f.start();
       const ticket = create(f.database);
       f.database.write((tx) => {
+        tx.run("UPDATE tickets SET conversation_id='core',manager_kind='chief' WHERE id=?", [
+          ticket.id,
+        ]);
         tx.run(
-          "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
+          "UPDATE ticket_step_attempts SET attempt_id=7,state='active' WHERE ticket_id=? AND state!='closed'",
           [ticket.id],
         );
         tx.run(
@@ -287,8 +302,8 @@ test.each(['refused', 'start error'] as const)(
                   ...capture.turns[0],
                   owner_kind: 'ticket',
                   owner_id: ticket.id,
-                  claim_revision: 7,
-                  claim: 'out',
+                  attempt_id: 7,
+                  attempt_state: 'active',
                 },
               ],
             },
@@ -323,8 +338,11 @@ test('a restart during recovery reports uncertainty without replay', async () =>
     await f.start();
     const ticket = create(f.database);
     f.database.write((tx) => {
+      tx.run("UPDATE tickets SET conversation_id='core',manager_kind='chief' WHERE id=?", [
+        ticket.id,
+      ]);
       tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
+        "UPDATE ticket_step_attempts SET attempt_id=7,state='active' WHERE ticket_id=? AND state!='closed'",
         [ticket.id],
       );
       tx.run(
@@ -343,8 +361,8 @@ test('a restart during recovery reports uncertainty without replay', async () =>
                 ...capture.turns[0],
                 owner_kind: 'ticket',
                 owner_id: ticket.id,
-                claim_revision: 7,
-                claim: 'out',
+                attempt_id: 7,
+                attempt_state: 'active',
               },
             ],
           },
@@ -358,7 +376,7 @@ test('a restart during recovery reports uncertainty without replay', async () =>
       reconcile(tx, [], 102);
     });
     expect(f.database.read(select_recoveries).size).toBe(0);
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
+    expect(read(f.database, ticket.id).step_attempt?.state).toBe('errored');
     const wake = f.database.read((sql) =>
       sql.get<{ summary: string }>(
         "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
@@ -415,7 +433,7 @@ test('invalid and symlink capture evidence stays unavailable rather than zero in
   );
 });
 
-test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delivered'] as const)(
+test.each(['started', 'changed attempt', 'refused', 'unknown', 'context_not_delivered'] as const)(
   'a lost-task notice arrives first after a Mac interruption: %s',
   async (outcome) => {
     const directory = mkdtempSync(join(tmpdir(), 'mac-interruption-'));
@@ -441,8 +459,9 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
     const ticket = create(f.database);
     const capture = manifest({ deployment_id: 'mac-process:new' });
     f.database.write((tx) => {
+      tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]);
       tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7 WHERE id=?",
+        "UPDATE ticket_step_attempts SET attempt_id=7,state='active' WHERE ticket_id=? AND state!='closed'",
         [ticket.id],
       );
       tx.run(
@@ -458,24 +477,24 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
               ...capture.turns[0],
               owner_kind: 'ticket',
               owner_id: ticket.id,
-              claim_revision: 7,
-              claim: 'out',
+              attempt_id: 7,
+              attempt_state: 'active',
             },
           ],
         },
         100,
-        { claim_error_reason: 'interrupted by a machine restart', ended_by: 'A machine restart' },
+        { attempt_error_reason: 'interrupted by a machine restart', ended_by: 'A machine restart' },
       );
     });
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
+    expect(read(f.database, ticket.id).step_attempt?.state).toBe('errored');
     const core = new SqliteProcessConversationSystem(f.core.options);
     try {
-      if (outcome === 'changed claim') {
+      if (outcome === 'changed attempt') {
         const admit = f.store.admit_sender_messages.bind(f.store);
         vi.spyOn(f.store, 'admit_sender_messages').mockImplementationOnce((...args) => {
           f.database.write((tx) =>
             tx.run(
-              "UPDATE tickets SET worker_step_claim='out',worker_step_claim_revision=12 WHERE id=?",
+              "UPDATE ticket_step_attempts SET attempt_id=12,state='active' WHERE ticket_id=? AND state!='closed'",
               [ticket.id],
             ),
           );
@@ -507,20 +526,20 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
       }
       const delivery = () =>
         f.database.read((sql) =>
-          sql.get('SELECT status,restored_claim_revision FROM deploy_interruption_deliveries'),
+          sql.get('SELECT status,restored_attempt_id FROM deploy_interruption_deliveries'),
         );
       const recovery_state = () =>
         f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions'));
-      if (outcome === 'changed claim') {
+      if (outcome === 'changed attempt') {
         await vi.waitFor(() =>
           expect(
             f.store.read_events_after('core', 0).some((event) => event.kind === 'prompt'),
           ).toBe(true),
         );
         expect(delivery()).toBeUndefined();
-        expect(read(f.database, ticket.id)).toMatchObject({
-          worker_step_claim: 'out',
-          worker_step_claim_revision: 12,
+        expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+          attempt_id: 12,
+          state: 'active',
         });
         expect(recovery_state()).toEqual({ recovery_state: 'awaiting_action' });
         const { delivered_text } = await (await f.child).inspect();
@@ -530,7 +549,7 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
         await vi.waitFor(() =>
           expect(delivery()).toEqual({
             status: outcome,
-            restored_claim_revision: 9,
+            restored_attempt_id: 8,
           }),
         );
         if (outcome === 'started') {
@@ -554,9 +573,9 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
           expect(calls?.at(-1)?.command).toBe('stop');
           expect(calls?.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
         } else {
-          expect(read(f.database, ticket.id)).toMatchObject({
-            worker_step_claim: 'errored',
-            worker_step_claim_revision: 10,
+          expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+            attempt_id: 8,
+            state: 'errored',
           });
           expect(recovery_state()).toEqual({ recovery_state: 'unable_to_resume' });
           expect(f.database.read(select_recoveries).size).toBe(0);

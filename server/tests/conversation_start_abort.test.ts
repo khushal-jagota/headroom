@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { fixture, fixture_path, create, claim, read, now } from './ticket_fixture.ts';
+import { fixture, fixture_path, create, start_step, read, now } from './ticket_fixture.ts';
 import { loadConfig } from '../core/config.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -90,10 +90,10 @@ test('abort of an existing agent send stops its observer and preserves the link'
   expect(kill).not.toHaveBeenCalled();
   expect(read_agent_conversation(db, 'chief')).toBe('existing_agent');
 });
-test('abort of a new Ticket send preserves its source, link, and outstanding claim', async () => {
+test('abort of a new Ticket send preserves its source, link, and outstanding attempt', async () => {
   const { db, system, controller, sending } = setup();
   const ticket = create(db);
-  claim(db, ticket.id);
+  start_step(db, ticket.id);
   const kill = vi.spyOn(system, 'kill');
   const task = send_to_ticket_conversation(system, db, ticket.id, text_message_content('opener'), {
     conversation_id: null,
@@ -108,7 +108,7 @@ test('abort of a new Ticket send preserves its source, link, and outstanding cla
   expect(kill).not.toHaveBeenCalled();
   expect(read(db, ticket.id)).toMatchObject({
     conversation_id: 'new_ticket',
-    worker_step_claim: 'out',
+    step_attempt: expect.objectContaining({ state: 'active' }),
   });
 });
 

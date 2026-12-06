@@ -195,6 +195,9 @@
     "ts_20261203_review_skips": [
       "ts_20261203_manager_order"
     ],
+    "ts_20261206_step_attempts": [
+      "ts_20261203_recap_requests"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

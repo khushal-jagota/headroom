@@ -5,11 +5,8 @@ import { automated_maintenance_suppression_reason } from '../tickets/data/index.
 import type { ReadSql } from '../core/database/contracts.ts';
 export const WORKER_STEP_MESSAGE_PREFIX = 'worker_step_message_';
 export const ANSWERING_SENDER_MESSAGE_PREFIX = 'worker_step_';
-export function worker_step_message_id_for_claim(
-  ticket_id: string,
-  claim_revision: number,
-): string {
-  return `${WORKER_STEP_MESSAGE_PREFIX}${ticket_id}:${claim_revision}`;
+export function worker_step_message_id_for_attempt(ticket_id: string, attempt_id: number): string {
+  return `${WORKER_STEP_MESSAGE_PREFIX}${ticket_id}:${attempt_id}`;
 }
 export function new_worker_step_message_id(): string {
   return WORKER_STEP_MESSAGE_PREFIX + randomUUID().replaceAll('-', '');
@@ -76,10 +73,9 @@ export function an_answer_is_already_waiting(
 export function ticket_ids_holding_an_unanswered_memory_loss(sql: ReadSql): string[] {
   return sql
     .all<{ id: string }>(
-      // A claimed Ticket is never done: filing a proposal gives the claim back, and direct
-      // completion refuses a claimed Ticket. The stage index skips done Tickets' large rows.
-      `SELECT id FROM tickets INDEXED BY idx_tickets_stage
-    WHERE (stage<'done' OR stage>'done') AND worker_step_claim='out' AND conversation_id IS NOT NULL`,
+      // An active attempt is never on a done Ticket: Done closes it.
+      `SELECT t.id FROM ticket_step_attempts a JOIN tickets t ON t.id=a.ticket_id
+    WHERE a.state='active' AND t.conversation_id IS NOT NULL`,
     )
     .filter((row) => ticket_needs_memory_notice(sql, row.id))
     .map((row) => row.id);
@@ -88,9 +84,10 @@ export function ticket_needs_memory_notice(sql: ReadSql, ticket_id: string): boo
   const row = sql.get<{
     conversation_id: string | null;
     machine_id: string;
-  }>("SELECT conversation_id,machine_id FROM tickets WHERE id=? AND worker_step_claim='out'", [
-    ticket_id,
-  ]);
+  }>(
+    "SELECT t.conversation_id,t.machine_id FROM tickets t JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state='active' WHERE t.id=?",
+    [ticket_id],
+  );
   if (!row || !can_execute_machine(row.machine_id, sql)) return false;
   if (!boundary_is_unanswered(sql, row.conversation_id, 'working_turn_compacted_through_sequence'))
     return false;

@@ -160,7 +160,7 @@ export function reconcile_attention(sql: TransactionSql): void {
     stage: string;
     worker_type: string | null;
     workflow_json: string;
-    worker_step_claim: string;
+    step_attempt_state: string | null;
     pending_proposal: string | null;
     ceiling_holder: string;
     conversation_id: string | null;
@@ -168,7 +168,7 @@ export function reconcile_attention(sql: TransactionSql): void {
     is_backlogged: number;
     has_live_blocker: number;
   }>(
-    "SELECT tickets.*,EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker FROM tickets ORDER BY id",
+    "SELECT tickets.*,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') AS step_attempt_state,EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker FROM tickets ORDER BY id",
   )) {
     const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
     const holder = JSON.parse(row.ceiling_holder);
@@ -179,7 +179,7 @@ export function reconcile_attention(sql: TransactionSql): void {
       awaiting_reply: conversation.unread_message,
       awaiting_answer: conversation.pending_ask && !row.is_backlogged,
       awaiting_approval:
-        row.worker_step_claim !== 'errored' &&
+        row.step_attempt_state !== 'errored' &&
         !row.has_live_blocker &&
         parked !== null &&
         holder.kind === 'owner' &&
@@ -188,7 +188,7 @@ export function reconcile_attention(sql: TransactionSql): void {
       assigned:
         !row.is_backlogged &&
         workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
-      errored: row.worker_step_claim === 'errored' || conversation.errored,
+      errored: row.step_attempt_state === 'errored' || conversation.errored,
     };
     for (const [notification_type, active] of Object.entries(flags))
       desired.push({

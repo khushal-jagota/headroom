@@ -21,7 +21,7 @@ import * as data from './data/index.ts';
 import { sent_upload_piece, validated_sent_files, type SentPiece } from '../conversation/http.ts';
 import { HttpError } from '../core/http/errors.ts';
 import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import { completion_follows, consequences_follows } from './logic/machine.ts';
+import { approval_keeps_holder } from './logic/rules/review.ts';
 import { validate_revision_guidance } from './logic/admission.ts';
 
 const business_refusals = new Set([
@@ -167,11 +167,7 @@ function transition(
   let result: Ticket;
   if (command.decision === 'approve') {
     const next_holder = holder(command.next_holder);
-    if (
-      next_holder === null &&
-      !completion_follows(ticket.stage, ticket.workflow) &&
-      !consequences_follows(ticket.stage, ticket.workflow)
-    )
+    if (next_holder === null && !approval_keeps_holder(ticket.stage, ticket.workflow))
       throw new PlannerError('scope_missing', 'approval requires next_holder', {
         missing: ['next_holder'],
       });

@@ -136,8 +136,8 @@ try {
   result.claim = database.read((sql) =>
     Object.values(
       sql.get(
-        "SELECT worker_step_claim,worker_step_claim_revision FROM tickets WHERE id='t-closed'",
-      )!,
+        "SELECT state,attempt_id FROM ticket_step_attempts WHERE ticket_id='t-closed' ORDER BY attempt_id DESC LIMIT 1",
+      ) ?? {},
     ),
   );
   result.prompts = database

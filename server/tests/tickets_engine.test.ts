@@ -1,5 +1,5 @@
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
-// protects stage/claim ordering and atomic row updates that pure decision tests omit.
+// protects stage/attempt ordering and atomic row updates that pure decision tests omit.
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import { compose_worker_step_prompt } from '../runtime/logic/worker_step_prompt.ts';
@@ -10,7 +10,7 @@ import { register_machine } from '../machines/executor_credentials.ts';
 import { worker_resolve } from '../runtime/conversation_start.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
-import * as worker_step from '../tickets/data/worker_step.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
 import * as blocks from '../core/ticket_blocks.ts';
 import {
   fixture,
@@ -21,7 +21,7 @@ import {
   advance,
   read,
   row,
-  claim,
+  start_step,
   now,
   worker,
 } from './ticket_fixture.ts';
@@ -241,10 +241,10 @@ test('a_ticket_created_with_a_live_blocker_never_starts_until_it_clears', () => 
     });
   expect(t.stage).toBe('needs_what_changes');
   expect(t.ticket_status).toBe('blocked');
-  expect(claim(db, t.id)).toBeNull();
+  expect(start_step(db, t.id)).toBeNull();
   advance(db, blocker);
   expect(read(db, t.id).ticket_status).toBe('empty');
-  expect(claim(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
+  expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
 test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   const db = fixture(),
@@ -268,14 +268,14 @@ test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
       ),
     ),
   ).toEqual(blockers.map(() => [t.id]));
-  expect(claim(db, t.id)).toBeNull();
+  expect(start_step(db, t.id)).toBeNull();
   for (const index of [2, 0, 3]) {
     advance(db, blockers[index]!);
     expect(read(db, t.id).ticket_status).toBe('blocked');
-    expect(claim(db, t.id)).toBeNull();
+    expect(start_step(db, t.id)).toBeNull();
   }
   advance(db, blockers[1]!);
-  expect(claim(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
+  expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
 test('a_creation_blocker_outranks_a_parked_brief', () => {
   const db = fixture(),
@@ -289,7 +289,7 @@ test('a_creation_blocker_outranks_a_parked_brief', () => {
   expect(t.pending_proposal).not.toBeNull();
   expect(t.ticket_status).toBe('blocked');
   expect(accept(db, t, 'brief', 'needs_what_changes').ticket_status).toBe('blocked');
-  expect(claim(db, t.id)).toBeNull();
+  expect(start_step(db, t.id)).toBeNull();
 });
 test('a_failed_creation_block_rolls_the_whole_create_back', () => {
   const db = fixture(),
@@ -319,25 +319,20 @@ test('a_failed_creation_block_rolls_the_whole_create_back', () => {
     ),
   ).toEqual([]);
 });
-test('a_claim_release_does_not_fire_once_the_ticket_has_moved_on', () => {
+test('an_unsent_opener_does_not_end_a_newer_attempt', () => {
   const db = fixture(),
     t = create(db),
-    claimed = claim(db, t.id)!;
+    claimed = start_step(db, t.id)!;
   expect(claimed).not.toBeNull();
   const not_sent = (time: number) =>
-    db.write((tx) =>
-      worker_step.apply_worker_step_event(
-        tx,
-        t.id,
-        { kind: 'opener_not_sent', claim_revision: claimed.worker_step_claim_revision },
-        time,
-      ),
-    );
-  expect(not_sent(now)).not.toBeNull();
-  const reclaimed = claim(db, t.id, now + 5)!;
+    db.write((tx) => step_attempts.opener_not_sent(tx, claimed.step_attempt!.attempt_id, time));
+  not_sent(now);
+  expect(read(db, t.id).step_attempt?.state).toBe('queued');
+  const reclaimed = start_step(db, t.id, now + 5)!;
   expect(reclaimed.ticket_status).toBe(claimed.ticket_status);
-  expect(reclaimed.worker_step_claim_revision).not.toBe(claimed.worker_step_claim_revision);
-  expect(not_sent(now + 6)).toBeNull();
+  expect(reclaimed.step_attempt!.attempt_id).not.toBe(claimed.step_attempt!.attempt_id);
+  not_sent(now + 6);
+  expect(read(db, t.id).step_attempt).toEqual(reclaimed.step_attempt);
   expect(read(db, t.id).ticket_status).toBe('agent_owned');
 });
 test('auto_approval_old_data_and_multi_field_edit', () => {
@@ -481,36 +476,19 @@ test('Consequences remains a reviewed report and preserves final approval replay
   expect(read(db, ticket.id).workflow).toEqual(historical);
 });
 
-// Gap: an opener's outcome can arrive after a newer step took the claim, and an uncertain note
+// Gap: an opener's outcome can arrive after a newer attempt started, and an uncertain note
 // must produce a matching workspace body and version without a Ticket edit.
-test('a late opener outcome changes only its own claim and versions unresolved feedback', () => {
+test('a late opener outcome changes only its own attempt and versions unresolved feedback', () => {
   const db = fixture();
   const ticket = create(db);
-  const first = claim(db, ticket.id)!;
+  const first = start_step(db, ticket.id)!;
+  db.write((tx) => step_attempts.opener_not_sent(tx, first.step_attempt!.attempt_id, now));
+  const newer = start_step(db, ticket.id)!;
   db.write((tx) =>
-    worker_step.apply_worker_step_event(
-      tx,
-      ticket.id,
-      { kind: 'opener_not_sent', claim_revision: first.worker_step_claim_revision },
-      now,
-    ),
+    step_attempts.settle_opener(tx, first.step_attempt!.attempt_id, { kind: 'uncertain' }, now),
   );
-  const newer = claim(db, ticket.id)!;
-  const late = db.write((tx) =>
-    worker_step.apply_worker_step_event(
-      tx,
-      ticket.id,
-      {
-        kind: 'opener',
-        claim_revision: first.worker_step_claim_revision,
-        outcome: { kind: 'uncertain' },
-      },
-      now,
-    ),
-  );
-  expect(late).toBeNull();
-  expect(read(db, ticket.id).worker_step_claim_revision).toBe(newer.worker_step_claim_revision);
-  expect(read(db, ticket.id).worker_step_claim).toBe('out');
+  expect(read(db, ticket.id).step_attempt).toEqual(newer.step_attempt);
+  expect(read(db, ticket.id).step_attempt?.state).toBe('active');
   const resources = new TicketWorkspaceResources();
   const capture = () =>
     db.read((sql) => {

@@ -35,6 +35,7 @@ import { agent_reset_ownership_step } from './ts_20261202_agent_reset_ownership.
 import { retire_goals_step } from './ts_20261203_retire_goals.ts';
 
 import { review_activity_lifecycle_step } from './ts_20261203_review_activity_lifecycle.ts';
+import { step_attempts_step } from './ts_20261206_step_attempts.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -117,6 +118,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   retire_goals_step,
   remove_workspace_grants_step,
   recap_requests_step,
+  step_attempts_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

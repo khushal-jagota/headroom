@@ -36,7 +36,8 @@ import type { ConversationMessageFiles } from '../conversation/message_files.ts'
 import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import * as tickets_data from '../tickets/data/index.ts';
-import * as worker_step from '../tickets/data/worker_step.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
+import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
@@ -92,7 +93,7 @@ function decision_attachments(command_json: string | null): SentPiece[] {
   return command.attachments ?? [];
 }
 /** A delivery fate as the step owner reads it. */
-function opener_outcome(fate: PromptDeliveryFate): worker_step.StepOpenerOutcome {
+function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutcome {
   if (fate instanceof PromptDeliveryRefused)
     return { kind: 'refused', reason: fate.refusal_reason };
   if (fate instanceof PromptDeliverySuppressed)
@@ -176,25 +177,19 @@ async function _admitted_start_ready_worker_step(
           return new WorkerStepStartResult({ started: false });
         }
       }
-      const claimed = database.write((sql) =>
-        tickets_data.claim_ticket_for_worker_step(sql, ticket_id, {
+      const started = database.write((sql) =>
+        tickets_data.start_queued_step(sql, ticket_id, {
           readiness_check: worker_step_readiness.is_ready_for_worker_step,
           now: options.now(),
         }),
       );
-      if (claimed === null) return new WorkerStepStartResult({ started: false });
-      const taken_claim_revision = claimed.worker_step_claim_revision;
-      const paired_opener = database.read(
-        (sql) =>
-          sql.get('SELECT 1 FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [
-            ticket_id,
-            claimed.stage,
-          ]) !== undefined,
-      );
-      const sender_message_id = worker_memory.worker_step_message_id_for_claim(
-        ticket.id,
-        taken_claim_revision,
-      );
+      if (started === null) return new WorkerStepStartResult({ started: false });
+      const claimed = started.ticket;
+      const attempt_id = started.attempt_id;
+      const paired_opener =
+        stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
+        'user';
+      const sender_message_id = started.opener_message_id;
       let dispatch_admitted = true;
       if (starts && automatic_identity !== null) {
         dispatch_admitted = starts.transfer(automatic_identity, {
@@ -204,12 +199,10 @@ async function _admitted_start_ready_worker_step(
         });
         automatic_identity = sender_message_id;
       }
-      const step_event = (event: worker_step.WorkerStepEvent) =>
-        database.write((sql) =>
-          worker_step.apply_worker_step_event(sql, ticket_id, event, options.now()),
-        );
+      const opener_not_sent = () =>
+        database.write((sql) => step_attempts.opener_not_sent(sql, attempt_id, options.now()));
       if (!dispatch_admitted) {
-        step_event({ kind: 'opener_not_sent', claim_revision: taken_claim_revision });
+        opener_not_sent();
         return new WorkerStepStartResult({ started: false });
       }
       let fate: PromptDeliveryFate;
@@ -284,7 +277,7 @@ async function _admitted_start_ready_worker_step(
               sender_id: '',
               submission_id: sender_message_id,
               in_admission: (tx, sending_into) => {
-                tickets_data.mark_worker_step_dispatch_started(tx, ticket_id, taken_claim_revision);
+                step_attempts.mark_opener_dispatch_started(tx, attempt_id);
                 for (const row of prepared_feedback) {
                   tx.run(
                     "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id=?,sender_message_id=? WHERE decision_id=? AND travel_state='waiting'",
@@ -325,8 +318,7 @@ async function _admitted_start_ready_worker_step(
         );
         // Once admitted, the recipient ledger owns the opener and settles its outcome, which
         // reaches the step owner from there. Before admission, nothing was sent.
-        if (!admitted)
-          step_event({ kind: 'opener_not_sent', claim_revision: taken_claim_revision });
+        if (!admitted) opener_not_sent();
         return new WorkerStepStartResult({ started: false });
       }
       if (starts && automatic_identity !== null) {
@@ -342,11 +334,9 @@ async function _admitted_start_ready_worker_step(
         console.error(
           `worker step delivery was uncertain (ticket=${ticket_id} conversation=${conversation_id})`,
         );
-      step_event({
-        kind: 'opener',
-        claim_revision: taken_claim_revision,
-        outcome: opener_outcome(fate),
-      });
+      database.write((sql) =>
+        step_attempts.settle_opener(sql, attempt_id, opener_outcome(fate), options.now()),
+      );
       return WorkerStepStartResult.from_delivery_fate(fate);
     }, options.signal);
   } finally {
@@ -442,15 +432,10 @@ export class WorkerStepReadinessLoop {
   private ready_ticket_ids(): string[] {
     const database = this.options.connect_database();
     return database.read((sql) => {
-      // Every workflow ends in exactly one terminal stage, named done (worker_types/registry.ts).
-      // The stage index skips done Tickets without reading their workflow copies.
-      const rows = sql.all<{ id: string }>(`SELECT t.id FROM tickets t INDEXED BY idx_tickets_stage
-        WHERE (t.stage<'done' OR t.stage>'done')
-          AND t.integrity_error_reason IS NULL AND t.is_backlogged=0
-          AND t.worker_step_claim='none' AND t.pending_proposal IS NULL
-          AND NOT EXISTS (SELECT 1 FROM json_each(t.workflow_json, '$.stages') stage
-            WHERE json_extract(stage.value, '$.id')=t.stage
-              AND json_extract(stage.value, '$.is_terminal'))
+      // A queued attempt is the work that is due. Done and a filed proposal close it.
+      const rows = sql.all<{ id: string }>(`SELECT t.id FROM ticket_step_attempts a
+        JOIN tickets t ON t.id=a.ticket_id
+        WHERE a.state='queued' AND t.integrity_error_reason IS NULL AND t.is_backlogged=0
         ORDER BY t.updated_at, t.id`);
       this.ticket_destinations.clear();
       let ready = rows

@@ -573,8 +573,8 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
     expect(calls).toEqual(['construct', 'start', 'construct', 'start', 'close', 'close']);
     expect(wakes).toHaveBeenCalledTimes(1);
     expect(sources).toHaveBeenCalledTimes(1);
-    expect(database.read((sql) => sql.get('SELECT worker_step_claim FROM tickets'))).toEqual({
-      worker_step_claim: 'out',
+    expect(database.read((sql) => sql.get('SELECT state FROM ticket_step_attempts'))).toEqual({
+      state: 'active',
     });
   } finally {
     owner?.close();
@@ -629,11 +629,11 @@ test('update suppression and commit wakes share the composed Worker owner', asyn
     before_poll: before,
   });
   await services.start();
-  expect(read(database, ticket.id).worker_step_claim).toBe('none');
+  expect(read(database, ticket.id).step_attempt?.state).toBe('queued');
   held = false;
   context.changes.emit();
   await next_turn();
-  expect(read(database, ticket.id).worker_step_claim).toBe('out');
+  expect(read(database, ticket.id).step_attempt?.state).toBe('active');
   const calls = before.mock.calls.length;
   await services.close({ deadline: performance.now() / 1000 + 1 });
   context.changes.emit();
@@ -1024,7 +1024,7 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
       target: { kind: 'chief', id: 'chief' },
       ticket_id: ticket.id,
       ticket_title: ticket.title,
-      claim_revision: 1,
+      attempt_id: 1,
       error_reason: 'held',
       now,
     }),
@@ -1083,8 +1083,7 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     );
     expect(read(database, ticket.id)).toMatchObject({
       conversation_id: departure.conversation_id,
-      worker_step_claim: 'out',
-      worker_step_claim_revision: departure.worker_step_claim_revision,
+      step_attempt: { attempt_id: departure.step_attempt!.attempt_id, state: 'active' },
     });
     expect(database.read((sql) => sql.get('SELECT status FROM manager_wake_batches'))).toEqual({
       status: 'uncertain',
