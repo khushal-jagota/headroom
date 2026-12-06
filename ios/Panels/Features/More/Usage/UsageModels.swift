@@ -143,7 +143,13 @@ struct UsageAccounts: Decodable, Sendable {
         let id: String
         let label: String
         let usedPercent: Double
+        let remainingPercent: Int?
         let resetsAt: String?
+
+        /// Older homes and saved responses carry only the percentage used.
+        var displayedPercentLeft: Int {
+            remainingPercent ?? Int((100 - min(100, max(0, usedPercent))).rounded())
+        }
     }
     struct Failure: Decodable, Sendable {
         /// `unavailable`, `unauthenticated` or `failed`.
@@ -205,8 +211,6 @@ enum UsagePresentation {
         return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
     static func fraction(_ percent: Double) -> Double { min(1, max(0, percent / 100)) }
-    /// Percent left, as on the web: 100 less the clamped use.
-    static func left(_ usedPercent: Double) -> Int { Int((100 - min(100, max(0, usedPercent))).rounded()) }
     /// The web's warning threshold: 10% or less left.
     static func nearlySpent(_ usedPercent: Double) -> Bool { usedPercent >= 90 }
     /// "5d 8h", "2h 44m", "44m". Nil when the provider names no reset.

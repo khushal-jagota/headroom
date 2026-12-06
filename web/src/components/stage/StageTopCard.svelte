@@ -15,8 +15,7 @@
 </script>
 
 {#if desktopWindow}
-  <!-- The window's drag region: the ground's top edge and the top line, under everything, so
-       every control drawn over it takes the click instead. -->
+  <!-- This strip is the workspace window's only drag area. Controls opt out with no-drag. -->
   <div class="window-drag-region" aria-hidden="true"></div>
 {/if}
 <div class="stage-top-card" class:stage-top-card--away={stageSidebar.hidden} data-stage-top-card>
@@ -34,7 +33,7 @@
   .window-drag-region { position:absolute; z-index:0; top:0; left:0; right:0; height:var(--window-top-row); -webkit-app-region:drag; }
   /* The card: the list's bubbles' colour, the gap from the window's top and left, as wide as the
      list's bubbles. With the sidebar away it narrows to the sidebar button and its fill goes. */
-  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); -webkit-app-region:drag;
+  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail);
     transition:width var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
   /* The sidebar button: the glyph alone at rest, a fill under the pointer. Its glyph stands on
@@ -53,13 +52,11 @@
   .stage-review-pip { position:absolute; top:-2px; right:-3px; min-width:15px; height:15px; padding:0 4px; border-radius:var(--radius-pill); background:linear-gradient(var(--accent-badge), var(--accent-badge)), var(--stage-ground); color:var(--accent-bright); font-size:10px; font-weight:var(--weight-title); line-height:15px; text-align:center; font-variant-numeric:tabular-nums; pointer-events:none;
     opacity:0; transform:scale(0.6); transition:opacity var(--motion-base) var(--motion-ease), transform var(--motion-base) var(--motion-ease); }
   .stage-review-pip--shown { opacity:1; transform:none; }
-  /* The Focus switch at the card's right edge, 6px in. It names its setting on hover, to its
-     left. It leaves with the card. */
+  /* The Focus switch at the card's right edge, 6px in, as the bottom card's places stand. It
+     leaves with the card. */
   .stage-top-card-focus { position:absolute; top:calc((var(--stage-card-height) - 32px) / 2); right:6px; -webkit-app-region:no-drag; transition:opacity var(--motion-base) var(--motion-ease), visibility 0s; }
   .stage-top-card--away .stage-top-card-focus { opacity:0; visibility:hidden; transition:opacity var(--motion-base) var(--motion-ease), visibility 0s linear var(--motion-base); }
   .stage-top-card-focus :global(.focus-switch) { margin:0; }
-  .stage-top-card-focus :global(.focus-switch .utility-label) { bottom:auto; top:0; left:auto; right:calc(100% + 6px); padding:0; background:none; box-shadow:none; line-height:32px; color:var(--tone-secondary); font-size:var(--type-small); }
-  .stage-top-card-focus :global(.focus-switch-key) { display:none; }
   @media (prefers-reduced-motion: reduce) { .stage-top-card, .stage-review-pip, .stage-sidebar-button, .stage-offline-dot, .stage-top-card-focus { transition:none; } }
   /* A phone has its own bottom bar and no sidebar to hide. */
   @media (max-width: 720px) { .stage-top-card { display:none; } }

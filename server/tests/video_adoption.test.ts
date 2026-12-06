@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { MAX_ATTACHMENT_BYTES } from '../conversation/attachment_policy.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { video_send_admission } from '../conversation/video_send_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
@@ -117,8 +118,6 @@ test('video adoption publishes bytes and accepted retries preserve their convers
 
 // Gap: the video-only path could reject other file types or expose active MIME at the app origin.
 test('one streamed upload path accepts unrestricted files under the shared cap with safe MIME', async () => {
-  const { MAX_ATTACHMENT_BYTES } =
-    await import('../../web/src/lib/conversation/attachmentPolicy.ts');
   const database = fixture();
   const service = new VideoUploadService(database, fixture_path(database), {
     disk_free_bytes: () => 20 * 1024 ** 3,

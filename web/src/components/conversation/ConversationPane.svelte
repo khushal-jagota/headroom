@@ -15,6 +15,8 @@
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
+  import { conversationMenuRows } from "../../lib/pageHeader/logic/conversationMenu";
+  import type { ListboxPickerController } from "./ListboxPicker.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
@@ -370,15 +372,32 @@
     opensIt: conversationState === "rest",
     label: conversationState === "rest" ? "Open the conversation full height" : "Close the conversation"
   });
-  /** In the wide layout the Stage carries the open conversation: the top line names it, and
-   *  the dock's row holds its options, Focus / Full and Close. A phone keeps the
-   *  conversation's own head. */
+  /** In the wide layout the Stage carries the open conversation: the top line names it, the
+   *  page's ••• menu holds its options, and the dock's row holds Focus / Full and Close. A
+   *  phone keeps the conversation's own head and its ••• menu. */
   let inStage = $derived(wideLayout.current && conversationState !== null);
   // An open conversation stands over the page, so the top line names the page.
   $effect(() => {
     if (!inStage || conversationState !== "opened") return;
     stageConversation.opened = true;
     return () => { stageConversation.opened = false; };
+  });
+  /** The earlier conversations, opened from the page's ••• menu: mounted on first use, its
+   *  panel at the menu's button. */
+  let stageHistoryAnchor = $state<HTMLElement | null>(null);
+  let stageHistoryPicker = $state<ListboxPickerController>();
+  async function openStageHistory(): Promise<void> {
+    stageHistoryAnchor = document.querySelector<HTMLElement>("[data-stage-top-line] [data-page-actions]");
+    await tick();
+    stageHistoryPicker?.open();
+  }
+  let stageOptions = $derived(conversationMenuRows(
+    { readOnly, stoppable: running && !!onStop, hasHistory: !!historyOwner, workspaceFolder: workspaceFolder ?? null },
+    { stop: () => onStop?.(), startNew: () => onNewConversation?.(), openHistory: () => void openStageHistory(), copyWorkspace: folder => void copyText(folder) }));
+  $effect(() => {
+    if (!inStage || conversationState !== "opened") return;
+    stageConversation.options = stageOptions;
+    return () => { stageConversation.options = []; };
   });
   let unreadPreview = $derived(dockPreviewText(reader?.status
     ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
@@ -494,8 +513,8 @@
     </span>
   {/if}
 {/snippet}
-<!-- The conversation's options: in its own head on a phone, in the dock's row in the wide
-     layout while it is open. -->
+<!-- The conversation's options, in its own head on a phone. The wide layout hands them to the
+     page's ••• menu (stageOptions). -->
 {#snippet optionsMenu()}
   {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
     <div class="chat-overflow" bind:this={menuElement}>
@@ -700,8 +719,12 @@
 
   <!-- Activity and the latest unread preview belong to the dock surface above the input. -->
   {#if conversationState === "rest" || (inStage && conversationState === "opened")}
-    <ConversationDockRow opened={conversationState === "opened"} preview={unreadPreview} status={dockStatus} bind:lens {notices} options={optionsMenu}
+    <ConversationDockRow opened={conversationState === "opened"} preview={unreadPreview} status={dockStatus} bind:lens {notices}
       askBelow={ask !== null || userInput !== null} onToggle={moveThroughTheStates} />
+  {/if}
+  {#if inStage && historyOwner && stageHistoryAnchor}
+    <ConversationHistoryPicker owner={historyOwner} bind:selected={selectedPastConversationId} label={pastConversationsLabel} {conversationExists}
+      hideTrigger anchor={stageHistoryAnchor} bind:controller={stageHistoryPicker} />
   {/if}
 
   <!-- The way back to the newest line is a 32px round icon button centred on the column,

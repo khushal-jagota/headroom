@@ -20,8 +20,8 @@ function account(backend_key: string, extra: Partial<UsageAccount> = {}): UsageA
   return { account_key: `${backend_key}:owner`, backend_key, account_label: "owner@example.com", plan: null,
     observed_at: "2026-11-26T11:48:00Z", windows: [], checking: false, failure: null, ...extra };
 }
-const weekly = (used_percent: number, id = "seven_day", label = "7 days") =>
-  ({ id, kind: "seven_day" as const, label, used_percent, resets_at: "2026-12-01T20:00:00Z", model_scope: null });
+const weekly = (used_percent: number, remaining_percent: number, id = "seven_day", label = "7 days") =>
+  ({ id, kind: "seven_day" as const, label, used_percent, remaining_percent, resets_at: "2026-12-01T20:00:00Z", model_scope: null });
 
 const input: UsageSummaryInput = {
   sinceDay: UsageDay.make("2026-10-28"), untilDay: UsageDay.make("2026-10-29"), timeZone: "UTC", resolution: "hour",
@@ -65,9 +65,9 @@ describe("T3 Svelte presentation", () => {
   it("draws each account's windows as % left with its reset, plan and driver accent", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
-      account("claude", { plan: "Max", windows: [weekly(46), weekly(91, "seven_day_fable", "7 days · Fable")] }),
+      account("claude", { plan: "Max", windows: [weekly(89.6, 10), weekly(91, 9, "seven_day_fable", "7 days · Fable")] }),
     ] } }).body;
-    for (const text of ["Claude", "owner@example.com", "Max", "54% left", "9% left", "resets 5d 8h", "7 days · Fable", "--account-color: #d97757"])
+    for (const text of ["Claude", "owner@example.com", "Max", "10% left", "9% left", "resets 5d 8h", "7 days · Fable", "--account-color: #d97757"])
       expect(body).toContain(text);
     expect(body.match(/class="window[^"]*is-spent/g)).toHaveLength(1);
     expect(body).not.toContain("VPS 1");
@@ -78,9 +78,9 @@ describe("T3 Svelte presentation", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const failure = { outcome: "failed" as const, reason: "the provider did not answer", detail: null, failed_at: "2026-11-26T11:59:00Z" };
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
-      account("codex", { checking: true, windows: [weekly(46)] }),
+      account("codex", { checking: true, windows: [weekly(46, 54)] }),
       account("claude", { checking: true, observed_at: null }),
-      account("antigravity", { observed_at: "2026-11-26T09:00:00Z", windows: [weekly(50)], failure }),
+      account("antigravity", { observed_at: "2026-11-26T09:00:00Z", windows: [weekly(50, 50)], failure }),
       account("hermes", { observed_at: null, failure: { ...failure, outcome: "unauthenticated", reason: "not signed in" } }),
     ] } }).body;
     expect(body.match(/data-usage-account-state="checking"/g)).toHaveLength(2);
@@ -99,10 +99,11 @@ describe("T3 Svelte presentation", () => {
   // Distinct risk: the popover ring follows the same run. While its account is checked it shows
   // only the track, never an old arc, so it cannot read as a current figure.
   it("draws a popover ring's arc only once its account answers", () => {
-    const windows = [{ kind: "seven_day" as const, used_percent: 46, resets_at: "2026-12-01T20:00:00Z", model_id: null, model_ids: [] }];
+    const windows = [{ kind: "seven_day" as const, used_percent: 46.4, remaining_percent: 54, resets_at: "2026-12-01T20:00:00Z", model_id: null, model_ids: [] }];
     const answered = render(UsageRings, { props: { windows, compact: true } }).body;
     const checking = render(UsageRings, { props: { windows, compact: true, checking: true } }).body;
     expect(answered.match(/<circle/g)).toHaveLength(2);
+    expect(answered).toContain("week: 54% remaining");
     expect(checking.match(/<circle/g)).toHaveLength(1);
     expect(checking).toContain("week: checking");
   });

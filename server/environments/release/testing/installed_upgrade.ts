@@ -14,6 +14,7 @@ import {
   seed_active_histories,
   check_committed_views,
 } from './large_conversation.ts';
+import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
 import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
 import { healthy } from '../../updates/installer/health.ts';
@@ -318,10 +319,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       .parts.machines[process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x86_64'].build_id;
     assert.match(expectedBuild, /^[a-f0-9]{64}$/);
     const rolledBackAttempt = failedAttemptId;
+    phase = 'checking the rollback dialog';
     await page.goto(url);
-    const card = page.locator('[data-shell-status]:visible');
-    const headline = card.locator('.status-base');
-    await headline.getByText("Update didn't install", { exact: true }).waitFor();
+    const rollbackHeading = "The update didn't install";
+    const recoveryDialog = page.getByRole('dialog', { name: rollbackHeading, exact: true });
+    await recoveryDialog.getByRole('heading', { name: rollbackHeading, exact: true }).waitFor();
     await page.screenshot({
       path: join(o.base, 'evidence/update-rolled-back.png'),
       animations: 'disabled',
@@ -354,7 +356,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         new URL(response.url()).pathname ===
           `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`,
     );
-    await headline.getByRole('button', { name: 'Try again', exact: true }).click();
+    await recoveryDialog.getByRole('button', { name: 'Try again', exact: true }).click();
     const retryResponse = await retried;
     assert.ok(retryResponse.ok(), await retryResponse.text());
     phase = 'checking the release feed, home and enrolled machines';
@@ -368,6 +370,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           restored_turn: string;
         }
       | undefined;
+    let overlap: Awaited<ReturnType<typeof overlap_installed_linux_trial>> | undefined;
     let candidate_trial: Awaited<ReturnType<typeof machine_service_snapshot>> | undefined;
     let first_views: Awaited<ReturnType<typeof check_committed_views>> | undefined;
     await wait_for(async () => {
@@ -425,16 +428,32 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         await rm(ready);
         await rename(retained_ready, ready);
         readiness_blocked = false;
-        const retried = await fetch(
-          url +
-            '/api/updates/attempts/' +
-            encodeURIComponent(joined.attempt_id) +
-            '/machines/' +
-            encodeURIComponent(o.machine_id) +
-            '/retry',
-          { method: 'POST' },
-        );
-        assert.ok(retried.ok, await retried.text());
+        const retry_machine = async () => {
+          const retried = await fetch(
+            url +
+              '/api/updates/attempts/' +
+              encodeURIComponent(joined.attempt_id) +
+              '/machines/' +
+              encodeURIComponent(o.machine_id) +
+              '/retry',
+            { method: 'POST' },
+          );
+          assert.ok(retried.ok, await retried.clone().text());
+          const { machine } = await retried.json();
+          assert.ok(machine.request_id);
+          return machine.request_id as string;
+        };
+        if (process.platform === 'linux') {
+          phase = 'restarting the installed home during the joined Linux service trial';
+          overlap = await overlap_installed_linux_trial({
+            base: o.base,
+            home_service: o.service,
+            machine_service: joined_label,
+            machine_id: o.machine_id,
+            joined_updates,
+            retry: retry_machine,
+          });
+        } else await retry_machine();
         machine_service_evidence = {
           predecessor_pid: predecessor_service.pid,
           rejected_candidate_pid: candidate_trial.pid,
@@ -477,6 +496,27 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     const check_requester = !!machine_service_evidence && process.platform === 'darwin';
     if (check_requester) await rm(requesters, { force: true });
     const after = await turn();
+    if (overlap) {
+      const selected = JSON.parse(await readFile(join(joined_updates, 'selection.json'), 'utf8'));
+      assert.equal(selected.request_id, overlap.request_id);
+      assert.equal(selected.application_revision, overlap.revision);
+      const status = await read_status();
+      assert.equal(status?.attempt.attempt_id, overlap.newer_attempt);
+      const updated = status?.machines.find(
+        (m: MachineUpdateState) => m.machine_id === o.machine_id,
+      );
+      assert.equal(updated?.request_id, overlap.newer_request);
+      assert.equal(updated?.state, 'current');
+      await writeFile(
+        join(o.base, 'evidence/machine-trial-overlap.json'),
+        JSON.stringify(
+          { ...overlap, selected_request: selected.request_id, later_turn: after.conversation_id },
+          null,
+          2,
+        ),
+      );
+    }
+
     if (check_requester) {
       const launcher = mac_installation_paths(process.env.HOME!).app_executable;
       const observed = (await readFile(requesters, 'utf8'))
@@ -594,6 +634,10 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       ?.locator('[data-shell-status]:visible')
       .allInnerTexts()
       .catch(() => []);
+    const recoveryDialogs = await page
+      ?.locator('[data-update-cover][data-update-phase="failed"]:visible')
+      .allInnerTexts()
+      .catch(() => []);
     const journal = await readJournal().catch(() => null);
     const evidence = {
       phase,
@@ -606,6 +650,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         detail: recorded_failure_detail(journal.detail),
       },
       card_text: cards?.map(recorded_failure_detail),
+      recovery_dialog_text: recoveryDialogs?.map(recorded_failure_detail),
       app_sha: status?.app_sha,
       state: status?.state,
       attempt: status?.attempt && {

@@ -63,7 +63,6 @@ async function upload_answer<T>(operation: () => T | Promise<T>): Promise<T> {
 export function createVideoUploadRoutes(
   service: VideoUploadService,
   runtime: ConversationHttpRuntime | null,
-  signal?: AbortSignal,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     app.addHook('preHandler', async (request) => requireOwner(services.identity(request)));
@@ -83,6 +82,8 @@ export function createVideoUploadRoutes(
     };
     const checked_status = (id: string) => {
       const status = service.status(id);
+      if (status.destination.message_scope !== undefined)
+        throw new HttpError(404, 'No such attachment upload.');
       authorize(status.destination);
       return status;
     };
@@ -112,16 +113,7 @@ export function createVideoUploadRoutes(
           checked_status(request.params.upload_id);
           const stream = request.body as Readable | undefined;
           const empty = async function* (): AsyncGenerator<Uint8Array> {};
-          const abort = () => {
-            stream?.destroy();
-          };
-          signal?.addEventListener('abort', abort, { once: true });
-          if (signal?.aborted) abort();
-          try {
-            return await service.transfer(request.params.upload_id, stream ?? empty());
-          } finally {
-            signal?.removeEventListener('abort', abort);
-          }
+          return service.transfer(request.params.upload_id, stream ?? empty());
         }),
       );
     });

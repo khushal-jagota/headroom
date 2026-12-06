@@ -74,3 +74,7 @@ The write-pause proofs need live's real update press, installer, home trial and 
 - `browser_check.mjs` accepts Manager targets with a title and no conversation ID. It checks their workspace title in the browser.
 - `post_update_browser.mjs` checks that an isolated Review skip produces a live change and a versioned queue reread. It then uses browser-local Update responses to check the candidate's confirmation, progress on reopen, and targeted machine retry. Run it after the real copy update. It presses no real second update.
 - `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.
+
+## Added for the 6 Dec iPhone check
+
+Pass `seed_ios_probe.mjs` as the fourth argument to `run_probe_server.mjs` to seed a remote machine and a fractional usage allowance in the fresh database. Set `PROBE_REMOTE_MACHINE` to that fixture machine's ID to compare its Ticket locale in workspace and navigation. Set `BELOW_FLOOR_BUILD` to the same unsupported build when you test multiple supported builds. Set `PROBE_VIDEO_FILE` to a synthetic video to send bytes through the installed app's upload route.

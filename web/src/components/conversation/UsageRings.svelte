@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BackendUsageWindow } from "../../lib/conversation/wire";
-  import { remainingPercent, usageIsNearlySpent, usageWindow } from "../../lib/conversation/usagePresentation";
+  import { usageIsNearlySpent, usageWindow } from "../../lib/conversation/usagePresentation";
 
   let {
     windows,
@@ -43,7 +43,7 @@
       timeStyle: "short"
     }).format(new Date(window.resets_at));
     const warning = usageIsNearlySpent(window.used_percent) ? ", warning, nearly spent" : "";
-    return `${label}: ${remainingPercent(window.used_percent)}% remaining${warning}, resets ${reset}`;
+    return `${label}: ${window.remaining_percent}% remaining${warning}, resets ${reset}`;
   }
 </script>
 
@@ -59,7 +59,7 @@
       aria-label={ringLabel(value.label, value.window)}
       data-usage-window={value.kind}
       data-usage-percent={value.window?.used_percent}
-      data-remaining-percent={value.window === null ? undefined : remainingPercent(value.window.used_percent)}
+      data-remaining-percent={value.window?.remaining_percent}
     >
       <span class="usage-ring-visual">
         <svg
@@ -86,13 +86,13 @@
               fill="none"
               stroke={usageIsNearlySpent(value.window.used_percent) ? "var(--accent-error)" : "var(--text-faint)"}
               stroke-width={compact ? 2 : 2.5}
-              stroke-dasharray={dash(remainingPercent(value.window.used_percent), compact ? 7 : 14)}
+              stroke-dasharray={dash(value.window.remaining_percent, compact ? 7 : 14)}
               transform={`rotate(-90 ${compact ? 9 : 17} ${compact ? 9 : 17})`}
             />
           {/if}
         </svg>
         {#if !compact}
-          <span class="usage-ring-percent" aria-hidden="true">{value.window === null || checking ? "—" : remainingPercent(value.window.used_percent)}</span>
+          <span class="usage-ring-percent" aria-hidden="true">{value.window === null || checking ? "—" : value.window.remaining_percent}</span>
         {/if}
       </span>
       {#if !compact}<span class="usage-ring-label" aria-hidden="true">{value.label}</span>{/if}

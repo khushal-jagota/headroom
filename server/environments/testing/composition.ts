@@ -38,6 +38,7 @@ export function create_test_environment_operations(
             prepare: async () => unavailable(),
             check: unavailable,
             status: () => null,
+            authorize: unavailable,
             report: unavailable,
             archive: unavailable,
             prefetch_archive: unavailable,

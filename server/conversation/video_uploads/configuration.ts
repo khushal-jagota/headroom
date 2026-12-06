@@ -1,5 +1,5 @@
 /** Video intake limits. */
-import { MAX_ATTACHMENT_BYTES } from '../../../web/src/lib/conversation/attachmentPolicy.ts';
+import { MAX_ATTACHMENT_BYTES } from '../attachment_policy.ts';
 export const MAX_VIDEO_BYTES = MAX_ATTACHMENT_BYTES;
 export const VIDEO_BUDGET_BYTES = 10 * 1024 * 1024 * 1024;
 export const FREE_SPACE_FLOOR_BYTES = 5 * 1024 * 1024 * 1024;

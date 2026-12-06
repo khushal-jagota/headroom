@@ -8,6 +8,7 @@ import { untrack, type Snippet } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import { artifactViewerWindow } from "../artifactViewer.svelte";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
+import type { PageMenuEntry } from "../pageHeader/contracts";
 
 /** True only inside the desktop app's main frame on a Mac. Read when a component starts, never at import. */
 export function isDesktopWindow(): boolean {
@@ -62,8 +63,9 @@ export function shownTopLine(): Snippet | null {
  *  top line. StageTopLine keeps it; the page's line (PageLine) shows it after the place. */
 export const stageTopLineName = $state({ text: "", titleGone: false });
 
-/** Whether a conversation stands open over the page. ConversationPane keeps it. */
-export const stageConversation = $state({ opened: false });
+/** Whether a conversation stands open over the page, and the options it hands the page's •••
+ *  menu (PageActionsMenu) while it is open. ConversationPane keeps both. */
+export const stageConversation = $state<{ opened: boolean; options: PageMenuEntry[] }>({ opened: false, options: [] });
 
 /** The name joins the place while the title is out of view, and while a conversation is open. */
 export function stageTopLineNameShown(): boolean {

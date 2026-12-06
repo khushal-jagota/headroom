@@ -214,6 +214,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     const check = vi.spyOn(machine_updates, 'check');
     expect(endpoint.presence.update_check?.()).toEqual({
       schema_version: 1,
+      trial_authorization: true,
       target: null,
       prefetch: null,
     });
