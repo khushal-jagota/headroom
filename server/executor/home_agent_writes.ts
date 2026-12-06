@@ -1,6 +1,7 @@
 import { answer_at_acceptance } from '../message_delivery/acceptance.ts';
 /** Bind canonical agent mutations and native message dispatch to one inbox position. */
 import { apply } from '../tickets/core/apply.ts';
+import { lookup } from '../tickets/core/decide.ts';
 import { IncomingMessage } from 'node:http';
 import { addAbortListener } from 'node:events';
 import { ADMITTED_REQUEST_SCOPE } from '../core/http/lifetime.ts';
@@ -262,11 +263,16 @@ function send_back_from_earlier_machine_code(
   now: number,
 ): Json {
   const ticket = read_ticket(tx, ticket_id);
-  const proposal_id = body.expected_proposal_revision ?? ticket.proposal_id;
+  const proposal_id = body.expected_proposal_revision;
+  if (proposal_id === undefined || proposal_id === null)
+    throw new PlannerError('validation', 'a decision note requires expected_proposal_revision');
   const operation_id =
     typeof body.decision_id === 'string'
       ? body.decision_id
       : `machine:${ticket_id}:${String(proposal_id)}:send_back`;
+  // A retry after the send back finds its saved receipt. Nothing is parked by then.
+  if (lookup(tx, ticket_id, operation_id, principal).receipt?.outcome === 'applied')
+    return ticket_json(read_ticket(tx, ticket_id), now) as Json;
   const { receipt } = apply(
     tx,
     'decide',

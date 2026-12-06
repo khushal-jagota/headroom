@@ -289,9 +289,13 @@ async function skill_patch(inv: Invocation): Promise<Body> {
   if (body !== null) patch.markdown_body = body;
   return patch;
 }
-/** Approve and send back are one decide command, named so that a retry cannot decide twice. */
+/**
+ * Approve and send back are one decide command. Each run is a new operation, so a refused
+ * decision can be corrected and sent again. The proposal id still stops a second decision.
+ * Prints the Ticket, as the commands did before decide.
+ */
 async function decide(inv: Invocation, tid: string, command: Body): Promise<Body> {
-  const operation_id = `cli:${tid}:${scalar(command.proposal_id)}:${scalar(command.decision)}`;
+  const operation_id = `cli:${randomUUID()}`;
   const data = await send(
     inv,
     'POST',
@@ -302,7 +306,7 @@ async function decide(inv: Invocation, tid: string, command: Body): Promise<Body
     fail_validation(inv, scalar(data.receipt.error?.message ?? 'the decision was refused'), {
       detail: data.receipt.error?.detail ?? {},
     });
-  return data.receipt;
+  return send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
 }
 async function approve(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
@@ -328,7 +332,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
   if (v.kickoff_title != null)
     await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
-  const receipt = await decide(inv, tid, {
+  const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
     proposal_id,
@@ -336,7 +340,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
       ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
       : {}),
   });
-  return emit(receipt, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
+  return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
 }
 async function send_back(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
@@ -344,13 +348,13 @@ async function send_back(inv: Invocation): Promise<CommandResult> {
   const guidance = await read_text(inv, { inline: 'message', label: 'guidance' });
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   if (!detail.pending_proposal) fail_validation(inv, 'no pending proposal to send back');
-  const receipt = await decide(inv, tid, {
+  const ticket = await decide(inv, tid, {
     decision: 'send_back',
     field: detail.pending_proposal.field,
     proposal_id: v.proposal_id ?? detail.pending_proposal.proposal_id,
     message: guidance,
   });
-  return emit(receipt, v.as_json, `${scalar(tid)} proposal sent back`);
+  return emit(ticket, v.as_json, `${scalar(tid)} proposal sent back`);
 }
 const SCOPE_NOUNS: Record<string, [string, string]> = {
   live: ['live Ticket', 'live Tickets'],
