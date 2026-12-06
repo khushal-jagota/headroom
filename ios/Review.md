@@ -152,9 +152,9 @@ advanced. Only an explicit receipt absence permits a POST with the same ID and e
 frozen bytes. The server commits the decision and receipt together. A lost response
 is followed by another receipt lookup, so it cannot make a second decision. The
 receipt confirms the decision, not delivery to an agent's prompt. Approval carries
-the exact revision that was read; if the proposal changes, Review keeps the unsent
-note and requires a reload. Proposal identities include the known revision, and saved
-decisions mask only that exact revision. A newer proposal on the same Ticket does not
+the exact proposal id that was read; if the proposal changes, Review keeps the unsent
+note and requires a reload. Proposal identities include the known proposal id, and saved
+decisions mask only that exact proposal id. A newer proposal on the same Ticket does not
 inherit an older refusal.
 
 The microphone records AAC locally after permission, then calls the existing
@@ -249,7 +249,7 @@ Simulator.
   identity on Try Again, Mark read and an ask answer saved from the phone's saved copy
   offline, the same from the window for a card never read, historical send prevention
   and recovery sender attribution.
-- `ReviewDecisionTests` covers approval with the visible revision, next gate and
+- `ReviewDecisionTests` covers approval with the visible proposal id, next gate and
   holder; changed proposals; send-back guidance; a refused decision bringing back its
   note and attachments; voice; and deployment expiry.
 - `OutboxRecoveryTests` (in `OfflineTests.swift`) checks that a decision's

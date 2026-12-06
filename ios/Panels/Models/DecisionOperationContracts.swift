@@ -34,7 +34,7 @@ struct DecisionHolder: Codable, Sendable, Equatable {
 struct DecisionCommand: Codable, Sendable, Equatable {
     let decision: String
     let field: String
-    let expectedProposalRevision: Int
+    let proposalID: Int
     let nextCeiling: String?
     let nextHolder: DecisionHolder?
     let message: String?
@@ -42,13 +42,15 @@ struct DecisionCommand: Codable, Sendable, Equatable {
     let attachments: [ConversationSend.Piece]?
 
     private enum CodingKeys: String, CodingKey {
-        case decision, field, expectedProposalRevision, nextCeiling, nextHolder, message, attachments
+        case decision, field, nextCeiling, nextHolder, message, attachments
+        /// The snake-case strategies read and write this key as `proposal_id`.
+        case proposalID = "proposalId"
     }
 
-    init(decision: String, field: String, expectedProposalRevision: Int, nextCeiling: String? = nil, nextHolder: DecisionHolder? = nil, message: String? = nil, attachments: [ConversationSend.Piece]? = nil) {
+    init(decision: String, field: String, proposalID: Int, nextCeiling: String? = nil, nextHolder: DecisionHolder? = nil, message: String? = nil, attachments: [ConversationSend.Piece]? = nil) {
         self.decision = decision
         self.field = field
-        self.expectedProposalRevision = expectedProposalRevision
+        self.proposalID = proposalID
         self.nextCeiling = nextCeiling
         self.nextHolder = nextHolder
         self.message = message
@@ -63,7 +65,7 @@ struct DecisionCommand: Codable, Sendable, Equatable {
                 forKey: .decision, in: values, debugDescription: "Unsupported decision")
         }
         field = try values.decode(String.self, forKey: .field)
-        expectedProposalRevision = try values.decode(Int.self, forKey: .expectedProposalRevision)
+        proposalID = try values.decode(Int.self, forKey: .proposalID)
         nextCeiling = try values.decodeIfPresent(String.self, forKey: .nextCeiling)
         nextHolder = try values.decodeIfPresent(DecisionHolder.self, forKey: .nextHolder)
         message = try values.decodeIfPresent(String.self, forKey: .message)
@@ -74,7 +76,7 @@ struct DecisionCommand: Codable, Sendable, Equatable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(decision, forKey: .decision)
         try values.encode(field, forKey: .field)
-        try values.encode(expectedProposalRevision, forKey: .expectedProposalRevision)
+        try values.encode(proposalID, forKey: .proposalID)
         try values.encodeIfPresent(nextCeiling, forKey: .nextCeiling)
         try values.encodeIfPresent(nextHolder, forKey: .nextHolder)
         try values.encodeIfPresent(message, forKey: .message)
@@ -87,18 +89,19 @@ struct DecisionTransition: Codable, Sendable, Equatable {
     let ceiling: String
     let ceilingHolder: DecisionHolder
     let ticketStatus: String
-    let pendingProposalRevision: Int
+    let proposalID: Int
 
     private enum CodingKeys: String, CodingKey {
-        case stage, ceiling, ceilingHolder, ticketStatus, pendingProposalRevision
+        case stage, ceiling, ceilingHolder, ticketStatus
+        case proposalID = "proposalId"
     }
 
-    init(stage: String, ceiling: String, ceilingHolder: DecisionHolder, ticketStatus: String, pendingProposalRevision: Int) {
+    init(stage: String, ceiling: String, ceilingHolder: DecisionHolder, ticketStatus: String, proposalID: Int) {
         self.stage = stage
         self.ceiling = ceiling
         self.ceilingHolder = ceilingHolder
         self.ticketStatus = ticketStatus
-        self.pendingProposalRevision = pendingProposalRevision
+        self.proposalID = proposalID
     }
 
     init(from decoder: Decoder) throws {
@@ -107,7 +110,7 @@ struct DecisionTransition: Codable, Sendable, Equatable {
         ceiling = try values.decode(String.self, forKey: .ceiling)
         ceilingHolder = try values.decode(DecisionHolder.self, forKey: .ceilingHolder)
         ticketStatus = try values.decode(String.self, forKey: .ticketStatus)
-        pendingProposalRevision = try values.decode(Int.self, forKey: .pendingProposalRevision)
+        proposalID = try values.decode(Int.self, forKey: .proposalID)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -116,7 +119,7 @@ struct DecisionTransition: Codable, Sendable, Equatable {
         try values.encode(ceiling, forKey: .ceiling)
         try values.encode(ceilingHolder, forKey: .ceilingHolder)
         try values.encode(ticketStatus, forKey: .ticketStatus)
-        try values.encode(pendingProposalRevision, forKey: .pendingProposalRevision)
+        try values.encode(proposalID, forKey: .proposalID)
     }
 }
 
@@ -155,22 +158,23 @@ struct DecisionReceipt: Codable, Sendable, Equatable {
     let ticketId: String
     let decision: String
     let field: String
-    let expectedProposalRevision: Int
+    let proposalID: Int
     let outcome: String
     let transition: DecisionTransition?
     let error: DecisionError?
     let createdAt: Int
 
     private enum CodingKeys: String, CodingKey {
-        case operationId, ticketId, decision, field, expectedProposalRevision, outcome, transition, error, createdAt
+        case operationId, ticketId, decision, field, outcome, transition, error, createdAt
+        case proposalID = "proposalId"
     }
 
-    init(operationId: String, ticketId: String, decision: String, field: String, expectedProposalRevision: Int, outcome: String, transition: DecisionTransition?, error: DecisionError?, createdAt: Int) {
+    init(operationId: String, ticketId: String, decision: String, field: String, proposalID: Int, outcome: String, transition: DecisionTransition?, error: DecisionError?, createdAt: Int) {
         self.operationId = operationId
         self.ticketId = ticketId
         self.decision = decision
         self.field = field
-        self.expectedProposalRevision = expectedProposalRevision
+        self.proposalID = proposalID
         self.outcome = outcome
         self.transition = transition
         self.error = error
@@ -187,7 +191,7 @@ struct DecisionReceipt: Codable, Sendable, Equatable {
                 forKey: .decision, in: values, debugDescription: "Unsupported decision")
         }
         field = try values.decode(String.self, forKey: .field)
-        expectedProposalRevision = try values.decode(Int.self, forKey: .expectedProposalRevision)
+        proposalID = try values.decode(Int.self, forKey: .proposalID)
         outcome = try values.decode(String.self, forKey: .outcome)
         guard outcome == "applied" || outcome == "refused" else {
             throw DecodingError.dataCorruptedError(
@@ -204,7 +208,7 @@ struct DecisionReceipt: Codable, Sendable, Equatable {
         try values.encode(ticketId, forKey: .ticketId)
         try values.encode(decision, forKey: .decision)
         try values.encode(field, forKey: .field)
-        try values.encode(expectedProposalRevision, forKey: .expectedProposalRevision)
+        try values.encode(proposalID, forKey: .proposalID)
         try values.encode(outcome, forKey: .outcome)
         try values.encode(transition, forKey: .transition)
         try values.encode(error, forKey: .error)

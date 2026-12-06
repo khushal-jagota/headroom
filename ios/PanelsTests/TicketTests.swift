@@ -88,7 +88,7 @@ final class TicketTests: XCTestCase {
         let snapshot = state.capture(presentation: presentation, proposal: proposal, api: api)
         state.guidance = "A newer note"
         XCTAssertEqual(snapshot.guidance?.text, "  Keep this note.\n\nWith context.  ")
-        XCTAssertEqual(snapshot.guidance?.proposalRevision, proposal.revision)
+        XCTAssertEqual(snapshot.guidance?.proposalID, proposal.proposalID)
         let restored = TicketDecisionState()
         restored.load(presentation: presentation, proposal: proposal, api: api)
         XCTAssertEqual(restored.guidance, "A newer note")

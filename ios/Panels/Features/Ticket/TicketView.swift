@@ -135,7 +135,7 @@ struct TicketView: View {
         if let proposal = detail?.pendingProposal, proposal.field == presentation.currentField {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                 TicketProposalCard(presentation: presentation, proposal: proposal, decision: decision) { await load(); await store.refresh() }
-                    .id("\(proposal.field):\(proposal.revision)")
+                    .id("\(proposal.field):\(proposal.proposalID)")
                 workerSetup(presentation)
             }
         } else {

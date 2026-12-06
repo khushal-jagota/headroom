@@ -7,13 +7,13 @@ struct DecisionGuidance: Sendable, Equatable {
     let ticketID: String
     let field: String
     let proposalCreatedAt: Double
-    let proposalRevision: Int
+    let proposalID: Int
     let draftID: String
     let text: String
     let draftUpdatedAt: Date?
 
     static func draftIdentity(ticketID: String, proposal: TicketProposal) -> String {
-        "review:\(ticketID):\(proposal.field):\(proposal.createdAt):\(proposal.revision)"
+        "review:\(ticketID):\(proposal.field):\(proposal.createdAt):\(proposal.proposalID)"
     }
 
     static func capture(text: String, server: String, ticketID: String, proposal: TicketProposal,
@@ -22,13 +22,13 @@ struct DecisionGuidance: Sendable, Equatable {
         guard loadedServer == server, loadedIdentity == identity,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return DecisionGuidance(server: server, ticketID: ticketID, field: proposal.field,
-            proposalCreatedAt: proposal.createdAt, proposalRevision: proposal.revision,
+            proposalCreatedAt: proposal.createdAt, proposalID: proposal.proposalID,
             draftID: identity + ":guidance", text: text, draftUpdatedAt: draftUpdatedAt)
     }
 
     func matches(server: String, ticketID: String, proposal: TicketProposal) -> Bool {
         self.server == server && self.ticketID == ticketID && field == proposal.field
-            && proposalCreatedAt == proposal.createdAt && proposalRevision == proposal.revision
+            && proposalCreatedAt == proposal.createdAt && proposalID == proposal.proposalID
     }
 }
 
@@ -42,7 +42,7 @@ struct DecisionGuidance: Sendable, Equatable {
     }
 }
 
-/// A draft belongs to the exact proposal the person read, including its revision.
+/// A draft belongs to the exact proposal the person read, including its proposal id.
 /// When a card whose decision is saved leaves: at once, or once its open sheet closes.
 /// A reviewer move on the stream can close the sheet before the save returns; a save that
 /// then waited for the close would hold the card, and the queue, for the rest of the run.
@@ -91,8 +91,8 @@ struct ReviewCardExit: Equatable {
     /// A refused decision's card shows its saved note and attachments even when its
     /// proposal no longer waits.
     func restoreRefusedNote(api: APIClient, item: ReviewItem) {
-        guard draftIdentity == nil, let revision = item.proposalRevision else { return }
-        let id = "review:\(item.ticketId):\(item.field):\(item.waitingSince):\(revision)"
+        guard draftIdentity == nil, let proposalID = item.proposalID else { return }
+        let id = "review:\(item.ticketId):\(item.field):\(item.waitingSince):\(proposalID)"
         let server = LocalStore.server(api.baseURL)
         restoringDrafts = true
         draftServer = server; draftIdentity = id
@@ -127,7 +127,7 @@ struct ReviewCardExit: Equatable {
     var ready: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
 
     static func matches(_ lhs: TicketProposal, _ rhs: TicketProposal) -> Bool {
-        lhs.field == rhs.field && lhs.createdAt == rhs.createdAt && lhs.revision == rhs.revision
+        lhs.field == rhs.field && lhs.createdAt == rhs.createdAt && lhs.proposalID == rhs.proposalID
     }
 
     func load(item: ReviewItem, api: APIClient, discardDraft: Bool = false) async {
@@ -137,7 +137,7 @@ struct ReviewCardExit: Equatable {
         guard !busy, !resolved, !Task.isCancelled else { return }
         if ticket == nil, let saved = api.cachedTicket(item.ticketId), let proposal = saved.pendingProposal,
            proposal.field == item.field, proposal.createdAt == item.waitingSince,
-           item.proposalRevision == nil || proposal.revision == item.proposalRevision {
+           item.proposalID == nil || proposal.proposalID == item.proposalID {
             ticket = saved
             manifest = saved.workflow.map(ReviewWorkerManifest.init(workflow:))
             restoreDrafts(api: api, ticket: saved, proposal: proposal)
@@ -149,7 +149,7 @@ struct ReviewCardExit: Equatable {
             guard !Task.isCancelled else { return }
             guard let incoming = fetched.pendingProposal, incoming.field == item.field,
                   incoming.createdAt == item.waitingSince,
-                  item.proposalRevision == nil || incoming.revision == item.proposalRevision else {
+                  item.proposalID == nil || incoming.proposalID == item.proposalID else {
                 changed = true
                 error = "This proposal is no longer waiting. Refresh Review for the latest queue."
                 return
@@ -169,7 +169,7 @@ struct ReviewCardExit: Equatable {
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
             ticket = fetched; manifest = lifecycle; changed = false
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
-            let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalRevision == incoming.revision && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
+            let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal?.note
         } catch {
             // A read that cannot reach the server says nothing: the card keeps what it
@@ -207,7 +207,7 @@ struct ReviewCardExit: Equatable {
             error = "The proposal changed. Close approval and review it again."
             return false
         }
-        let body = ReviewApproval(expectedProposalRevision: proposal.revision,
+        let body = ReviewApproval(proposalID: proposal.proposalID,
                                   nextCeiling: finalApproval ? nil : ceiling, nextHolder: finalApproval ? nil : holder)
         guard let attachments = await preparedAttachments(), ready else { return false }
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
@@ -265,13 +265,13 @@ struct ReviewCardExit: Equatable {
     /// Only a visible exact proposal can justify subtracting a pending card badge.
     static func pendingDecisionTickets(in items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> Set<String> {
         Set(items.filter { item in
-            item.isProposal && item.proposalRevision != nil && decisions.contains {
+            item.isProposal && item.proposalID != nil && decisions.contains {
                 decides($0, item) && $0.state == "waiting"
             }
         }.map(\.ticketId))
     }
     private static func decides(_ saved: OutgoingStore.Summary, _ item: ReviewItem) -> Bool {
-        ["approval", "sendBack"].contains(saved.kind) && item.proposalRevision != nil && saved.proposalRevision == item.proposalRevision
+        ["approval", "sendBack"].contains(saved.kind) && item.proposalID != nil && saved.proposalID == item.proposalID
             && saved.ticketID == item.ticketId && saved.proposalField == item.field && saved.proposalCreatedAt == item.waitingSince
     }
     /// A saved mark read or reply covers the unread run only while its read bound covers the
@@ -307,7 +307,7 @@ struct ReviewCardExit: Equatable {
         var order: [String] = []
         for saved in decisions where ["approval", "sendBack"].contains(saved.kind) {
             guard let ticket = saved.ticketID, let field = saved.proposalField, let created = saved.proposalCreatedAt else { continue }
-            let key = "\(ticket):\(field):\(created):\(saved.proposalRevision ?? 0)"
+            let key = "\(ticket):\(field):\(created):\(saved.proposalID ?? 0)"
             if latest[key] == nil { order.append(key) }
             if latest[key].map({ $0.sequence < saved.sequence }) ?? true { latest[key] = saved }
         }
@@ -331,7 +331,7 @@ struct ReviewCardExit: Equatable {
                 return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt)
             }
             let item = ReviewItem(reviewItemType: "proposal", ticketId: ticket, field: field, title: title(saved) ?? "Proposal",
-                                  waitingSince: created, proposalRevision: saved.proposalRevision)
+                                  waitingSince: created, proposalID: saved.proposalID)
             guard waits(item) == true else { return nil }
             return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt)
         }

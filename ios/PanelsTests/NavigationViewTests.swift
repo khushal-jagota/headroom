@@ -212,7 +212,7 @@ final class NavigationViewTests: XCTestCase {
                                   "messages": ["conv_worker_1": 7], "asks": ["conv_worker_1": 3]],
                     "proposal": [
                         "ticket_id": "t_1", "field": "plan", "title": "Ticket One", "waiting_since": 2,
-                        "proposal_field": "plan", "proposal_revision": 1,
+                        "proposal_field": "plan", "proposal_id": 1,
                         "identity": #"["t_1","plan","plan",2,1]"#, "skipped": true,
                         "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]], "messages": [:], "asks": [:]]
                     ],
@@ -356,7 +356,7 @@ final class NavigationViewTests: XCTestCase {
         let value: [String: Any] = ["title": "A", "recap": "", "recap_preview": "", "recap_updated_at": NSNull(), "recap_stage_changed": false, "machine_id": "ee17b608-a449-4966-a808-a791ba7df1c7", "worker_type": "coding", "stage_label": "Plan", "workflow_label": "Coding", "stage": "needs_plan",
             "ticket_status": "empty", "blocked": false, "created_at": 1, "updated_at": 1, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "p",
             "manager_kind": "manager", "manager_id": "parent", "conversation_id": "a-conversation", "is_backlogged": false, "ceiling": "needs_plan",
-            "ceiling_holder": ["kind": "owner", "id": "owner"], "gating_field": "plan", "proposal_field": NSNull(), "proposal_revision": 0, "proposal_created_at": NSNull(),
+            "ceiling_holder": ["kind": "owner", "id": "owner"], "gating_field": "plan", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(),
             "stage_ownership": "worker", "terminal": false, "locale": "macos", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": "a", "value": value.merging(changes) { $1 }]
     }
@@ -369,7 +369,7 @@ final class NavigationViewTests: XCTestCase {
             "worker_type": "coding", "stage_label": "Implementation", "workflow_label": "Coding", "stage": "needs_implementation", "ticket_status": "empty", "blocked": false,
             "created_at": 1, "updated_at": 11, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "project", "manager_kind": "manager", "manager_id": "item",
             "conversation_id": "conversation", "is_backlogged": false, "ceiling": "needs_implementation", "ceiling_holder": ["kind": "owner", "id": "owner"],
-            "gating_field": "implementation", "proposal_field": NSNull(), "proposal_revision": 0, "proposal_created_at": NSNull(), "stage_ownership": "worker",
+            "gating_field": "implementation", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(), "stage_ownership": "worker",
             "terminal": false, "locale": "en", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": id, "value": value.merging(changes) { $1 }]
     }
