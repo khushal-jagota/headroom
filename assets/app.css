@@ -226,7 +226,6 @@ strong {
 .sheet-item svg { width:18px; height:18px; flex:none; }
 .count-badge { position:absolute; top:-2px; right:-2px; min-width:18px; height:18px; padding:0 5px; border-radius:var(--radius-pill); background:var(--accent-bright); color:var(--surface-ink); box-shadow:0 0 0 2px var(--surface-1); font-size:var(--type-small); font-weight:var(--weight-needs-you); line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
 .count-badge.hidden { display:none; }
-.utility-label { position:absolute; bottom:calc(100% + var(--space-2)); left:50%; z-index:6; padding:2px var(--space-2); border:0; border-radius:6px; background:var(--rail-float-surface); box-shadow:var(--rail-preview-shadow); color:var(--tone-primary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:16px; white-space:nowrap; pointer-events:none; opacity:0; transform:translateX(-50%); transition:opacity var(--motion-fast) var(--motion-ease); }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
 .focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(255 255 255 / 8%); transition:background var(--motion-fast) var(--motion-ease); }
@@ -243,11 +242,8 @@ strong {
 .focus-switch:not([data-setting="0"]) .focus-switch-knob { background:var(--accent-bright); }
 .focus-switch:not([data-setting="0"]) .focus-switch-stop::before { background:color-mix(in srgb, var(--accent-bright) 55%, transparent); }
 .focus-switch .focus-switch-stop[data-aimed]::before { inset:0; background:rgb(255 255 255 / 16%); }
-.focus-switch .utility-label { left:auto; right:0; transform:none; display:flex; gap:var(--space-2); }
-.focus-switch:is(:hover, :focus-visible, [data-dragging]) .utility-label { opacity:1; }
-.focus-switch-key { color:var(--tone-tertiary); }
 @media (prefers-reduced-motion:reduce) {
-  .focus-switch :is(.focus-switch-knob, .focus-switch-track, .utility-label), .focus-switch-stop::before { transition:none; }
+  .focus-switch :is(.focus-switch-knob, .focus-switch-track), .focus-switch-stop::before { transition:none; }
 }
 @keyframes shell-panel-in { from { opacity:0; transform:translateY(var(--space-2)); } to { opacity:1; transform:none; } }
 .compact-bar { display:none; }
@@ -277,7 +273,7 @@ strong {
      stands directly above the keyboard, never with the bar between them. */
   .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) .compact-bar { display:none; }
 }
-@media(prefers-reduced-motion:reduce) { .utility-label { transition-duration:1ms; transition-delay:0ms; } .fb-pop,.destination-sheet { animation:none; } }
+@media(prefers-reduced-motion:reduce) { .fb-pop,.destination-sheet { animation:none; } }
 
 .ticket-row-backlog { margin-left: auto; padding-left: var(--space-2); color: var(--text-faintest); font-size: var(--type-sm); }
 

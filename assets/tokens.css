@@ -435,9 +435,6 @@
   --rail-bubble-gap: 8px;
   --rail-bubble-pad: 4px;
   --rail-bubble-radius: 12px;
-  /* Where the list meets the dock it fades into the page over this much, and its bottom
-   * padding is as tall, so the last bubble always scrolls fully clear of the fade. */
-  --rail-list-fade: 16px;
   /* The page list's rows (ManagerChildren) still stand 2px apart. */
   --rail-row-gap: 2px;
   /* The unread dot's column, kept on every row whether or not a dot is in it, so every
@@ -453,11 +450,10 @@
   --rail-heading-tracking: 0.06em;
   /* Round 16: headings sit just under the dim rows (#8c8c8c, 5.1:1), so they recede beneath the work. */
   --rail-tone-heading: var(--rail-tone-label);
-  /* The list's edges: a short fade, always the same, so a row's words keep their true tone
-   * up to the edge; and clear air under the last block when the list is scrolled to its end. */
-  --rail-edge-fade: 8px;
-  /* The list's scrollbar lives in the column's own edge, never inside the rows. */
-  --rail-scrollbar-width: 4px;
+  /* The list's two ends are one rule: at rest the end bubble stands one bubble gap (8px) from
+   * its card, and the list dissolves this deep into the card only while more of it is scrolled
+   * out of sight past that end. */
+  --rail-edge-fade: 24px;
   /* Rail text, as white over the page. Brightness has exactly two levels, shared by Manager
    * names and rows alike: 92% for anything that needs the person, 50% for anything that does
    * not (white at 92% and 50% over the rail). Size and weight make a Manager lead its block
@@ -533,9 +529,9 @@
   --page-sub-gap: 10px;
   --page-head-height: 92px;
   --page-body-gap: 28px;
-  /* The sidebar button's place in the top card: its glyph on the cards' one text edge (22px
-   * from the window), or after the window buttons in the desktop app. */
-  --stage-toggle-left: 7px;
+  /* The sidebar button's place in the top card: 6px in, as the bottom card's places stand, or
+   * after the window buttons in the desktop app. */
+  --stage-toggle-left: 6px;
   /* What is left of the top card while the sidebar is away: the sidebar button and its room. */
   --stage-chip-width: calc(var(--stage-toggle-left) + var(--window-control-size) + var(--space-2));
   /* The desktop window's drag region: the ground's edge and the top line (52px). Its window

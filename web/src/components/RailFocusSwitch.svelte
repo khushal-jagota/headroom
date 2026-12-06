@@ -108,8 +108,4 @@
     {/each}
     <span class="focus-switch-knob"></span>
   </span>
-  <span class="utility-label" aria-hidden="true">
-    <span>{RAIL_FOCUS_CHOICES[aimed ?? railFocus.setting]}</span>
-    <span class="focus-switch-key">Shift+F</span>
-  </span>
 </button>
