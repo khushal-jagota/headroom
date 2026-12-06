@@ -38,7 +38,7 @@ import {
   production_notification_delivery,
 } from '../lifecycle/background.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
-import { ManagerWakeLoop } from '../manager_wakes/runtime.ts';
+import { Mover } from '../needs/mover.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import type { APNsResult, WebPushResult } from '../notifications/contracts.ts';
 import * as notificationData from '../notifications/data.ts';
@@ -56,7 +56,6 @@ import { WorkerStepReadinessLoop } from '../runtime/worker_step_readiness_loop.t
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
-import * as wakeData from '../manager_wakes/data.ts';
 import { SourceScheduleLoop } from '../measure_sources/schedule_loop.ts';
 import { PreviewService } from '../previews/service.ts';
 import { ScopedDelivery } from '../navigation/delivery/runtime.ts';
@@ -528,7 +527,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
       settled: async () => {},
     };
   };
-  const wakes = vi.spyOn(ManagerWakeLoop.prototype, 'start');
+  const wakes = vi.spyOn(Mover.prototype, 'start');
   const sources = vi.spyOn(SourceScheduleLoop.prototype, 'start');
   const checker = vi.fn(factory);
   try {
@@ -546,7 +545,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
         {
           dispatcher_owned: owned,
           enable_worker_readiness: true,
-          areaLoops: { managerWakes: true, measureSources: true },
+          areaLoops: { mover: true, measureSources: true },
           notificationDelivery: factory,
           stallChecker: config.test_mode ? undefined : checker,
         },
@@ -563,7 +562,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
     const admitted = compose_background_services(context, {
       dispatcher_owned: true,
       enable_worker_readiness: true,
-      areaLoops: { managerWakes: true, measureSources: true },
+      areaLoops: { mover: true, measureSources: true },
       notificationDelivery: factory,
       stallChecker: factory,
     });
@@ -1023,14 +1022,10 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
   const { context, database, path } = setup();
   const ticket = create(database);
   database.write((sql) =>
-    wakeData.create_worker_error_wake(sql, {
-      target: { kind: 'chief', id: 'chief' },
-      ticket_id: ticket.id,
-      ticket_title: ticket.title,
-      attempt_id: 1,
-      error_reason: 'held',
-      now,
-    }),
+    sql.run(
+      "INSERT INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,created_at,updated_at) VALUES ('turn_failure_notice:held:1',?,?,'chief','chief','held','open',?,?)",
+      ['turn_failure_notice', ticket.id, now, now],
+    ),
   );
   let owned = true;
   let accesses = 0;
@@ -1063,12 +1058,12 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     return provider.promise;
   });
   const workerStop = vi.spyOn(WorkerStepReadinessLoop.prototype, 'stop');
-  const managerStop = vi.spyOn(ManagerWakeLoop.prototype, 'stop');
+  const managerStop = vi.spyOn(Mover.prototype, 'stop');
   const dispatcher = acquireLock(path + '.held-dispatcher')!;
   const services = compose_background_services(context, {
     dispatcher_owned: true,
     enable_worker_readiness: true,
-    areaLoops: { managerWakes: true },
+    areaLoops: { mover: true },
   });
   try {
     await services.start();
@@ -1088,8 +1083,10 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
       conversation_id: departure.conversation_id,
       step_attempt: { attempt_id: departure.step_attempt!.attempt_id, state: 'active' },
     });
-    expect(database.read((sql) => sql.get('SELECT status FROM manager_wake_batches'))).toEqual({
-      status: 'uncertain',
+    // The cut-off notice stays in flight. It never reached the recipient ledger, so the next
+    // mover offers it again.
+    expect(database.read((sql) => sql.get('SELECT state FROM needs'))).toEqual({
+      state: 'in_flight',
     });
     const before = accesses;
     expect(acquireLock(path + '.held-dispatcher')).toBeNull();

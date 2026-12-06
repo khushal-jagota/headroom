@@ -46,14 +46,14 @@ The owner, Chief, Managers, and Workers talk through Send Message, which deliver
 
 ## How a Manager hears about work
 
-Some events become durable **wakes**, real prompts sent to the responsible Chief or Manager conversation:
+Some events become **notices**, real prompts sent to the responsible Chief or Manager conversation:
 
 - a Ticket proposal parked for that Manager or for Chief;
 - a worker step erroring on an ordinary Manager's child Ticket;
 - a Ticket turn failing when an agent holds that Ticket's review;
 - a [measure source](measures.md) failing when that Manager or Chief is responsible for it.
 
-Each wake is recorded in the same write as the event that caused it, then delivered by a loop, so a crash cannot lose it. A notice that has gone stale, such as a proposal already decided, is dropped rather than sent. Backlog pauses an undelivered proposal wake until resume. Failure notices still report real events. Replying to a wake approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
+Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. A notice that has gone stale, such as a proposal already decided, is dropped rather than sent. Backlog pauses an undelivered proposal notice until resume. Failure notices still report real events. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
 
 Owner events reach the owner through [Review](review.md) and [notifications](notifications.md) instead.
 
@@ -85,14 +85,14 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 - **No private API.** A Manager's power is exactly what the authority rule gives it over its current children.
 - **Assignment is not re-assignable by the assignee.** Handing a Ticket away would let a Manager give away authority it holds, so only the owner and Chief move work.
-- **Wakes are written with their cause.** A supervisor is never told about something that did not commit, and never misses something that did.
+- **Notices are written with their cause.** A supervisor is never told about something that did not commit, and never misses something that did.
 - **Settlement hides. It does not stop.** Work in flight always finishes or fails on its own terms.
 
 ## Code
 
 - `server/managers/`: the record, settlement, and launch settings.
 - `server/pages/`: page charts, readings, and headlines.
-- `server/manager_wakes/`: wake creation and delivery.
+- `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: Chief's own settings.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 

@@ -20,6 +20,7 @@ import * as step_attempts from '../data/step_attempts.ts';
 import * as decision_messages from '../data/decision_messages.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import * as decide from './decide.ts';
+import { reconcile_ticket_needs } from '../../needs/data.ts';
 
 type Writer = (tx: TransactionSql, ...rest: never[]) => unknown;
 type Rest<F> = F extends (tx: TransactionSql, ...rest: infer R) => unknown ? R : never;
@@ -144,8 +145,13 @@ export interface TicketChange {
 }
 export type TicketObserver = (tx: TransactionSql, change: TicketChange) => void;
 
+/** The needs the rule set derives, for each Ticket the change touched. */
+const observe_ticket_needs: TicketObserver = (tx, change) => {
+  for (const ticket_id of change.ticket_ids) reconcile_ticket_needs(tx, ticket_id, change.now);
+};
+
 /** The observers, in the order they run. Attention runs first. */
-const OBSERVERS: readonly TicketObserver[] = [observe_ticket_attention];
+const OBSERVERS: readonly TicketObserver[] = [observe_ticket_attention, observe_ticket_needs];
 
 export function apply<K extends TicketIntent>(
   tx: TransactionSql,

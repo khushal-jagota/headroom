@@ -25,13 +25,12 @@ import {
   observe_events as observe_credential_requests,
   reconcile_deliveries as reconcile_credential_requests,
 } from './credentials/requests/data.ts';
-import { ManagerWakeLoop } from './manager_wakes/runtime.ts';
+import { Mover } from './needs/mover.ts';
 import {
-  all_sender_messages_are_manager_notices,
-  admit_notice_batch,
-  mark_notices_leaving_queue,
-  create_ticket_failure_notice,
-} from './manager_wakes/data.ts';
+  admit_notice_submission,
+  is_notice_submission,
+  write_turn_failure_notice,
+} from './needs/data.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
@@ -95,21 +94,19 @@ export function createAreasRuntime(
       },
       startup_participant: reconcile_credential_requests,
       integer_now: () => clock.nowUnix(),
-      all_are_notices: all_sender_messages_are_manager_notices,
-      mark_notices_leaving_queue,
+      all_are_notices: (_sql, _conversation_id, sender_message_ids) =>
+        sender_message_ids.every(is_notice_submission),
       automated_maintenance_suppression_reason,
       is_memory_notice: is_memory_notice_sender_message_id,
-      failure_notice: create_ticket_failure_notice,
-      admit_notice(tx, conversation_id, sender_message_id, now) {
-        const [is_manager_notice, suppression_reason] = admit_notice_batch(tx, {
-          conversation_id,
-          sender_message_id,
-          now,
-        });
+      failure_notice: write_turn_failure_notice,
+      admit_notice(tx, _conversation_id, sender_message_id, now) {
+        const is_manager_notice = is_notice_submission(sender_message_id);
         return new PromptDispatchDecision({
           sender_message_id,
           is_manager_notice,
-          suppression_reason,
+          suppression_reason: is_manager_notice
+            ? admit_notice_submission(tx, sender_message_id!, now)
+            : null,
         });
       },
       prepare_attention(tx, conversation_id) {
@@ -259,19 +256,19 @@ export function createAreasRuntime(
 
 /** The lifecycle composer opts into production loops at this composition point. */
 export interface AreaLoopOptions {
-  managerWakes?: boolean;
+  mover?: boolean;
   measureSources?: boolean;
 }
 export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOptions = {}) {
   let sources: SourceScheduleLoop | undefined;
-  let wakes: ManagerWakeLoop | undefined;
+  let wakes: Mover | undefined;
   let unsubscribe: (() => void) | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
-  if (options.managerWakes) {
+  if (options.mover) {
     context.assert_database_owned();
-    if (!context.conversationSystem) throw new Error('Manager wakes require a conversation system');
-    wakes = new ManagerWakeLoop({
+    if (!context.conversationSystem) throw new Error('The mover requires a conversation system');
+    wakes = new Mover({
       database: context.database,
       clock: context.clock,
       conversation_system: context.conversationSystem,

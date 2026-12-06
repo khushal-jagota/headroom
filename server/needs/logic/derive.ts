@@ -1,0 +1,57 @@
+/**
+ * The rule set: the needs one Ticket must have now. Pure. Each key holds the kind, the Ticket and
+ * the occasion that caused it, so a need for an occasion never repeats, and a new occasion is a
+ * new key.
+ */
+import type { Principal } from '../../core/contracts.ts';
+import type { DerivedNeed } from '../contracts.ts';
+
+export interface TicketNeedFacts {
+  readonly ticket_id: string;
+  readonly title: string;
+  /** The field of the parked proposal, or null. */
+  readonly parked_field: string | null;
+  readonly proposal_id: number;
+  readonly holder: Principal;
+  /** The Manager or the Chief that supervises the Ticket, when it can receive a notice. */
+  readonly supervisor: Principal | null;
+  /** The holder is a Manager that exists, or the Chief. */
+  readonly holder_can_receive: boolean;
+  readonly open_attempt: {
+    readonly attempt_id: number;
+    readonly state: string;
+    readonly error_reason: string | null;
+    readonly error_alert_withheld: boolean;
+  } | null;
+}
+
+export function review_notice_key(ticket_id: string, proposal_id: number, holder: Principal) {
+  return `review_notice:${ticket_id}:${proposal_id}:${holder.kind}:${holder.id}`;
+}
+
+export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
+  const needs: DerivedNeed[] = [];
+  // A parked proposal: its holder reviews it. The owner has no conversation, so an owner review
+  // is attention, not a need.
+  if (
+    facts.parked_field !== null &&
+    (facts.holder.kind === 'manager' || facts.holder.kind === 'chief') &&
+    facts.holder_can_receive
+  )
+    needs.push({
+      need_key: review_notice_key(facts.ticket_id, facts.proposal_id, facts.holder),
+      kind: 'review_notice',
+      recipient: facts.holder,
+      summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
+    });
+  // An errored attempt: its supervisor hears of it once, unless recovery withheld the alert.
+  const attempt = facts.open_attempt;
+  if (attempt?.state === 'errored' && !attempt.error_alert_withheld && facts.supervisor !== null)
+    needs.push({
+      need_key: `error_alert:${facts.ticket_id}:${attempt.attempt_id}`,
+      kind: 'error_alert',
+      recipient: facts.supervisor,
+      summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,
+    });
+  return needs;
+}

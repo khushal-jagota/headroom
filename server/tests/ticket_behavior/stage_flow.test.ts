@@ -48,6 +48,57 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
   expect(world.take()).toEqual([]);
 });
 
+test('proposals parked together reach their holder as one notice, and none repeats', async () => {
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const options = {
+    supervisor: { manager },
+    ceiling: 'needs_what_changes',
+    holder: { manager },
+  } as const;
+  const tickets = [
+    await world.create(options),
+    await world.create(options),
+    await world.create(options),
+  ];
+  await world.settle();
+  world.take();
+  for (const ticket of tickets) await world.work(ticket);
+  await world.settle();
+  const notices = world.take();
+  expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
+  for (const ticket of tickets) expect(notices[0]!.text).toContain(`Ticket \`${ticket}\``);
+  await world.end_supervisor_turn({ manager }).catch(() => {});
+  await world.settle();
+  expect(world.take()).toEqual([]);
+});
+
+test('a notice whose start is refused waits, then reaches its holder once', async () => {
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const parked = await world.create({
+    supervisor: { manager },
+    ceiling: 'needs_what_changes',
+    holder: { manager },
+  });
+  await world.settle();
+  world.take();
+  await world.work(parked);
+  // A new Ticket's step starts in the same pass, and the start pacing refuses the notice.
+  const starting = await world.create({
+    supervisor: { manager },
+    ceiling: 'needs_what_changes',
+    holder: 'owner',
+  });
+  const refused_before = world.refused_notice_starts();
+  await world.settle();
+  expect(world.refused_notice_starts()).toBeGreaterThan(refused_before);
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${starting}`, kind: 'step_opener' },
+    { to: `manager:${manager}`, kind: 'notice', ticket: parked },
+  ]);
+});
+
 test('a proposal parked for the owner reaches the review list and no agent', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
@@ -166,15 +217,9 @@ test('a holder move hands the parked proposal to the new holder', async () => {
     needs: 'agent_approval',
     ceiling_holder: { kind: 'manager', id: manager },
   });
-  // Today the new holder hears twice: the handover, then the parked proposal itself.
-  expect(world.take()).toMatchObject([
-    {
-      to: `manager:${manager}`,
-      kind: 'message',
-      text: 'The user moved the review of Behavior Ticket to you.',
-    },
-    { to: `manager:${manager}`, kind: 'notice', ticket },
-  ]);
+  // The new holder hears once: the review notice that the move derives. The separate handover
+  // message went with the best-effort review transfer sends ("Derive needs and run the mover").
+  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
   // Back to the owner: the Manager hears nothing more, and the review list shows it.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,

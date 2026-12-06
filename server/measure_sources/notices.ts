@@ -1,6 +1,5 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
-import { create_wake } from '../manager_wakes/data.ts';
 import type { FailureCode, MeasureSource, RunFailure, SourceRun } from './contracts.ts';
 import * as data from './data.ts';
 export { failure_message } from './responsibility.ts';

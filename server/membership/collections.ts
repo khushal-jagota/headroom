@@ -12,7 +12,6 @@ export const ENTRIES: Record<Collection, CollectionEntry> = {
         manager_id: write.container_id,
         principal: write.principal,
         now: write.now,
-        review_transfer_notices: write.review_transfer_notices,
       });
     },
     remove(write) {
@@ -20,7 +19,6 @@ export const ENTRIES: Record<Collection, CollectionEntry> = {
         manager_id: write.container_id,
         principal: write.principal,
         now: write.now,
-        review_transfer_notices: write.review_transfer_notices,
       });
     },
   },
