@@ -184,12 +184,6 @@ export function derive(
       records.push(record(kind, id, value));
       return result();
     }
-    let status: string = derive_ticket_status({
-      has_pending_proposal: t.pending_proposal !== null,
-      step_attempt_state: t.step_attempt_state,
-      has_live_blocker: live,
-    });
-    if (version <= 2 && t.stage === 'cancelled') status = 'empty';
     let workflowRaw = t.workflow_json;
     if (!snapshots) {
       const definition = sql.get<{ definition_json: string }>(
@@ -203,6 +197,13 @@ export function derive(
       stage = workflow.stages.find((stage) => stage.id === t.stage);
     if (!stage)
       throw new PlannerError('validation', 'stage outside the linear order', { stage: t.stage });
+    let status: string = derive_ticket_status({
+      has_pending_proposal: t.pending_proposal !== null,
+      step_attempt_state: t.step_attempt_state,
+      stage_ownership_mode: stage.ownership_mode,
+      has_live_blocker: live,
+    });
+    if (version <= 2 && t.stage === 'cancelled') status = 'empty';
     const rawProposal = t.pending_proposal === null ? null : JSON.parse(t.pending_proposal);
     const value: Row = {};
     for (const key of [

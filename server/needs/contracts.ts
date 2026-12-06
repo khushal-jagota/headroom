@@ -12,8 +12,6 @@ export type NeedKind =
   | 'review_notice'
   /** A supervised Ticket's attempt errored. Keyed by attempt id. */
   | 'error_alert'
-  /** A Ticket's turn failed. Keyed by conversation and event. Written, not derived. */
-  | 'turn_failure_notice'
   /** A measure source failed. Keyed by source, episode and responsibility. Written, not derived. */
   | 'source_failure_notice';
 

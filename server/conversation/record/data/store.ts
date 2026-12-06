@@ -1022,21 +1022,6 @@ export class ConversationStore
         [conversation_id],
       );
     }
-    const failure_notice = this.#participants.failure_notice;
-    if (options.create_failure_notice && failure_notice !== undefined) {
-      const error_summary =
-        'error_summary' in last.payload && last.payload.error_summary !== null
-          ? last.payload.error_summary
-          : 'None';
-      synchronously(() =>
-        failure_notice(tx, {
-          conversation_id,
-          event_sequence: last.sequence,
-          error_summary,
-          now: last.created_at,
-        }),
-      );
-    }
     if (options.owner_read_through_sequence != null) {
       tx.run(
         'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,?) WHERE conversation_id=?',

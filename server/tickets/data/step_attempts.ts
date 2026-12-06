@@ -12,10 +12,7 @@
  * opener reached the agent.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import {
-  WORKER_STEP_MESSAGE_PREFIX,
-  worker_step_message_id_for_attempt,
-} from '../../runtime/worker_memory.ts';
+import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import type { StepAttempt, StepAttemptState } from '../contracts.ts';
 
 /** The conversation answered a step opener. */
@@ -44,9 +41,10 @@ interface AttemptRow {
   readonly error_reason: string | null;
   readonly opener_message_id: string | null;
   readonly opener_dispatch: string | null;
+  readonly turn_number: number | null;
 }
 const ATTEMPT_COLUMNS =
-  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch';
+  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,turn_number';
 
 function attempt_row(sql: ReadSql, attempt_id: number): AttemptRow | undefined {
   return sql.get<AttemptRow>(
@@ -465,6 +463,64 @@ export function restore_after_recovery(
   return attempt_id;
 }
 
+/**
+ * A turn started in the Ticket's conversation while this attempt is open on a Worker-owned stage:
+ * the opener's own turn, or a later one, such as a person's message to a Worker that waits. The
+ * attempt is active and follows that turn. A queued or errored attempt is not the turn's.
+ */
+export function attempt_started(
+  tx: TransactionSql,
+  attempt_id: number,
+  turn_number: number,
+  now: number,
+): void {
+  const row = attempt_row(tx, attempt_id);
+  if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
+  if (row.state === 'active' && row.turn_number === turn_number) return;
+  // A user-owned stage's attempt waits once its opener ran. Its turns are the conversation's.
+  if (is_paired_stage(tx, row)) return;
+  tx.run(
+    "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",
+    [turn_number, now, attempt_id],
+  );
+  touch(tx, row.ticket_id, now);
+}
+
+/** The attempt is active and follows this turn. */
+function following(tx: ReadSql, attempt_id: number, turn_number: number): AttemptRow | null {
+  const row = holds(tx, attempt_id, 'active');
+  return row !== null && row.turn_number === turn_number ? row : null;
+}
+
+/**
+ * The turn the attempt follows ended without a proposal. That is not an error: the Worker can
+ * have good reasons to stop (incident #34). The attempt waits, and a later turn takes it up again.
+ */
+export function attempt_waiting(
+  tx: TransactionSql,
+  attempt_id: number,
+  turn_number: number,
+  now: number,
+): void {
+  const row = following(tx, attempt_id, turn_number);
+  if (row === null) return;
+  set_state(tx, row, 'waiting', now);
+  touch(tx, row.ticket_id, now);
+}
+
+/** The turn the attempt follows failed. The attempt errors, and its supervisor hears of it once. */
+export function attempt_failed(
+  tx: TransactionSql,
+  attempt_id: number,
+  turn_number: number,
+  reason: string,
+  now: number,
+): void {
+  const row = following(tx, attempt_id, turn_number);
+  if (row === null) return;
+  fail(tx, row, reason, now, {});
+}
+
 /** Reaching Done ends the step: the attempt closes, and its notes with it. */
 export function end_for_done(tx: TransactionSql, ticket_id: string, now: number): void {
   close_open_attempt(tx, ticket_id, now);
@@ -487,29 +543,6 @@ export function opener_outcome_from_ledger(
     default:
       return null;
   }
-}
-
-/**
- * The recipient ledger settled a prompt. If it was a step opener, apply its outcome to the attempt
- * that sent it. Called in the same write as the ledger's own settle.
- */
-export function settle_step_opener(
-  tx: TransactionSql,
-  sender_message_id: string,
-  state: string,
-  reason: string | null,
-  now: number,
-): void {
-  // Most prompts are not step openers.
-  if (!sender_message_id.startsWith(WORKER_STEP_MESSAGE_PREFIX)) return;
-  const attempt = tx.get<{ attempt_id: number }>(
-    'SELECT attempt_id FROM ticket_step_attempts WHERE opener_message_id=?',
-    [sender_message_id],
-  );
-  if (attempt === undefined) return;
-  const outcome = opener_outcome_from_ledger(state, reason);
-  if (outcome === null) return;
-  settle_opener(tx, Number(attempt.attempt_id), outcome, now);
 }
 
 /**

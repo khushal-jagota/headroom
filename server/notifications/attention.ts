@@ -506,6 +506,8 @@ export function ticket_attention_flags(
       derive_ticket_status({
         has_pending_proposal: row.pending_proposal !== null,
         step_attempt_state: row.step_attempt_state,
+        stage_ownership_mode: workflow_from_row(row).stages.find((s) => s.id === row.stage)
+          ?.ownership_mode,
         has_live_blocker: !!row.has_live_blocker,
       }) === 'awaiting_approval' &&
       JSON.parse(row.ceiling_holder).kind === 'owner' &&

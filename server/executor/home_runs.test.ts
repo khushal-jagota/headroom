@@ -930,20 +930,22 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     expect(await f.core.is_running(first_conversation_id)).toBe(true);
     const restarted = await restart_worker(f.core, f.database, OWNER, ticket.id, {
       now: () => 101,
-      start_worker_step: () =>
-        explicit_start(() => start_ready_worker_step(ticket.id, step_options)),
     });
     expect(restarted).toMatchObject({
       ticket_id: ticket.id,
       killed_conversation_id: first_conversation_id,
       killed_conversation_looked_running: true,
-      started: true,
-      not_started_because: null,
+      step_queued: true,
+      step_waits_for: null,
     });
+    expect(
+      (await explicit_start(() => start_ready_worker_step(ticket.id, step_options))).started,
+    ).toBe(true);
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);
-    expect(restarted.conversation_id).toBe(next_conversation_id);
+    // The restart unlinked the old conversation. The fresh step started the next one.
+    expect(restarted.conversation_id).toBeNull();
     expect(await f.core.is_running(first_conversation_id)).toBe(false);
     expect(await f.core.is_running(next_conversation_id!)).toBe(true);
   } finally {
