@@ -1,7 +1,7 @@
 /**
  * Prove the shared compact card reaches the real atomic approval writer.
  *
- * Mock browser tests cannot establish that proposal text, reviewer and proposal revision
+ * Mock browser tests cannot establish that proposal text, reviewer and proposal id
  * survive Ticket/Review's separate request adapters. This isolated real-server proof
  * checks both adapters and a replacement racing the request, without live state or agents.
  */
@@ -11,6 +11,7 @@ import {
   WAIT_MS,
   agentHeaders,
   api,
+  decide,
   expect,
   openPage,
   test,
@@ -49,7 +50,8 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const ticketId = String(ticket.id);
   const owner = { kind: 'owner', id: 'owner' };
   const manager = { kind: 'manager', id: item.id };
-  await api.post(server, `/api/tickets/${ticketId}/accept/brief`, {
+  await decide(server, ticketId, `approve-brief-${ticketId}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: owner,
   });
@@ -115,7 +117,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(staleReceipt.ticket_id).toBe(ticketId);
   expect(staleReceipt.decision).toBe('approve');
   expect(staleReceipt.field).toBe('what_changes');
-  expect(staleReceipt.expected_proposal_revision).toEqual(visible.pending_proposal.revision);
+  expect(staleReceipt.proposal_id).toEqual(visible.pending_proposal.proposal_id);
   expect(staleReceipt.outcome).toBe('refused');
   expect(staleReceipt.transition).toBeNull();
   expect(staleReceipt.error.code).toBe('validation');
@@ -123,7 +125,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(staleReceipt.error.message).toContain('visible proposal changed');
   expect(stalePayloads[0].decision).toBe('approve');
   expect(stalePayloads[0].field).toBe('what_changes');
-  expect(stalePayloads[0].expected_proposal_revision).toEqual(visible.pending_proposal.revision);
+  expect(stalePayloads[0].proposal_id).toEqual(visible.pending_proposal.proposal_id);
   const afterStale = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
   expect(afterStale.pending_proposal.body).toBe(replacement);
   for (const field of ['stage', 'ceiling', 'ceiling_holder', 'field_values'])
@@ -156,13 +158,13 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(acceptedReceipt.ticket_id).toBe(ticketId);
   expect(acceptedReceipt.decision).toBe('approve');
   expect(acceptedReceipt.field).toBe('what_changes');
-  expect(acceptedReceipt.expected_proposal_revision).toEqual(afterStale.pending_proposal.revision);
+  expect(acceptedReceipt.proposal_id).toEqual(afterStale.pending_proposal.proposal_id);
   expect(acceptedReceipt.outcome).toBe('applied');
   expect(acceptedReceipt.error).toBeNull();
-  expect(acceptedReceipt.transition.pending_proposal_revision).toEqual(
-    acceptedReceipt.expected_proposal_revision,
+  expect(acceptedReceipt.transition.proposal_id).toEqual(
+    acceptedReceipt.proposal_id,
   );
-  expect(acceptedPayload.expected_proposal_revision).toEqual(afterStale.pending_proposal.revision);
+  expect(acceptedPayload.proposal_id).toEqual(afterStale.pending_proposal.proposal_id);
   const final = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
   for (const field of ['stage', 'ceiling', 'ceiling_holder', 'ticket_status'])
     expect(acceptedReceipt.transition[field], field).toEqual(final[field]);

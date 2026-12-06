@@ -52,7 +52,7 @@ export interface TicketValue {
   ceiling: string;
   ceiling_holder: PrincipalValue;
   proposal_field: string | null;
-  proposal_revision: number;
+  proposal_id: number;
   proposal_created_at: number | null;
   stage_ownership: string | null;
   gating_field: string | null;
@@ -432,7 +432,7 @@ export interface ViewTicketValue extends TicketPresentation {
   ceiling: string;
   ceiling_holder: PrincipalValue;
   proposal_field: string | null;
-  proposal_revision: number;
+  proposal_id: number;
   proposal_created_at: number | null;
   stage_ownership: string | null;
   gating_field: string | null;
@@ -637,7 +637,7 @@ export interface NavigationReviewProposalItem {
   title: string;
   waiting_since: number;
   proposal_field: string;
-  proposal_revision: number;
+  proposal_id: number;
 }
 
 export interface ReviewMessageItem {

@@ -7,7 +7,7 @@ export interface WorkspaceProposal {
   body: string;
   proposed_by: string;
   created_at: number;
-  revision: number;
+  proposal_id: number;
 }
 
 export interface WorkspaceBlocker {

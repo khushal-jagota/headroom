@@ -37,7 +37,7 @@ afterEach(() => vi.unstubAllGlobals());
 const identity = decisionIdentity("ticket", 2);
 function decision(message = "  Keep the scope.\n\nRetain Unicode: café.  "): ReviewDecision {
   return { action: "approve", body: {
-    expected_proposal_revision: 2, message, next_ceiling: "needs_implementation",
+    proposal_id: 2, message, next_ceiling: "needs_implementation",
     next_holder: { kind: "owner", id: "owner" }
   } };
 }
@@ -46,10 +46,10 @@ function receipt(saved: SavedDecision, outcome: "applied" | "refused" = "applied
   return { receipt_contract: 1, receipt: {
     operation_id: saved.operationId, ticket_id: saved.ticketId,
     decision: saved.command.decision, field: saved.command.field,
-    expected_proposal_revision: saved.command.expected_proposal_revision,
+    proposal_id: saved.command.proposal_id,
     outcome, transition: outcome === "applied" ? {
       stage: "needs_implementation", ceiling: "needs_implementation", ceiling_holder: { kind: "owner", id: "owner" },
-      ticket_status: "agent_owned", pending_proposal_revision: 3
+      ticket_status: "agent_owned", proposal_id: 3
     } : null,
     error: outcome === "refused" ? { code: "validation", message: "This changed, review again", detail: {} } : null,
     created_at: 123
@@ -135,7 +135,7 @@ it("re-checks saved decisions quietly: an unanswered one stays saved, a refused 
 
 it("requires receipt identity and exclusive terminal outcomes", async () => {
   const original = await pending();
-  for (const changes of [{ ticket_id: "other" }, { decision: "send_back" }, { field: "brief" }, { expected_proposal_revision: 3 }, { transition: null }, { error: { code: "oops", message: "bad" } }]) {
+  for (const changes of [{ ticket_id: "other" }, { decision: "send_back" }, { field: "brief" }, { proposal_id: 3 }, { transition: null }, { error: { code: "oops", message: "bad" } }]) {
     expect(() => validateDecisionResponse({ receipt_contract: 1, receipt: { ...receipt(original).receipt, ...changes } }, original, false)).toThrow("unconfirmed");
   }
 });
@@ -174,7 +174,7 @@ it("keeps a terminal receipt authoritative when refresh fails and freezes mutabl
 // Gap: pictures are far larger than local storage allows, and a retry must still send them.
 it("keeps a decision's pictures out of local storage and sends them with a retried decision", async () => {
   const picture = { piece: "image" as const, data: "A".repeat(2_000_000), media_type: "image/png" };
-  const withPicture: ReviewDecision = { action: "send_back", body: { expected_proposal_revision: 2, message: "See this.", attachments: [picture] } };
+  const withPicture: ReviewDecision = { action: "send_back", body: { proposal_id: 2, message: "See this.", attachments: [picture] } };
   transport.mockResolvedValueOnce(absent).mockRejectedValueOnce(new Error("lost answer"));
   await expect(submitReviewDecision("ticket", "what_changes", withPicture)).rejects.toThrow("lost answer");
   const saved = recallReviewDecision(identity)!;

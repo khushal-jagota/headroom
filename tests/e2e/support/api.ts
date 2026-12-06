@@ -33,6 +33,39 @@ export const api = {
     send(server, 'PUT', path, body, headers),
 };
 
+export interface DecisionCommand {
+  decision: 'approve' | 'send_back';
+  field: string;
+  message?: string | null;
+  /** Approve only. */
+  next_ceiling?: string | null;
+  /** Approve only. */
+  next_holder?: { kind: string; id: string } | null;
+}
+
+/**
+ * Approve or send back the Ticket's pending proposal as the owner, through the decision command,
+ * the one route for both. It decides the proposal the Ticket shows now, under the caller's
+ * operation id, expects the decision to apply, and returns the Ticket as it reads afterwards.
+ */
+export async function decide(
+  server: ServerHandle,
+  ticketId: string,
+  operationId: string,
+  command: DecisionCommand,
+): Promise<JsonObject> {
+  const detail = `/api/tickets?id=${encodeURIComponent(ticketId)}&detail=full`;
+  const proposal = (await api.get(server, detail)).pending_proposal;
+  expect(proposal, `Ticket ${ticketId} has no proposal to decide`).toBeTruthy();
+  const answer = await api.post(
+    server,
+    `/api/tickets/${encodeURIComponent(ticketId)}/decision-operations/${encodeURIComponent(operationId)}`,
+    { ...command, proposal_id: proposal.proposal_id },
+  );
+  expect(answer.receipt?.outcome, JSON.stringify(answer.receipt?.error)).toBe('applied');
+  return api.get(server, detail);
+}
+
 export interface CliOptions {
   /** Run as this Ticket's Worker. */
   ticketId?: string;

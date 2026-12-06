@@ -9,6 +9,7 @@
  */
 import {
   api,
+  decide,
   bindConversation,
   connectedMessage,
   expect,
@@ -37,7 +38,8 @@ for (const desktopWindow of [false, true]) {
       manager: { kind: 'chief', id: 'chief' },
     });
     const id = String(ticket.id);
-    await api.post(server, `/api/tickets/${id}/accept/brief`, {
+    await decide(server, id, `approve-brief-${id}`, {
+      decision: 'approve', field: 'brief',
       next_ceiling: 'needs_what_changes',
       next_holder: { kind: 'owner', id: 'owner' },
     });

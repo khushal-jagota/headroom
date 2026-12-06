@@ -16,8 +16,8 @@ const refusals = new Map<string, DecisionRefusal>();
 const requestTimeoutMs = 15_000;
 export class DecisionRefusedError extends PlannerFetchError {}
 
-export function decisionIdentity(ticketId: string, revision: number): string {
-  return JSON.stringify([ticketId, revision]);
+export function decisionIdentity(ticketId: string, proposalId: number): string {
+  return JSON.stringify([ticketId, proposalId]);
 }
 function storageKey(identity: string): string { return `${prefix}${identity}`; }
 function storageError(): Error {
@@ -29,8 +29,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function validCommand(value: unknown): value is DecisionCommand {
   if (!isObject(value) || !["approve", "send_back"].includes(String(value.decision))
     || typeof value.field !== "string" || !value.field.trim()
-    || !Number.isInteger(value.expected_proposal_revision) || Number(value.expected_proposal_revision) <= 0) return false;
-  const allowed = ["decision", "field", "expected_proposal_revision", "message",
+    || !Number.isInteger(value.proposal_id) || Number(value.proposal_id) <= 0) return false;
+  const allowed = ["decision", "field", "proposal_id", "message",
     ...(value.decision === "approve" ? ["next_ceiling", "next_holder"] : [])];
   if (Object.keys(value).some(key => !allowed.includes(key))) return false;
   for (const key of ["message", "next_ceiling"]) {
@@ -52,7 +52,7 @@ export function recallReviewDecision(identity: string): SavedDecision | null {
     const value: unknown = JSON.parse(raw);
     if (!isObject(value) || value.version !== 1 || typeof value.ticketId !== "string"
       || typeof value.operationId !== "string" || !value.operationId || !validCommand(value.command)
-      || decisionIdentity(value.ticketId, value.command.expected_proposal_revision) !== identity
+      || decisionIdentity(value.ticketId, value.command.proposal_id) !== identity
       || !(value.attachmentCount === undefined || (Number.isInteger(value.attachmentCount) && Number(value.attachmentCount) > 0))) throw storageError();
     return value as SavedDecision;
   } catch (error) {
@@ -95,13 +95,13 @@ export function validateDecisionResponse(value: unknown, saved: SavedDecision, a
   const receipt = value.receipt;
   if (!isObject(receipt) || receipt.operation_id !== saved.operationId || receipt.ticket_id !== saved.ticketId
     || receipt.decision !== saved.command.decision || receipt.field !== saved.command.field
-    || receipt.expected_proposal_revision !== saved.command.expected_proposal_revision
+    || receipt.proposal_id !== saved.command.proposal_id
     || !Number.isInteger(receipt.created_at)) throw invalid();
   if (receipt.outcome === "applied") {
     const transition = receipt.transition;
     if (!isObject(transition) || receipt.error !== null || typeof transition.stage !== "string"
       || typeof transition.ceiling !== "string" || !validHolder(transition.ceiling_holder)
-      || typeof transition.ticket_status !== "string" || !Number.isInteger(transition.pending_proposal_revision)) throw invalid();
+      || typeof transition.ticket_status !== "string" || !Number.isInteger(transition.proposal_id)) throw invalid();
   } else if (receipt.outcome === "refused") {
     if (receipt.transition !== null || !isObject(receipt.error)
       || typeof receipt.error.code !== "string" || typeof receipt.error.message !== "string"
@@ -146,7 +146,7 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const attachmentCount = attachments.length || undefined;
-  const identity = decisionIdentity(ticketId, command.expected_proposal_revision);
+  const identity = decisionIdentity(ticketId, command.proposal_id);
   return locked(identity, async () => {
     clearRefusals(ticketId, field);
     const previous = recallReviewDecision(identity);
@@ -163,7 +163,7 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   });
 }
 export async function recoverReviewDecision(saved: SavedDecision): Promise<void> {
-  const identity = decisionIdentity(saved.ticketId, saved.command.expected_proposal_revision);
+  const identity = decisionIdentity(saved.ticketId, saved.command.proposal_id);
   await locked(identity, async () => {
     const current = recallReviewDecision(identity);
     if (current) await resolve(identity, current);

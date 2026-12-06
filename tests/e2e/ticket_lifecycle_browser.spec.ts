@@ -11,6 +11,7 @@ import {
   expectResponse,
   WAIT_MS,
   api,
+  decide,
   bindConversation,
   captureSuccess,
   connectedMessage,
@@ -40,12 +41,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const artifact = join(server.root, 'files', 'tickets', ticketId, 'evidence.md');
   mkdirSync(dirname(artifact), { recursive: true });
   writeFileSync(artifact, '# Retained evidence\n\nThis file remains available while work is deferred.');
-  await api.post(server, `/api/tickets/${ticketId}/accept/brief`, {
+  const approved = await decide(server, ticketId, `approve-brief-${ticketId}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
   await api.patch(server, `/api/tickets/${ticketId}`, {
     field_values: { brief: `Approved brief with [retained evidence](${artifactHref}).` },
+    replaced_field_values: { brief: approved.field_values.brief },
   });
   const proposal = `Pending success evidence survives deferral. [Original artifact](${artifactHref})`;
   await proposeAsWorker(server, ticketId, proposal);
@@ -122,7 +125,8 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.getByRole('button', { name: 'Close the conversation' }).click();
 
   // The final decision crosses the actual protected-write and reactive-read boundary.
-  await api.post(server, `/api/tickets/${ticketId}/accept/what_changes`, {
+  await decide(server, ticketId, `approve-what_changes-${ticketId}`, {
+    decision: 'approve', field: 'what_changes',
     next_ceiling: 'needs_implementation',
     next_holder: { kind: 'owner', id: 'owner' },
   });
