@@ -184,6 +184,12 @@ export function reconcile_ticket_needs(
     const state = stored.get(need.need_key);
     if (need.kind !== 'step_opener') {
       if (state === undefined) insert(tx, { ...need, ticket_id }, now);
+      // The occasion came back while its notice was still in delivery: it is wanted again.
+      else if (state === 'stopping')
+        tx.run("UPDATE needs SET state='in_flight',updated_at=? WHERE need_key=?", [
+          now,
+          need.need_key,
+        ]);
       continue;
     }
     const running = attempt!.state === 'active';

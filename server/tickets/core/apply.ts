@@ -22,7 +22,6 @@ import * as decide from './decide.ts';
 import { reconcile_ticket_needs } from '../../needs/data.ts';
 import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
 import type { DecisionOperationResponse } from '../contracts.ts';
-import { JsonNumber } from '../../core/http/numeric_json.ts';
 
 type Writer = (tx: TransactionSql, ...rest: never[]) => unknown;
 type Rest<F> = F extends (tx: TransactionSql, ...rest: infer R) => unknown ? R : never;
@@ -154,17 +153,16 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
 };
 
 /**
- * The turn rule's name for what an intent did, when a decision did it now. A replayed decision
- * returns its saved receipt and changes nothing. Restart, move and delete stop their conversation
- * through their own paths, so the mover has nothing to carry for them.
+ * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
+ * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
+ * conversation through their own paths, so the mover has nothing to carry for them.
  */
-function turn_change(intent: TicketIntent, result: unknown, now: number): TurnChange | null {
+function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   if (intent !== 'decide') return null;
-  const receipt = (result as DecisionOperationResponse).receipt;
-  const created_at = receipt?.created_at as unknown;
-  const decided_now =
-    (created_at instanceof JsonNumber ? created_at.value : Number(created_at)) === now;
-  if (receipt === null || receipt.outcome !== 'applied' || !decided_now) return null;
+  const response = result as DecisionOperationResponse;
+  const receipt = response.receipt;
+  if (receipt === null || receipt.outcome !== 'applied' || !decide.decided_in_this_call(response))
+    return null;
   if (receipt.decision === 'send_back') return 'send_back';
   return receipt.transition?.stage === 'done' ? 'done' : 'accept';
 }
@@ -188,7 +186,7 @@ export function apply<K extends TicketIntent>(
     ticket_ids: [...new Set([...named.ticket_ids, ...ticket_ids])],
     now: named.now,
     stops_live_turn: ((turn) => turn !== null && stops_live_turn(turn))(
-      turn_change(intent, result, named.now),
+      turn_change(intent, result),
     ),
   };
   for (const observe of OBSERVERS) observe(tx, change);

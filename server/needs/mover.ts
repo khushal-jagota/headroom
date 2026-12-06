@@ -243,8 +243,8 @@ export class Mover {
   private last_destination: string | null = null;
   private readonly controllers = new Map<string, AbortController>();
   private readonly actual = new Set<Promise<void>>();
-  /** Step tasks in progress. */
-  private readonly steps = new Set<Promise<unknown>>();
+  /** Step and notice sends in progress. */
+  private readonly tasks = new Set<Promise<unknown>>();
   private closing: Promise<void> | undefined;
   private shutdown_settlement: Promise<void> | undefined;
 
@@ -289,19 +289,24 @@ export class Mover {
         console.error('memory-loss notices could not be scanned for', error);
       }
     }
-    return [...started, ...(await this.send_notices())];
+    return [...started, ...this.send_notices()];
   }
   /** A change stopped a live turn: interrupt it if it still runs, then the stop is done. */
   private async stop_turns(): Promise<void> {
     const { database, conversation_system } = this.options;
     for (const stop of database.read(needs.stopping_turns)) {
       if (this.stopped) return;
-      if (
-        stop.conversation_id !== null &&
-        (await conversation_system.is_running(stop.conversation_id))
-      )
-        await conversation_system.interrupt(stop.conversation_id);
-      database.write((tx) => needs.turn_stopped(tx, stop.need_key));
+      // One stop that fails stays for the next pass, and holds up only its own Ticket.
+      try {
+        if (
+          stop.conversation_id !== null &&
+          (await conversation_system.is_running(stop.conversation_id))
+        )
+          await conversation_system.interrupt(stop.conversation_id);
+        database.write((tx) => needs.turn_stopped(tx, stop.need_key));
+      } catch (error) {
+        console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);
+      }
     }
   }
   /** Ready Tickets with an open step opener, taking machines in turn and admission's order. */
@@ -406,7 +411,7 @@ export class Mover {
         : start_ready_worker_step(ticket_id, options),
     );
     this.in_flight.set(key, work);
-    this.steps.add(work);
+    this.tasks.add(work);
     this.last_destination = destination;
     const actual = work
       .then(
@@ -427,18 +432,19 @@ export class Mover {
       .finally(() => {
         this.in_flight.delete(key);
         this.controllers.delete(key);
-        this.steps.delete(work);
+        this.tasks.delete(work);
       });
     return true;
   }
-  /** Wait for the step tasks the passes started. */
+  /** Wait for the step and notice sends the passes started. */
   async drain(): Promise<void> {
-    const results = await Promise.allSettled([...this.steps]);
+    const results = await Promise.allSettled([...this.tasks]);
     for (const result of results)
       if (result.status === 'rejected' && !(result.reason instanceof ConversationStartAborted))
         throw result.reason;
   }
-  private async send_notices(): Promise<string[]> {
+  /** Offer each recipient one message. The sends run on after the pass; `drain` waits for them. */
+  private send_notices(): string[] {
     const { database, clock, conversation_system } = this.options;
     const read_options = {
       now: clock.nowUnix(),
@@ -462,10 +468,17 @@ export class Mover {
       NOTICE_SUBMISSION_PREFIX,
       new Set(submissions.map((submission) => submission.submission_id)),
     );
-    const deliveries = submissions.map((submission) => this.deliver(submission));
-    const results = await Promise.allSettled(deliveries);
-    const failed = results.find((result) => result.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
+    for (const submission of submissions) {
+      const delivery = this.deliver(submission);
+      this.tasks.add(delivery);
+      void delivery
+        .catch(() => {})
+        .finally(() => {
+          this.tasks.delete(delivery);
+          // A finished send can free a start slot, so the mover looks again.
+          this.wake();
+        });
+    }
     return submissions.map((submission) => submission.submission_id);
   }
   private deliver(submission: needs.NoticeSubmission): Promise<boolean> {
@@ -512,7 +525,8 @@ export class Mover {
     if (this.stopped) throw new Error('mover is stopped');
     this.started = true;
     this.interval = interval * 1000;
-    this.wake();
+    // The first pass runs now, as the server starts.
+    this.pass_now();
   }
   /** A commit, a free start slot or the timer: try the open needs again. */
   wake(): void {
@@ -524,26 +538,30 @@ export class Mover {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.poll_once()
-        .catch((error: unknown) => {
-          if (error instanceof ConversationStartAborted) return;
-          console.error('mover pass failed', error);
-        })
-        .finally(() => {
-          if (this.stopped) return;
-          if (this.rerun) {
-            this.rerun = false;
-            this.wake();
-          } else {
-            const delay =
-              this.options.conversation_system.start_admission?.poll_delay(this.interval / 1000) ??
-              this.interval / 1000;
-            this.timer = setTimeout(() => this.wake(), delay * 1000);
-            this.timer.unref();
-          }
-        });
+      this.pass_now();
     }, 0);
     this.timer.unref();
+  }
+  private pass_now(): void {
+    void this.poll_once()
+      .catch((error: unknown) => {
+        if (error instanceof ConversationStartAborted) return;
+        console.error('mover pass failed', error);
+      })
+      .finally(() => {
+        if (this.stopped) return;
+        if (this.rerun) {
+          this.rerun = false;
+          this.wake();
+        } else {
+          if (this.timer !== undefined) clearTimeout(this.timer);
+          const delay =
+            this.options.conversation_system.start_admission?.poll_delay(this.interval / 1000) ??
+            this.interval / 1000;
+          this.timer = setTimeout(() => this.wake(), delay * 1000);
+          this.timer.unref();
+        }
+      });
   }
   settled(): Promise<void> {
     return (

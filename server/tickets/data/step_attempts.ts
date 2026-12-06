@@ -196,10 +196,35 @@ export function decision_notes(sql: ReadSql, attempt_id: number): DecisionNote[]
 }
 
 /**
+ * The notes the next attempt must carry, taken from the latest attempt that holds notes, whether
+ * it is still open or already closed (a filed proposal or a recovery closes one). They move only
+ * when that attempt's opener did not reach the agent. The caller of a refusal knows that it did
+ * not; otherwise the recipient ledger decides. Moving them clears the source, so they travel once.
+ */
+function take_undelivered_notes(
+  tx: TransactionSql,
+  ticket_id: string,
+  open: AttemptRow | undefined,
+  opener_not_delivered: boolean,
+): DecisionNote[] {
+  const source = tx.get<AttemptRow>(
+    `SELECT ${ATTEMPT_COLUMNS} FROM ticket_step_attempts WHERE ticket_id=? AND decision_notes!='[]' ORDER BY attempt_id DESC LIMIT 1`,
+    [ticket_id],
+  );
+  if (source === undefined) return [];
+  const known_lost = opener_not_delivered && source.attempt_id === open?.attempt_id;
+  if (!known_lost && opener_delivered(tx, source)) return [];
+  const notes = notes_of(tx, source.attempt_id);
+  tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE attempt_id=?", [
+    source.attempt_id,
+  ]);
+  return notes;
+}
+
+/**
  * Close the open attempt and open a queued one when the Ticket has stage work due: its stage is
  * not terminal and no proposal waits for review. Stage entry, send back, restart and move use it.
- * The new attempt carries the notes whose opener never reached the agent. A caller that knows
- * the opener did not arrive, such as a refusal, says so; otherwise the recipient ledger decides.
+ * The new attempt carries the notes whose opener never reached the agent.
  */
 export function open_next_attempt(
   tx: TransactionSql,
@@ -208,13 +233,10 @@ export function open_next_attempt(
   options: { opener_not_delivered?: boolean } = {},
 ): void {
   const previous = open_row(tx, ticket_id);
-  const carried =
-    previous === undefined || (!options.opener_not_delivered && opener_delivered(tx, previous))
-      ? []
-      : notes_of(tx, previous.attempt_id);
   close_open_attempt(tx, ticket_id, now);
   const facts = ticket_facts(tx, ticket_id);
   if (facts === undefined || facts.stage_is_terminal || facts.has_pending_proposal) return;
+  const carried = take_undelivered_notes(tx, ticket_id, previous, !!options.opener_not_delivered);
   const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
   if (carried.length)
     tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
