@@ -319,10 +319,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       .parts.machines[process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x86_64'].build_id;
     assert.match(expectedBuild, /^[a-f0-9]{64}$/);
     const rolledBackAttempt = failedAttemptId;
+    phase = 'checking the rollback dialog';
     await page.goto(url);
-    const card = page.locator('[data-shell-status]:visible');
-    const headline = card.locator('.status-base');
-    await headline.getByText("Update didn't install", { exact: true }).waitFor();
+    const rollbackHeading = "The update didn't install";
+    const recoveryDialog = page.getByRole('dialog', { name: rollbackHeading, exact: true });
+    await recoveryDialog.getByRole('heading', { name: rollbackHeading, exact: true }).waitFor();
     await page.screenshot({
       path: join(o.base, 'evidence/update-rolled-back.png'),
       animations: 'disabled',
@@ -355,7 +356,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         new URL(response.url()).pathname ===
           `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`,
     );
-    await headline.getByRole('button', { name: 'Try again', exact: true }).click();
+    await recoveryDialog.getByRole('button', { name: 'Try again', exact: true }).click();
     const retryResponse = await retried;
     assert.ok(retryResponse.ok(), await retryResponse.text());
     phase = 'checking the release feed, home and enrolled machines';
@@ -633,6 +634,10 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       ?.locator('[data-shell-status]:visible')
       .allInnerTexts()
       .catch(() => []);
+    const recoveryDialogs = await page
+      ?.locator('[data-update-cover][data-update-phase="failed"]:visible')
+      .allInnerTexts()
+      .catch(() => []);
     const journal = await readJournal().catch(() => null);
     const evidence = {
       phase,
@@ -645,6 +650,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         detail: recorded_failure_detail(journal.detail),
       },
       card_text: cards?.map(recorded_failure_detail),
+      recovery_dialog_text: recoveryDialogs?.map(recorded_failure_detail),
       app_sha: status?.app_sha,
       state: status?.state,
       attempt: status?.attempt && {
