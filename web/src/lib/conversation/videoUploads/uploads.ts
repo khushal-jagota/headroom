@@ -2,7 +2,7 @@ import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles
 import { isSafeConversationFileName } from "../pendingFiles";
 import { SvelteMap } from "svelte/reactivity";
 import { recallDraftVideo, rememberDraftVideo } from "./localSends";
-import { MAX_ATTACHMENT_BYTES } from "../attachmentPolicy";
+import { MAX_ATTACHMENT_BYTES } from "../../../../../server/conversation/attachment_policy";
 import { measureLocalMedia } from "../../mediaFrame";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter } from "./contracts";
 

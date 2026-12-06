@@ -52,7 +52,6 @@ export const NODE_RUNTIME_FILES = [
 // The server imports these web modules as executable code on every native target.
 export const HOME_WEB_SOURCE_FILES = [
   'web/src/lib/conversation/view/contracts.ts',
-  'web/src/lib/conversation/attachmentPolicy.ts',
   'web/src/lib/conversation/toolRunKind.ts',
   'web/src/lib/navigation/views/rescopeFrame.ts',
 ] as const;
