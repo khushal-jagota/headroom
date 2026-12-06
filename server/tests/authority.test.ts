@@ -97,12 +97,10 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       method: 'POST',
       url: '/api/tickets/t/decision-operations/numeric',
       headers: { 'content-type': 'application/json' },
-      payload: '{"decision":"approve","field":"brief","expected_proposal_revision":1.0}',
+      payload: '{"decision":"approve","field":"brief","proposal_id":1.0}',
     });
     expect(float_revision.statusCode).toBe(400);
-    expect(float_revision.json().error.message).toBe(
-      'expected_proposal_revision must be a positive integer',
-    );
+    expect(float_revision.json().error.message).toBe('proposal_id must be a positive integer');
     const denied = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',

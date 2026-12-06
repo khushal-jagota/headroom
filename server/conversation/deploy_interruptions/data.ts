@@ -1,8 +1,9 @@
 /** Deployment attribution and factual receipts use the caller's write door. */
+import { apply } from '../../tickets/core/apply.ts';
 import { randomUUID } from 'node:crypto';
 import { manager_agent_key } from '../../managers/data.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { blocked_ticket_ids } from '../../core/ticket_blocks.ts';
+import { blocked_ticket_ids } from '../../tickets/data/blocks.ts';
 import { can_execute_machine } from '../../tickets/locale_configuration.ts';
 import { stage_definition } from '../../tickets/logic/rules/stages.ts';
 import { stage_is_beyond_ceiling } from '../../tickets/logic/rules/review.ts';
@@ -174,8 +175,9 @@ export function import_captured_turns(
           stage: ticket.stage,
         })
       ) {
-        step_attempts.fail_attempt(
+        apply(
           tx,
+          'step_failed',
           turn.owner_id,
           { attempt_id: turn.attempt_id, state: 'active' },
           options.attempt_error_reason,
@@ -356,8 +358,9 @@ export function admit_bound_delivery(
       details.push(row.detail);
     } else {
       if (row.owner_id !== null && row.restored_attempt_id !== null)
-        step_attempts.fail_attempt(
+        apply(
           tx,
+          'step_failed',
           row.owner_id,
           { attempt_id: row.restored_attempt_id, state: 'active' },
           'Panels restart interrupted this Worker; recovery was suppressed. Inspect its conversation before restarting it',
@@ -395,8 +398,9 @@ export function fail_recovery_attempts(
     [conversation_id, turn_number],
   )) {
     if (row.restored_attempt_id === null && options.notify_supervisor === false) continue;
-    step_attempts.fail_attempt(
+    apply(
       tx,
+      'step_failed',
       row.owner_id,
       row.restored_attempt_id !== null
         ? { attempt_id: row.restored_attempt_id, state: 'active' }
@@ -625,8 +629,9 @@ export function report_recovery_failure(
       ticket.step_attempt.attempt_id !== row.attempt_id
     )
       continue;
-    step_attempts.fail_attempt(
+    apply(
       tx,
+      'step_failed',
       row.owner_id,
       { attempt_id: row.attempt_id, state: 'errored' },
       `Panels restart interrupted this Worker; ${reason}. Inspect its conversation before restarting it`,
@@ -699,8 +704,9 @@ export function admit_recovery(
       [reference.interruption_id, conversation_id, turn_number],
     );
     if (!restored || restored.restored_attempt_id !== null) continue;
-    let attempt_id = step_attempts.restore_after_recovery(
+    let attempt_id = apply(
       tx,
+      'recovery_restored',
       row.owner_id!,
       conversation_id,
       row.attempt_id!,
@@ -770,6 +776,6 @@ export function close_machine_interruption_of_turn(
       [' ' + outcome, row.interruption_id],
     );
     if (row.owner_kind === 'ticket' && row.owner_id !== null && row.attempt_id !== null)
-      step_attempts.restore_after_recovery(tx, row.owner_id, conversation_id, row.attempt_id, now);
+      apply(tx, 'recovery_restored', row.owner_id, conversation_id, row.attempt_id, now);
   }
 }

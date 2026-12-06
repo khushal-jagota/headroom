@@ -2,6 +2,7 @@
  * What each Ticket decision does to its stage, fields, proposal, ceiling and holder. Pure: the
  * write layer applies a Decision, and these functions only compute it.
  */
+import { run_proposal_checks } from './proposal_checks.ts';
 import { OWNER, legacyActor, PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { Ticket, TicketFieldApproval } from '../../contracts.ts';
@@ -81,10 +82,10 @@ export function decide_file_proposal(
     parked_destination: Principal | null;
   },
 ): Decision {
-  admission.validate_body(o.body, 'proposal body');
   const field = stages.gating_field(o.worker_type_definition, ticket.stage);
   if (field === null) throw new PlannerError('validation', 'ticket stage has no proposal field');
   check_agent_proposal(ticket.stage, field, o);
+  run_proposal_checks({ ticket, field, body: o.body });
   if (o.parked_destination === null)
     return accept_gating(ticket, field, o.body, null, null, o.worker_type_definition, {
       method: 'auto_accept',
@@ -135,51 +136,6 @@ export function decide_accept(
     o.worker_type_definition,
     o.approval,
   );
-}
-export function decide_complete_user_owned_gate(
-  ticket: Ticket,
-  o: Definition & {
-    field: string;
-    new_body: string;
-    principal: Principal;
-  },
-): Decision {
-  admission.validate_body(o.new_body, 'field value');
-  const d = o.worker_type_definition;
-  const s = stages.stage_definition(d, ticket.stage);
-  if (s.is_terminal)
-    throw new PlannerError('validation', 'terminal tickets have no gate to complete', {
-      field: o.field,
-    });
-  require_field(d, o.field);
-  if (ticket.field_values[o.field] !== undefined)
-    throw new PlannerError('validation', 'field is already settled', { field: o.field });
-  if (o.field !== s.gating_field)
-    throw new PlannerError('validation', 'only the current user-owned gate can be completed', {
-      field: o.field,
-      gating_field: s.gating_field,
-      stage: ticket.stage,
-    });
-  if (stages.stage_ownership_mode(ticket.stage, o) !== 'user')
-    throw new PlannerError(
-      'agent_forbidden',
-      'only a user-owned stage can be completed with a direct value',
-      { field: o.field, stage: ticket.stage },
-    );
-  if (ticket.pending_proposal !== null)
-    throw new PlannerError(
-      'validation',
-      'a pending proposal must be resolved before direct completion',
-      { field: o.field },
-    );
-  if (ticket.step_attempt?.state === 'active')
-    throw new PlannerError('already_running', 'ticket control is active', {
-      ticket_id: ticket.id,
-      step_attempt_state: ticket.step_attempt.state,
-    });
-  const target = stages.advance_target(d, ticket.stage);
-  if (target === null) throw new PlannerError('validation', 'stage has no advance target');
-  return accept_gating(ticket, o.field, o.new_body, target, o.principal, d);
 }
 function require_field(d: WorkflowDefinition, field: string): void {
   if (!d.fields.some((f) => f.id === field))

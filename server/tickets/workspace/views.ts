@@ -6,9 +6,9 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
-import { blocker_summary } from '../../core/ticket_blocks.ts';
+import { blocker_summary } from '../data/blocks.ts';
 import { broken_ticket, blocker_summary_json, ticket_json } from '../views.ts';
-import * as decision_messages from '../decision_messages.ts';
+import * as decision_messages from '../data/decision_messages.ts';
 
 export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTicket {
   const broken = broken_ticket(sql, ticket_id);

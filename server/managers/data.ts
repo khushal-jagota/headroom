@@ -1,5 +1,6 @@
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
+import { apply } from '../tickets/core/apply.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { newId } from '../core/ids.ts';
 import { validate_launch_configuration } from './launch_settings.ts';
@@ -205,8 +206,7 @@ export function update_manager(
       `UPDATE managers SET ${fields.map((field) => `${field}=?`).join(', ')}, updated_at=? WHERE id=?`,
       [...values, now, id],
     );
-    if ('project_id' in options.edits)
-      tx.run('UPDATE tickets SET updated_at=? WHERE manager_id=?', [now, id]);
+    if ('project_id' in options.edits) apply(tx, 'manager_project_changed', id, now);
   }
   return read_manager(tx, id).item;
 }

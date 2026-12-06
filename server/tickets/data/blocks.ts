@@ -1,7 +1,7 @@
-import type { ReadSql, TransactionSql } from './database/contracts.ts';
-import { PlannerError } from './contracts.ts';
-import { capture_ticket_attention } from '../notifications/attention.ts';
-import * as rules from '../tickets/logic/rules/blockers.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { PlannerError } from '../../core/contracts.ts';
+import { capture_ticket_attention } from '../../notifications/attention.ts';
+import * as rules from '../logic/rules/blockers.ts';
 export const LIVE_BLOCKER_PREDICATE = "blocker.stage != 'done'";
 export function touch_blocked_ticket(
   tx: TransactionSql,

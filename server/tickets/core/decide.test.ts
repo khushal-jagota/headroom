@@ -1,19 +1,19 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
-import { JsonNumber, stringify_numeric_json } from '../core/http/numeric_json.ts';
-import { StoredTicketIntegrityError, type DecisionCommand } from './contracts.ts';
-import * as data from './data/index.ts';
-import { apply, lookup, parse_command } from './decision_operations.ts';
-import { fixture, create, propose, read, dump, now, worker } from '../tests/ticket_fixture.ts';
+import { OWNER, CHIEF, PlannerError } from '../../core/contracts.ts';
+import { JsonNumber, stringify_numeric_json } from '../../core/http/numeric_json.ts';
+import { StoredTicketIntegrityError, type DecisionCommand } from '../contracts.ts';
+import * as data from '../data/index.ts';
+import { apply, lookup, parse_command } from './decide.ts';
+import { fixture, create, propose, read, dump, now, worker } from '../../tests/ticket_fixture.ts';
 
 afterEach(() => vi.restoreAllMocks());
 const state = (db: ReturnType<typeof fixture>) =>
-  (dump(db) as [string, unknown][]).filter(([table]) => table !== 'ticket_decision_operations');
+  (dump(db) as [string, unknown][]).filter(([table]) => table !== 'api_operations');
 function command(revision: number, decision: DecisionCommand['decision']): DecisionCommand {
   return {
     decision,
     field: 'what_changes',
-    expected_proposal_revision: revision,
+    proposal_id: revision,
     ...(decision === 'approve'
       ? {
           next_holder: { kind: 'owner' as const, id: 'owner' },
@@ -34,7 +34,7 @@ test.each(['approve', 'send_back'] as const)(
       db.write((tx) =>
         tx.run("UPDATE tickets SET conversation_id='c_decision_replay' WHERE id=?", [original.id]),
       );
-    const body = { ...command(original.pending_proposal_revision, decision) };
+    const body = { ...command(original.proposal_id, decision) };
     const result = db.write((tx) => apply(tx, original.id, 'lost-response', body, OWNER, now));
     expect(result.receipt?.outcome).toBe('applied');
     const next = propose(db, read(db, original.id), 'A later proposal');
@@ -64,7 +64,7 @@ test.each(['approve', 'send_back'] as const)(
 test('private receipt identity preserves submitted keys and global ownership', () => {
   const db = fixture(),
     original = propose(db, create(db), 'Original');
-  const body = { ...command(original.pending_proposal_revision, 'send_back') };
+  const body = { ...command(original.proposal_id, 'send_back') };
   delete body.message;
   db.write((tx) => apply(tx, original.id, 'private', body, OWNER, now));
   expect(db.read((sql) => lookup(sql, original.id, 'private', CHIEF))).toEqual({
@@ -92,12 +92,12 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   (failure) => {
     const db = fixture(),
       original = propose(db, create(db), 'Original');
-    const body = { ...command(original.pending_proposal_revision, 'approve') },
+    const body = { ...command(original.proposal_id, 'approve') },
       before = state(db);
     if (failure === 'receipt')
       db.write((tx) =>
         tx.run(
-          "CREATE TRIGGER refuse_receipt BEFORE INSERT ON ticket_decision_operations BEGIN SELECT RAISE(ABORT, 'receipt disk failure'); END",
+          "CREATE TRIGGER refuse_receipt BEFORE INSERT ON api_operations BEGIN SELECT RAISE(ABORT, 'receipt disk failure'); END",
         ),
       );
     else {
@@ -116,7 +116,7 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
     if (failure === 'business') expect(run().receipt?.outcome).toBe('refused');
     else expect(run).toThrow();
     expect(state(db)).toEqual(before);
-    expect(db.read((sql) => sql.all('SELECT * FROM ticket_decision_operations'))).toHaveLength(
+    expect(db.read((sql) => sql.all('SELECT * FROM api_operations'))).toHaveLength(
       failure === 'business' ? 1 : 0,
     );
     if (failure === 'receipt') db.write((tx) => tx.run('DROP TRIGGER refuse_receipt'));
@@ -128,10 +128,8 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
 // Exact JSON numeric kinds and codepoint bounds precede every write and retry.
 test('command admission preserves integer digits, holder kinds, and Unicode bounds', () => {
   const base = command(1, 'approve');
-  for (const expected_proposal_revision of [true, null, '1', 0, new JsonNumber('1.0')])
-    expect(() => parse_command({ ...base, expected_proposal_revision })).toThrow(
-      'positive integer',
-    );
+  for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
+    expect(() => parse_command({ ...base, proposal_id })).toThrow('positive integer');
   expect(() => parse_command({ ...base, next_holder: { kind: 'ticket', id: 't' } })).toThrow(
     'owner, chief, or manager',
   );
@@ -148,13 +146,13 @@ test('command admission preserves integer digits, holder kinds, and Unicode boun
       tx,
       original.id,
       'large',
-      { ...base, expected_proposal_revision: new JsonNumber(String(revision)) },
+      { ...base, proposal_id: new JsonNumber(String(revision)) },
       OWNER,
       now,
     ),
   );
   expect(result.receipt?.outcome).toBe('refused');
-  expect(stringify_numeric_json(result)).toContain('"expected_proposal_revision":' + revision);
+  expect(stringify_numeric_json(result)).toContain('"proposal_id":' + revision);
   expect(db.read((sql) => lookup(sql, original.id, 'large', OWNER))).toEqual(result);
 });
 

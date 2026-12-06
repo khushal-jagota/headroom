@@ -1,24 +1,15 @@
 /** Immutable decisions share the transaction that settles their proposal. */
 import { createHash } from 'node:crypto';
-import { PlannerError, type Principal } from '../core/contracts.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { Ticket } from './contracts.ts';
-import { validate_revision_guidance } from './logic/admission.ts';
-import { stringify_python_json } from '../core/http/numeric_json.ts';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Ticket } from '../contracts.ts';
+import { validate_revision_guidance } from '../logic/admission.ts';
+import { stringify_python_json } from '../../core/http/numeric_json.ts';
 
-export function validate_request(
-  message: string | null,
-  revision: number | bigint | null,
-  decision_id: string | null,
-): void {
+export function validate_request(message: string | null, proposal_id: number | bigint): void {
   if (message !== null) validate_revision_guidance(message);
-  if (
-    revision !== null &&
-    ((typeof revision !== 'bigint' && !Number.isInteger(revision)) || revision <= 0)
-  )
-    throw new PlannerError('validation', 'expected_proposal_revision must be a positive integer');
-  if (decision_id !== null && (!decision_id.trim() || Array.from(decision_id).length > 200))
-    throw new PlannerError('validation', 'decision_id must contain 1 to 200 characters');
+  if ((typeof proposal_id !== 'bigint' && !Number.isInteger(proposal_id)) || proposal_id <= 0)
+    throw new PlannerError('validation', 'proposal_id must be a positive integer');
 }
 export function request_json(principal: Principal, values: Record<string, unknown>): string {
   // Stable decision fingerprints sort every object level, including the next holder.
@@ -26,17 +17,6 @@ export function request_json(principal: Principal, values: Record<string, unknow
     { sender_kind: principal.kind, sender_id: principal.id, ...values },
     { sort_keys: true, compact: true, ensure_ascii: false },
   );
-}
-export function is_replay(sql: ReadSql, decision_id: string | null, request: string): boolean {
-  if (decision_id === null) return false;
-  const row = sql.get<{ request_json: string }>(
-    'SELECT request_json FROM ticket_decision_messages WHERE decision_id=?',
-    [decision_id],
-  );
-  if (!row) return false;
-  if (row.request_json !== request)
-    throw new PlannerError('validation', 'decision_id already names a different decision');
-  return true;
 }
 export function actor_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
@@ -55,14 +35,12 @@ export function save(
     field: string;
     principal: Principal;
     message: string | null;
-    decision_id: string | null;
+    decision_id: string;
     request: string;
     now: number;
   },
 ): void {
-  const identity =
-    options.decision_id ??
-    `legacy:${ticket.id}:${ticket.pending_proposal_revision}:${options.action}`;
+  const identity = options.decision_id;
   const label =
     ticket.workflow.fields.find((value) => value.id === options.field)?.label ?? options.field;
   const text =
@@ -71,13 +49,13 @@ export function save(
   const sender_message_id =
     'ticket_decision_' + createHash('sha256').update(identity).digest('hex');
   sql.run(
-    'INSERT INTO ticket_decision_messages (decision_id,ticket_id,action,field,proposal_revision,sender_kind,sender_id,request_json,message,model_text,created_at,sender_message_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO ticket_decision_messages (decision_id,ticket_id,action,field,proposal_id,sender_kind,sender_id,request_json,message,model_text,created_at,sender_message_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     [
       identity,
       ticket.id,
       options.action,
       options.field,
-      ticket.pending_proposal_revision,
+      ticket.proposal_id,
       options.principal.kind,
       options.principal.id,
       options.request,

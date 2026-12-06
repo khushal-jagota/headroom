@@ -1,5 +1,6 @@
 import { require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
+import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
@@ -98,7 +99,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     );
     const now = services.clock.nowUnix();
     const ticket = services.database.write((tx) =>
-      data.write_employee_configuration(tx, request.params.ticket_id, { ...resolved, now }),
+      apply(tx, 'employee_configuration', request.params.ticket_id, { ...resolved, now }),
     );
     return services.database.read((sql) => ticket_detail(sql, ticket.id, now));
   });
@@ -132,7 +133,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
           resolved === null
             ? null
             : (tx, now) => {
-                data.write_employee_configuration(tx, request.params.ticket_id, {
+                apply(tx, 'employee_configuration', request.params.ticket_id, {
                   ...resolved,
                   now,
                 });
@@ -185,7 +186,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       }
     }
     const deleted = services.database.write((tx) =>
-      data.delete_ticket(tx, ticket.id, {
+      apply(tx, 'delete', ticket.id, {
         principal,
         now: services.clock.nowUnix(),
         even_while_running,

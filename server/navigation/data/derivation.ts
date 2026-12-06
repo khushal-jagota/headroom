@@ -126,7 +126,7 @@ export function derive(
       (integrity ? 't.integrity_error_reason,' : '') +
       (version < 7 ? 't.priority,' : '') +
       (hasColumn(sql, 'tickets', 'machine_id') ? 't.machine_id,' : '') +
-      "t.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.pending_proposal_revision,t.updated_at,t.created_at,t.recap" +
+      "t.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.proposal_id,t.updated_at,t.created_at,t.recap" +
       (version >= 11 ? ',t.recap_updated_at,t.recap_stage_changed' : '');
     const t = sql.get<Row>(
       'SELECT ' +
@@ -225,7 +225,7 @@ export function derive(
       is_backlogged: Boolean(t.is_backlogged),
       ceiling_holder: JSON.parse(t.ceiling_holder),
       proposal_field: rawProposal?.field ?? null,
-      proposal_revision: t.pending_proposal_revision,
+      proposal_id: t.proposal_id,
       terminal: stage.is_terminal,
       stage_ownership: stage.ownership_mode,
     });

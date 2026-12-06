@@ -289,6 +289,21 @@ async function skill_patch(inv: Invocation): Promise<Body> {
   if (body !== null) patch.markdown_body = body;
   return patch;
 }
+/** Approve and send back are one decide command, named so that a retry cannot decide twice. */
+async function decide(inv: Invocation, tid: string, command: Body): Promise<Body> {
+  const operation_id = `cli:${tid}:${scalar(command.proposal_id)}:${scalar(command.decision)}`;
+  const data = await send(
+    inv,
+    'POST',
+    `/api/tickets/${tid}/decision-operations/${encodeURIComponent(operation_id)}`,
+    { json_body: command },
+  );
+  if (data.receipt?.outcome === 'refused')
+    fail_validation(inv, scalar(data.receipt.error?.message ?? 'the decision was refused'), {
+      detail: data.receipt.error?.detail ?? {},
+    });
+  return data.receipt;
+}
 async function approve(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const tid: string = v.ticket_id;
@@ -304,45 +319,38 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, `no pending ${scalar(field)} proposal`, {
       no_route: 'No panels approval call is available until a proposal exists.',
     });
-  const revision = v.expected_proposal_revision ?? detail.pending_proposal.revision;
-  if (scalar(revision) !== scalar(detail.pending_proposal.revision))
+  const proposal_id = v.proposal_id ?? detail.pending_proposal.proposal_id;
+  if (scalar(proposal_id) !== scalar(detail.pending_proposal.proposal_id))
     fail_validation(inv, 'the visible proposal changed; read it again before approving');
   const final_approval = detail.workflow.advance?.[stage] === 'done';
   if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
-  const payload: Body = {
-    expected_proposal_revision: revision,
-    decision_id: `${tid}:${scalar(revision)}:accept`,
+  if (v.kickoff_title != null)
+    await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
+  const receipt = await decide(inv, tid, {
+    decision: 'approve',
+    field,
+    proposal_id,
     ...(!final_approval
       ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
       : {}),
-  };
-  if (v.kickoff_title != null)
-    await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
-  const data = await send(inv, 'POST', `/api/tickets/${tid}/accept/${field}`, {
-    json_body: payload,
   });
-  return emit(data, v.as_json, `${scalar(data.id)} approved ${scalar(field)}`);
+  return emit(receipt, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
 }
 async function send_back(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const tid: string = v.ticket_id;
   const guidance = await read_text(inv, { inline: 'message', label: 'guidance' });
-  let revision = v.expected_proposal_revision;
-  if (revision == null) {
-    const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
-    if (!detail.pending_proposal) fail_validation(inv, 'no pending proposal to send back');
-    revision = detail.pending_proposal.revision;
-  }
-  const data = await send(inv, 'POST', `/api/tickets/${tid}/reject`, {
-    json_body: {
-      message: guidance,
-      expected_proposal_revision: revision,
-      decision_id: `${tid}:${scalar(revision)}:reject`,
-    },
+  const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
+  if (!detail.pending_proposal) fail_validation(inv, 'no pending proposal to send back');
+  const receipt = await decide(inv, tid, {
+    decision: 'send_back',
+    field: detail.pending_proposal.field,
+    proposal_id: v.proposal_id ?? detail.pending_proposal.proposal_id,
+    message: guidance,
   });
-  return emit(data, v.as_json, `${scalar(tid)} proposal sent back`);
+  return emit(receipt, v.as_json, `${scalar(tid)} proposal sent back`);
 }
 const SCOPE_NOUNS: Record<string, [string, string]> = {
   live: ['live Ticket', 'live Tickets'],
@@ -939,11 +947,6 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
       return emit(data, as_json, `${scalar(data.id)} edited`);
     }
-    case 'ticket complete':
-      data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/complete/${v.field}`, {
-        json_body: { body: await read_text(inv, { inline: 'value', label: `${v.field} value` }) },
-      });
-      return emit(data, as_json, `${scalar(data.id)} ${scalar(v.field)} completed`);
     case 'ticket history': {
       const tid = ticket_id(inv, v.ticket_id);
       if (v.after != null && v.before != null)

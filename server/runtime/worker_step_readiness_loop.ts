@@ -1,4 +1,5 @@
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { manual_start_exempt } from '../conversation/start_admission/index.ts';
@@ -178,7 +179,7 @@ async function _admitted_start_ready_worker_step(
         }
       }
       const started = database.write((sql) =>
-        tickets_data.start_queued_step(sql, ticket_id, {
+        apply(sql, 'start_step', ticket_id, {
           readiness_check: worker_step_readiness.is_ready_for_worker_step,
           now: options.now(),
         }),
@@ -200,7 +201,7 @@ async function _admitted_start_ready_worker_step(
         automatic_identity = sender_message_id;
       }
       const opener_not_sent = () =>
-        database.write((sql) => step_attempts.opener_not_sent(sql, attempt_id, options.now()));
+        database.write((sql) => apply(sql, 'opener_not_sent', attempt_id, options.now()));
       if (!dispatch_admitted) {
         opener_not_sent();
         return new WorkerStepStartResult({ started: false });
@@ -232,7 +233,7 @@ async function _admitted_start_ready_worker_step(
                 model_text: string;
                 command_json: string | null;
               }>(
-                "SELECT m.decision_id,m.model_text,o.command_json FROM ticket_decision_messages m LEFT JOIN ticket_decision_operations o ON o.operation_id=m.decision_id AND o.ticket_id=m.ticket_id WHERE m.ticket_id=? AND m.travel_state='waiting' ORDER BY m.created_at,m.rowid",
+                "SELECT m.decision_id,m.model_text,o.command_json FROM ticket_decision_messages m LEFT JOIN api_operations o ON o.operation_id=m.decision_id AND o.ticket_id=m.ticket_id WHERE m.ticket_id=? AND m.travel_state='waiting' ORDER BY m.created_at,m.rowid",
                 [ticket_id],
               );
               return rows;
@@ -277,13 +278,16 @@ async function _admitted_start_ready_worker_step(
               sender_id: '',
               submission_id: sender_message_id,
               in_admission: (tx, sending_into) => {
-                step_attempts.mark_opener_dispatch_started(tx, attempt_id);
-                for (const row of prepared_feedback) {
-                  tx.run(
-                    "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id=?,sender_message_id=? WHERE decision_id=? AND travel_state='waiting'",
-                    [sending_into, feedback_identity_prefix + row.decision_id, row.decision_id],
-                  );
-                }
+                apply(
+                  tx,
+                  'opener_dispatched',
+                  attempt_id,
+                  sending_into,
+                  prepared_feedback.map((row) => ({
+                    decision_id: row.decision_id,
+                    sender_message_id: feedback_identity_prefix + row.decision_id,
+                  })),
+                );
               },
               admitted: () => {
                 admitted = true;
@@ -335,7 +339,7 @@ async function _admitted_start_ready_worker_step(
           `worker step delivery was uncertain (ticket=${ticket_id} conversation=${conversation_id})`,
         );
       database.write((sql) =>
-        step_attempts.settle_opener(sql, attempt_id, opener_outcome(fate), options.now()),
+        apply(sql, 'opener_outcome', attempt_id, opener_outcome(fate), options.now()),
       );
       return WorkerStepStartResult.from_delivery_fate(fate);
     }, options.signal);

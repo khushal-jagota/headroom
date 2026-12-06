@@ -10,12 +10,12 @@ export class StoredTicketIntegrityError extends PlannerError {
     super('validation', 'Ticket integrity failure', { ticket_id, reason });
   }
 }
-export type DecisionRevision = number | bigint;
+export type ProposalId = number | bigint;
 export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
 export interface DecisionCommand {
   decision: 'approve' | 'send_back';
   field: string;
-  expected_proposal_revision: DecisionRevision;
+  proposal_id: ProposalId;
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
@@ -27,14 +27,14 @@ export interface DecisionTransition {
   ceiling: string;
   ceiling_holder: DecisionHolder;
   ticket_status: TicketStatus;
-  pending_proposal_revision: number;
+  proposal_id: number;
 }
 export interface DecisionReceipt {
   operation_id: string;
   ticket_id: string;
   decision: DecisionCommand['decision'];
   field: string;
-  expected_proposal_revision: DecisionRevision;
+  proposal_id: ProposalId;
   outcome: 'applied' | 'refused';
   transition: DecisionTransition | null;
   error: { code: string; message: string; detail: Record<string, unknown> } | null;
@@ -130,7 +130,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   locale: TicketLocale;
   machine_id: string;
   is_backlogged: boolean;
-  pending_proposal_revision: number;
+  proposal_id: number;
 }
 export interface TicketEdit {
   title?: string;

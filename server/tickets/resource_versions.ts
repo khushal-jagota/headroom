@@ -3,7 +3,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
-import * as decision_messages from './decision_messages.ts';
+import * as decision_messages from './data/decision_messages.ts';
 
 export class TicketWorkspaceResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {

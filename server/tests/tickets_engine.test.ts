@@ -10,8 +10,9 @@ import { register_machine } from '../machines/executor_credentials.ts';
 import { worker_resolve } from '../runtime/conversation_start.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
-import * as blocks from '../core/ticket_blocks.ts';
+import * as blocks from '../tickets/data/blocks.ts';
 import {
   fixture,
   create,
@@ -416,22 +417,25 @@ test('Consequences remains a reviewed report and preserves final approval replay
     ceiling: 'needs_implementation',
   });
   ticket = propose(db, ticket, 'Implemented');
-  const options = {
-    principal: OWNER,
-    now,
+  // Approvals go through decide. A replayed operation answers with its saved receipt.
+  const decide = (operation_id: string, command: Record<string, unknown>) =>
+    db.write((tx) =>
+      apply(tx, 'decide', ticket.id, operation_id, { decision: 'approve', ...command }, OWNER, now),
+    );
+  const scope = {
+    field: 'implementation',
+    proposal_id: ticket.proposal_id,
     next_ceiling: 'needs_consequences',
-    expected_proposal_revision: ticket.pending_proposal_revision,
-    decision_id: 'final-scope-replay',
   };
-  ticket = db.write((tx) => data.accept_proposal(tx, ticket.id, 'implementation', options));
+  const scoped = decide('final-scope-replay', scope);
+  ticket = read(db, ticket.id);
   expect(ticket).toMatchObject({
     stage: 'needs_consequences',
     ceiling: 'needs_consequences',
     ceiling_holder: OWNER,
   });
-  expect(
-    db.write((tx) => data.accept_proposal(tx, ticket.id, 'implementation', options)).stage,
-  ).toBe('needs_consequences');
+  expect(decide('final-scope-replay', scope)).toEqual(scoped);
+  expect(read(db, ticket.id).stage).toBe('needs_consequences');
   const prompt = compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow });
   expect(prompt.model_text).toContain('The ceiling holder reviews the Consequences report.');
   expect(prompt.model_text).toContain('Do not repeat completed side effects.');
@@ -441,22 +445,17 @@ test('Consequences remains a reviewed report and preserves final approval replay
     text: ticket.workflow.stages.find((s) => s.id === ticket.stage)!.instructions,
   });
   ticket = propose(db, ticket, 'Verified consequences');
-  const final = {
-    principal: OWNER,
-    now,
-    expected_proposal_revision: ticket.pending_proposal_revision,
-    decision_id: 'final-report-replay',
-  };
-  ticket = db.write((tx) => data.accept_proposal(tx, ticket.id, 'consequences', final));
+  const final = { field: 'consequences', proposal_id: ticket.proposal_id };
+  const finished = decide('final-report-replay', final);
+  ticket = read(db, ticket.id);
   expect(ticket).toMatchObject({
     stage: 'done',
     ceiling: 'done',
     ceiling_holder: OWNER,
     field_values: { consequences: 'Verified consequences' },
   });
-  expect(db.write((tx) => data.accept_proposal(tx, ticket.id, 'consequences', final))).toEqual(
-    ticket,
-  );
+  expect(decide('final-report-replay', final)).toEqual(finished);
+  expect(read(db, ticket.id)).toEqual(ticket);
   const historical = {
     ...ticket.workflow,
     specialist_skill: null,

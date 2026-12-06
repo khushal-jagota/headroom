@@ -1,14 +1,14 @@
 /** Durable Review outcomes share the canonical Ticket transaction. */
-import { PlannerError, type Principal } from '../core/contracts.ts';
-import { requireAbove } from '../core/authority/service.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { is_record } from '../core/records.ts';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { requireAbove } from '../../core/authority/service.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { is_record } from '../../core/records.ts';
 import {
   JsonNumber,
   parse_numeric_json,
   stringify_python_json,
-} from '../core/http/numeric_json.ts';
-import { StoredTicketIntegrityError } from './contracts.ts';
+} from '../../core/http/numeric_json.ts';
+import { StoredTicketIntegrityError } from '../contracts.ts';
 import type {
   DecisionCommand,
   DecisionHolder,
@@ -16,13 +16,17 @@ import type {
   DecisionReceipt,
   DecisionTransition,
   Ticket,
-} from './contracts.ts';
-import * as data from './data/index.ts';
-import { sent_upload_piece, validated_sent_files, type SentPiece } from '../conversation/http.ts';
-import { HttpError } from '../core/http/errors.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import { approval_keeps_holder } from './logic/rules/review.ts';
-import { validate_revision_guidance } from './logic/admission.ts';
+} from '../contracts.ts';
+import * as data from '../data/index.ts';
+import {
+  sent_upload_piece,
+  validated_sent_files,
+  type SentPiece,
+} from '../../conversation/http.ts';
+import { HttpError } from '../../core/http/errors.ts';
+import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { approval_keeps_holder } from '../logic/rules/review.ts';
+import { validate_revision_guidance } from '../logic/admission.ts';
 
 const business_refusals = new Set([
   'validation',
@@ -94,7 +98,7 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
   const allowed = [
     'decision',
     'field',
-    'expected_proposal_revision',
+    'proposal_id',
     'message',
     'attachments',
     ...(decision === 'approve' ? ['next_ceiling', 'next_holder'] : []),
@@ -103,7 +107,7 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
     throw validation('unknown decision command fields');
   if (typeof raw.field !== 'string') throw validation('field must be text');
   identity(raw.field, 'field');
-  const supplied = raw.expected_proposal_revision;
+  const supplied = raw.proposal_id;
   const revision =
     supplied instanceof JsonNumber
       ? supplied.integer
@@ -113,14 +117,14 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
           ? BigInt(supplied)
           : null;
   if (revision === null || revision <= 0n)
-    throw validation('expected_proposal_revision must be a positive integer');
+    throw validation('proposal_id must be a positive integer');
   for (const name of ['next_ceiling', 'message'])
     if (Object.hasOwn(raw, name) && raw[name] !== null && typeof raw[name] !== 'string')
       throw validation(`${name} must be text or null`);
   if (typeof raw.message === 'string') validate_revision_guidance(raw.message);
   if (Object.hasOwn(raw, 'attachments')) attachments(raw.attachments);
   if (Object.hasOwn(raw, 'next_holder')) holder(raw.next_holder);
-  return { ...raw, expected_proposal_revision: revision } as DecisionCommand;
+  return { ...raw, proposal_id: revision } as DecisionCommand;
 }
 const encoded = (value: unknown): string =>
   stringify_python_json(value, { sort_keys: true, compact: true, ensure_ascii: false });
@@ -145,7 +149,7 @@ export function lookup(
   identity(operation_id, 'operation_id');
   require_ticket(sql, ticket_id, actor);
   const row = sql.get<{ receipt_json: string }>(
-    'SELECT receipt_json FROM ticket_decision_operations WHERE operation_id=? AND ticket_id=? AND actor_kind=? AND actor_id=?',
+    'SELECT receipt_json FROM api_operations WHERE operation_id=? AND ticket_id=? AND actor_kind=? AND actor_id=?',
     [operation_id, ticket_id, actor.kind, actor.id],
   );
   return response(row?.receipt_json ?? null);
@@ -158,7 +162,7 @@ function transition(
   actor: Principal,
   now: number,
 ): DecisionTransition {
-  if (BigInt(command.expected_proposal_revision) !== BigInt(ticket.pending_proposal_revision))
+  if (BigInt(command.proposal_id) !== BigInt(ticket.proposal_id))
     throw new PlannerError(
       'validation',
       'the visible proposal changed; read it again before deciding',
@@ -176,7 +180,7 @@ function transition(
       now,
       next_ceiling: command.next_ceiling ?? null,
       next_holder,
-      expected_proposal_revision: command.expected_proposal_revision,
+      proposal_id: command.proposal_id,
       message: command.message ?? null,
       decision_id: operation_id,
     });
@@ -187,7 +191,7 @@ function transition(
       principal: actor,
       now,
       message: command.message ?? null,
-      expected_proposal_revision: command.expected_proposal_revision,
+      proposal_id: command.proposal_id,
       decision_id: operation_id,
     });
   }
@@ -196,7 +200,7 @@ function transition(
     ceiling: result.ceiling,
     ceiling_holder: result.ceiling_holder as DecisionHolder,
     ticket_status: result.ticket_status,
-    pending_proposal_revision: result.pending_proposal_revision,
+    proposal_id: result.proposal_id,
   };
 }
 export function apply(
@@ -219,7 +223,7 @@ export function apply(
     command_json: string;
     receipt_json: string;
   }>(
-    'SELECT ticket_id,actor_kind,actor_id,command_json,receipt_json FROM ticket_decision_operations WHERE operation_id=?',
+    'SELECT ticket_id,actor_kind,actor_id,command_json,receipt_json FROM api_operations WHERE operation_id=?',
     [operation_id],
   );
   if (saved) {
@@ -237,7 +241,7 @@ export function apply(
     ticket_id,
     decision: command.decision,
     field: command.field,
-    expected_proposal_revision: command.expected_proposal_revision,
+    proposal_id: command.proposal_id,
     outcome: 'applied',
     transition: null,
     error: null,
@@ -278,7 +282,7 @@ export function apply(
   }
   const receipt_json = encoded(receipt);
   tx.run(
-    'INSERT INTO ticket_decision_operations (ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,?,?,?,?,?,?)',
+    'INSERT INTO api_operations (ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,?,?,?,?,?,?)',
     [ticket_id, operation_id, actor.kind, actor.id, command_json, receipt_json, now],
   );
   return response(receipt_json);

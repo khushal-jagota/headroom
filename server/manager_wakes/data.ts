@@ -57,7 +57,7 @@ export function create_proposal_wake(
   w: {
     manager_id: string;
     ticket_id: string;
-    proposal_revision: number;
+    proposal_id: number;
     ticket_title: string;
     proposal_field: string;
     now: number;
@@ -67,7 +67,7 @@ export function create_proposal_wake(
   return create_wake(sql, {
     ...w,
     source_kind: 'proposal',
-    source_revision: w.proposal_revision,
+    source_revision: w.proposal_id,
     summary: `Ticket \`${w.ticket_id}\` (${w.ticket_title}) filed a proposal for \`${w.proposal_field}\`.`,
   });
 }
@@ -253,10 +253,10 @@ function obsolete_proposal(sql: ReadSql, row: WakeRow): ProposalNoticeSuppressio
   const target: Principal = { kind: row.target_kind, id: row.target_id };
   const ticket = sql.get<{
     pending_proposal: string | null;
-    pending_proposal_revision: number;
+    proposal_id: number;
     ceiling_holder: string;
   }>(
-    `SELECT pending_proposal,pending_proposal_revision,ceiling_holder
+    `SELECT pending_proposal,proposal_id,ceiling_holder
      FROM tickets WHERE id=?`,
     [row.ticket_id],
   );
@@ -265,8 +265,7 @@ function obsolete_proposal(sql: ReadSql, row: WakeRow): ProposalNoticeSuppressio
       ? { ticket_exists: false, pending_revision: null, reviewer: null }
       : {
           ticket_exists: true,
-          pending_revision:
-            ticket.pending_proposal === null ? null : ticket.pending_proposal_revision,
+          pending_revision: ticket.pending_proposal === null ? null : ticket.proposal_id,
           reviewer: JSON.parse(ticket.ceiling_holder) as Principal,
         };
   const reason = suppression_reason({ source_revision: row.source_revision, target, current });

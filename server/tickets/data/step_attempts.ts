@@ -218,12 +218,25 @@ export function start_queued_attempt(
   return { attempt_id: Number(row.attempt_id), opener_message_id };
 }
 
-/** The opener was handed to delivery. A restart before this point means it was never sent. */
-export function mark_opener_dispatch_started(tx: TransactionSql, attempt_id: number): void {
+/**
+ * The opener was handed to delivery, with the decision notes it carries. A restart before this
+ * point means it was never sent.
+ */
+export function opener_dispatched(
+  tx: TransactionSql,
+  attempt_id: number,
+  conversation_id: string,
+  notes: readonly { decision_id: string; sender_message_id: string }[],
+): void {
   tx.run(
     "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started' WHERE attempt_id=? AND opener_dispatch='prepared'",
     [attempt_id],
   );
+  for (const note of notes)
+    tx.run(
+      "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id=?,sender_message_id=? WHERE decision_id=? AND travel_state='waiting'",
+      [conversation_id, note.sender_message_id, note.decision_id],
+    );
 }
 
 /** Notes that an opener carried and that did not reach the agent wait for the next opener. */

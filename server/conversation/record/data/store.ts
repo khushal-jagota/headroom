@@ -1,4 +1,5 @@
 import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
+import { apply } from '../../../tickets/core/apply.ts';
 import { settle_held_prompt } from '../held_prompts.ts';
 import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
@@ -19,7 +20,6 @@ import {
   read_ticket,
   automated_maintenance_suppression_reason,
 } from '../../../tickets/data/index.ts';
-import { release_unsent_openers } from '../../../tickets/data/step_attempts.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
@@ -1649,7 +1649,7 @@ export class ConversationStore
   reconcile_in_transaction(tx: TransactionSql, open_runs: ReadonlyMap<string, OpenRunTurn>): void {
     if (this.#participants.local_child_custody !== undefined && !this.#reconciliation_prepared)
       throw new Error('Local custody proofs must be prepared before reconciliation');
-    release_unsent_openers(tx, this.integer_now());
+    apply(tx, 'unsent_openers_released', this.integer_now());
     const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
       (turn) =>
         !open_runs.has(turn.conversation_id) &&

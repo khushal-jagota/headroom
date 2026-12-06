@@ -158,7 +158,7 @@ async function populate(
       authorization: worker(ticket_id),
     });
     await request('POST', `/api/tickets/${ticket_id}/accept/consequences`, {
-      expected_proposal_revision: (proposed.pending_proposal as Json).revision,
+      proposal_id: (proposed.pending_proposal as Json).revision,
       next_holder: { kind: 'owner', id: 'owner' },
       next_ceiling: 'none',
     });

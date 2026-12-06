@@ -17,7 +17,12 @@ import {
   claim_next_batch,
   create_ticket_failure_notice,
 } from '../../manager_wakes/data.ts';
-import { accept_proposal, edit_ticket, file_current_proposal } from '../../tickets/data/index.ts';
+import {
+  accept_proposal,
+  edit_ticket,
+  file_current_proposal,
+  read_ticket,
+} from '../../tickets/data/index.ts';
 import { deliver_batch } from '../../manager_wakes/runtime.ts';
 import { batches_waiting_for_outcome } from '../../manager_wakes/data.ts';
 import type { WakeBatch } from '../../manager_wakes/contracts.ts';
@@ -118,6 +123,8 @@ export async function run(spec: Spec) {
         next_holder: CHIEF,
         next_ceiling: 'needs_implementation',
         now: 4,
+        proposal_id: read_ticket(tx, spec.ticket).proposal_id,
+        decision_id: `unit15b:${spec.ticket}:approve`,
       }),
     );
   const start = (conversation_id: string) =>

@@ -49,7 +49,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
       ticket_id: ticket.id,
       body: {
         message: 'Exact guidance café',
-        expected_proposal_revision: ticket.pending_proposal_revision,
+        expected_proposal_revision: ticket.proposal_id,
         decision_id: 'send-back-once',
       },
     },
