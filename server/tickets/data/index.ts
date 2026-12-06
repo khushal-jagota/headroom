@@ -15,7 +15,7 @@ import {
   type RunChoice,
 } from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
-import { validate_workflow, validate_completion_stage } from '../../worker_types/registry.ts';
+import { validate_workflow, validate_completion_stage } from '../logic/rules/workflow.ts';
 import {
   workflow_from_preset,
   workflow_from_row,

@@ -42,11 +42,13 @@ By default a new Ticket's ceiling is on Brief and its holder is whoever created 
 
 If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief when creation supplies no Brief text.
 
-On a collaborative stage, the person can also complete the gate directly, without a Worker proposal. That uses the same resolver and still moves one stage. A reply typed into the conversation never decides a proposal. Approval and Send back enforce any supplied proposal revision in the same write as the decision. Protected decision receipts retain an exact command and its outcome for the Ticket's lifetime. Repeating that command returns its saved result, even after the Ticket advances.
+Every stage, a collaborative one too, settles through a Worker proposal. A reply typed into the conversation never decides a proposal. Approve and Send back are one `decide` command. It names the parked proposal by its proposal id, and the core refuses it if that proposal is no longer parked. Filing a proposal, or moving a parked one to a new holder, gives it a new id. Each decide call has an operation id. The `api_operations` table keeps its exact command and outcome for the Ticket's lifetime, so a repeat returns the saved result, even after the Ticket advances. The browser, the iPhone and the CLI all decide this way.
 
-The browser and iPhone use protected decisions on Review and Ticket pages. The older accept and reject routes remain available to the CLI and existing callers through the same proposal writers. Those routes do not provide receipt recovery.
+Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
-Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. Editing the text clears that approval.
+## The core door
+
+Every change to a Ticket goes through `apply()` in one SQLite transaction: create, propose, decide, edit, backlog, block, move, restart, and the step and recovery outcomes. The writers behind it live in `server/tickets/data/`. A test refuses any other production file that writes a Ticket table or imports a write function. Records of other systems keyed by a Ticket, its workspace and artifact links, are the named exceptions. A proposal body passes the sync checks inside `apply(propose)`; a failed check files nothing and tells the Worker why. The rules module also holds two rules that later work wires in: who may start a turn (the owner always, others not while the Ticket is Done, backlogged or blocked), and which changes stop a running turn (send back, Done, restart, move and delete).
 
 ## Ceiling, holder, and assignment
 
@@ -101,16 +103,17 @@ The Ticket page is the inspector: the stage ladder, the current gate with its pr
 ## Decisions that shape it
 
 - **The ceiling is the product choice.** A person decides, Ticket by Ticket and gate by gate, how much the Worker may do alone.
-- **One door moves a stage.** The resolver moves the Ticket through its saved stages. A preset amendment never moves an existing Ticket.
+- **One door changes a Ticket.** `apply()` is the only way in, and the resolver behind it moves the Ticket through its saved stages. A preset amendment never moves an existing Ticket.
 - **Status is derived, not stored.** The open attempt, a parked proposal, and live blockers are enough to say what a Ticket is doing.
 - **Holding a review is not authority.** The holder says who must look. It grants no private approval route, and a Worker, which stands above nothing, can never decide its own proposal.
 
 ## Code
 
-- `server/tickets/`: the record, derived status, and writers (`data/`).
-- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review.ts` holds the ceiling and who reviews, `decisions.ts` holds the resolver, and `blockers.ts` holds the blocker rules.
+- `server/tickets/core/apply.ts`: the door. `server/tickets/core/decide.ts`: the decide command.
+- `server/tickets/data/`: the writers behind the door, and the Ticket reads.
+- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review.ts` holds the ceiling and who reviews, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 
-_Last verified: 2026-11-25._
+_Last verified: 2026-12-06._
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.

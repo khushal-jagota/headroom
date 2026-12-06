@@ -157,11 +157,12 @@ async function populate(
     const proposed = await request('POST', `/api/tickets/${ticket_id}/propose`, proposal, {
       authorization: worker(ticket_id),
     });
-    await request('POST', `/api/tickets/${ticket_id}/accept/consequences`, {
-      proposal_id: (proposed.pending_proposal as Json).revision,
-      next_holder: { kind: 'owner', id: 'owner' },
-      next_ceiling: 'none',
-    });
+    const proposal_id = (proposed.pending_proposal as Json).proposal_id;
+    await request(
+      'POST',
+      `/api/tickets/${ticket_id}/decision-operations/smoke:${ticket_id}:${String(proposal_id)}`,
+      { decision: 'approve', field: 'consequences', proposal_id },
+    );
   }
   await request('PATCH', `/api/tickets/${a2}`, {
     recap: 'The populated smoke Ticket awaits its next authorized step.',
