@@ -31,6 +31,7 @@ The update and join artifact contains only the archive and receipt.
 
 The release rehearsal runs the server's join command on a clean hosted Mac with the candidate machine archive.
 It checks the actual launchd job and launcher recovery. A manual run also exercises the packaged runtime against a private TypeScript home with scripted Claude and Codex CLIs.
+The relocated CLI sends one attachment through the executor. The rehearsal checks the receipt and compares the bytes that Home keeps.
 Folder consent and permission retention under the Developer ID remain checks on a real second machine.
 
 The file-transfer part uses a test double of the home file routes because home file custody requires Linux procfs. It checks the packaged Mac transport and exact bytes and digests. Real Linux home file intake remains a live check after the Mac switch.
