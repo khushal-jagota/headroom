@@ -116,8 +116,14 @@
 
 <style>
   /* The card: a bubble like a Manager's, as wide as them, the gap from the column's sides and
-     foot. Its fills sit 6px inside it. */
-  .stage-bottom-card { position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap); padding:6px; border-radius:var(--stage-radius); background:var(--surface-rail); }
+     foot. Its fills sit 6px inside it. With the sidebar hidden (BoardRoute) it does what the top
+     card does: its fill narrows into the sidebar button and fades, and what it holds fades out. */
+  .stage-bottom-card { position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap); padding:6px; border-radius:var(--stage-radius); }
+  .stage-bottom-card::before { content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; background-color:var(--surface-rail); pointer-events:none;
+    transition:right var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
+  :global(.board-workspace-shell--rail-hidden) .stage-bottom-card::before { right:calc(100% - var(--stage-chip-width)); background-color:transparent; }
+  .stage-bottom-card > * { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
+  :global(.board-workspace-shell--rail-hidden) .stage-bottom-card > * { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   /* The drawer opens upward from the row: its box takes its content's height, and the row
      stays where it is. */
   .stage-drawer { height:0; overflow:hidden; transition:height var(--motion-slow) var(--motion-ease); }
@@ -144,7 +150,7 @@
   .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .stage-place:is([aria-expanded="true"]) { background:var(--wash-selected); color:var(--tone-strong); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
-  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-place { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-place, .stage-bottom-card::before, .stage-bottom-card > * { transition:none; } }
   /* A phone reaches Review, Usage and Settings from its bottom bar: the card keeps Settled. */
   @media (max-width: 720px) {
     .stage-review, .stage-place:not([data-stage-place="settled"]) { display:none; }

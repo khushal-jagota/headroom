@@ -60,6 +60,13 @@
      so they show on it. The card owns both layers so its motion carries the fill. */
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
+  /* With the sidebar hidden (BoardRoute) the bubble does what the top card does: its fill
+     narrows into the sidebar button and fades, and what it holds fades out. */
+  .manager-card::before { transition:right var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
+  :global(.board-workspace-shell--rail-hidden) .manager-card::before { right:calc(100% - var(--stage-chip-width)); background-color:transparent; }
+  /* The words leave before the narrowing fill reaches them, and return once it has opened. */
+  .manager-card > :global(*) { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
+  :global(.board-workspace-shell--rail-hidden) .manager-card > :global(*), :global(.board-workspace-shell--rail-hidden) .manager-card[data-headline-status]::after { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   /* Only the status haze leaves during header interaction or selection. The bubble stays
      below it, and the rail's existing fills stay above it. */
   .manager-card[data-headline-status]::after { content:""; position:absolute; inset:0; z-index:-1; border-radius:var(--rail-bubble-radius); pointer-events:none; opacity:1; transition:opacity var(--motion-base) var(--motion-ease); }
@@ -102,6 +109,6 @@
   :global(.approved-rail .rail-travelling), :global(.approved-rail .workspace-ticket-bucket .worker-row.rail-travelling) { z-index:2; }
   :global(.approved-rail .manager-card.rail-travelling-card) { z-index:3; }
   :global(.approved-rail .stage-mark.rail-moving) { background:transparent; outline:none; }
-  @media (prefers-reduced-motion:reduce) { :global(.approved-rail *) { transition:none!important; animation:none!important; } .manager-card[data-headline-status]::after { transition:none; } }
+  @media (prefers-reduced-motion:reduce) { :global(.approved-rail *) { transition:none!important; animation:none!important; } .manager-card::before, .manager-card[data-headline-status]::after { transition:none; } }
   button:focus-visible { outline:none; }
 </style>
