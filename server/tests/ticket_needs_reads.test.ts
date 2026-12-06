@@ -81,7 +81,10 @@ test('the live list orders by need, pages after need filtering, and counts what 
     // The CLI self-read uses a separate route. Summary-only coverage cannot prove that
     // this boundary includes live state when a claim remains out after its turn stops.
     f.database.write((tx) =>
-      tx.run("UPDATE tickets SET worker_step_claim='out' WHERE id=?", [f.ids.working!]),
+      tx.run(
+        "UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=? AND state!='closed'",
+        [f.ids.working!],
+      ),
     );
     const self = await f.get(`/tickets/${f.ids.working}/worker-self`);
     expect(self).toMatchObject({

@@ -121,7 +121,7 @@ export function close_run_and_record_machine_process_interruption(
         },
         now,
         {
-          claim_error_reason: 'interrupted by a machine restart',
+          attempt_error_reason: 'interrupted by a machine restart',
           ended_by: 'A machine restart',
           turn_notes: notes,
         },

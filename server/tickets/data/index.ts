@@ -1,7 +1,6 @@
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
 import { validate_recap } from '../logic/recap.ts';
 import { require_usable_model } from '../../conversation/backend_state.ts';
-import { worker_step_message_id_for_claim } from '../../runtime/worker_memory.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -30,18 +29,17 @@ import {
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import { create_proposal_wake } from '../../manager_wakes/data.ts';
 import * as decision_messages from '../decision_messages.ts';
-import * as worker_step from './worker_step.ts';
+import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from '../../core/ticket_blocks.ts';
 import * as admission from '../logic/admission.ts';
-import * as machine from '../logic/machine.ts';
+import * as review from '../logic/rules/review.ts';
 import * as codec from '../logic/fields_codec.ts';
-import * as resolution from '../logic/resolution.ts';
-import * as routing from '../logic/proposal_routing.ts';
+import * as decisions from '../logic/rules/decisions.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination } from '../../machines/data.ts';
-import type { Decision } from '../logic/decisions.ts';
+import type { Decision } from '../logic/rules/decisions.ts';
 import type {
   Ticket,
   TicketEdit,
@@ -51,7 +49,6 @@ import type {
   ResolvedTicketCreationContext,
   ReviewTransferNotice,
   TicketDeletion,
-  WorkerStepClaim,
 } from '../contracts.ts';
 const equal = isDeepStrictEqual;
 const compact = (value: unknown) => JSON.stringify(value);
@@ -75,10 +72,6 @@ function stored_locale(raw: unknown): Ticket['locale'] {
   if (raw === 'vps' || raw === 'external') return raw;
   throw new Error('invalid stored Ticket locale');
 }
-function stored_claim(raw: unknown): WorkerStepClaim {
-  if (raw === 'none' || raw === 'out' || raw === 'errored') return raw;
-  throw new Error('invalid stored worker claim');
-}
 const field_ids = (t: Ticket) => t.workflow.fields.map((f) => f.id);
 const index = (w: TicketWorkflowDefinition, s: string) => {
   const i = w.stages.findIndex((x) => x.id === s);
@@ -87,7 +80,7 @@ const index = (w: TicketWorkflowDefinition, s: string) => {
 };
 const terminal = (t: Ticket) => t.workflow.stages[index(t.workflow, t.stage)]!.is_terminal;
 function position(w: TicketWorkflowDefinition, stage: string, ceiling: string, historical = false) {
-  machine.validate_ticket_position(w, stage, ceiling, historical);
+  review.validate_ticket_position(w, stage, ceiling, historical);
 }
 function holder(sql: ReadSql, p: Principal) {
   if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
@@ -138,8 +131,6 @@ export const TICKET_STORED_COLUMNS = [
   'updated_at',
   'pending_proposal',
   'ceiling_holder',
-  'worker_step_claim',
-  'worker_step_claim_revision',
   'pending_proposal_revision',
   'manager_kind',
   'is_backlogged',
@@ -156,7 +147,6 @@ type Stored = Record<string, unknown> & {
   ceiling_holder: string;
   stage: string;
   ceiling: string;
-  worker_step_claim: WorkerStepClaim;
   has_live_blocker: number;
 };
 export function _ticket_row(sql: ReadSql, id: string): Stored {
@@ -176,9 +166,10 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     workflow.fields.map((f) => f.id),
   );
   const pending = codec.proposal_from_json(r.pending_proposal);
+  const step_attempt = step_attempts.read_open_attempt(sql, r.id);
   const status = derive_ticket_status({
     has_pending_proposal: pending !== null,
-    worker_step_claim: r.worker_step_claim,
+    step_attempt_state: step_attempt?.state ?? null,
     has_live_blocker: !!r.has_live_blocker,
   });
   return {
@@ -203,8 +194,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     ceiling: r.ceiling,
     ceiling_holder: principal_from_json(r.ceiling_holder),
     ticket_status: status,
-    worker_step_claim: stored_claim(r.worker_step_claim),
-    worker_step_claim_revision: Number(r.worker_step_claim_revision),
+    step_attempt,
     conversation_id: r.conversation_id as string | null,
     field_values: values,
     field_approvals: codec.approvals_from_json(r.field_approvals, values),
@@ -430,7 +420,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const p = o.stated_holder ?? o.principal;
   review_holder(tx, p, id, kind, m);
   const ceiling =
-    o.stated_ceiling == null ? initial : machine.resolve_ceiling(workflow, o.stated_ceiling);
+    o.stated_ceiling == null ? initial : review.resolve_ceiling(workflow, o.stated_ceiling);
   admission.validate_creation_ceiling(ceiling);
   const values: Record<string, string> = {},
     approvals: Record<string, TicketFieldApproval> = {};
@@ -481,6 +471,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       normalizeDefaultBranch(o.starting_branch),
       id,
     ]);
+  step_attempts.open_next_attempt(tx, id, o.now);
   proposal_wake(tx, read_ticket(tx, id), o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   capture_ticket_attention(tx, id, o.now);
@@ -531,9 +522,10 @@ export function _apply_decision(
     ],
   );
   if (d.stage !== t.stage) {
-    tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=?', [t.id]);
+    // Each entry into a stage is a new attempt. Done ends the step.
+    if (d.stage === 'done') step_attempts.end_for_done(tx, t.id, now);
+    else step_attempts.open_next_attempt(tx, t.id, now);
   }
-  if (d.stage === 'done' && t.stage !== 'done') worker_step.end_for_done(tx, t.id, now);
   if ((t.stage !== 'done') !== (d.stage !== 'done'))
     for (const b of blocked) {
       if (d.stage === 'done')
@@ -545,9 +537,6 @@ export function _apply_decision(
     }
   capture_ticket_attention(tx, t.id, now);
   return read_ticket(tx, t.id);
-}
-function give_back(tx: TransactionSql, t: Ticket, now: number) {
-  worker_step.apply_worker_step_event(tx, t.id, { kind: 'proposal_settled' }, now);
 }
 export function file_current_proposal(
   tx: TransactionSql,
@@ -573,15 +562,13 @@ export function file_current_proposal(
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
       { stage: t.stage, expected_stage: o.expected_stage },
     );
-  const parked = routing.parked_destination(
-    routing.route_proposal({
-      stage: t.stage,
-      ceiling: t.ceiling,
-      holder: t.ceiling_holder,
-      worker_type_definition: t.workflow,
-    }),
-  );
-  const d = resolution.decide_file_proposal(t, {
+  const parked = review.proposal_reviewer({
+    stage: t.stage,
+    ceiling: t.ceiling,
+    holder: t.ceiling_holder,
+    workflow: t.workflow,
+  });
+  const d = decisions.decide_file_proposal(t, {
     body: o.body,
     principal: o.principal,
     now: o.now,
@@ -590,7 +577,8 @@ export function file_current_proposal(
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
   proposal_wake(tx, updated, o.now);
-  give_back(tx, updated, o.now);
+  // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.
+  if (updated.stage === t.stage) step_attempts.close_open_attempt(tx, id, o.now);
   return load_ticket_for_write(tx, id);
 }
 /** Files the proposal and names the Stage it was filed at, which an auto-accept can move past. */
@@ -670,9 +658,9 @@ export function accept_proposal(
       'the visible proposal changed; read it again before accepting',
       { ticket_id: id },
     );
-  const d = resolution.decide_accept(t, {
+  const d = decisions.decide_accept(t, {
     field,
-    next_ceiling: admission.parse_next_ceiling(request_ceiling, t.workflow, t.stage),
+    next_ceiling: request_ceiling,
     next_holder: o.next_holder ?? null,
     worker_type_definition: t.workflow,
     approval: explicit_approval(tx, o.principal),
@@ -695,7 +683,6 @@ export function accept_proposal(
     method: 'explicit_accept',
     now: o.now,
   });
-  give_back(tx, u, o.now);
   return load_ticket_for_write(tx, id);
 }
 export function complete_user_owned_gate(
@@ -709,14 +696,13 @@ export function complete_user_owned_gate(
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
-    d = resolution.decide_complete_user_owned_gate(t, {
+    d = decisions.decide_complete_user_owned_gate(t, {
       field,
       new_body: o.new_body,
       principal: o.principal,
       worker_type_definition: t.workflow,
     });
-  const u = _apply_decision(tx, t, d, o.now);
-  if (d.stage !== t.stage) give_back(tx, u, o.now);
+  _apply_decision(tx, t, d, o.now);
   return load_ticket_for_write(tx, id);
 }
 export function require_reject(
@@ -728,7 +714,7 @@ export function require_reject(
   },
 ): Ticket {
   const t = load_ticket_for_write(sql, id);
-  resolution.decide_reject(t, {
+  decisions.decide_reject(t, {
     principal: o.principal,
     has_guidance: o.has_guidance,
     worker_type_definition: t.workflow,
@@ -775,7 +761,7 @@ export function reject_proposal(
       ticket_id: id,
       field: t.workflow.stages[index(t.workflow, t.stage)]!.gating_field,
     });
-  const d = resolution.decide_reject(t, {
+  const d = decisions.decide_reject(t, {
     principal: o.principal,
     has_guidance: o.message !== null,
     worker_type_definition: t.workflow,
@@ -789,9 +775,9 @@ export function reject_proposal(
     request,
     now: o.now,
   });
-  const u = _apply_decision(tx, t, d, o.now);
-  tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [id, t.stage]);
-  give_back(tx, u, o.now);
+  _apply_decision(tx, t, d, o.now);
+  // A send back starts a new attempt at the same stage.
+  step_attempts.open_next_attempt(tx, id, o.now);
   return load_ticket_for_write(tx, id);
 }
 export function set_ticket_backlog(
@@ -927,7 +913,7 @@ export function edit_ticket(
   if (e.field_values && Object.keys(e.field_values).length) {
     let d = t;
     for (const [field, body] of Object.entries(e.field_values)) {
-      const decision = resolution.decide_edit_settled_field(d, {
+      const decision = decisions.decide_edit_settled_field(d, {
         field,
         new_body: body,
         worker_type_definition: t.workflow,
@@ -947,7 +933,7 @@ export function edit_ticket(
     );
   }
   if ('ceiling' in e) {
-    const d = resolution.decide_set_ceiling(t, {
+    const d = decisions.decide_set_ceiling(t, {
       ceiling: e.ceiling!,
       worker_type_definition: t.workflow,
     });
@@ -1045,7 +1031,7 @@ export function employee_launch_configuration(t: Ticket): EmployeeLaunchConfigur
   };
 }
 export function employee_configuration_editable(t: Ticket): boolean {
-  return t.conversation_id === null && t.worker_step_claim !== 'out';
+  return t.conversation_id === null && t.step_attempt?.state !== 'active';
 }
 export function write_employee_configuration(
   tx: TransactionSql,
@@ -1187,11 +1173,10 @@ export function delete_ticket_records(
 ): TicketDeletion {
   const t = tx.get<{
     title: string;
-    worker_step_claim: string;
     manager_id: string | null;
-  }>('SELECT title,worker_step_claim,manager_id FROM tickets WHERE id=?', [id]);
+  }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
-  if (!o.even_while_running && t.worker_step_claim === 'out')
+  if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
     throw new PlannerError('already_running', 'ticket activity is still running', {
       ticket_id: id,
     });
@@ -1257,7 +1242,11 @@ export function ticket_record_sha256(sql: ReadSql, id: string): string {
     )
     .digest('hex');
 }
-export function take_worker_step_claim(
+/**
+ * Start the Ticket's queued Step Attempt when it passes the readiness check. The attempt becomes
+ * active and names the opener that will carry it. Returns null when nothing starts.
+ */
+export function start_queued_step(
   tx: TransactionSql,
   id: string,
   o: {
@@ -1270,48 +1259,17 @@ export function take_worker_step_claim(
       },
     ) => boolean;
   },
-): Ticket | null {
+): { ticket: Ticket; attempt_id: number; opener_message_id: string } | null {
   const t = load_ticket_for_write(tx, id);
   if (!o.readiness_check(tx, t, { worker_type_definition: t.workflow })) return null;
-  const ownership = t.workflow.stages[index(t.workflow, t.stage)]!.ownership_mode;
-  if (ownership === null)
-    throw new PlannerError('validation', 'a terminal stage has no worker step to claim', {
+  if (t.workflow.stages[index(t.workflow, t.stage)]!.ownership_mode === null)
+    throw new PlannerError('validation', 'a terminal stage has no worker step to start', {
       ticket_id: id,
       stage: t.stage,
     });
-  if (ownership === 'user')
-    tx.run('INSERT INTO ticket_paired_stage_openers(ticket_id,stage,opened_at) VALUES (?,?,?)', [
-      id,
-      t.stage,
-      o.now,
-    ]);
-  worker_step.write_claim(tx, id, 'out', o.now);
-  const claimed = load_ticket_for_write(tx, id);
-  tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,?,?,'prepared')", [
-    id,
-    claimed.worker_step_claim_revision,
-    worker_step_message_id_for_claim(id, claimed.worker_step_claim_revision),
-  ]);
-  return claimed;
-}
-export function mark_worker_step_dispatch_started(
-  tx: TransactionSql,
-  ticket_id: string,
-  claim_revision: number,
-): void {
-  tx.run(
-    "UPDATE worker_step_dispatch_intents SET state='dispatch_started' WHERE ticket_id=? AND claim_revision=? AND state='prepared'",
-    [ticket_id, claim_revision],
-  );
-}
-export function forget_user_stage_opener(
-  tx: TransactionSql,
-  id: string,
-  o: {
-    stage: string;
-  },
-): void {
-  tx.run('DELETE FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [id, o.stage]);
+  const started = step_attempts.start_queued_attempt(tx, id, o.now);
+  if (started === null) return null;
+  return { ticket: load_ticket_for_write(tx, id), ...started };
 }
 const structural: Record<string, string> = {
   'unknown worker type': 'PlannerError: unknown worker type (worker_type)',
@@ -1375,4 +1333,3 @@ export function audit_ticket_registry_integrity(
   }
   return issues;
 }
-export const claim_ticket_for_worker_step = take_worker_step_claim;

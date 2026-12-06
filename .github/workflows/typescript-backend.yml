@@ -2,7 +2,7 @@ name: TypeScript backend checkpoint
 
 on:
   pull_request:
-    branches: [staging, feature/server-and-machine-code, feature/update-rework]
+    branches: [staging, untangled-core, feature/server-and-machine-code, feature/update-rework]
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [staging]

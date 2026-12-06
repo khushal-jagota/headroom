@@ -88,10 +88,10 @@ export function read_unresolved_turns(
     const ticket = sql.get<{
       id: unknown;
       title: unknown;
-      worker_step_claim_revision: number;
-      worker_step_claim: unknown;
+      attempt_id: number | null;
+      attempt_state: string | null;
     }>(
-      'SELECT id,title,worker_step_claim_revision,worker_step_claim FROM tickets WHERE conversation_id=?',
+      "SELECT t.id,t.title,a.attempt_id,a.state AS attempt_state FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.conversation_id=?",
       [conversation_id],
     );
     if (ticket !== undefined) {
@@ -100,8 +100,8 @@ export function read_unresolved_turns(
         display_name: String(ticket.title),
         owner_kind: 'ticket',
         owner_id: String(ticket.id),
-        claim_revision: Math.trunc(ticket.worker_step_claim_revision),
-        claim: String(ticket.worker_step_claim),
+        attempt_id: ticket.attempt_id === null ? null : Math.trunc(ticket.attempt_id),
+        attempt_state: ticket.attempt_state,
       });
       continue;
     }
@@ -115,8 +115,8 @@ export function read_unresolved_turns(
         display_name: String(historical.title),
         owner_kind: 'ticket',
         owner_id: String(historical.owner_id),
-        claim_revision: null,
-        claim: null,
+        attempt_id: null,
+        attempt_state: null,
       });
       continue;
     }
@@ -138,8 +138,8 @@ export function read_unresolved_turns(
             : 'Agent conversation',
       owner_kind: owner !== undefined ? 'manager' : chief !== undefined ? 'chief' : 'unknown',
       owner_id: owner !== undefined ? String(owner.owner_id) : chief !== undefined ? 'chief' : null,
-      claim_revision: null,
-      claim: null,
+      attempt_id: null,
+      attempt_state: null,
     });
   }
   return captured;

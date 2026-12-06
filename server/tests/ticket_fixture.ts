@@ -1,5 +1,5 @@
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import * as worker_step from '../tickets/data/worker_step.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { mkdtempSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -165,32 +165,36 @@ export function manager(db: Database, title: string): string {
   );
   return id;
 }
-export function claim(db: Database, id: string, time = now): Ticket | null {
-  return db.write((tx) =>
-    data.claim_ticket_for_worker_step(tx, id, {
-      now: time,
-      readiness_check: (_sql: ReadSql, t: Ticket) =>
-        !t.is_backlogged &&
-        t.ticket_status === 'empty' &&
-        !t.workflow.stages.find((s) => s.id === t.stage)!.is_terminal &&
-        t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
-    }),
+/** Start the queued Step Attempt of a Worker-owned stage, as a test setup step. */
+export function start_step(db: Database, id: string, time = now): Ticket | null {
+  return db.write(
+    (tx) =>
+      data.start_queued_step(tx, id, {
+        now: time,
+        readiness_check: (_sql: ReadSql, t: Ticket) =>
+          !t.is_backlogged &&
+          t.ticket_status === 'empty' &&
+          !t.workflow.stages.find((s) => s.id === t.stage)!.is_terminal &&
+          t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
+      })?.ticket ?? null,
   );
 }
-/** Return a held claim to rest, as a test setup step. False when the claim changed. */
-export function release_claim(db: Database, id: string, expected: Ticket, time = now): boolean {
+/** Queue the step again, as a test setup step. False when the open attempt changed. */
+export function requeue_step(db: Database, id: string, expected: Ticket, time = now): boolean {
   return db.write((tx) => {
     const current = data.read_ticket(tx, id);
     if (
-      current.worker_step_claim !== expected.worker_step_claim ||
-      current.worker_step_claim_revision !== expected.worker_step_claim_revision
+      current.step_attempt?.attempt_id !== expected.step_attempt?.attempt_id ||
+      current.step_attempt?.state !== expected.step_attempt?.state
     )
       return false;
-    worker_step.write_claim(tx, id, 'none', time);
+    step_attempts.open_next_attempt(tx, id, time);
     return true;
   });
 }
-/** Put a claim into the error state, as a test setup step. */
-export function error_claim(db: Database, id: string, reason: string, time = now): void {
-  db.write((tx) => worker_step.write_claim(tx, id, 'errored', time, { error_reason: reason }));
+/** Put the open attempt into the error state, as a test setup step. */
+export function fail_step(db: Database, id: string, reason: string, time = now): void {
+  db.write((tx) =>
+    step_attempts.fail_attempt(tx, id, step_attempts.expected_open_attempt(tx, id), reason, time),
+  );
 }

@@ -208,7 +208,7 @@ export interface RecordParticipants {
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
     now: number,
   ) => string | null;
-  readonly fail_recovery_claims?: (
+  readonly fail_recovery_attempts?: (
     tx: TransactionSql,
     conversation_id: string,
     turn_number: number,
@@ -225,10 +225,10 @@ export interface RecordParticipants {
     conversation_id: string,
     settlement: DeliverySettlement,
   ) => void;
-  readonly recovery_claim_revisions?: (
+  readonly recovery_attempt_states?: (
     sql: ReadSql,
     conversation_id: string,
-  ) => readonly (readonly [string, number])[];
+  ) => readonly (readonly [string, string])[];
   readonly failure_notice?: (
     tx: TransactionSql,
     notice: {
@@ -343,7 +343,7 @@ export interface ConversationRecordStore {
     references?: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids?: ReadonlyMap<string, string> | null,
   ): void;
-  fail_recovery_claims(conversation_id: string, turn_number: number): void;
+  fail_recovery_attempts(conversation_id: string, turn_number: number): void;
   settle_recording<T>(
     conversation_id: string,
     operation: () => T | Promise<T>,

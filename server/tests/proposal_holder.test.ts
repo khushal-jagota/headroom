@@ -8,7 +8,7 @@ import * as authority from '../core/authority/service.ts';
 import * as attention from '../notifications/attention.ts';
 import * as data from '../tickets/data/index.ts';
 import { eligibleForOwnerReview } from '../navigation/views/logic.ts';
-import { gating_field } from '../tickets/logic/machine.ts';
+import { gating_field } from '../tickets/logic/rules/stages.ts';
 import type { Ticket, ReviewTransferNotice } from '../tickets/contracts.ts';
 import type { Database, TransactionSql } from '../core/database/index.ts';
 import {
@@ -112,7 +112,7 @@ test('review_lists_only_owner_addressed_proposals', () => {
   park(db, CHIEF, 20);
   expect(review(db)).toEqual([t.id]);
 });
-test('rejection_rolls_back_feedback_proposal_and_claim_together', () => {
+test('rejection_rolls_back_feedback_proposal_and_attempt_together', () => {
   const db = fixture(),
     t = park(db, OWNER);
   db.write((tx) =>
@@ -132,7 +132,7 @@ test('rejection_rolls_back_feedback_proposal_and_claim_together', () => {
   ).toThrow('attention capture failed');
   const unchanged = read(db, t.id);
   expect(unchanged.pending_proposal).toEqual(t.pending_proposal);
-  expect(unchanged.worker_step_claim).toBe('none');
+  expect(unchanged.step_attempt).toBeNull();
   expect(
     db.read((sql) => sql.get('SELECT * FROM ticket_decision_messages WHERE ticket_id=?', [t.id])),
   ).toBeUndefined();

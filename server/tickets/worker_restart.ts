@@ -14,10 +14,10 @@ import { WorkerStepStartResult } from '../runtime/worker_step_readiness_loop.ts'
 import * as conversation_start from '../runtime/conversation_start.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import * as tickets_data from './data/index.ts';
-import { apply_worker_step_event } from './data/worker_step.ts';
+import * as step_attempts from './data/step_attempts.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as locale_configuration from './locale_configuration.ts';
-import { stage_ownership_mode } from './logic/machine.ts';
+import { stage_ownership_mode } from './logic/rules/stages.ts';
 import type { Ticket } from './contracts.ts';
 import {
   read_worker_setup,
@@ -138,17 +138,14 @@ export async function restart_worker(
       // old source and an errored claim so cleanup still gates its replacement.
       database.write((sql) => {
         finish_recipient_lifecycle(sql, target, generation);
-        apply_worker_step_event(
+        step_attempts.fail_attempt(
           sql,
           ticket_id,
           {
-            kind: 'failed',
-            expected: {
-              claim: ticket.worker_step_claim,
-              revision: ticket.worker_step_claim_revision,
-            },
-            reason: `Restart failed. Retry restart: ${error instanceof Error ? error.message : String(error)}`,
+            attempt_id: ticket.step_attempt?.attempt_id ?? null,
+            state: ticket.step_attempt?.state ?? null,
           },
+          `Restart failed. Retry restart: ${error instanceof Error ? error.message : String(error)}`,
           options.now(),
         );
       });
@@ -196,18 +193,14 @@ export function _unlink_give_back_the_claim_and_write_configuration(
   )
     return;
   if (options.recover_after_failure === false) {
-    apply_worker_step_event(
+    step_attempts.fail_attempt(
       sql,
       ticket_id,
-      {
-        kind: 'failed',
-        expected: { claim: ticket.worker_step_claim, revision: ticket.worker_step_claim_revision },
-        reason:
-          'Restart failed after the old Worker stopped. Retry restart before this Ticket can start again.',
-      },
+      step_attempts.expected_open_attempt(sql, ticket_id),
+      'Restart failed after the old Worker stopped. Retry restart before this Ticket can start again.',
       options.now,
     );
-  } else apply_worker_step_event(sql, ticket_id, { kind: 'released_for_restart' }, options.now);
+  } else step_attempts.open_next_attempt(sql, ticket_id, options.now);
   if (options.killed_conversation_id !== null) {
     tickets_data.clear_ticket_conversation_link(sql, ticket_id, {
       expected_conversation_id: options.killed_conversation_id,
@@ -232,7 +225,7 @@ export function _restart_result(
   const start_under_way =
     found_nothing_to_do &&
     restarted.conversation_id !== null &&
-    restarted.worker_step_claim === 'out';
+    restarted.step_attempt?.state === 'active';
   return {
     ticket_id,
     killed_conversation_id,

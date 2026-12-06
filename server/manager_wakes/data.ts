@@ -10,7 +10,6 @@ import type {
   WakeSourceKind,
 } from './contracts.ts';
 import { suppression_reason } from './logic/proposal_notices.ts';
-import { parked_destination, route_to_holder } from '../tickets/logic/proposal_routing.ts';
 export interface Wake {
   manager_id: string | null;
   ticket_id: string | null;
@@ -77,7 +76,7 @@ export function create_worker_error_wake(
   w: {
     target: Principal;
     ticket_id: string;
-    claim_revision: number;
+    attempt_id: number;
     ticket_title: string;
     error_reason: string;
     now: number;
@@ -87,7 +86,7 @@ export function create_worker_error_wake(
     ...w,
     manager_id: w.target.kind === 'manager' ? w.target.id : '',
     source_kind: 'worker_error',
-    source_revision: w.claim_revision,
+    source_revision: w.attempt_id,
     summary: `Ticket \`${w.ticket_id}\` (${w.ticket_title}) entered the explicit worker-error state: ${w.error_reason}.`,
   });
 }
@@ -268,9 +267,7 @@ function obsolete_proposal(sql: ReadSql, row: WakeRow): ProposalNoticeSuppressio
           ticket_exists: true,
           pending_revision:
             ticket.pending_proposal === null ? null : ticket.pending_proposal_revision,
-          reviewer: parked_destination(
-            route_to_holder(JSON.parse(ticket.ceiling_holder) as Principal),
-          ),
+          reviewer: JSON.parse(ticket.ceiling_holder) as Principal,
         };
   const reason = suppression_reason({ source_revision: row.source_revision, target, current });
   return reason === null

@@ -126,7 +126,7 @@ export function derive(
       (integrity ? 't.integrity_error_reason,' : '') +
       (version < 7 ? 't.priority,' : '') +
       (hasColumn(sql, 'tickets', 'machine_id') ? 't.machine_id,' : '') +
-      't.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,t.worker_step_claim,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.pending_proposal_revision,t.updated_at,t.created_at,t.recap' +
+      "t.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.pending_proposal_revision,t.updated_at,t.created_at,t.recap" +
       (version >= 11 ? ',t.recap_updated_at,t.recap_stage_changed' : '');
     const t = sql.get<Row>(
       'SELECT ' +
@@ -184,11 +184,9 @@ export function derive(
       records.push(record(kind, id, value));
       return result();
     }
-    if (!['none', 'out', 'errored'].includes(t.worker_step_claim))
-      throw new Error('invalid worker-step claim');
     let status: string = derive_ticket_status({
       has_pending_proposal: t.pending_proposal !== null,
-      worker_step_claim: t.worker_step_claim,
+      step_attempt_state: t.step_attempt_state,
       has_live_blocker: live,
     });
     if (version <= 2 && t.stage === 'cancelled') status = 'empty';
@@ -244,7 +242,7 @@ export function derive(
       Object.assign(value, {
         updated_at: t.updated_at,
         proposal_created_at: proposal(t.pending_proposal)?.created_at ?? null,
-        worker_step_claim_out: t.worker_step_claim === 'out',
+        worker_step_claim_out: t.step_attempt_state === 'active',
         blocked: live,
       });
     if (version >= 4)

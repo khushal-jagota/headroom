@@ -18,19 +18,14 @@ test('user_owned_ticket_is_ready_once_per_stage_entry', () => {
   const ticket = create(db, { worker_type: 'new_worker' });
   expect(ready(db, ticket.id)).toBe(true);
   db.write((tx) =>
-    tx.run('INSERT INTO ticket_paired_stage_openers(ticket_id,stage,opened_at) VALUES (?,?,?)', [
-      ticket.id,
-      ticket.stage,
-      now,
-    ]),
+    tx.run(
+      "UPDATE ticket_step_attempts SET state='waiting' WHERE ticket_id=? AND state!='closed'",
+      [ticket.id],
+    ),
   );
   expect(ready(db, ticket.id)).toBe(false);
   const moved = advance(db, ticket, 'needs_stages');
-  expect(
-    db.read((sql) =>
-      sql.get('SELECT 1 FROM ticket_paired_stage_openers WHERE ticket_id=?', [ticket.id]),
-    ),
-  ).toBeUndefined();
+  expect(read(db, moved.id).step_attempt?.state).toBe('queued');
   settle_feedback(db, moved.id);
   expect(ready(db, moved.id)).toBe(true);
 });

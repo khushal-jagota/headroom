@@ -7,10 +7,10 @@ import {
   import_captured_turns,
   bind_delivery,
   admit_bound_delivery,
-  fail_recovery_claims,
+  fail_recovery_attempts,
   settle_delivery,
   admit_recovery,
-  recovery_claim_revisions,
+  recovery_attempt_states,
 } from './data.ts';
 export function deployment_participants(db_path: string): RecordParticipants {
   const manifests = read_manifests(db_path);
@@ -48,7 +48,7 @@ export function deployment_participants(db_path: string): RecordParticipants {
           },
           now,
           {
-            claim_error_reason: 'interrupted by a home crash',
+            attempt_error_reason: 'interrupted by a home crash',
             ended_by: 'The home process interruption',
           },
         );
@@ -67,15 +67,15 @@ export function deployment_participants(db_path: string): RecordParticipants {
     bind_interruption_delivery: (tx, conversation_id, turn_number, references, identities) =>
       bind_delivery(tx, conversation_id, turn_number, references, identities ?? undefined),
     admit_bound_recovery: admit_bound_delivery,
-    fail_recovery_claims: (tx, conversation_id, turn_number, now) =>
-      fail_recovery_claims(tx, conversation_id, turn_number, {
+    fail_recovery_attempts: (tx, conversation_id, turn_number, now) =>
+      fail_recovery_attempts(tx, conversation_id, turn_number, {
         now,
         error_reason: 'recovery after a deploy failed',
       }),
     settle_delivery: (tx, conversation_id, settlement) =>
       settle_delivery(tx, conversation_id, settlement.facts, settlement),
     admit_recovery,
-    recovery_claim_revisions,
+    recovery_attempt_states,
   };
 }
 

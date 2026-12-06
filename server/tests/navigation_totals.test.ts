@@ -33,7 +33,9 @@ test('an event leaves the totals alone and an association change still recounts 
   // Stored navigation is a cache. A release must replace an old status word before
   // any list reads it, without rewriting the authoritative worker-step claim.
   database.write((tx) => {
-    tx.run("UPDATE tickets SET worker_step_claim='out' WHERE id=?", [ticket.id]);
+    tx.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=? AND state!='closed'", [
+      ticket.id,
+    ]);
     tx.run("INSERT INTO navigation_records(kind,id,value) VALUES('ticket',?,?)", [
       ticket.id,
       JSON.stringify({ ticket_status: 'agent' }),

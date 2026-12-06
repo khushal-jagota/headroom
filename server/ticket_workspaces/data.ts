@@ -75,7 +75,7 @@ export function can_clean_workspace(sql: ReadSql, expected: WorkspaceState): boo
   )
     return false;
   return (
-    sql.get("SELECT 1 FROM tickets WHERE id=? AND worker_step_claim='out'", [
+    sql.get("SELECT 1 FROM ticket_step_attempts WHERE ticket_id=? AND state='active'", [
       expected.ticket_id,
     ]) === undefined &&
     read_worker_setup(sql, expected.ticket_id) === null &&

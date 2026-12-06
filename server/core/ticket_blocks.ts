@@ -1,6 +1,7 @@
 import type { ReadSql, TransactionSql } from './database/contracts.ts';
 import { PlannerError } from './contracts.ts';
 import { capture_ticket_attention } from '../notifications/attention.ts';
+import * as rules from '../tickets/logic/rules/blockers.ts';
 export const LIVE_BLOCKER_PREDICATE = "blocker.stage != 'done'";
 export function touch_blocked_ticket(
   tx: TransactionSql,
@@ -18,23 +19,16 @@ export function would_create_active_ticket_block_cycle(
   blocking: string,
   blocked: string,
 ): boolean {
-  const queue = [blocked],
-    seen = new Set(queue);
-  for (let i = 0; i < queue.length; i++) {
-    const id = queue[i]!;
-    if (id === blocking) return true;
-    for (const row of sql.all<{
-      blocked_ticket_id: string;
-    }>(
-      "SELECT ticket_blocks.blocked_ticket_id FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id WHERE ticket_blocks.blocking_ticket_id=? AND blocker.stage != 'done' ORDER BY ticket_blocks.blocked_ticket_id",
-      [id],
-    ))
-      if (!seen.has(row.blocked_ticket_id)) {
-        seen.add(row.blocked_ticket_id);
-        queue.push(row.blocked_ticket_id);
-      }
-  }
-  return false;
+  return rules.would_close_cycle(blocking, blocked, (id) =>
+    sql
+      .all<{
+        blocked_ticket_id: string;
+      }>(
+        "SELECT ticket_blocks.blocked_ticket_id FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id WHERE ticket_blocks.blocking_ticket_id=? AND blocker.stage != 'done' ORDER BY ticket_blocks.blocked_ticket_id",
+        [id],
+      )
+      .map((row) => row.blocked_ticket_id),
+  );
 }
 export function add_ticket_block(
   tx: TransactionSql,
@@ -43,17 +37,18 @@ export function add_ticket_block(
   now: number,
 ): void {
   const detail = { blocking_ticket_id: blocking, blocked_ticket_id: blocked };
-  if (blocking === blocked)
-    throw new PlannerError('ticket_block_invalid', 'a ticket cannot block itself', detail);
+  rules.check_new_block(blocking, blocked);
   for (const [field, id] of Object.entries(detail))
     if (!tx.get('SELECT 1 FROM tickets WHERE id=?', [id]))
       throw new PlannerError('ticket_block_invalid', `${field} must be an existing ticket`, {
         [field]: id,
       });
   if (
-    tx.get<{
-      stage: string;
-    }>('SELECT stage FROM tickets WHERE id=?', [blocking])!.stage !== 'done' &&
+    rules.blocker_is_live(
+      tx.get<{
+        stage: string;
+      }>('SELECT stage FROM tickets WHERE id=?', [blocking])!.stage,
+    ) &&
     would_create_active_ticket_block_cycle(tx, blocking, blocked)
   )
     throw new PlannerError(

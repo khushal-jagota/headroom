@@ -2,7 +2,7 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
-import { stage_definition, stage_ownership_mode, gating_field } from '../tickets/logic/machine.ts';
+import { stage_definition, gating_field } from '../tickets/logic/rules/stages.ts';
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
@@ -24,19 +24,13 @@ export function worker_step_blocker(
   if (stage_definition(options.worker_type_definition, ticket.stage).is_terminal) {
     return `the Stage ${ticket.stage} is terminal`;
   }
-  const ownership = stage_ownership_mode(ticket.stage, options);
   if (ticket.ticket_status !== 'empty') {
     return `the Ticket is at ${ticket.ticket_status}, so no worker step is due`;
   }
   if (has_note_without_outcome(sql, ticket.id)) return 'decision feedback delivery is unresolved';
-  if (
-    ownership === 'user' &&
-    sql.get('SELECT 1 FROM ticket_paired_stage_openers WHERE ticket_id=? AND stage=?', [
-      ticket.id,
-      ticket.stage,
-    ])
-  )
+  if (ticket.step_attempt?.state === 'waiting')
     return 'the user-owned Stage opener already ran for this Stage entry';
+  if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;
   }
