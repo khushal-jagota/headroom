@@ -228,7 +228,11 @@ export function open_next_attempt(
   tx: TransactionSql,
   ticket_id: string,
   now: number,
-  options: { opener_not_delivered?: boolean } = {},
+  options: {
+    opener_not_delivered?: boolean;
+    /** The new attempt resumes cut-off work: its place in a row of resumes, and why. */
+    resume?: { count: number; reason: string };
+  } = {},
 ): void {
   const previous = open_row(tx, ticket_id);
   close_open_attempt(tx, ticket_id, now);
@@ -236,6 +240,12 @@ export function open_next_attempt(
   if (facts === undefined || facts.stage_is_terminal || facts.has_pending_proposal) return;
   const carried = take_undelivered_notes(tx, ticket_id, previous, !!options.opener_not_delivered);
   const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
+  if (options.resume !== undefined)
+    tx.run('UPDATE ticket_step_attempts SET resume_count=?,resume_reason=? WHERE attempt_id=?', [
+      options.resume.count,
+      options.resume.reason,
+      attempt_id,
+    ]);
   if (carried.length)
     tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
       JSON.stringify(carried),
@@ -341,9 +351,17 @@ export function settle_opener(
     }
     return;
   }
-  if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now, {});
+  if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
-    return fail(tx, row, `could not start (${outcome.reason})`, now, {});
+    return fail(tx, row, `could not start (${outcome.reason})`, now);
+  // Cut-off work that the conversation will not take back needs a person, not another opener.
+  if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0)
+    return fail(
+      tx,
+      row,
+      `the resume opener was refused (${outcome.reason ?? 'no reason given'})`,
+      now,
+    );
   open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
 }
 
@@ -355,35 +373,16 @@ export function opener_not_sent(tx: TransactionSql, attempt_id: number, now: num
   open_next_attempt(tx, any.ticket_id, now, { opener_not_delivered: true });
 }
 
-/**
- * The attempt errors. Its supervisor hears of it once, through the error alert the rule set
- * derives, unless the caller withholds the alert: a deploy capture withholds it while recovery
- * may still resume the step, and a later failure of that recovery releases it.
- */
-function fail(
-  tx: TransactionSql,
-  row: AttemptRow,
-  reason: string,
-  now: number,
-  options: { notify_supervisor?: boolean; notify_existing_error?: boolean },
-): void {
-  const was_errored = row.state === 'errored';
+/** The attempt errors. Its supervisor hears of it once, through the error alert the rule set derives. */
+function fail(tx: TransactionSql, row: AttemptRow, reason: string, now: number): void {
   set_state(tx, row, 'errored', now, reason);
-  if (options.notify_supervisor === false)
-    tx.run('UPDATE ticket_step_attempts SET error_alert_withheld=1 WHERE attempt_id=?', [
-      row.attempt_id,
-    ]);
-  else if (!was_errored || options.notify_existing_error)
-    tx.run('UPDATE ticket_step_attempts SET error_alert_withheld=0 WHERE attempt_id=?', [
-      row.attempt_id,
-    ]);
   touch(tx, row.ticket_id, now);
 }
 
 /**
- * The step failed: a restart, a recovery after a deploy, or a failed delivery. Changes nothing
- * unless the Ticket still holds the expected attempt. With no open attempt, an errored one opens,
- * so nothing starts until someone restarts the Worker.
+ * The step failed: a restart that could not finish, or a test's setup. Changes nothing unless the
+ * Ticket still holds the expected attempt. With no open attempt, an errored one opens, so nothing
+ * starts until someone restarts the Worker.
  */
 export function fail_attempt(
   tx: TransactionSql,
@@ -391,24 +390,19 @@ export function fail_attempt(
   expected: ExpectedAttempt,
   reason: string,
   now: number,
-  options: { notify_supervisor?: boolean; notify_existing_error?: boolean } = {},
 ): void {
   const row = open_row(tx, ticket_id);
   if (expected.attempt_id === null) {
     if (row !== undefined) return;
     const facts = ticket_facts(tx, ticket_id);
     if (facts === undefined) return;
-    const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'errored', now, reason);
-    if (options.notify_supervisor === false)
-      tx.run('UPDATE ticket_step_attempts SET error_alert_withheld=1 WHERE attempt_id=?', [
-        attempt_id,
-      ]);
+    insert_attempt(tx, ticket_id, facts.stage, 'errored', now, reason);
     touch(tx, ticket_id, now);
     return;
   }
   if (row === undefined || row.attempt_id !== expected.attempt_id || row.state !== expected.state)
     return;
-  fail(tx, row, reason, now, options);
+  fail(tx, row, reason, now);
 }
 
 /** The attempt the Ticket holds now, as a guarded event expects it. */
@@ -429,38 +423,6 @@ export function release_for_move(
   const row = open_row(tx, ticket_id);
   if (row === undefined || row.attempt_id !== attempt_id || row.state !== 'active') return;
   open_next_attempt(tx, ticket_id, now);
-}
-
-/** A recovery prompt resumed a paired stage, whose opener needs no open step. */
-export function recovery_resumed_paired_stage(
-  tx: TransactionSql,
-  attempt_id: number,
-  now: number,
-): void {
-  const row = holds(tx, attempt_id, 'active');
-  if (row === null) return;
-  set_state(tx, row, 'waiting', now);
-  touch(tx, row.ticket_id, now);
-}
-
-/**
- * A recovery prompt continues an interrupted step. The errored attempt closes and a new active
- * attempt carries the step on. Returns the new attempt id, or null when the Ticket moved on.
- */
-export function restore_after_recovery(
-  tx: TransactionSql,
-  ticket_id: string,
-  conversation_id: string,
-  errored_attempt_id: number,
-  now: number,
-): number | null {
-  const row = holds(tx, errored_attempt_id, 'errored');
-  if (row === null || row.ticket_id !== ticket_id) return null;
-  if (ticket_facts(tx, ticket_id)?.conversation_id !== conversation_id) return null;
-  set_state(tx, row, 'closed', now, row.error_reason);
-  const attempt_id = insert_attempt(tx, ticket_id, row.stage, 'active', now);
-  touch(tx, ticket_id, now);
-  return attempt_id;
 }
 
 /**
@@ -518,7 +480,52 @@ export function attempt_failed(
 ): void {
   const row = following(tx, attempt_id, turn_number);
   if (row === null) return;
-  fail(tx, row, reason, now, {});
+  fail(tx, row, reason, now);
+}
+
+/** Resumes in a row for one step, after which an interruption errors the attempt instead. */
+export const MAX_RESUMES_IN_A_ROW = 2;
+
+/**
+ * The turn the attempt follows was cut off: a deploy, a crash, or a lost process. The one recovery
+ * rule: the attempt closes, and a resume attempt queues for the same stage, carrying the notes
+ * whose opener never reached the agent. Its opener tells the Worker that the last turn was cut
+ * off. After two resumes in a row the attempt errors with the reason instead, and its supervisor
+ * hears of it once. A Ticket that reached Done or parked a proposal has no open attempt, so the
+ * report finds nothing to resume.
+ */
+export function attempt_interrupted(
+  tx: TransactionSql,
+  attempt_id: number,
+  turn_number: number,
+  reason: string,
+  now: number,
+): void {
+  const row = following(tx, attempt_id, turn_number);
+  if (row === null) return;
+  const resumes = resume_count(tx, attempt_id);
+  if (resumes >= MAX_RESUMES_IN_A_ROW)
+    return fail(tx, row, `${reason}, and it was cut off ${resumes + 1} times in a row`, now);
+  open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+}
+
+function resume_count(sql: ReadSql, attempt_id: number): number {
+  return Number(
+    sql.get<{ resume_count: number }>(
+      'SELECT resume_count FROM ticket_step_attempts WHERE attempt_id=?',
+      [attempt_id],
+    )?.resume_count ?? 0,
+  );
+}
+
+/** Why the attempt's opener resumes cut-off work, or null for an ordinary step. */
+export function resume_reason(sql: ReadSql, attempt_id: number): string | null {
+  return (
+    sql.get<{ resume_reason: string | null }>(
+      'SELECT resume_reason FROM ticket_step_attempts WHERE attempt_id=?',
+      [attempt_id],
+    )?.resume_reason ?? null
+  );
 }
 
 /** Reaching Done ends the step: the attempt closes, and its notes with it. */

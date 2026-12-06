@@ -172,10 +172,8 @@ export class ResolvedConversationStart {
 }
 export class DeploymentRecoveryReference {
   readonly interruption_id: string;
-  readonly expected_stage: string | null;
-  constructor(values: { interruption_id: string; expected_stage?: string | null }) {
+  constructor(values: { interruption_id: string }) {
     this.interruption_id = values.interruption_id;
-    this.expected_stage = values.expected_stage === undefined ? null : values.expected_stage;
   }
 }
 export class PromptDispatchDecision {

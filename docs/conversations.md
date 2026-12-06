@@ -145,7 +145,7 @@ A save that fails for a passing reason, such as contention, retries until it suc
 
 New conversation ends the running turn, discards held work, and links a fresh conversation. The old notebook stays as history, and only the active conversation accepts sends.
 
-After a deploy or ordinary crash interrupts a session, an eligible conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. If a Worker cannot resume or its recovery delivery is uncertain, its supervisor receives a notice to inspect the conversation before a restart. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
+After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
 
 Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. Local and remote retirement are separate proofs. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
 
@@ -153,7 +153,7 @@ Machine code saves exact supervision before native launch and keeps physical pro
 
 Unresolved historical ownership keeps a conversation fenced. Missing cleanup evidence alone does not prove that a child stopped. Restart accepts a successful exact stop even without a start record. The temporary server retirement path can leave an old survivor for operator action. After every home completes a startup of this release, that path can leave the server too.
 
-A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and gets the same one recovery prompt, which resumes the session in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
+A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
 
 ## Worker processes
 

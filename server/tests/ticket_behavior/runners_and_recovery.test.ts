@@ -131,12 +131,17 @@ test('a turn that ends without a proposal waits silently until a message (#29, #
   ]);
 });
 
-test('a deploy during a step sends the Worker one recovery prompt (incident #8)', async () => {
+test('a deploy during a step sends the Worker one resume step opener (incident #8)', async () => {
+  // The deploy cuts the turn off, and the core's recovery rule queues a resume attempt. Before
+  // "Move runners and recovery onto attempts", deploy recovery sent its own recovery prompt.
   const world = await open_world();
   const { ticket } = await working_ticket(world);
   await world.restart({ deploy: true });
   await world.settle();
-  expect(world.take()).toMatchObject([{ to: `ticket:${ticket}`, how: 'turn', kind: 'recovery' }]);
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener' });
+  expect(opener!.text).toContain('Your last turn on this step was cut off');
   expect(await world.ticket(ticket)).toMatchObject({ needs: 'working', agent_state: 'working' });
   // The recovered step finishes like any other.
   await world.work(ticket);
@@ -144,24 +149,44 @@ test('a deploy during a step sends the Worker one recovery prompt (incident #8)'
   expect(await world.ticket(ticket)).toMatchObject({ pending_proposal: { field: 'what_changes' } });
 });
 
-test.fails(
-  'a server restart during a step resumes the Worker or tells its Manager (incident #31)',
-  async () => {
-    // Today the step stays out with no turn running, and nobody hears of it.
-    const world = await open_world();
-    const { manager, ticket } = await working_ticket(world);
+test('a server restart during a step resumes the Worker (incident #31)', async () => {
+  // Before "Move runners and recovery onto attempts", the step stayed out with no turn running,
+  // and nobody heard of it. The server start proves the turn stopped, and the core resumes it.
+  const world = await open_world();
+  const { ticket } = await working_ticket(world);
+  await world.restart();
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener' });
+  expect(opener!.text).toContain('Panels restarted while the turn ran');
+  expect(await world.ticket(ticket)).toMatchObject({ needs: 'working', agent_state: 'working' });
+});
+
+test('a step cut off three times in a row errors once and tells its Manager', async () => {
+  // Resumes are capped at two in a row for one step. The 158 repeat notices came from recovery
+  // with no cap.
+  const world = await open_world();
+  const { manager, ticket } = await working_ticket(world);
+  for (const resume of [1, 2]) {
     await world.restart();
     await world.settle();
-    const deliveries = world.take();
-    expect(
-      deliveries.some(
-        (delivery) =>
-          (delivery.to === `ticket:${ticket}` && delivery.kind === 'recovery') ||
-          (delivery.to === `manager:${manager}` && delivery.ticket === ticket),
-      ),
-    ).toBe(true);
-  },
-);
+    expect(world.take(), `resume ${resume}`).toMatchObject([
+      { to: `ticket:${ticket}`, kind: 'step_opener' },
+    ]);
+  }
+  await world.restart();
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored', agent_state: 'errored' });
+  const [notice, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
+  expect(notice!.text).toContain('cut off 3 times in a row');
+  // The alert does not repeat at the next start.
+  await world.restart();
+  await world.settle();
+  expect(world.take()).toEqual([]);
+});
 
 test('no step starts while the machine is away, and one starts when it returns', async () => {
   const world = await open_world();

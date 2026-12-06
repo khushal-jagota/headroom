@@ -119,12 +119,7 @@ export function close_run_and_record_machine_process_interruption(
           turns,
           version: 1,
         },
-        now,
-        {
-          attempt_error_reason: 'interrupted by a machine restart',
-          ended_by: 'A machine restart',
-          turn_notes: notes,
-        },
+        { ended_by: 'A machine restart', turn_notes: notes },
       );
   });
 }

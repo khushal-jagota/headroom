@@ -30,6 +30,8 @@ export function compose_worker_step_prompt(
   ticket: Ticket,
   options: {
     worker_type_definition: WorkflowDefinition;
+    /** The attempt resumes a step whose last turn was cut off, for this reason. */
+    resume_reason?: string | null;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
@@ -66,6 +68,11 @@ export function compose_worker_step_prompt(
         : `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
           `take the next step and propose the '${field}' field for approval. ` +
           `Stage owner: ${ownership_wire}.`;
+  if (options.resume_reason != null)
+    instruction =
+      `Your last turn on this step was cut off: ${options.resume_reason}. ` +
+      'Check what it left behind, and do not repeat an external action that may already have happened. ' +
+      instruction;
   instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;

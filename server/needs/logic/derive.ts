@@ -21,7 +21,6 @@ export interface TicketNeedFacts {
     readonly attempt_id: number;
     readonly state: string;
     readonly error_reason: string | null;
-    readonly error_alert_withheld: boolean;
     readonly opener_message_id: string | null;
   } | null;
   /** The latest closed attempt: the one whose turn can still run after it closed. */
@@ -62,9 +61,9 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       recipient: facts.holder,
       summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
     });
-  // An errored attempt: its supervisor hears of it once, unless recovery withheld the alert.
+  // An errored attempt: its supervisor hears of it once.
   const attempt = facts.open_attempt;
-  if (attempt?.state === 'errored' && !attempt.error_alert_withheld && facts.supervisor !== null)
+  if (attempt?.state === 'errored' && facts.supervisor !== null)
     needs.push({
       need_key: `error_alert:${facts.ticket_id}:${attempt.attempt_id}`,
       kind: 'error_alert',

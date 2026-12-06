@@ -210,6 +210,9 @@
     "ts_20261210_attempt_turns": [
       "ts_20261209_step_needs"
     ],
+    "ts_20261211_attempt_resumes": [
+      "ts_20261210_attempt_turns"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
