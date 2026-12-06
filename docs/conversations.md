@@ -54,6 +54,10 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
 
+A Manager can give one Worker a readable copy with `panels send-message --ticket <ticket-id> --message "Review these files" --file report.html --file screenshot.png`. Home accepts the message when it holds all the files and saves the delivery. Each file can be up to 250 MiB. The Worker's prompt lists local paths that the machine downloads before delivery.
+
+A Home artifact link such as `/files/managers/<manager-id>/artifacts/report.html` points to the served copy. Paste the link for someone who needs to open the artifact in Panels. Use `--file` when the Worker needs a local copy. During a Home-first update, an older sending machine can return an update error for attachments. Text sends still work.
+
 Claude and Codex free-text question answers can carry attachments. The files reach the agent's machine before the answer supplies their readable references. They belong to that answer and do not become a separate queued message. Questions that accept only listed choices retain that restriction and explain it beside the answer controls. Antigravity's current integration has no structured-question channel; its ordinary messages accept attachments.
 
 ## How a send works

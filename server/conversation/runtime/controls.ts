@@ -293,11 +293,13 @@ export async function send_now(
     try {
       if (state.restart_retired)
         throw new PlannerError('retry_later', 'This Worker conversation was restarted');
+      // A prompt that started during recovery preparation can carry the same context.
       if (
         state.being_killed ||
         state.child_is_quarantined ||
         state.held_prompts.some((entry) => entry.delivery_uncertain) ||
-        state.running_turn?.automatic_compaction
+        state.running_turn?.automatic_compaction ||
+        (state.running_turn !== null && message.recovery_references.length > 0)
       )
         return host.hold_prompt(state, message);
       if (!host.start_admission.begin_queued([message.sender_message_id])) {
@@ -344,7 +346,7 @@ async function attempt_steer(
 ): Promise<SteerAttempt> {
   const attempt = await host.begin_attempt(state, token, O.steer);
   const decisions = await state.lock.run(async () => {
-    const result = await host.persist(state, () =>
+    const { decisions: result } = await host.persist(state, () =>
       host.options.store.admit_sender_messages(
         state.record.conversation_id,
         [discarded_row(message)],

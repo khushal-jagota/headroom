@@ -63,6 +63,9 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
   const closes: string[] = [];
   const close_errors: Error[] = [];
   const download_errors: Error[] = [];
+  const authorizations: unknown[] = [];
+  const authorization_errors: Error[] = [];
+  let authorization_status = 200;
   let close_status = 200;
   let close_hold: Promise<void> | undefined;
   let download_hold: Promise<void> | undefined;
@@ -89,6 +92,11 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
         if (error) throw error;
         await close_hold;
         body = Buffer.from('{"closed":true}');
+      } else if (input.path === '/api/executor/update/authorize') {
+        authorizations.push(decode_bounded(input.body as Uint8Array, 'MacUpdateAuthorization'));
+        const error = authorization_errors.shift();
+        if (error) throw error;
+        body = Buffer.from('{"remaining_ms":120000}');
       } else if (input.method === 'POST') {
         expect(input.path).toBe('/api/executor/update');
         const report = decode_bounded(input.body as Uint8Array, 'MacUpdateReport');
@@ -109,7 +117,12 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
         body = archive.bytes;
       }
       const response = new IncomingMessage(new Socket());
-      response.statusCode = input.path === EXECUTOR_HANDOVER_CLOSE_PATH ? close_status : 200;
+      response.statusCode =
+        input.path === EXECUTOR_HANDOVER_CLOSE_PATH
+          ? close_status
+          : input.path === '/api/executor/update/authorize'
+            ? authorization_status
+            : 200;
       response.complete = true;
       response.push(body);
       response.push(null);
@@ -178,6 +191,14 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     phases,
     details,
     on_failure,
+    authorizations,
+    authorization_errors,
+    refuse_authorization() {
+      authorization_status = 409;
+    },
+    allow_authorization() {
+      authorization_status = 200;
+    },
     exit_requested,
     downloads: () => download_paths.length,
     download_paths,
@@ -302,13 +323,15 @@ test('trial admission waits for supervisor selection, and an inactive target sto
     request_id: 'current',
     application_revision: f.identity.application_revision,
   });
-  await atomic_record(f.files, join(f.root, 'updates', 'pending.json'), { request_id: 'current' });
   const current = {
     ...f.target,
     request_id: 'current',
     activate: true,
     application_revision: f.identity.application_revision,
   };
+  await atomic_record(f.files, join(f.root, 'updates', 'pending.json'), current);
+  await f.controller.apply(f.check({ ...current, request_id: 'same-build-other-request' }));
+  expect(existsSync(f.runtime.ready_path!)).toBe(false);
   await f.controller.apply(f.check(current));
   expect(f.phases).toEqual(['ready_to_restart']);
   expect(await f.controller.kept_by_supervisor()).toBe(false);
@@ -360,6 +383,35 @@ test('trial admission waits for supervisor selection, and an inactive target sto
   expect(f.phases).toEqual(['ready_to_restart', 'current', 'current']);
   expect(f.downloads()).toBe(0);
 });
+test('a capable home must acknowledge the verified trial before the executor records an exit', async () => {
+  const f = fixture();
+  const offer = { ...f.check({ ...f.target, activate: true }), trial_authorization: true };
+  const pending = join(f.root, 'updates', 'pending.json');
+  f.refuse_authorization();
+  await f.controller.apply(offer);
+  expect(existsSync(pending)).toBe(false);
+  expect(existsSync(join(f.root, 'updates', 'handoff.json'))).toBe(false);
+
+  f.allow_authorization();
+  f.authorization_errors.push(new Error('authorization response lost'));
+  await expect(f.controller.apply(offer)).rejects.toThrow('authorization response lost');
+  expect(existsSync(pending)).toBe(false);
+  await f.controller.apply(offer);
+  await f.exit_requested;
+  const authorization = {
+    request_id: f.target.request_id,
+    application_revision: f.target.application_revision,
+    archive_sha256: f.target.archive_sha256,
+    identity: { ...f.identity, supports_work_moves: false },
+  };
+  expect(f.authorizations).toEqual([authorization, authorization, authorization]);
+  expect(f.downloads()).toBe(1);
+  expect(JSON.parse(readFileSync(pending, 'utf8'))).toMatchObject({
+    request_id: f.target.request_id,
+    archive_sha256: f.target.archive_sha256,
+  });
+});
+
 test('a newer target replaces a download in progress', async () => {
   const f = fixture();
   const held = new Deferred<void>();
@@ -375,6 +427,7 @@ test('a newer target replaces a download in progress', async () => {
   await f.exit_requested;
   held.resolve();
   expect(f.download_paths).toEqual([f.target.archive_path, newer]);
+  expect(f.authorizations).toEqual([]);
   expect(JSON.parse(readFileSync(join(f.root, 'updates', 'pending.json'), 'utf8')).request_id).toBe(
     'newer',
   );

@@ -264,14 +264,70 @@ try {
   const command = async (args: string[]) => run([paths.console, ...args], environment);
   await server.wait_for_presence();
   steps.current_protocol_presence = 'passed';
-  for (const backend of ['claude', 'codex'] as const) {
-    const turn = await server.create_turn(backend);
-    await server.turn_result(turn.conversation_id);
-    if (backend === 'claude')
-      await server.active_stop(turn.conversation_id, join(evidence, 'claude.jsonl'));
-    else await server.stop_turn(turn.conversation_id);
-    steps[`${backend}_turn_and_stop`] = 'passed';
-  }
+  const claude = await server.create_turn('claude');
+  await server.turn_result(claude.conversation_id);
+  const codex = await server.create_turn('codex');
+  await server.turn_result(codex.conversation_id);
+
+  // The source-tree transport test never executes the CLI from a relocated archive.
+  const attachment_started = performance.now();
+  const claude_trace = join(evidence, 'claude.jsonl');
+  const launch = (await readFile(claude_trace, 'utf8'))
+    .trimEnd()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+    .findLast(
+      (row) => row.kind === 'launch' && row.environment.PLAN_TICKET_ID === claude.ticket_id,
+    );
+  assert.ok(launch?.environment.PLAN_EXECUTOR_CHILD_ID);
+  assert.ok(launch.environment.PLAN_EXECUTOR_CAPABILITY);
+  const attachment_name = 'packaged-cli-attachment.txt';
+  const attachment_path = join(root, attachment_name);
+  const attachment_bytes = Buffer.from('Message attachment from the relocated Mac CLI.\n');
+  await writeFile(attachment_path, attachment_bytes);
+  const sent = await run(
+    [
+      join(paths.supervisor, 'bin/panels'),
+      'send-message',
+      '--json',
+      '--ticket',
+      codex.ticket_id,
+      '--file',
+      attachment_path,
+      '--message',
+      'Packaged CLI attachment rehearsal',
+    ],
+    {
+      ...environment,
+      PLAN_EXECUTOR_CHILD_ID: launch.environment.PLAN_EXECUTOR_CHILD_ID,
+      PLAN_EXECUTOR_CAPABILITY: launch.environment.PLAN_EXECUTOR_CAPABILITY,
+    },
+  );
+  const send_result = JSON.parse(sent.stdout);
+  assert.equal(send_result.fate, 'accepted', sent.stdout);
+  const attachment = server.context.database.read((sql) =>
+    sql.get<{ state: string; conversation_id: string; stored_file_id: string }>(
+      `SELECT state, conversation_id, stored_file_id FROM conversation_video_uploads
+       WHERE sender_message_id=? AND filename=?`,
+      [send_result.message_id, attachment_name],
+    ),
+  );
+  assert.equal(attachment?.state, 'linked');
+  assert.equal(attachment.conversation_id, codex.conversation_id);
+  assert.deepEqual(
+    await server.endpoint.message_files.read(attachment.conversation_id, attachment.stored_file_id),
+    attachment_bytes,
+  );
+  steps.cli_attachment = {
+    state: attachment.state,
+    bytes: attachment_bytes.length,
+    milliseconds: Math.round(performance.now() - attachment_started),
+  };
+
+  await server.active_stop(claude.conversation_id, claude_trace);
+  steps.claude_turn_and_stop = 'passed';
+  await server.stop_turn(codex.conversation_id);
+  steps.codex_turn_and_stop = 'passed';
   const identity = server.endpoint.presence.current_identity();
   assert.ok(identity);
   file_peer = native_file_peer(server.credential, identity.executor_incarnation);

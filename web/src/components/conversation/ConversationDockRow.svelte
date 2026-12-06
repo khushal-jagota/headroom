@@ -8,9 +8,10 @@
   /** The dock's row over the composer. Closed, it says what the conversation is doing, with
    *  Open at its end and the latest unread message under it; a click anywhere on it opens the
    *  conversation. Open (in the wide layout, where the Stage's top line names the
-   *  conversation), the rule and the status leave, and its options, Focus / Full and Close
-   *  stay, Close where Open was. It says one of the dock's states (dockStatusFrom), also while a proposal waits. */
-  let { opened = false, preview = null, status, askBelow = false, lens = $bindable("focus"), notices, options, onToggle }: {
+   *  conversation and its ••• menu holds the conversation's options), the rule and the status
+   *  leave, and Focus / Full and Close stay, Close where Open was; a click anywhere on the row
+   *  but Focus / Full closes it, as one on the closed row opens it. It says one of the dock's states (dockStatusFrom), also while a proposal waits. */
+  let { opened = false, preview = null, status, askBelow = false, lens = $bindable("focus"), notices, onToggle }: {
     opened?: boolean;
     preview?: string | null;
     status: DockStatus;
@@ -20,21 +21,29 @@
     lens?: ConversationLens;
     /** What the open conversation must still say (history being prepared, connection trouble). */
     notices?: Snippet;
-    /** The open conversation's options menu. */
-    options?: Snippet;
     onToggle: () => void;
   } = $props();
 
   const LABELS = { "setting-up": "Setting up", working: "Working", idle: "Idle", offline: "Machine offline" } as const;
   let live = $derived(status.kind === "setting-up" || status.kind === "working");
+  /** Whether the press began on the open row. A press on the closed dock also reaches the
+   *  dock (layout/dock.ts), which opens the conversation before this row hears the click; the
+   *  row must not take that same click as one that closes it. */
+  let openAtPress = false;
+  function closeOrOpen(event: MouseEvent): void {
+    if (!opened) { onToggle(); return; }
+    if (!openAtPress || (event.target instanceof Element && event.target.closest("button, a, input, select, label"))) return;
+    onToggle();
+  }
   let words = $derived(status.kind === "waiting" ? waitingWords(status.waitingFor) : LABELS[status.kind]);
 </script>
 
-<!-- The whole closed row opens the conversation; its Open button is the keyboard's way. -->
+<!-- The whole row opens the closed conversation and closes the open one; its Open / Close
+     button is the keyboard's way. A control in the row (Focus / Full) keeps its own job. -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="c2-rest" class:c2-rest--opened={opened} data-conversation-rest-bar data-conversation-rest-state={status.kind}
-  data-conversation-rest-ask-below={askBelow || undefined} onclick={() => { if (!opened) onToggle(); }}>
+  data-conversation-rest-ask-below={askBelow || undefined} onpointerdown={() => { openAtPress = opened; }} onclick={closeOrOpen}>
   <div class="c2-rest-row">
     <span class="c2-rest-status" aria-hidden={opened || undefined}>
       <!-- The shared system line, unchanged: the mark and words start at the column's edge, exactly as the working line does in the opened conversation. -->
@@ -42,7 +51,7 @@
     </span>
     {#if opened}
       {#if notices}<span class="c2-rest-notices">{@render notices()}</span>{/if}
-      <span class="c2-rest-lens">{@render options?.()}<ConversationLensSwitch bind:lens /></span>
+      <span class="c2-rest-lens"><ConversationLensSwitch bind:lens /></span>
     {/if}
     <button type="button" class="c2-rest-control" data-conversation-state-control
       data-conversation-expand={!opened || undefined} data-conversation-collapse={opened || undefined}
@@ -64,7 +73,6 @@
   .c2-rest { position:relative; display:flex; flex:none; flex-direction:column; align-items:stretch; gap:var(--cv-s1);
     width:100%; min-width:0; padding:0 0 var(--cv-s1); color:var(--cv-system-ink); cursor:pointer;
     font:var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); font-variant-numeric:tabular-nums; }
-  .c2-rest--opened { cursor:default; }
   /* A short canvas gradient carries the page into the dock, so a line scrolling under it is
      covered within a few pixels instead of cut (the dock has no surface). */
   .c2-rest:not(.c2-rest--opened)::before { content:""; position:absolute; left:0; right:0; bottom:100%; height:var(--cv-s5);
@@ -89,7 +97,10 @@
   .c2-rest-control-arrow { flex:none; width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round;
     transition:transform var(--cv-dur-fast) var(--cv-ease-out); }
   .c2-rest--opened .c2-rest-control-arrow { transform:rotate(180deg); }
-  .c2-rest:not(.c2-rest--opened):hover .c2-rest-control, :global([data-conversation-dock-hover]) .c2-rest-control, .c2-rest-control:hover, .c2-rest-control:focus-visible {
+  /* The row's control lights while the pointer is over the row's empty space: the closed dock
+     anywhere (dock.ts marks it), the open row away from Focus / Full. */
+  .c2-rest:not(.c2-rest--opened):hover .c2-rest-control, .c2-rest--opened:hover:not(:has(.c2-rest-lens:hover)) .c2-rest-control,
+  :global([data-conversation-dock-hover]:not([data-conversation-dock-state="opened"])) .c2-rest-control, .c2-rest-control:hover, .c2-rest-control:focus-visible {
     color:var(--cv-ink); background-color:var(--cv-control); }
   .c2-rest-control:focus-visible { outline:var(--cv-focus-width) solid var(--cv-accent); outline-offset:var(--cv-focus-offset); }
   /* The unread message keeps the prose measure, never the pane's width. */

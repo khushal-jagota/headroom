@@ -1,3 +1,9 @@
+import { routes as messages } from '../message_delivery/routes.ts';
+import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import {
+  attachment_test_core,
+  prove_message_attachment_delivery,
+} from './testing/message_attachment_delivery.ts';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -57,6 +63,7 @@ test('only an explicit credentialed close commits the original executor handover
     status: () => null,
     archive: unexpected,
     prefetch_archive: unexpected,
+    authorize: vi.fn(() => 120_000),
     report: vi.fn((report: Parameters<MachineUpdateServiceContract['report']>[0]) => ({
       request_id: report.request_id,
       target_revision: report.application_revision,
@@ -108,6 +115,32 @@ test('only an explicit credentialed close commits the original executor handover
     expect(current.json()).toEqual({ confirmed: true });
     expect(service.report).toHaveBeenCalledOnce();
     expect(row()).toEqual(before);
+    const authorize = (headers: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/executor/update/authorize',
+        remoteAddress: '127.0.0.1',
+        headers,
+        payload: {
+          request_id: 'trial',
+          application_revision: 'a'.repeat(40),
+          archive_sha256: 'b'.repeat(64),
+          identity: {
+            application_revision: 'c'.repeat(40),
+            protocol_version: PROTOCOL_VERSION,
+            spool_format_version: 5,
+            executor_incarnation: '11111111-1111-4111-8111-111111111111',
+          },
+        },
+      });
+    expect(
+      (await authorize({ ...credentialed, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+    ).toBe(403);
+    expect(service.authorize).not.toHaveBeenCalled();
+    const authorized = await authorize(credentialed);
+    expect(authorized.statusCode).toBe(200);
+    expect(authorized.json()).toEqual({ remaining_ms: 120_000 });
+    expect(service.authorize).toHaveBeenCalledOnce();
     ensure.mockClear();
     const refused = await app.inject({
       method: 'POST',
@@ -354,19 +387,6 @@ test('machine code on the home account reaches executor routes, and only those, 
     original_enabled: true,
   });
   database.read((sql) => registry.load(sql));
-  const unexpected = async () => {
-    throw new Error('No conversation work belongs to this proof');
-  };
-  registry.get(ORIGINAL_MAC_MACHINE_ID)!.runs.conversations = {
-    emit_answer: unexpected,
-    retire_replaced_remote_child: unexpected,
-    resume_undelivered_prompt: unexpected,
-    await_late_steer: unexpected,
-    confirm_remote_child_termination: unexpected,
-    confirm_remote_prompt_accepted: unexpected,
-    reconcile_remote_command: unexpected,
-    stop_interrupted_remote_child: unexpected,
-  };
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: path,
     PLAN_TEST_MODE: '1',
@@ -376,12 +396,19 @@ test('machine code on the home account reaches executor routes, and only those, 
     PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const previews = createPreviewRoutes();
+  const attachment_core = attachment_test_core(database, registry.get(ORIGINAL_MAC_MACHINE_ID)!);
   const app = await createApp(config, {
     database,
     executor: registry,
     previews,
-    areas: [{ prefix: '', routes: previews.routes }],
+    conversationSystem: attachment_core,
+    uploads: new VideoUploadService(database, path),
+    areas: [
+      { prefix: '', routes: previews.routes },
+      { prefix: '/api', routes: messages },
+    ],
   });
+  registry.configure(attachment_core, app, undefined);
   await app.ready();
   const socket_path = executor_link_socket_path(path);
   const link = await open_executor_link(app.server, socket_path);
@@ -448,6 +475,16 @@ test('machine code on the home account reaches executor routes, and only those, 
       ]),
     );
     await prove_prompt_input_delivery(endpoint, client, child_reference, dirname(path));
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    await prove_message_attachment_delivery(
+      app,
+      database,
+      registry,
+      attachment_core,
+      client,
+      lease,
+    );
+
     // The Chief's launch token is the identity that the preview routes admit.
     database.write((tx) => {
       tx.run(
@@ -513,7 +550,6 @@ test('machine code on the home account reaches executor routes, and only those, 
     const registered = (await registering).json();
     expect(registered.state).toBe('active');
     expect(registered).not.toHaveProperty('process');
-    await app.listen({ port: 0, host: '127.0.0.1' });
     const browser_port = (app.server.address() as AddressInfo).port;
     const browser_headers = { Host: 'localhost', 'Tailscale-User-Login': 'owner@example.com' };
     const page = await new Promise<string>((resolve, reject) => {
@@ -618,10 +654,11 @@ test('machine code on the home account reaches executor routes, and only those, 
     await previews.stop({ deadline: performance.now() / 1000 + 5 }, Promise.resolve());
     await previews.settled();
     link?.close();
+    await attachment_core.shutdown({ deadline: performance.now() / 1000 + 5 });
     await client.stop({ deadline: performance.now() / 1000 + 5 });
     await registry.stop({ deadline: performance.now() / 1000 + 5 });
     await registry.settled();
     await app.close();
   }
   expect(existsSync(socket_path)).toBe(false);
-});
+}, 15_000);

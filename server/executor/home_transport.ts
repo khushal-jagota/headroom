@@ -555,10 +555,10 @@ export class HomeExecutor {
       ),
     );
   }
-  async read(
+  private require_agent_request(
     identity: ExecutorIdentity,
-    read: WireValue<'LiveReadRequest'>,
-  ): Promise<WireValue<'JsonObject'>> {
+    child: WireValue<'ChildReference'>,
+  ): void {
     this.admit();
     this.database.read((sql) => {
       require_current_incarnation_in_transaction(
@@ -566,16 +566,26 @@ export class HomeExecutor {
         identity.executor_incarnation,
         this.machine_id,
       );
-      require_incarnation_owner(sql, read.child.executor_incarnation, this.machine_id);
+      require_incarnation_owner(sql, child.executor_incarnation, this.machine_id);
     });
+    this.runs.authority(child);
+  }
+  attachment_sender(identity: ExecutorIdentity, child: WireValue<'ChildReference'>) {
+    this.require_agent_request(identity, child);
+    const principal = this.database.read((sql) => current_agent_owner(sql, child));
+    return agent_request_context(principal, child.conversation_id);
+  }
+  async read(
+    identity: ExecutorIdentity,
+    read: WireValue<'LiveReadRequest'>,
+  ): Promise<WireValue<'JsonObject'>> {
+    this.require_agent_request(identity, read.child);
     if (read.path === '/api/executor/capabilities') {
-      this.runs.authority(read.child);
       return { ticket_send_back: true, cli_request: true };
     }
     if (!read.path.startsWith('/') || read.path.startsWith('//'))
       throw new PlannerError('validation', 'an executor read path must be a server path');
     // Ordinary route authority judges the read, as for a local agent.
-    this.runs.authority(read.child);
     const principal = this.database.read((sql) => current_agent_owner(sql, read.child));
     const target = new URL(read.path, 'http://executor');
     // The path can carry its own query, as `panels api` sends it.

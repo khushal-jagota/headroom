@@ -69,7 +69,7 @@ The owner and Chief set the default backend, model, and reasoning for new Manage
 
 Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls.
 
-The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need. Settled Managers open from the Settled icon in the sidebar's bottom card. A Manager page has its header, recap, conversation, and current work.
+The Workspace shows Chief first, then active Managers with their Tickets grouped by the attention they need. Settled Managers open from the Settled icon in the sidebar's bottom bar. A Manager page has its header, recap, conversation, and current work.
 
 The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
 

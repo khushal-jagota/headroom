@@ -1,17 +1,16 @@
-// Drives a private Panels server with requests shaped like the installed iPhone build (INSTALLED_BUILD,
-// default 16, the floor), like the next build (NEXT_BUILD, default 17), and with the build below the
-// floor for the update-required refusal. Run it with run_probe_server.mjs against a server from the live
-// commit and one from the candidate, each on a fresh database, then compare the two JSON files.
+// Drive private live and candidate servers with iPhone requests on fresh databases.
+// BELOW_FLOOR_BUILD defaults to INSTALLED_BUILD - 1. Set it explicitly for a supported build above the floor.
 // Set PROBE_NAVIGATION_PROJECTION=8 for the server-owned Review queue and live-socket checks.
 // Usage: [INSTALLED_BUILD=16 NEXT_BUILD=17] node ios_probe.mjs <base_url> <out.json>
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 const [base, out] = process.argv.slice(2);
 const INSTALLED = Number(process.env.INSTALLED_BUILD ?? 16);
 const NEXT = Number(process.env.NEXT_BUILD ?? 17);
-const BELOW = INSTALLED - 1;
+const BELOW = Number(process.env.BELOW_FLOOR_BUILD ?? INSTALLED - 1);
+assert.ok(Number.isInteger(BELOW) && BELOW < INSTALLED);
 const projection = Number(process.env.PROBE_NAVIGATION_PROJECTION ?? 7);
 assert.ok(projection === 7 || projection === 8);
 const utcDay = (timestamp) => new Date(timestamp).toISOString().slice(0, 10);
@@ -92,6 +91,33 @@ const ticket = (
     },
   })
 ).json;
+const remote = process.env.PROBE_REMOTE_MACHINE;
+if (remote) {
+  const created = await call('POST', '/api/tickets', {
+    body: {
+      title: 'Probe remote Ticket',
+      worker_type: 'coding',
+      project_id: project.id,
+      brief: 'Agreed remote brief.',
+      manager: { kind: 'manager', id: manager.id },
+      machine_id: remote,
+    },
+  });
+  assert.equal(created.status, 200, created.text);
+  const id = created.json.id;
+  const workspace = await call('GET', `/api/tickets/${id}/workspace`, { build: INSTALLED });
+  const nav = await call('GET', '/api/navigation/view/snapshot', {
+    build: INSTALLED,
+    query: { view: view([window('children', { kind: 'manager', id: manager.id })]) },
+  });
+  const item = nav.json?.content?.records?.find((row) => row.id === id);
+  record('remote_ticket:locale', {
+    status: workspace.status,
+    workspace: workspace.json?.locale ?? null,
+    navigation_status: nav.status,
+    navigation: item?.value?.locale ?? null,
+  });
+}
 
 // Native reads at the installed build.
 const reads = {
@@ -126,6 +152,16 @@ const reads = {
 for (const [name, [path, query]] of Object.entries(reads)) {
   const r = await call('GET', path, { build: INSTALLED, query });
   record(`read:${name}`, { status: r.status, shape: shape(r.json) });
+  if (name === 'usage_accounts') {
+    const account = r.json?.accounts?.find((entry) => entry.account_label === 'Probe allowance');
+    const allowance = account?.windows?.[0];
+    if (allowance)
+      record('usage:sample', {
+        status: r.status,
+        used_percent: allowance.used_percent,
+        remaining_percent: allowance.remaining_percent ?? null,
+      });
+  }
 }
 
 // One action per owner: the installed build send bodies (with sender_message_id, snake_case).
@@ -145,6 +181,17 @@ for (const [owner, path] of Object.entries(sends)) {
 // Conversation output: detail, view snapshot, receipts, tail on connect and reconnect.
 for (const [owner, { id, sender_message_id }] of Object.entries(conversations)) {
   if (!id) continue;
+  const receiptsPath = `/api/conversation/conversations/${id}/view/receipts`;
+  const receiptQuery = { message_ids: JSON.stringify([sender_message_id]) };
+  // Send returns at acceptance. Compare completed records after the scripted prompt arrives.
+  const deadline = Date.now() + 5000;
+  let receipts;
+  do {
+    receipts = await call('GET', receiptsPath, { build: INSTALLED, query: receiptQuery });
+    if (receipts.status !== 200 || receipts.json?.receipts?.some((receipt) => receipt.fate === 'prompt'))
+      break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } while (Date.now() < deadline);
   const detail = await call('GET', `/api/conversation/conversations/${id}`, { build: INSTALLED });
   record(`conversation:${owner}:detail`, {
     status: detail.status,
@@ -158,10 +205,6 @@ for (const [owner, { id, sender_message_id }] of Object.entries(conversations)) 
     query: { lens: 'focus', transcript: 'true' },
   });
   record(`conversation:${owner}:view`, { status: snapshot.status, shape: shape(snapshot.json) });
-  const receipts = await call('GET', `/api/conversation/conversations/${id}/view/receipts`, {
-    build: INSTALLED,
-    query: { message_ids: JSON.stringify([sender_message_id]) },
-  });
   record(`conversation:${owner}:receipts`, {
     status: receipts.status,
     fates: receipts.json?.receipts?.map((r) => r.fate) ?? null,
@@ -209,13 +252,32 @@ record('below_floor:send_did_not_execute', {
 const updates=await call('GET','/api/updates',{build:INSTALLED});
 record('updates:values',{status:updates.status,state:updates.json?.state??null,machine_states:(updates.json?.machines??[]).map((m)=>m.state)});
 
-// Installed VideoUploadAPI reserve/status/cancel bodies. Native bytes stay untested here.
-const reservation=await call('POST','/api/conversation/video-uploads',{build:INSTALLED,body:{destination:{kind:'chief',id:'chief',expected_conversation_id:conversations.chief.id},filename:'native-probe.mov',byte_count:32}});
-record('video:reserve',{status:reservation.status,shape:shape(reservation.json)});
-if(reservation.json?.upload_id){
- const path='/api/conversation/video-uploads/'+reservation.json.upload_id;
- const status=await call('GET',path,{build:INSTALLED});record('video:status',{status:status.status,shape:shape(status.json)});
- const cancel=await call('DELETE',path,{build:INSTALLED});record('video:cancel',{status:cancel.status,shape:shape(cancel.json)});
+// Installed VideoUploadAPI reserve/status/cancel and optional transfer of a synthetic movie.
+const video = process.env.PROBE_VIDEO_FILE && readFileSync(process.env.PROBE_VIDEO_FILE);
+const reservation = await call('POST', '/api/conversation/video-uploads', {
+  build: INSTALLED,
+  body: {
+    destination: { kind: 'chief', id: 'chief', expected_conversation_id: conversations.chief.id },
+    filename: 'native-probe.mov',
+    byte_count: video ? video.length : 32,
+  },
+});
+record('video:reserve', { status: reservation.status, shape: shape(reservation.json) });
+if (reservation.json?.upload_id) {
+  const path = '/api/conversation/video-uploads/' + reservation.json.upload_id;
+  const status = await call('GET', path, { build: INSTALLED });
+  record('video:status', { status: status.status, shape: shape(status.json) });
+  if (video) {
+    const response = await fetch(base + path + '/bytes', {
+      method: 'PUT',
+      headers: { ...native(INSTALLED), 'Content-Type': 'application/octet-stream' },
+      body: video,
+    });
+    const body = await response.json();
+    record('video:transfer', { status: response.status, state: body.state ?? null, shape: shape(body) });
+  }
+  const cancel = await call('DELETE', path, { build: INSTALLED });
+  record('video:cancel', { status: cancel.status, shape: shape(cancel.json) });
 }
 
 // The next build (Live Activity and the Review read fix). Its Chief send carries owner_read_through_sequence 0

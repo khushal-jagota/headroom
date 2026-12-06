@@ -211,32 +211,18 @@ export async function deliver_prompt(
       record_refusal: true,
     });
   }
-  const references = batch.flatMap((message) => message.recovery_references);
-  const identities = new Map(
-    batch.flatMap((message) =>
-      message.sender_message_id === null
-        ? []
-        : message.recovery_references.map(
-            (reference) => [reference.interruption_id, message.sender_message_id!] as const,
-          ),
-    ),
-  );
-  const interruption_notice = await host.persist(state, () =>
-    host.options.store.bind_interruption_delivery(
-      state.record.conversation_id,
-      reservation.token.turn_number,
-      references.length === 0 ? null : references,
-      identities.size === 0 ? null : identities,
-    ),
-  );
-  const decide = () =>
+  const recovery_turn_number = reservation.automatic_compaction
+    ? undefined
+    : reservation.token.turn_number;
+  const decide = (recovery_turn_number?: number) =>
     state.lock.run(async () => {
-      const decisions = await host.persist(state, () =>
+      const admission = await host.persist(state, () =>
         host.options.store.admit_sender_messages(
           state.record.conversation_id,
           batch.map((message) => new PromptDiscardedEventPayload({ ...message })),
           {
             automatic_compaction: reservation.automatic_compaction,
+            recovery_turn_number,
             lifecycle_if_all_suppressed: [
               {
                 kind: 'turn',
@@ -268,17 +254,17 @@ export async function deliver_prompt(
       await host.settle_automatic_ids(
         state,
         batch.flatMap((message, index) =>
-          decisions[index].suppression_reason !== null ? [message.sender_message_id] : [],
+          admission.decisions[index].suppression_reason !== null ? [message.sender_message_id] : [],
         ),
       );
-      return decisions;
+      return admission;
     });
   if (
     batch.length > 0 &&
     (reservation.automatic_compaction ||
       batch.every((message) => is_memory_notice_sender_message_id(message.sender_message_id)))
   ) {
-    const before_preparation = await decide();
+    const { decisions: before_preparation } = await decide();
     if (before_preparation.every((decision) => decision.suppression_reason !== null)) {
       return result({
         suppression_reason:
@@ -294,11 +280,30 @@ export async function deliver_prompt(
   try {
     child = await ensure_child(host, state, reservation, first);
   } catch (error) {
-    if (error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)
-      return refusal_or_throw(state, error);
-    throw error;
+    if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
+    if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
+    // A definite failure to prepare the child still settles eligible recovery attempts.
+    const references = batch.flatMap((message) => message.recovery_references);
+    const identities = new Map(
+      batch.flatMap((message) =>
+        message.sender_message_id === null
+          ? []
+          : message.recovery_references.map(
+              (reference) => [reference.interruption_id, message.sender_message_id!] as const,
+            ),
+      ),
+    );
+    await host.persist(state, () =>
+      host.options.store.bind_interruption_delivery(
+        state.record.conversation_id,
+        reservation.token.turn_number,
+        references.length === 0 ? null : references,
+        identities.size === 0 ? null : identities,
+      ),
+    );
+    return refusal_or_throw(state, error);
   }
-  const decisions = await decide();
+  let { decisions, interruption_notice } = await decide(recovery_turn_number);
   let survivors = batch.filter((_message, index) => decisions[index].suppression_reason === null);
   if (survivors.length === 0) {
     await host.discard_child(state, child);
@@ -480,19 +485,19 @@ export async function deliver_prompt(
       );
       owned(host, state, reservation);
       // Preparation can outlive an owner decision. Recheck the original envelopes.
-      const repeated = await decide();
-      survivors = batch.filter((_message, index) => repeated[index].suppression_reason === null);
+      ({ decisions, interruption_notice } = await decide(recovery_turn_number));
+      survivors = batch.filter((_message, index) => decisions[index].suppression_reason === null);
       if (survivors.length === 0) {
         await host.discard_child(state, child);
         return result({
           suppression_reason:
-            repeated.find((decision) => decision.suppression_reason)?.suppression_reason ?? null,
+            decisions.find((decision) => decision.suppression_reason)?.suppression_reason ?? null,
         });
       }
-      automatic_notice = repeated
+      automatic_notice = decisions
         .filter((decision) => decision.suppression_reason === null)
         .every((decision) => decision.is_manager_notice);
-      memory_notice_only = repeated
+      memory_notice_only = decisions
         .filter((decision) => decision.suppression_reason === null)
         .every((decision) => decision.is_memory_notice);
       owned(host, state, reservation);

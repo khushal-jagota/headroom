@@ -5,6 +5,10 @@ export function percentage(value: unknown): number | null {
     ? value
     : null;
 }
+/** Allowance shown in the UI is the percentage left, to the nearest whole number. */
+export function remaining_percent(used_percent: number): number {
+  return Math.round(100 - used_percent);
+}
 export function parse_datetime(value: unknown): Date | null {
   let parsed: Date;
   if (typeof value === 'number' && Number.isFinite(value))

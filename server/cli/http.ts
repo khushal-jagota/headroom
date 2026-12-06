@@ -212,7 +212,7 @@ async function read_request(
   url: URL,
   method: string,
   headers: Record<string, string>,
-  body: string | undefined,
+  body: string | AsyncIterable<Uint8Array> | undefined,
   env: NodeJS.ProcessEnv,
   limits: Readonly<TransportLimits>,
 ): Promise<{ response: { status: number; ok: boolean }; text: string }> {
@@ -228,7 +228,7 @@ async function read_request(
     'Accept-Encoding': 'gzip, deflate',
     ...headers,
   };
-  if (body !== undefined) outgoing['Content-Length'] = String(Buffer.byteLength(body));
+  if (typeof body === 'string') outgoing['Content-Length'] = String(Buffer.byteLength(body));
   const target_host = url.hostname.replace(/^\[|\]$/g, '');
   const options: RequestOptions = {
     method,
@@ -352,7 +352,25 @@ async function read_request(
         socket.once('secureConnect', () => wait_for_phase(limits.write_ms, 'write'));
       });
       wait_for_phase(limits.connect_ms, 'connect');
-      request.end(body, () => wait_for_phase(limits.read_ms, 'read'));
+      const end = (bytes?: string) =>
+        request.end(bytes, () => wait_for_phase(limits.read_ms, 'read'));
+      if (body === undefined || typeof body === 'string') end(body);
+      else {
+        const stream = async () => {
+          for await (const chunk of body) {
+            if (request.destroyed) throw new Error('The attachment upload closed.');
+            wait_for_phase(limits.write_ms, 'write');
+            await new Promise<void>((resolve, reject) =>
+              request.write(chunk, (error) => (error ? reject(error) : resolve())),
+            );
+          }
+          end();
+        };
+        void stream().catch((error: Error) => {
+          request.destroy(error);
+          fail(error);
+        });
+      }
     });
   } finally {
     tunnel?.destroy();
@@ -379,6 +397,7 @@ async function request(
   path: string,
   options: {
     json_body?: unknown;
+    upload?: { byte_count: number; chunks: AsyncIterable<Uint8Array> };
     params?: Record<string, any>;
     transport_limits?: Readonly<TransportLimits>;
   },
@@ -404,12 +423,16 @@ async function request(
     const headers = authentication_headers(env);
     headers[CLIENT_IDENTITY_HEADER] = JSON.stringify(cli_client_identity(env));
     if (options.json_body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.upload) {
+      headers['Content-Type'] = 'application/octet-stream';
+      headers['Content-Length'] = String(options.upload.byte_count);
+    }
     return await read_request(
       url,
       method,
       headers,
       options.json_body === undefined
-        ? undefined
+        ? options.upload?.chunks
         : json(options.json_body, { compact: true, ensure_ascii: false }),
       env,
       options.transport_limits ?? CLI_TRANSPORT_LIMITS,
@@ -482,6 +505,8 @@ export async function executor_request(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
   }
+  if (payload.operation === 'message.attach' && response.unconfirmed != null)
+    fail_validation(inv, 'Home did not confirm the attachment upload. The message was not sent.');
   return executor_response(inv, response);
 }
 async function executor_send(
@@ -545,7 +570,12 @@ export async function send(
 ): Promise<any> {
   if (executor_client_settings(inv.environment).root)
     return executor_send(inv, method, path, options);
-  const { response, text } = await request(inv, method, path, options);
+  return json_response(inv, await request(inv, method, path, options));
+}
+function json_response(
+  inv: Invocation,
+  { response, text }: Awaited<ReturnType<typeof request>>,
+): any {
   let data: any = null;
   try {
     data = parse_numeric_json(text.startsWith('\uFEFF') ? text.slice(1) : text);
@@ -554,6 +584,14 @@ export async function send(
   }
   if (response.ok && !(data && typeof data === 'object' && 'error' in data)) return data;
   return fail_response(inv, response.status, data, text);
+}
+export async function upload_attachment(
+  inv: Invocation,
+  path: string,
+  byte_count: number,
+  chunks: AsyncIterable<Uint8Array>,
+): Promise<unknown> {
+  return json_response(inv, await request(inv, 'PUT', path, { upload: { byte_count, chunks } }));
 }
 export async function send_text(
   inv: Invocation,

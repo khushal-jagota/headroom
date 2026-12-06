@@ -292,7 +292,8 @@
     if (resizing && shellElement) setWidth(event.clientX - shellElement.getBoundingClientRect().left);
   }
   function resizeKey(event: KeyboardEvent): void {
-    const currentWidth = railElement?.getBoundingClientRect().width ?? measuredRailWidth;
+    // The width asked for, not the column's, which may still be easing toward it.
+    const currentWidth = railWidth ?? railElement?.getBoundingClientRect().width ?? measuredRailWidth;
     const next = railWidthForKey(currentWidth, event.key, event.shiftKey);
     if (next !== null) { event.preventDefault(); setWidth(next); }
     if (event.key === "Home") { event.preventDefault(); setWidth(null); }
@@ -367,7 +368,7 @@
         </section>
         <!-- A focusable separator implements the WAI-ARIA window splitter keyboard pattern. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)} style:left={`${measuredRailWidth}px`}></div>
+        <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
         <section
           class:board-workspace-right--destination={Boolean(externalPane)}
           class:board-workspace-right--ticket={Boolean(opening.markedTicketId)}
@@ -446,49 +447,43 @@
     .approved-rail { background:transparent; padding-top:calc(var(--stage-gap) + var(--stage-card-height)); }
   }
   .rail-work { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
-  /* The list's two edges fade into the ground: under the top card, and into the bottom card,
-     a fixed layer over the list's box, the same whatever is scrolled where. The list's own
-     padding is as deep as each fade, so every bubble scrolls fully clear of it at rest. */
-  .rail-work .rail-work::before, .rail-work .rail-work::after { content:""; position:absolute; z-index:3; left:0; right:0; pointer-events:none; }
-  .rail-work .rail-work::before { top:0; bottom:auto; height:var(--rail-edge-fade); background:linear-gradient(to bottom, var(--rail-column), transparent); }
-  .rail-work .rail-work::after { bottom:0; height:var(--rail-list-fade); background:linear-gradient(to top, var(--rail-column) 4px, transparent); }
-  @media(min-width:721px) {
-    .rail-work .rail-work::before { background:linear-gradient(to bottom, var(--stage-ground) 4px, transparent); }
-    .rail-work .rail-work::after { background:linear-gradient(to top, var(--stage-ground) 4px, transparent); }
-  }
   /* The rail's lists scroll themselves. The wrapper clips their bleed, scrollbar
      included, without becoming a scroller that a hover could slide sideways. */
   .rail-work > :global(.skeleton-region--fill > .skeleton-content) { overflow:clip; }
-  /* Scrollbars never move the bubbles. The list keeps a gutter on both sides
-     (scrollbar-gutter: stable both-edges), so the bubbles' left and right insets are always
-     equal, the same scrolled or not: a 4px styled scrollbar (Chromium, Safari) runs in the
-     right gutter at the column's outer edge with the bubbles 8px in on both sides; an overlay
-     scrollbar takes no gutter (4px in on both sides); a classic one keeps its own width on both
-     sides. The cards keep the same insets, so they line up with the bubbles in every case. */
-  .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable both-edges; scrollbar-width:auto; scrollbar-color:auto; padding:var(--rail-bubble-gap) calc(var(--rail-bubble-gap) - var(--rail-scrollbar-width)) var(--rail-list-fade); scroll-padding-block:var(--rail-edge-fade) var(--rail-list-fade); }
-  @media(min-width:721px) {
-    .active-work-scroll { scroll-padding-block:var(--rail-list-fade); }
-  }
-  .active-work-scroll::-webkit-scrollbar { width:var(--rail-scrollbar-width); }
-  .active-work-scroll::-webkit-scrollbar-track { background:transparent; }
-  .active-work-scroll::-webkit-scrollbar-thumb { border-radius:var(--radius-pill); background:transparent; }
-  .active-work-scroll:is(:hover, :active)::-webkit-scrollbar-thumb { background:var(--border-hover); }
-  @supports not selector(::-webkit-scrollbar) { .active-work-scroll { scrollbar-width:thin; scrollbar-color:var(--border-color) transparent; } }
+  /* The list: one 8px rhythm with the cards around it. Every bubble stands 8px from the
+     column's sides, from the next bubble, and at rest from the top and bottom cards. It shows
+     no scroll bar. Each end dissolves into its card (a mask, so the list itself fades to the
+     ground), --rail-edge-fade deep, and only while more of the list is out of sight past that
+     end: a scroll timeline sets each depth, so an end's fade grows over its first 24px of
+     travel and a list that fits shows none. A browser without scroll timelines shows no fade. */
+  .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; padding:var(--rail-bubble-gap); scroll-padding-block:var(--rail-edge-fade);
+    -webkit-mask-image:linear-gradient(to bottom, transparent, #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), transparent);
+    mask-image:linear-gradient(to bottom, transparent, #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), transparent);
+    animation:rail-fade-top linear both, rail-fade-bottom linear both;
+    animation-timeline:scroll(self), scroll(self);
+    animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100%; }
+  .active-work-scroll::-webkit-scrollbar { display:none; }
+  @property --rail-fade-top { syntax:"<length>"; inherits:false; initial-value:0px; }
+  @property --rail-fade-bottom { syntax:"<length>"; inherits:false; initial-value:0px; }
+  @keyframes rail-fade-top { from { --rail-fade-top:0px; } to { --rail-fade-top:var(--rail-edge-fade); } }
+  @keyframes rail-fade-bottom { from { --rail-fade-bottom:var(--rail-edge-fade); } to { --rail-fade-bottom:0px; } }
 
   /* Settled, in the bottom card: its list scrolls once it is half the window tall. */
   .settled { position:relative; display:flex; flex-direction:column; min-height:0; margin:0; border:0; padding:0; }
-  .settled-body { max-height:50dvh; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:thin; }
+  .settled-body { max-height:50dvh; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
+  .settled-body::-webkit-scrollbar { display:none; }
   .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* The grip straddles the rail's edge above both panes. It keeps a compositing layer of its own:
      without one Chromium squashes it with the page under it and, after some page changes, kept
      showing stale fragments of the old page in the 5px of it over the page for seconds. It
      starts under the top card. */
-  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; background:transparent; border:0; padding:0; touch-action:none; }
+  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; left:var(--rail-width); width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; background:transparent; border:0; padding:0; touch-action:none; }
   .rail-grip::after { content:""; position:absolute; top:50%; left:50%; width:var(--space-1); height:var(--space-6); transform:translate(-50%,-50%) scaleY(var(--rail-grip-rest-scale)); border-radius:var(--radius-pill); background:var(--border-color); opacity:0; pointer-events:none; transition:opacity var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease),transform var(--motion-enter) var(--motion-ease); }
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
   .resizing { user-select:none; cursor:col-resize; }
-  .rail-status { flex:none; padding:var(--space-2) var(--rail-edge) 0; }
+  /* The update card, when there is one: the list's own 8px stands above it, its margin below. */
+  .rail-status { flex:none; padding:0 var(--rail-edge); }
   .settled-item + .settled-item { margin-top:var(--rail-row-gap); }
   .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; min-height:var(--rail-row-height); padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
   .settled-row:hover { color:var(--rail-tone-bright); }
@@ -498,22 +493,31 @@
   .reopen { opacity:0; margin-left:auto; color:var(--rail-tone-label); font-size:var(--type-small); }
   .settled-row:hover .reopen,.settled-row:focus-within .reopen { opacity:1; }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-  /* Hidden, the sidebar slides out and fades while the page moves with it: the rail keeps its
-     width and slides by it as its track closes, so the cards never re-wrap. At rest it has no
-     transform, which would capture its fixed row preview. An open artifact covers the whole
-     window, and the sidebar hides the same way behind it. */
+  /* The whole sidebar moves as its top card does, on the same curve. Resized, the column eases
+     to its new width and everything in it lays out against that moving edge, while the page
+     follows the grip at once. Hidden, nothing slides away: each card narrows into the sidebar
+     button and its fill fades, as the top card's does, while what it holds fades out (the
+     cards' own rules, WorkspaceRailCard and StageBottomCard). The rail keeps its width, so no
+     card re-wraps while it closes. An open artifact covers the whole window, and the sidebar
+     steps aside behind it at once. */
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease); }
+    .workspace-rail { width:var(--rail-width); transition:width var(--motion-slow) var(--motion-ease); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
     .board-workspace-shell--rail-moving { transition:grid-template-columns var(--motion-slow) var(--motion-ease); }
-    .board-workspace-shell--rail-hidden .workspace-rail { transform:translateX(-100%); opacity:0; visibility:hidden; pointer-events:none; transition:transform var(--motion-slow) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
+    .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
+    .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   }
   :global(:root[data-artifact-viewer-swap]) .workspace-rail,
-  :global(:root[data-artifact-viewer-swap]) .board-workspace-shell--rail-hidden .workspace-rail { transition:none; }
+  :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
-    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .board-workspace-right { transition:none; }
+    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .board-workspace-right, .rail-status { transition:none; }
+    /* The ends' fades follow the scroll, not time, so they stay (the rail's reduced-motion rule
+       stops every other animation in it). */
+    .active-work-scroll { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;
+      animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100% !important; }
   }
   @media(max-width:720px) {
     /* Phone shows the card above the bottom bar instead. */

@@ -341,10 +341,17 @@ export type MacRuntimeSelection = {
   request_id: string;
   runtime_path: string;
 };
+export type MacUpdateAuthorization = {
+  application_revision: string;
+  archive_sha256: string;
+  identity: ExecutorIdentity;
+  request_id: string;
+};
 export type MacUpdateCheck = {
   prefetch?: MacUpdatePrefetch | null;
   schema_version: number;
   target: MacUpdateTarget | null;
+  trial_authorization?: boolean;
 };
 export type MacUpdatePhase =
   'waiting' | 'downloading' | 'ready_to_restart' | 'current' | 'failed' | 'reverted';
@@ -361,6 +368,7 @@ export type MacUpdateReport = {
   identity?: ExecutorIdentity | null;
   phase: MacUpdatePhase;
   request_id: string;
+  trial_authorization?: boolean;
 };
 export type MacUpdateStatus = {
   detail?: string | null;
@@ -636,6 +644,7 @@ export interface WireTypes {
   MacLocalStatus: MacLocalStatus;
   MacRuntimeManifest: MacRuntimeManifest;
   MacRuntimeSelection: MacRuntimeSelection;
+  MacUpdateAuthorization: MacUpdateAuthorization;
   MacUpdateCheck: MacUpdateCheck;
   MacUpdatePrefetch: MacUpdatePrefetch;
   MacUpdateReport: MacUpdateReport;

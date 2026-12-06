@@ -2,13 +2,8 @@
 import type { MachineRunningChild } from '../runner/contracts.ts';
 import type { MachineSourceWorkContract } from '../runner/retirement_contracts.ts';
 import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
-import type {
-  ChildReference,
-  ExecutorIdentity,
-  LiveReadRequest,
-  MacLocalStatus,
-  JsonObject,
-} from '../../wire.generated.ts';
+import type { ChildReference, ExecutorIdentity, MacLocalStatus } from '../../wire.generated.ts';
+import type { MachineHttpClient } from '../transport/http.ts';
 import type { GatewayOutbox } from './outbox.ts';
 export interface GatewayRunner
   extends
@@ -26,9 +21,10 @@ export interface GatewayOptions {
     readonly identity: ExecutorIdentity;
     status(admission_stopped: boolean): MacLocalStatus;
   };
-  readonly client: {
-    read(request: LiveReadRequest, signal?: AbortSignal): Promise<JsonObject>;
-  } | null;
+  readonly client:
+    | (Pick<MachineHttpClient, 'read'> &
+        Partial<Pick<MachineHttpClient, 'upload_message_attachment'>>)
+    | null;
   readonly request_exit: () => void;
   readonly settle_catalogs: (signal: AbortSignal) => Promise<void>;
   readonly on_failure: (error: Error) => void;

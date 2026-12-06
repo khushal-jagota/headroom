@@ -1,14 +1,14 @@
 // Start one private test-host server from a checkout on a fresh database, run the iPhone
 // probe against it, then stop that exact server process by its PID.
 // Mirrors tests/e2e/support/server.ts (private homes, inherited loopback listener, test mode).
-// Usage: node run_probe_server.mjs <checkout_root> <probe.mjs> <out.json>
+// Usage: node run_probe_server.mjs <checkout_root> <probe.mjs> <out.json> [seed.mjs]
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const [checkout, probe, out] = process.argv.slice(2).map((p) => resolve(p));
+const [checkout, probe, out, seed] = process.argv.slice(2).map((p) => resolve(p));
 const root = mkdtempSync(join(tmpdir(), 'panels-ios-probe-'));
 const home = join(root, 'home');
 const dirs = {
@@ -44,7 +44,17 @@ const created = spawnSync(process.execPath, [join(checkout, 'server/installation
   env,
   encoding: 'utf8',
 });
-if (created.status !== 0) throw new Error(`database_main.ts failed: ${created.stderr}`);
+if (created.status !== 0) {
+  rmSync(root, { recursive: true });
+  throw new Error(`database_main.ts failed: ${created.stderr}`);
+}
+if (seed) {
+  const seeded = spawnSync(process.execPath, [seed, checkout, dbPath], { cwd: checkout, env, encoding: 'utf8' });
+  if (seeded.status !== 0) {
+    rmSync(root, { recursive: true });
+    throw new Error(`probe fixture failed: ${seeded.stderr}`);
+  }
+}
 
 const listener = createServer();
 await new Promise((ok, fail) => (listener.once('error', fail), listener.listen(0, '127.0.0.1', ok)));
@@ -69,7 +79,7 @@ listener.close();
 console.log(`SERVER_START pid=${child.pid} port=${port} root=${root} checkout=${checkout}`);
 let exit = 0;
 try {
-  const meta = await fetch(`${base}/api/meta`);
+  const meta = await fetch(`${base}/api/meta`, { signal: AbortSignal.timeout(15000) });
   const body = await meta.json();
   if (meta.status !== 200 || body.test_mode !== true) throw new Error('The server is not in test mode');
   const run = spawnSync(process.execPath, [probe, base, out], { encoding: 'utf8' });

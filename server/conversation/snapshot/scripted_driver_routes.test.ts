@@ -131,7 +131,7 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
           usage_window({
             id: 'frontier-weekly',
             kind: 'seven_day',
-            used_percent: 40,
+            used_percent: 40.5,
             resets_at: new Date('2026-11-20T00:00:00Z'),
             model_scope: 'Frontier models',
           }),
@@ -300,7 +300,8 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
       windows: [
         {
           kind: 'seven_day',
-          used_percent: 40,
+          used_percent: 40.5,
+          remaining_percent: 60,
           resets_at: '2026-11-20T00:00:00Z',
           model_id: 'Frontier models',
           model_ids: [],

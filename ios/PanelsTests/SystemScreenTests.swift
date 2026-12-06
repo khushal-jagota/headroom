@@ -117,8 +117,11 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(value.accounts.map(\.backendKey), ["claude", "antigravity"])
         let claude = try XCTUnwrap(value.accounts.first), antigravity = try XCTUnwrap(value.accounts.last)
         XCTAssertEqual(claude.plan, "Max")
-        XCTAssertEqual(UsagePresentation.left(claude.windows[0].usedPercent), 54)
+        XCTAssertEqual(claude.windows[0].remainingPercent, 54)
+        XCTAssertEqual(claude.windows[0].displayedPercentLeft, 54)
         XCTAssertEqual(UsagePresentation.resetsIn(claude.windows[0].resetsAt, now: now), "5d 8h")
+        XCTAssertNil(claude.windows[1].remainingPercent)
+        XCTAssertEqual(claude.windows[1].displayedPercentLeft, 9)
         XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))
         XCTAssertNil(UsagePresentation.failureNote(claude, now: now))
         XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh · figures from 3 h ago")
@@ -263,7 +266,7 @@ private let currentUsageJSON = #"{"contractVersion":5,"readAt":"2026-10-26T00:30
 // The server's every-machine limits read: one card whose last read failed after an account
 // switch, one fresh card, and one backend that has no figures.
 // Two accounts: one Claude account mid-refresh, and an Antigravity account whose refresh failed.
-private let usageAccountsJSON = #"{"refresh":{"running":true,"accounts_checking":1,"accounts_in_run":2},"observed_at":"2026-11-30T14:48:00Z","accounts":[{"account_key":"claude:me","backend_key":"claude","account_label":"me@example.com","plan":"Max","observed_at":"2026-11-30T14:48:00Z","windows":[{"id":"seven_day","kind":"seven_day","label":"7 days","used_percent":46,"resets_at":"2026-12-05T23:00:00Z","model_scope":null},{"id":"seven_day_fable","kind":"seven_day","label":"7 days · Fable","used_percent":91,"resets_at":null,"model_scope":"Fable"}],"checking":true,"failure":null},{"account_key":"antigravity:me","backend_key":"antigravity","account_label":"me@example.com","plan":null,"observed_at":"2026-11-30T12:00:00Z","windows":[],"checking":false,"failure":{"outcome":"failed","reason":"the provider did not answer","detail":null,"failed_at":"2026-11-30T14:59:00Z"}}]}"#
+private let usageAccountsJSON = #"{"refresh":{"running":true,"accounts_checking":1,"accounts_in_run":2},"observed_at":"2026-11-30T14:48:00Z","accounts":[{"account_key":"claude:me","backend_key":"claude","account_label":"me@example.com","plan":"Max","observed_at":"2026-11-30T14:48:00Z","windows":[{"id":"seven_day","kind":"seven_day","label":"7 days","used_percent":46.4,"remaining_percent":54,"resets_at":"2026-12-05T23:00:00Z","model_scope":null},{"id":"seven_day_fable","kind":"seven_day","label":"7 days · Fable","used_percent":91.4,"resets_at":null,"model_scope":"Fable"}],"checking":true,"failure":null},{"account_key":"antigravity:me","backend_key":"antigravity","account_label":"me@example.com","plan":null,"observed_at":"2026-11-30T12:00:00Z","windows":[],"checking":false,"failure":{"outcome":"failed","reason":"the provider did not answer","detail":null,"failed_at":"2026-11-30T14:59:00Z"}}]}"#
 
 private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
