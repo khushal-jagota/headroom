@@ -12,7 +12,6 @@
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { CHIEF } from '../../core/contracts.ts';
-import { capture_ticket_attention } from '../../notifications/attention.ts';
 import { create_worker_error_wake } from '../../manager_wakes/data.ts';
 import {
   WORKER_STEP_MESSAGE_PREFIX,
@@ -75,10 +74,9 @@ export function read_open_attempt(sql: ReadSql, ticket_id: string): StepAttempt 
   };
 }
 
-/** Every change touches the Ticket, so its screens and attention follow the attempt. */
+/** Every change touches the Ticket, so its screens follow the attempt. */
 function touch(tx: TransactionSql, ticket_id: string, now: number): void {
   tx.run('UPDATE tickets SET updated_at=? WHERE id=?', [now, ticket_id]);
-  capture_ticket_attention(tx, ticket_id, now);
 }
 
 function set_state(
@@ -227,6 +225,8 @@ export function opener_dispatched(
   attempt_id: number,
   conversation_id: string,
   notes: readonly { decision_id: string; sender_message_id: string }[],
+  /** The change list of `apply()` carries the time. The writer itself reads none. */
+  _now: number,
 ): void {
   tx.run(
     "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started' WHERE attempt_id=? AND opener_dispatch='prepared'",
@@ -441,10 +441,14 @@ export function settle_step_opener(
   settle_opener(tx, Number(attempt.attempt_id), outcome, now);
 }
 
-/** Openers prepared before a crash that never reached delivery: their steps are due again. */
-export function release_unsent_openers(tx: TransactionSql, now: number): void {
-  for (const row of tx.all<{ attempt_id: number }>(
-    "SELECT attempt_id FROM ticket_step_attempts WHERE state='active' AND opener_dispatch='prepared'",
-  ))
-    opener_not_sent(tx, Number(row.attempt_id), now);
+/**
+ * Openers prepared before a crash that never reached delivery: their steps are due again.
+ * Returns the Tickets whose openers it released.
+ */
+export function release_unsent_openers(tx: TransactionSql, now: number): string[] {
+  const rows = tx.all<{ attempt_id: number; ticket_id: string }>(
+    "SELECT attempt_id,ticket_id FROM ticket_step_attempts WHERE state='active' AND opener_dispatch='prepared' ORDER BY attempt_id",
+  );
+  for (const row of rows) opener_not_sent(tx, Number(row.attempt_id), now);
+  return rows.map((row) => row.ticket_id);
 }

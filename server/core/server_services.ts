@@ -14,7 +14,7 @@ import { createAreasRuntime } from '../areas.ts';
 import { createApp } from '../app.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
-import { ChangeSignal } from './changes/index.ts';
+import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
 import { createDatabase } from './database/index.ts';
 import { require_application_schema } from './database/admission.ts';
 import { recover_interrupted_install } from '../environments/updates/interrupted_install.ts';
@@ -215,6 +215,9 @@ export class ServerServices {
     const database = createDatabase(config.db_path, {
       commitSteps: areas.commitSteps,
       onChange: () => changes.emit(),
+      onNotice: (notice) => {
+        if (notice === ATTENTION_CHANGED) changes.attention.emit();
+      },
     });
     this.database = database;
     initialize_server_location(database);

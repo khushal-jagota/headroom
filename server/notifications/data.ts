@@ -22,8 +22,10 @@ import {
   NOTHING_WAITING,
   reconcile_attention as reconcile_source_attention,
   TASK_ALERT_IS_CURRENT,
+  TICKET_ATTENTION_ROWS,
+  ticket_attention_flags,
 } from './attention.ts';
-import { workflow_from_row } from '../worker_types/store.ts';
+import type { TicketAttentionRow } from './attention.ts';
 import { decide_notification } from './logic/policy.ts';
 import { queue_intent } from './apns_data.ts';
 export function preference_key(subject: string, type: string): string {
@@ -155,41 +157,12 @@ export function reconcile_attention(sql: TransactionSql): void {
   for (const conversation_id of conversations.keys())
     keep_attention_checkpoint(sql, conversation_id);
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
-  for (const row of sql.all<{
-    id: string;
-    stage: string;
-    worker_type: string | null;
-    workflow_json: string;
-    step_attempt_state: string | null;
-    pending_proposal: string | null;
-    ceiling_holder: string;
-    conversation_id: string | null;
-    updated_at: number;
-    is_backlogged: number;
-    has_live_blocker: number;
-  }>(
-    "SELECT tickets.*,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') AS step_attempt_state,EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker FROM tickets ORDER BY id",
-  )) {
+  for (const row of sql.all<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} ORDER BY tickets.id`)) {
     const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
-    const holder = JSON.parse(row.ceiling_holder);
     const parked = row.pending_proposal
       ? (JSON.parse(row.pending_proposal) as { created_at: number })
       : null;
-    const flags = {
-      awaiting_reply: conversation.unread_message,
-      awaiting_answer: conversation.pending_ask && !row.is_backlogged,
-      awaiting_approval:
-        row.step_attempt_state !== 'errored' &&
-        !row.has_live_blocker &&
-        parked !== null &&
-        holder.kind === 'owner' &&
-        holder.id === 'owner' &&
-        !row.is_backlogged,
-      assigned:
-        !row.is_backlogged &&
-        workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
-      errored: row.step_attempt_state === 'errored' || conversation.errored,
-    };
+    const flags = ticket_attention_flags(row, conversation);
     for (const [notification_type, active] of Object.entries(flags))
       desired.push({
         subject_kind: 'ticket',

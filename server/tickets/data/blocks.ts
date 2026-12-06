@@ -1,18 +1,12 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { capture_ticket_attention } from '../../notifications/attention.ts';
+import { record_changed_ticket } from './changed_tickets.ts';
 import * as rules from '../logic/rules/blockers.ts';
 export const LIVE_BLOCKER_PREDICATE = "blocker.stage != 'done'";
-export function touch_blocked_ticket(
-  tx: TransactionSql,
-  id: string,
-  now: number,
-  options: {
-    capture_attention?: boolean;
-  } = {},
-): void {
+/** A write to one Ticket that changes whether another is blocked. */
+export function touch_blocked_ticket(tx: TransactionSql, id: string, now: number): void {
   tx.run('UPDATE tickets SET updated_at = ? WHERE id = ?', [now, id]);
-  if (options.capture_attention !== false) capture_ticket_attention(tx, id, now);
+  record_changed_ticket(id);
 }
 export function would_create_active_ticket_block_cycle(
   sql: ReadSql,

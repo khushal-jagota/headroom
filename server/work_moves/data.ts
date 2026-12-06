@@ -3,7 +3,6 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
-import { capture_ticket_attention } from '../notifications/attention.ts';
 import { read_manager } from '../managers/data.ts';
 import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';

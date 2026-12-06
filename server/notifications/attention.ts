@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { notice_after_commit } from '../core/database/index.ts';
+import { ATTENTION_CHANGED } from '../core/changes/index.ts';
+import type { TicketChange } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
@@ -421,6 +424,7 @@ export function record_attention(
     [subject_kind, subject_id, notification_type],
   );
   if (prior && !!prior.active === active) return;
+  notice_after_commit(sql, ATTENTION_CHANGED);
   let generation = prior?.generation ?? 0;
   if (gate && subject_kind === 'ticket' && notification_type === 'awaiting_approval')
     capture_gate(sql, { ticket_id: subject_id, active, now });
@@ -463,60 +467,75 @@ export function forget_notification_subject(
       subject_id,
     ]);
 }
-export function has_live_blocker(sql: ReadSql, id: string): boolean {
-  return !!sql.get(
-    "SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=? AND blocker.stage != 'done'",
-    [id],
-  );
+/** The stored facts that a Ticket's attention flags read, one row per Ticket. */
+export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
+  (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
+  EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
+    WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker
+  FROM tickets`;
+export interface TicketAttentionRow {
+  id: string;
+  stage: string;
+  worker_type: string | null;
+  workflow_json: string;
+  step_attempt_state: string | null;
+  pending_proposal: string | null;
+  ceiling_holder: string;
+  conversation_id: string | null;
+  updated_at: number;
+  is_backlogged: number;
+  has_live_blocker: number;
 }
-export function capture_ticket_attention(
-  sql: TransactionSql,
-  id: string,
-  now: number,
-  options: {
-    conversation_result?: ConversationAttention;
-    worker_type_definition?: ReturnType<typeof workflow_from_row>;
-  } = {},
-): void {
-  const row = sql.get<{
-    id: string;
-    stage: string;
-    workflow_json: string;
-    step_attempt_state: string | null;
-    pending_proposal: string | null;
-    ceiling_holder: string;
-    conversation_id: string | null;
-    is_backlogged: number;
-  }>(
-    "SELECT tickets.*,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') AS step_attempt_state FROM tickets WHERE id=?",
-    [id],
-  );
-  if (!row) return;
-  const workflow = options.worker_type_definition ?? workflow_from_row(row);
-  const conversation =
-    options.conversation_result ??
-    (row.conversation_id
-      ? conversation_attention(sql, row.conversation_id).get(row.conversation_id)
-      : null) ??
-    NOTHING_WAITING;
-  const flags = {
+export type TicketAttentionFlags = Record<
+  'awaiting_reply' | 'awaiting_answer' | 'awaiting_approval' | 'assigned' | 'errored',
+  boolean
+>;
+/**
+ * The one rule for a Ticket's attention flags. A proposal waits for approval when the Ticket's
+ * status says so and the owner holds the review: a proposal parked with the owner, or a review
+ * moved to the owner. That is attention, not work for a runner.
+ */
+export function ticket_attention_flags(
+  row: TicketAttentionRow,
+  conversation: ConversationAttention,
+): TicketAttentionFlags {
+  return {
     awaiting_reply: conversation.unread_message,
     awaiting_answer: conversation.pending_ask && !row.is_backlogged,
     awaiting_approval:
       derive_ticket_status({
         has_pending_proposal: row.pending_proposal !== null,
         step_attempt_state: row.step_attempt_state,
-        has_live_blocker: has_live_blocker(sql, id),
+        has_live_blocker: !!row.has_live_blocker,
       }) === 'awaiting_approval' &&
       JSON.parse(row.ceiling_holder).kind === 'owner' &&
       !row.is_backlogged,
     assigned:
       !row.is_backlogged &&
-      workflow.stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
+      workflow_from_row(row).stages.find((s) => s.id === row.stage)?.ownership_mode === 'user',
     errored: row.step_attempt_state === 'errored' || conversation.errored,
   };
-  for (const [kind, active] of Object.entries(flags))
+}
+export function capture_ticket_attention(
+  sql: TransactionSql,
+  id: string,
+  now: number,
+  conversation_result?: ConversationAttention,
+): void {
+  const row = sql.get<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} WHERE tickets.id=?`, [id]);
+  if (!row) return;
+  const conversation =
+    conversation_result ??
+    (row.conversation_id
+      ? conversation_attention(sql, row.conversation_id).get(row.conversation_id)
+      : null) ??
+    NOTHING_WAITING;
+  for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
     record_attention(sql, 'ticket', id, kind, active, now);
+}
+/** The attention observer of the Ticket core: it updates each Ticket that `apply()` changed. */
+export function observe_ticket_attention(tx: TransactionSql, change: TicketChange): void {
+  for (const id of change.ticket_ids) capture_ticket_attention(tx, id, change.now);
 }
 export function capture_conversation_attention(
   sql: TransactionSql,
@@ -531,7 +550,7 @@ export function capture_conversation_attention(
     'SELECT id FROM tickets WHERE conversation_id=? ORDER BY id',
     [conversation_id],
   ))
-    capture_ticket_attention(sql, row.id, now, { conversation_result: attention });
+    capture_ticket_attention(sql, row.id, now, attention);
   for (const row of sql.all<{ subject_kind: string; subject_id: string }>(
     `SELECT CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
        COALESCE(i.id,a.agent_key) subject_id FROM agents a

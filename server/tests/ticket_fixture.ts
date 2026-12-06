@@ -20,6 +20,8 @@ import { seed_packaged_skills } from '../skills/data.ts';
 import { seed_shipped_worker_types, seed_chief_settings } from '../worker_types/shipped.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import * as data from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { PlannerError } from '../core/contracts.ts';
 import type { Ticket, TicketEdit } from '../tickets/contracts.ts';
 const root = mkdtempSync(join(tmpdir(), 'panels-ticket-rules-'));
 const seed = join(root, 'seed.sqlite');
@@ -71,7 +73,7 @@ export function create(
 ): Ticket {
   const { settle_kickoff = true, ...overrides } = o;
   let t = db.write((tx) =>
-    data.create_ticket(tx, {
+    apply(tx, 'create', {
       title: 'Test ticket',
       worker_type: 'coding',
       brief: 'Agreed brief.',
@@ -96,7 +98,7 @@ export function edit(
   notices?: Parameters<typeof data.edit_ticket>[2]['review_transfer_notices'],
 ): Ticket {
   return db.write((tx) =>
-    data.edit_ticket(tx, t.id, {
+    apply(tx, 'edit', t.id, {
       edit,
       title_max_chars: 200,
       principal,
@@ -106,8 +108,8 @@ export function edit(
   );
 }
 export function propose(db: Database, t: Ticket, body: string, time = now): Ticket {
-  return db.write((tx) =>
-    data.file_current_proposal(tx, t.id, { body, principal: worker(t.id), now: time }),
+  return db.write(
+    (tx) => apply(tx, 'propose', t.id, { body, principal: worker(t.id), now: time }).ticket,
   );
 }
 export function accept(
@@ -118,17 +120,21 @@ export function accept(
   next_holder: Principal = OWNER,
   time = now,
 ): Ticket {
-  return db.write((tx) =>
-    data.accept_proposal(tx, t.id, {
-      field,
-      principal: OWNER,
-      now: time,
-      next_ceiling,
-      next_holder,
-      proposal_id: data.read_ticket(tx, t.id).proposal_id,
-      decision_id: `test:${t.id}:${data.read_ticket(tx, t.id).proposal_id}:approve`,
-    }),
-  );
+  return db.write((tx) => {
+    const proposal_id = data.read_ticket(tx, t.id).proposal_id;
+    const { receipt } = apply(
+      tx,
+      'decide',
+      t.id,
+      `test:${t.id}:${proposal_id}:approve`,
+      { decision: 'approve', field, proposal_id, next_ceiling, next_holder },
+      OWNER,
+      time,
+    );
+    if (receipt?.error)
+      throw new PlannerError(receipt.error.code, receipt.error.message, receipt.error.detail);
+    return data.read_ticket(tx, t.id);
+  });
 }
 export function advance(db: Database, t: Ticket, new_stage = 'done'): Ticket {
   const review_ceiling = t.workflow.stages.filter((stage) => !stage.is_terminal).at(-1)!.id;
@@ -171,7 +177,7 @@ export function manager(db: Database, title: string): string {
 export function start_step(db: Database, id: string, time = now): Ticket | null {
   return db.write(
     (tx) =>
-      data.start_queued_step(tx, id, {
+      apply(tx, 'start_step', id, {
         now: time,
         readiness_check: (_sql: ReadSql, t: Ticket) =>
           !t.is_backlogged &&
@@ -190,13 +196,13 @@ export function requeue_step(db: Database, id: string, expected: Ticket, time = 
       current.step_attempt?.state !== expected.step_attempt?.state
     )
       return false;
-    step_attempts.open_next_attempt(tx, id, time);
+    apply(tx, 'step_requeued', id, time);
     return true;
   });
 }
 /** Put the open attempt into the error state, as a test setup step. */
 export function fail_step(db: Database, id: string, reason: string, time = now): void {
   db.write((tx) =>
-    step_attempts.fail_attempt(tx, id, step_attempts.expected_open_attempt(tx, id), reason, time),
+    apply(tx, 'step_failed', id, step_attempts.expected_open_attempt(tx, id), reason, time),
   );
 }

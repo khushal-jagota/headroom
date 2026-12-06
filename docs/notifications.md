@@ -5,7 +5,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 ## What it is made of
 
 - **Subjects.** Tickets, the Chief, Managers, and Panels itself (for the stall alarm). Preferences are per subject class: all Managers share one switch per kind,  A Chief preference never changes the matching Ticket preference.
-- **Attention flags.** Each subject has separate flags for a message waiting for a reply, an ask waiting for an answer, and a failure. Tickets also have a proposal waiting for approval and a stage assigned to the owner.
+- **Attention flags.** Each subject has separate flags for a message waiting for a reply, an ask waiting for an answer, and a failure. Tickets also have a proposal waiting for approval and a stage assigned to the owner. A proposal waits for approval when the owner holds it: parked with the owner, or moved to the owner. That is attention only. No runner works for the owner.
 - **Edges.** A flag flipping from false to true is an edge. Apart from the Panels alarms below, an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
 - **Devices.** Each browser or installed app that enabled notifications is a Web Push subscription. A service worker on the device shows the push and opens the link. The iPhone app uses APNs. A running desktop app holds a live stream instead; see [Desktop app](#desktop-app).
@@ -13,12 +13,14 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 - **The settings section.** Notifications is a section of Settings. It renders the server's catalogue of choices and does not keep its own list.
 
 ```
- Ticket, conversation, and proposal writes
-                 │
-                 ▼
- attention flag rises ──► edge (same transaction)
-                                │
-                                ▼
+ apply() change list ──► attention observer ─┐
+ conversation event ──► conversation attention ┤
+                                               ▼
+                attention flag rises ──► edge (same transaction)
+                                               │
+                         commit ──► attention signal ──► delivery pass
+                                               │
+                                               ▼
                      policy (preferences) ──► drop
                                 │
                                 ▼
@@ -29,7 +31,9 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 ## How it works
 
-The writer records the flag and the edge in the same transaction as the change that caused them. A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Headroom checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
+The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. A conversation event updates the flags of its Ticket, Manager or Chief by the same rule.
+
+A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Headroom checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
 Backlog suppresses Ticket approval, assignment, and pending-answer alerts, including queued delivery. Resume restores eligibility for the current obligation. Unread-message and failure alerts still describe real events.
 
@@ -57,7 +61,7 @@ Headroom can be installed from the browser. Pushes need HTTPS outside localhost,
 - `static/service-worker.js`: the service worker.
 - `web/src/components/settings/NotificationSettings.svelte`: the settings section.
 
-_Last verified: 2026-12-03._
+_Last verified: 2026-12-06._
 
 
 ## Desktop app

@@ -3,7 +3,7 @@ import type { Area } from '../../core/authority/register.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import { write_ticket_conversation_start } from '../../tickets/data/index.ts';
+import { apply } from '../../tickets/core/apply.ts';
 import { ConversationRoleMaterials, ConversationStartRequest } from '../contracts.ts';
 import { text_message_content } from '../message_content.ts';
 import type { ScriptedBackendRegistry } from './scripted_registry.ts';
@@ -48,7 +48,7 @@ export function browserConversationControls(
             }
             if (ticket_id !== undefined) {
               context.database.write((tx) =>
-                write_ticket_conversation_start(tx, ticket_id, {
+                apply(tx, 'conversation_started', ticket_id, {
                   conversation_id,
                   backend: 'codex',
                   model: 'gpt-6.1-sol',
