@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 19,
   "decision": "compatible",
-  "contract_sha256": "5de391f08ae1c462ee6da85627a32c1be1c44481da6e8f90be038b01330867d6",
-  "evidence": "The machine-names change now exposes the stored Ticket locale in detail and navigation. The seed database test confirmed external in both responses and vps in home Ticket detail. The navigation restart test confirmed that a change to derivation code rebuilds saved records. Build 19 source at b2ee69d13 accepts external and macos for machine classification, naming, and activity. The minimum stays at 19. This review used source and host checks. A signed-device run was outside this change."
+  "contract_sha256": "7f4f751d09c9a02be3bb987a0eac41d1a7376d187debdc071f0989035d277cab",
+  "evidence": "Release review of staging 09d8b52ce740c0a6ad1e24c0a984bcca541d1b72 against live 734655e0ac3378f775c417ed42319e2c03b3807f and production main 500695eb0210cae912c25e94d6e4090c03e72ecc. The minimum stays at build 19. Builds 19 and 20 recognize both external and macos in Ticket detail and navigation. The Usage accounts and backend card responses keep used_percent and add remaining_percent. The revised Swift decoder accepts older responses without the new field. Conversation recovery keeps the existing request shape, and the CLI attachment route keeps the legacy message payload accepted. Twenty-four focused host tests passed, including Ticket locale, Usage accounts, backend cards, interruption recovery, video upload intake and the compatibility check. Paired native request probes and hosted iOS checks run in release prep. Apple Live Activity delivery needs separate device evidence."
 }
