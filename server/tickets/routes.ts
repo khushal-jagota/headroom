@@ -241,6 +241,12 @@ export function write_patch_ticket(
     }
     edit.field_values = values;
   }
+  if ('replaced_field_values' in body) {
+    const raw = body.replaced_field_values;
+    if (!record(raw) || Object.values(raw).some((value) => typeof value !== 'string'))
+      throw new PlannerError('validation', 'replaced_field_values must map fields to text');
+    edit.replaced_field_values = raw as Record<string, string>;
+  }
   return ticket_json(
     apply(sql, 'edit', ticket_id, {
       edit,

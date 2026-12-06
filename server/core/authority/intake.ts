@@ -121,6 +121,7 @@ export function admitCommand(
           'manager_id',
           'manager',
           'field_values',
+          'replaced_field_values',
           'ceiling',
           'ceiling_holder',
           'project',

@@ -121,8 +121,11 @@ test('an edit of a settled field changes the value and starts no work', async ()
   await world.work(ticket, 'Implementation.');
   await world.settle();
   world.take();
-  const edited = await world.owner.edit(ticket, { field_values: { what_changes: 'Edited.' } });
-  expect(edited.status).toBe(200);
+  const edited = await world.owner.edit(ticket, {
+    field_values: { what_changes: 'Edited.' },
+    replaced_field_values: { what_changes: 'What changes.' },
+  });
+  expect(edited.status, JSON.stringify(edited.body)).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
     stage: 'needs_implementation',

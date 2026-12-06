@@ -884,6 +884,7 @@ export function edit_ticket(
       const decision = decisions.decide_edit_settled_field(d, {
         field,
         new_body: body,
+        replaced_body: e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
       d = { ...d, field_values: decision.field_values, field_approvals: decision.field_approvals };

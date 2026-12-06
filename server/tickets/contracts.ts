@@ -141,6 +141,8 @@ export interface TicketEdit {
   manager?: Principal;
   recap?: string;
   field_values?: TicketFieldValues;
+  /** For each edited field, the settled text the edit replaces. */
+  replaced_field_values?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
 }

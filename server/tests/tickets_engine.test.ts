@@ -336,6 +336,8 @@ test('an_unsent_opener_does_not_end_a_newer_attempt', () => {
   expect(read(db, t.id).step_attempt).toEqual(reclaimed.step_attempt);
   expect(read(db, t.id).ticket_status).toBe('agent_owned');
 });
+// Gap: the settled-field edit guard. An edit must name the text it replaces, and a stale text
+// is refused with nothing written.
 test('auto_approval_old_data_and_multi_field_edit', () => {
   const db = fixture();
   let t = create(db, { stated_ceiling: 'needs_implementation', settle_kickoff: false });
@@ -350,10 +352,27 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
     edit(db, t, { field_values: { brief: 'Changed', implementation: 'Not settled' } }),
   ).toThrow();
   expect(row(db, t.id)).toEqual(before);
-  t = edit(db, t, { field_values: { brief: 'Changed', what_changes: 'Changes' } });
+  expect(() => edit(db, t, { field_values: { brief: 'Changed' } })).toThrow(
+    'a field edit must send the text it replaces',
+  );
+  expect(() =>
+    edit(db, t, {
+      field_values: { brief: 'Changed' },
+      replaced_field_values: { brief: 'Not what was read' },
+    }),
+  ).toThrow('the field changed since you read it');
+  expect(row(db, t.id)).toEqual(before);
+  const brief = t.field_values.brief!;
+  t = edit(db, t, {
+    field_values: { brief: 'Changed', what_changes: 'Changes' },
+    replaced_field_values: { brief, what_changes: 'Changes' },
+  });
   expect(t.field_approvals.brief!.method).toBe('unknown');
   expect(t.field_approvals.what_changes!.method).toBe('auto_accept');
-  t = edit(db, t, { field_values: { what_changes: 'Changed', brief: 'Changed' } });
+  t = edit(db, t, {
+    field_values: { what_changes: 'Changed', brief: 'Changed' },
+    replaced_field_values: { what_changes: 'Changes', brief: 'Changed' },
+  });
   expect(Object.values(t.field_approvals).every((a) => a.method === 'unknown')).toBe(true);
   db.write((tx) => tx.run("UPDATE tickets SET field_approvals='{}' WHERE id=?", [t.id]));
   const old = read(db, t.id);

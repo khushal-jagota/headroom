@@ -146,6 +146,8 @@ export function decide_edit_settled_field(
   o: Definition & {
     field: string;
     new_body: string;
+    /** The settled text the editor read. The edit is refused if the field changed since. */
+    replaced_body: string | undefined;
   },
 ): Decision {
   admission.validate_body(o.new_body, 'field value');
@@ -158,6 +160,15 @@ export function decide_edit_settled_field(
     );
   if (!stages.field_is_passed(o.field, ticket.stage, o))
     throw new PlannerError('validation', 'field is not yet passed', { field: o.field });
+  if (o.replaced_body === undefined)
+    throw new PlannerError('validation', 'a field edit must send the text it replaces', {
+      field: o.field,
+      missing: ['replaced_field_values'],
+    });
+  if (o.replaced_body !== ticket.field_values[o.field])
+    throw new PlannerError('validation', 'the field changed since you read it; read it again', {
+      field: o.field,
+    });
   const approvals = { ...ticket.field_approvals };
   if (ticket.field_values[o.field] !== o.new_body) delete approvals[o.field];
   return {
