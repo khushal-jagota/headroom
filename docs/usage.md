@@ -41,7 +41,7 @@ The catalog also lets models be enabled or disabled. A disabled model is refused
 
 ## Where it shows up
 
-Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and Limits tabs. The Usage icon in the sidebar's bottom card opens a short card of the same limits: each account with its email, its limits as bars grouped under each model, the percent left, and the one refresh. Old `#/backends` and Workspace Usage addresses redirect to the Settings section.
+Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and Limits tabs. The Usage icon in the sidebar's bottom bar opens a short card of the same limits: each account with its email, its limits as bars grouped under each model, the percent left, and the one refresh. Old `#/backends` and Workspace Usage addresses redirect to the Settings section.
 
 ## Code
 
