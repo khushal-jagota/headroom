@@ -1,6 +1,6 @@
 # Worker steps
 
-A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. The step loop's job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
+A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. Each open attempt has a step-opener [need](needs.md), and the mover carries it out. The job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
 
 That narrowness is the design. A Worker can run for a long time, a person can talk to it in the same conversation, and the stage moves only when a proposal is filed or a parked proposal is decided. See [Ticket lifecycle](tickets.md#how-a-stage-advances).
 
@@ -8,7 +8,7 @@ That narrowness is the design. A Worker can run for a long time, a person can ta
 
 - **The readiness decision.** A read-only check of one Ticket that answers "may a step start now?" or names the reason it may not.
 - **The Step Attempt.** One try at one stage, and the only control fact a Ticket stores about automatic work. Its state moves forward only: queued (the step is due), active (its opener went out), waiting (a user-owned stage had its opener), errored (with a reason), and closed. A Ticket has at most one open attempt. Each stage entry, send-back, restart, move or retry opens a new one, so an attempt number never repeats. The attempt also holds its opener's message id and dispatch record. One step owner makes every change, from named events: an opener's outcome, a proposal filed or decided, Done, restart, work move and deploy recovery. See [Ticket lifecycle](tickets.md#how-status-is-read).
-- **The loop.** A background pass over the Tickets with a queued attempt. It offers waiting starts in admission order, then new candidates in database order. It runs readiness, starts the attempt, and sends. It skips backlogged Tickets.
+- **The mover.** A background pass over the Tickets whose step opener is open. It offers waiting starts in admission order, then new candidates in database order, taking machines in turn. It runs readiness, starts the attempt, and sends. It skips backlogged Tickets. The same pass sends supervisor notices.
 
 ```
  change signal or timer
@@ -47,7 +47,9 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 
 ## How a step is sent
 
-Decision notes travel with the next eligible stage opener in one prompt. They preserve the actor, action, proposal, and complete note. Pictures and files sent with a note follow its words in the same prompt. A note does not change the stage or authorize further work. A note only records that it waits, was sent inside an opener, or is closed. Whether it reached the agent is its opener's outcome, which the recipient ledger holds. A refused or dropped opener returns its notes to wait for the next one. An uncertain one keeps them until an explicit restart, which never replays them automatically. Feedback waits when the next step cannot start, and a done Ticket receives no new step. Reaching done ends the step: the attempt closes and every note closes in the same write. See [Review](review.md).
+A decision's note is stored on the attempt that the decision opens, and that attempt's opener carries it in one prompt. Notes preserve the actor, action, proposal, and complete note. Pictures and files sent with a note follow its words in the same prompt. A note does not change the stage or authorize further work. Whether it reached the agent is its opener's outcome, which the recipient ledger holds. When an attempt closes before its opener arrived, as after a refusal or a restart, the next attempt carries its notes. An uncertain opener keeps them until an explicit restart, which never replays them automatically. A done Ticket receives no new step, so the notes of the decision that reached Done go nowhere. See [Review](review.md).
+
+A send back or an approval to Done stops a turn that is still running, because the decision replaces that turn's work. The mover interrupts it, and the next opener waits until the turn has stopped. Other changes, such as backlog, a block or an ordinary approval, let a running turn finish. Restart, move and delete stop the conversation through their own paths.
 
 One guarded write repeats every readiness check and moves the queued attempt to active, so two passes cannot both win. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The step uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the attempt or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
 
@@ -77,16 +79,17 @@ Database work runs on worker threads, so a database wait does not stop the serve
 - Start work, then stop watching. Nothing listens for a turn to end.
 - Readiness is computed from the record, never stored as its own state.
 - A send that may have reached the Worker is never repeated automatically.
-- The loop wakes on the [change signal](live-updates.md) and on a timer. The database is the answer, so a missed signal only delays a check.
+- The mover wakes on the [change signal](live-updates.md) and on a timer. The database is the answer, so a missed signal only delays a check.
 - Commits in one turn of the event loop share one pass, and the pass runs after the server answers the request that made them. A request does not wait for the scan.
-- A pass costs about the same however much history there is. It reads only open Tickets, open decision notes, and one index row for the newest step prompt of each conversation with an active attempt.
+- A pass costs about the same however much history there is. It reads only open step needs, open Tickets, and one index row for the newest step prompt of each conversation with an active attempt.
 
 ## Code
 
 - `server/runtime/worker_step_readiness.ts`: the readiness decision.
-- `server/runtime/worker_step_readiness_loop.ts`: the loop and one step's start.
+- `server/runtime/worker_step_start.ts`: one step's start.
+- `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.
 - `server/runtime/conversation_start.ts`: starting the conversation and sending.
 
-_Last verified: 2026-12-06._
+_Last verified: 2026-12-07._

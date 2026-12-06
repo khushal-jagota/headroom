@@ -5,6 +5,9 @@
 import type { Principal } from '../core/contracts.ts';
 
 export type NeedKind =
+  /** A Ticket's attempt needs its opener: the stage's instruction and any decision notes. Keyed
+   * by attempt id. In flight while the attempt is active, done once a paired stage's opener ran. */
+  | 'step_opener'
   /** A Manager or the Chief holds a parked proposal. Keyed by proposal id and holder. */
   | 'review_notice'
   /** A supervised Ticket's attempt errored. Keyed by attempt id. */
@@ -22,14 +25,15 @@ export type NeedKind =
 export type NeedState = 'open' | 'in_flight' | 'done' | 'stopping';
 
 /** The kinds that the rule set derives from Ticket state. The others are written by their source. */
-export const DERIVED_KINDS: readonly NeedKind[] = ['review_notice', 'error_alert'];
+export const DERIVED_KINDS: readonly NeedKind[] = ['step_opener', 'review_notice', 'error_alert'];
 
 /** A need that Ticket state calls for now. */
 export interface DerivedNeed {
   readonly need_key: string;
   readonly kind: NeedKind;
   readonly recipient: Principal;
-  readonly summary: string;
+  /** A notice's line. Null for a step opener, which the mover composes when it sends. */
+  readonly summary: string | null;
 }
 
 /** The submission identity of a notice message. Delivery recognises notices by it. */

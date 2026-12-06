@@ -415,16 +415,12 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
       access: 'full',
     }),
   );
-  const decision_id = database.write((tx) => {
+  database.write((tx) => {
     tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
     tx.run(
       "INSERT INTO ticket_step_attempts(ticket_id,stage,state,opener_message_id,opener_dispatch,opened_at,updated_at) SELECT id,stage,'closed','queued-step','dispatch_started',0,0 FROM tickets WHERE id=?",
       [ticket.id],
     );
-    return tx.get<{ sender_message_id: string }>(
-      'SELECT sender_message_id FROM ticket_decision_messages WHERE ticket_id=? LIMIT 1',
-      [ticket.id],
-    )!.sender_message_id;
   });
   const message = (sender_message_id: string) =>
     new PromptDiscardedEventPayload({
@@ -439,16 +435,12 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
   advance(database, ticket);
   expect(
     store
-      .admit_sender_messages(conversation_id, [
-        message('queued-step'),
-        message(decision_id),
-        message('ordinary-message'),
-      ])
+      .admit_sender_messages(conversation_id, [message('queued-step'), message('ordinary-message')])
       .decisions.map((decision) => decision.suppression_reason),
-  ).toEqual(['ticket_stage_is_terminal', 'ticket_stage_is_terminal', null]);
+  ).toEqual(['ticket_stage_is_terminal', null]);
   expect(
     store
       .read_events_after(conversation_id, 0)
       .filter((event) => event.kind === 'prompt_discarded'),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 });

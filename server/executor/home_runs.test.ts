@@ -7,7 +7,7 @@ import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
-import { start_ready_worker_step } from '../runtime/worker_step_readiness_loop.ts';
+import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
@@ -915,9 +915,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
         ORIGINAL_MAC_MACHINE_ID,
         ticket.id,
       ]);
-      tx.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
-        ticket.id,
-      ]);
+      tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
     });
     const step_options = {
       connect_database: () => f.database,

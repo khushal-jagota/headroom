@@ -52,7 +52,6 @@ import {
 } from '../tickets/execution_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
-import { WorkerStepReadinessLoop } from '../runtime/worker_step_readiness_loop.ts';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
@@ -145,9 +144,7 @@ afterEach(() => vi.restoreAllMocks());
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
-    sql.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
-      ticket.id,
-    ]),
+    sql.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]),
   );
   return ticket;
 }
@@ -498,7 +495,7 @@ test('explicit notifications run with automatic work disabled', async () => {
     PLAN_NOTIFICATIONS_ENABLED: 'true',
   });
   const start = vi.fn(),
-    workers = vi.spyOn(WorkerStepReadinessLoop.prototype, 'start');
+    workers = vi.spyOn(Mover.prototype, 'start');
   const service = compose_background_services(context, {
     dispatcher_owned: true,
     enable_worker_readiness: true,
@@ -545,7 +542,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
         {
           dispatcher_owned: owned,
           enable_worker_readiness: true,
-          areaLoops: { mover: true, measureSources: true },
+          areaLoops: { measureSources: true },
           notificationDelivery: factory,
           stallChecker: config.test_mode ? undefined : checker,
         },
@@ -562,12 +559,17 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
     const admitted = compose_background_services(context, {
       dispatcher_owned: true,
       enable_worker_readiness: true,
-      areaLoops: { mover: true, measureSources: true },
+      areaLoops: { measureSources: true },
       notificationDelivery: factory,
       stallChecker: factory,
     });
     await admitted.start();
-    await next_turn();
+    // The mover's first pass runs on its own timer turn.
+    await vi.waitFor(() =>
+      expect(database.read((sql) => sql.get('SELECT state FROM ticket_step_attempts'))).toEqual({
+        state: 'active',
+      }),
+    );
     await admitted.close({ deadline: performance.now() / 1000 + 1 });
     expect(calls).toEqual(['construct', 'start', 'construct', 'start', 'close', 'close']);
     expect(wakes).toHaveBeenCalledTimes(1);
@@ -634,8 +636,8 @@ test('update suppression and commit wakes share the composed Worker owner', asyn
   expect(read(database, ticket.id).step_attempt?.state).toBe('queued');
   held = false;
   context.changes.emit();
-  await next_turn();
-  expect(read(database, ticket.id).step_attempt?.state).toBe('active');
+  // The mover's pass runs on its own timer turn after the commit's signal.
+  await vi.waitFor(() => expect(read(database, ticket.id).step_attempt?.state).toBe('active'));
   const calls = before.mock.calls.length;
   await services.close({ deadline: performance.now() / 1000 + 1 });
   context.changes.emit();
@@ -1057,13 +1059,12 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     if (sends === 2) entered.resolve();
     return provider.promise;
   });
-  const workerStop = vi.spyOn(WorkerStepReadinessLoop.prototype, 'stop');
+  // One mover owns both sends.
   const managerStop = vi.spyOn(Mover.prototype, 'stop');
   const dispatcher = acquireLock(path + '.held-dispatcher')!;
   const services = compose_background_services(context, {
     dispatcher_owned: true,
     enable_worker_readiness: true,
-    areaLoops: { mover: true },
   });
   try {
     await services.start();
@@ -1071,7 +1072,6 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     const departure = read(database, ticket.id);
     const deadline = performance.now() / 1000 + 0.01;
     const closing = services.close({ deadline });
-    expect(workerStop).toHaveBeenCalledWith({ deadline });
     expect(managerStop).toHaveBeenCalledWith({ deadline });
     expect(acquireLock(path + '.held-dispatcher')).toBeNull();
     await expect(closing).rejects.toBeInstanceOf(ShutdownDeadlineExceeded);

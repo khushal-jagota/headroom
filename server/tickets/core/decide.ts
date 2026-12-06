@@ -203,6 +203,12 @@ function transition(
     proposal_id: result.proposal_id,
   };
 }
+/** Responses of decisions that this call made, as opposed to a replay of a saved receipt. */
+const decided_now = new WeakSet<DecisionOperationResponse>();
+/** The response comes from a decision made in this call, not from a replayed receipt. */
+export function decided_in_this_call(result: DecisionOperationResponse): boolean {
+  return decided_now.has(result);
+}
 export function apply(
   tx: TransactionSql,
   ticket_id: string,
@@ -285,5 +291,7 @@ export function apply(
     'INSERT INTO api_operations (ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,?,?,?,?,?,?)',
     [ticket_id, operation_id, actor.kind, actor.id, command_json, receipt_json, now],
   );
-  return response(receipt_json);
+  const result = response(receipt_json);
+  decided_now.add(result);
+  return result;
 }

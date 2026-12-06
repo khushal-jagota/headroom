@@ -22,15 +22,33 @@ export interface TicketNeedFacts {
     readonly state: string;
     readonly error_reason: string | null;
     readonly error_alert_withheld: boolean;
+    readonly opener_message_id: string | null;
   } | null;
+  /** The latest closed attempt: the one whose turn can still run after it closed. */
+  readonly last_closed_attempt_id: number | null;
 }
 
 export function review_notice_key(ticket_id: string, proposal_id: number, holder: Principal) {
   return `review_notice:${ticket_id}:${proposal_id}:${holder.kind}:${holder.id}`;
 }
 
+export function step_opener_key(ticket_id: string, attempt_id: number): string {
+  return `step_opener:${ticket_id}:${attempt_id}`;
+}
+
+/** The attempt states whose stage work a step opener carries. */
+export const STEP_ATTEMPT_STATES = ['queued', 'active', 'waiting'];
+
 export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
   const needs: DerivedNeed[] = [];
+  // An open attempt carries its stage's work into the Worker's conversation.
+  if (facts.open_attempt !== null && STEP_ATTEMPT_STATES.includes(facts.open_attempt.state))
+    needs.push({
+      need_key: step_opener_key(facts.ticket_id, facts.open_attempt.attempt_id),
+      kind: 'step_opener',
+      recipient: { kind: 'ticket', id: facts.ticket_id },
+      summary: null,
+    });
   // A parked proposal: its holder reviews it. The owner has no conversation, so an owner review
   // is attention, not a need.
   if (

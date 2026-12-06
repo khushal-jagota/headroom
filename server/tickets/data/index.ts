@@ -621,15 +621,6 @@ export function accept_proposal(
       });
     request_ceiling = alias.id;
   }
-  const request = decision_messages.request_json(o.principal, {
-    ticket_id: id,
-    action: 'approved',
-    field,
-    message: o.message ?? null,
-    proposal_id: o.proposal_id,
-    next_ceiling: request_ceiling,
-    next_holder: o.next_holder ?? null,
-  });
   require_parked(t, o.proposal_id);
   const d = decisions.decide_accept(t, {
     field,
@@ -639,16 +630,14 @@ export function accept_proposal(
     approval: explicit_approval(tx, o.principal),
   });
   review_holder(tx, d.ceiling_holder, id, t.manager_kind, t.manager_id);
-  decision_messages.save(tx, t, {
+  const note = decision_messages.note_text(tx, t, {
     action: 'approved',
     field,
     principal: o.principal,
     message: o.message ?? null,
-    decision_id: o.decision_id,
-    request,
-    now: o.now,
   });
   _apply_decision(tx, t, d, o.now);
+  step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   record_approval(tx, {
     ticket_id: id,
     field,
@@ -692,12 +681,6 @@ export function reject_proposal(
   const t = load_ticket_for_write(tx, id);
   const field = t.workflow.stages[index(t.workflow, t.stage)]!.gating_field;
   decision_messages.validate_request(o.message, o.proposal_id);
-  const request = decision_messages.request_json(o.principal, {
-    ticket_id: id,
-    action: 'sent back',
-    message: o.message,
-    proposal_id: o.proposal_id,
-  });
   require_parked(t, o.proposal_id);
   if (o.expected_proposal && !equal(t.pending_proposal, o.expected_proposal))
     throw new PlannerError('validation', 'proposal changed before revision guidance was applied', {
@@ -709,18 +692,16 @@ export function reject_proposal(
     has_guidance: o.message !== null,
     worker_type_definition: t.workflow,
   });
-  decision_messages.save(tx, t, {
+  const note = decision_messages.note_text(tx, t, {
     action: 'sent back',
     field: field!,
     principal: o.principal,
     message: o.message,
-    decision_id: o.decision_id,
-    request,
-    now: o.now,
   });
   _apply_decision(tx, t, d, o.now);
-  // A send back starts a new attempt at the same stage.
+  // A send back starts a new attempt at the same stage, and its opener carries the note.
   step_attempts.open_next_attempt(tx, id, o.now);
+  step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
 }
 export function set_ticket_backlog(

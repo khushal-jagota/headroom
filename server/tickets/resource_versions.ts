@@ -3,7 +3,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
-import * as decision_messages from './data/decision_messages.ts';
+import * as step_attempts from './data/step_attempts.ts';
 
 export class TicketWorkspaceResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
@@ -45,9 +45,7 @@ export class TicketWorkspaceResources implements ResourceProvider {
           )?.revision ?? 0,
         ),
       ]),
-      decision_messages
-        .unresolved_notes(sql, ticket_id)
-        .map((row) => [row.decision_id, row.status]),
+      step_attempts.unresolved_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
     ]);
     return { revision, read: () => workspace_ticket(sql, ticket_id) };
   }

@@ -11,7 +11,6 @@ import { ScriptedBackendRegistry } from '../conversation/testing/scripted_regist
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
-import { readinessTestRoutes } from '../runtime/testing.ts';
 import { moverTestArea } from '../needs/testing.ts';
 import {
   canonical_ticket_execution_refusal,
@@ -149,7 +148,6 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
         });
       },
       testAreas: (context) => [
-        readinessTestRoutes(context.shutdown_options),
         moverTestArea(
           { ...context, assert_database_owned: context.require_runtime_ownership },
           context.shutdown_options,
@@ -236,8 +234,8 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
       await call('POST', '/tickets', { title: 'New', worker_type: 'coding', brief: 'Brief.' }),
     ).toEqual({ status: 400, body: REFUSAL });
 
-    // The readiness pass leaves the Ticket alone, and a restart says why it did not start.
-    expect((await call('POST', '/test/poll/readiness')).status).toBe(200);
+    // The mover's pass leaves the Ticket alone, and a restart says why it did not start.
+    expect((await call('POST', '/test/poll/mover')).status).toBe(200);
     expect(await call('POST', `/tickets/${f.ticket.id}/restart-worker`, {})).toMatchObject({
       status: 200,
       body: {
@@ -250,9 +248,9 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     // A notice for a Manager saved on Hermes waits, quietly, for a new choice.
     expect((await call('POST', '/test/poll/mover')).status).toBe(200);
     // The notice waits, open, for a backend this build has.
-    expect(f.database.read((sql) => sql.all('SELECT state FROM needs'))).toEqual([
-      { state: 'open' },
-    ]);
+    expect(
+      f.database.read((sql) => sql.all("SELECT state FROM needs WHERE kind='turn_failure_notice'")),
+    ).toEqual([{ state: 'open' }]);
 
     // Nothing launched, and nothing failed unhandled.
     expect(await registry.inspect('stored-hermes')).toEqual([]);

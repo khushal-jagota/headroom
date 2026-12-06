@@ -17,10 +17,11 @@ import { observe_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as step_attempts from '../data/step_attempts.ts';
-import * as decision_messages from '../data/decision_messages.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import * as decide from './decide.ts';
 import { reconcile_ticket_needs } from '../../needs/data.ts';
+import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
+import type { DecisionOperationResponse } from '../contracts.ts';
 
 type Writer = (tx: TransactionSql, ...rest: never[]) => unknown;
 type Rest<F> = F extends (tx: TransactionSql, ...rest: infer R) => unknown ? R : never;
@@ -89,7 +90,7 @@ const INTENTS = {
   ),
   // Step Attempts: the loop's starts, opener outcomes, restart and deploy recovery.
   start_step: intent(data.start_queued_step, ticket_and_options),
-  opener_dispatched: intent(step_attempts.opener_dispatched, ([attempt_id, , , now], _, sql) => ({
+  opener_dispatched: intent(step_attempts.opener_dispatched, ([attempt_id, now], _, sql) => ({
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
@@ -128,10 +129,6 @@ const INTENTS = {
     ticket_ids: [ticket_id],
     now,
   })),
-  notes_rearmed: intent(decision_messages.rearm_after_restart, ([ticket_id, now]) => ({
-    ticket_ids: [ticket_id],
-    now,
-  })),
 } as const;
 
 type Intents = typeof INTENTS;
@@ -142,13 +139,33 @@ export interface TicketChange {
   readonly intent: TicketIntent;
   readonly ticket_ids: readonly string[];
   readonly now: number;
+  /** The change stops a turn that is running in the Ticket's conversation (`turns.ts`). */
+  readonly stops_live_turn: boolean;
 }
 export type TicketObserver = (tx: TransactionSql, change: TicketChange) => void;
 
 /** The needs the rule set derives, for each Ticket the change touched. */
 const observe_ticket_needs: TicketObserver = (tx, change) => {
-  for (const ticket_id of change.ticket_ids) reconcile_ticket_needs(tx, ticket_id, change.now);
+  for (const ticket_id of change.ticket_ids)
+    reconcile_ticket_needs(tx, ticket_id, change.now, {
+      stops_live_turn: change.stops_live_turn,
+    });
 };
+
+/**
+ * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
+ * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
+ * conversation through their own paths, so the mover has nothing to carry for them.
+ */
+function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
+  if (intent !== 'decide') return null;
+  const response = result as DecisionOperationResponse;
+  const receipt = response.receipt;
+  if (receipt === null || receipt.outcome !== 'applied' || !decide.decided_in_this_call(response))
+    return null;
+  if (receipt.decision === 'send_back') return 'send_back';
+  return receipt.transition?.stage === 'done' ? 'done' : 'accept';
+}
 
 /** The observers, in the order they run. Attention runs first. */
 const OBSERVERS: readonly TicketObserver[] = [observe_ticket_attention, observe_ticket_needs];
@@ -168,6 +185,9 @@ export function apply<K extends TicketIntent>(
     intent,
     ticket_ids: [...new Set([...named.ticket_ids, ...ticket_ids])],
     now: named.now,
+    stops_live_turn: ((turn) => turn !== null && stops_live_turn(turn))(
+      turn_change(intent, result),
+    ),
   };
   for (const observe of OBSERVERS) observe(tx, change);
   return result;

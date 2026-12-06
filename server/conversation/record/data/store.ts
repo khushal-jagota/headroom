@@ -1288,9 +1288,8 @@ export class ConversationStore
             `SELECT 1 FROM tickets t, json_each(t.workflow_json, '$.stages') stage
              WHERE t.conversation_id=? AND json_extract(stage.value, '$.id')=t.stage
                AND json_extract(stage.value, '$.is_terminal')
-               AND (EXISTS (SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.opener_message_id=?)
-                    OR EXISTS (SELECT 1 FROM ticket_decision_messages m WHERE m.ticket_id=t.id AND m.sender_message_id=?))`,
-            [conversation_id, message.sender_message_id, message.sender_message_id],
+               AND EXISTS (SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.opener_message_id=?)`,
+            [conversation_id, message.sender_message_id],
           );
           if (terminal !== undefined) reason = 'ticket_stage_is_terminal';
         }

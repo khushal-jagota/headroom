@@ -2,7 +2,7 @@
  *
  * One world is one Panels home: the real server composition (`startServer`) on a private
  * database, the SQLite conversation core over the scripted backend, and a fake clock. In test
- * mode the server runs no Worker loop or mover, so the driver owns both and runs them by
+ * mode the server runs no mover, so the driver owns it and runs them by
  * hand in `settle()`. A restart closes the composition and opens a new one on the same database
  * file. A deploy is a restart with the interruption capture that an update takes between the two.
  *
@@ -28,7 +28,6 @@ import {
   conversation_execution_refusal,
 } from '../../tickets/execution_admission.ts';
 import { WAITS } from '../../stalls/registry.ts';
-import { WorkerStepReadinessLoop } from '../../runtime/worker_step_readiness_loop.ts';
 import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
@@ -199,7 +198,6 @@ interface Composition {
   readonly context: TestCompositionContext;
   readonly registry: ScriptedBackendRegistry;
   readonly conversations: SqliteProcessConversationSystem;
-  readonly workers: WorkerStepReadinessLoop;
   readonly mover: Mover;
   /** The startup recovery this composition runs in the background. Settle waits for it. */
   readonly recovery: Promise<void>[];
@@ -280,15 +278,7 @@ async function compose(
   recovery_spy.mockRestore();
   const context = captured!;
   const conversation_system = context.conversationSystem!;
-  // The options production composes in lifecycle/background.ts and areas.ts.
-  const workers = new WorkerStepReadinessLoop({
-    connect_database: () => context.database,
-    conversation_system,
-    worker_type_registry: configured_worker_type_registry(),
-    now: () => context.clock.nowUnix(),
-    message_files: new ConversationMessageFiles(context.config.db_path),
-    upload_service: new VideoUploadService(context.database, context.config.db_path),
-  });
+  // The options production composes in lifecycle/background.ts.
   const mover = new Mover({
     database: context.database,
     clock: context.clock,
@@ -299,12 +289,19 @@ async function compose(
       workspace_root: context.config.workspace_root,
       automatic_tickets_created_after: context.config.automatic_tickets_created_after,
     },
+    steps: {
+      connect_database: () => context.database,
+      conversation_system,
+      worker_type_registry: configured_worker_type_registry(),
+      now: () => context.clock.nowUnix(),
+      message_files: new ConversationMessageFiles(context.config.db_path),
+      upload_service: new VideoUploadService(context.database, context.config.db_path),
+    },
   });
-  return { server, context, registry, conversations: conversations!, workers, mover, recovery };
+  return { server, context, registry, conversations: conversations!, mover, recovery };
 }
 
 async function stop(current: Composition): Promise<void> {
-  await current.workers.stop({ deadline: performance.now() / 1000 + 30 });
   await current.mover.stop({ deadline: performance.now() / 1000 + 30 });
   await current.server.close({ deadline: performance.now() / 1000 + 30 });
   await current.registry.close();
@@ -559,9 +556,8 @@ export async function open_world(): Promise<World> {
       const delivered = deliveries.length;
       let ended = 0;
       try {
-        const started = current.workers.poll_once();
-        await current.workers.drain();
-        const woken = (await current.mover.poll_once()).length;
+        const started = (await current.mover.poll_once()).length;
+        await current.mover.drain();
         if (!options.busy_supervisors) {
           const supervisors = current.context.database.read((sql) =>
             sql.all<{ conversation_id: string }>(
@@ -578,7 +574,7 @@ export async function open_world(): Promise<World> {
         // The change signal can arrive after the commit's own turn of the event loop.
         await new Promise((resolve) => setImmediate(resolve));
         trace.push(
-          `started=${started} woken=${woken} ended=${ended} commits=${commits} delivered=${deliveries.length - delivered}`,
+          `started=${started} ended=${ended} commits=${commits} delivered=${deliveries.length - delivered}`,
         );
       } finally {
         unsubscribe();

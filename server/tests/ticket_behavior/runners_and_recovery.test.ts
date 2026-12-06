@@ -105,7 +105,9 @@ test('a turn that ends after Done leaves the Ticket Done (incident #27)', async 
   expect((await world.owner.approve(ticket)).status).toBe(200);
   await world.settle();
   world.take();
-  await world.end_turn(ticket);
+  // Done stops a live turn ("Derive needs and run the mover"). The mover interrupts it, so the
+  // turn ends after Done, as in #27, and the Ticket stays Done.
+  expect(await world.turn_running(ticket)).toBe(false);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
     stage: 'done',

@@ -6,9 +6,10 @@
  * moves forward: queued, then active, then waiting or closed, or errored and then closed. A late
  * event names the attempt it belongs to, and an attempt that has moved on ignores it.
  *
- * Decision notes travel inside an attempt's opener, so the opener's outcome also decides whether
- * its notes travelled. The recipient ledger holds that outcome; a note only records which opener
- * carried it.
+ * A decision note is stored on the attempt that the decision opens, and that attempt's opener
+ * carries it into the conversation. When an attempt closes before its opener reached the agent,
+ * the next attempt of the Ticket carries its notes instead. The recipient ledger holds whether an
+ * opener reached the agent.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import {
@@ -42,8 +43,10 @@ interface AttemptRow {
   readonly state: StepAttemptState;
   readonly error_reason: string | null;
   readonly opener_message_id: string | null;
+  readonly opener_dispatch: string | null;
 }
-const ATTEMPT_COLUMNS = 'attempt_id,ticket_id,stage,state,error_reason,opener_message_id';
+const ATTEMPT_COLUMNS =
+  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch';
 
 function attempt_row(sql: ReadSql, attempt_id: number): AttemptRow | undefined {
   return sql.get<AttemptRow>(
@@ -147,16 +150,132 @@ export function close_open_attempt(tx: TransactionSql, ticket_id: string, now: n
   touch(tx, ticket_id, now);
 }
 
+/** One decision's words for the Worker, and the decide operation that holds its attachments. */
+export interface DecisionNote {
+  readonly operation_id: string;
+  readonly text: string;
+}
+
+function notes_of(sql: ReadSql, attempt_id: number): DecisionNote[] {
+  const row = sql.get<{ decision_notes: string }>(
+    'SELECT decision_notes FROM ticket_step_attempts WHERE attempt_id=?',
+    [attempt_id],
+  );
+  return row === undefined ? [] : (JSON.parse(row.decision_notes) as DecisionNote[]);
+}
+
+/**
+ * The opener reached the agent. It was handed to delivery, and the recipient ledger does not hold
+ * it as anything but delivered. The ledger drops a settled row after a week, and an opener whose
+ * row is gone was delivered.
+ */
+function opener_delivered(sql: ReadSql, row: AttemptRow): boolean {
+  if (row.state === 'waiting') return true;
+  if (row.opener_message_id === null || row.opener_dispatch !== 'dispatch_started') return false;
+  return (
+    sql.get(
+      "SELECT 1 FROM recipient_deliveries WHERE substr(submission_id,instr(submission_id,':')+1)=? AND state!='delivered'",
+      [row.opener_message_id],
+    ) === undefined
+  );
+}
+
+/** A decision's note goes on the attempt it opened, the Ticket's open attempt. */
+export function add_decision_note(tx: TransactionSql, ticket_id: string, note: DecisionNote): void {
+  const row = open_row(tx, ticket_id);
+  if (row === undefined) return;
+  tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
+    JSON.stringify([...notes_of(tx, row.attempt_id), note]),
+    row.attempt_id,
+  ]);
+}
+
+/** The notes an attempt's opener carries. */
+export function decision_notes(sql: ReadSql, attempt_id: number): DecisionNote[] {
+  return notes_of(sql, attempt_id);
+}
+
+/**
+ * The notes the next attempt must carry, taken from the latest attempt that holds notes, whether
+ * it is still open or already closed (a filed proposal or a recovery closes one). They move only
+ * when that attempt's opener did not reach the agent. The caller of a refusal knows that it did
+ * not; otherwise the recipient ledger decides. Moving them clears the source, so they travel once.
+ */
+function take_undelivered_notes(
+  tx: TransactionSql,
+  ticket_id: string,
+  open: AttemptRow | undefined,
+  opener_not_delivered: boolean,
+): DecisionNote[] {
+  const source = tx.get<AttemptRow>(
+    `SELECT ${ATTEMPT_COLUMNS} FROM ticket_step_attempts WHERE ticket_id=? AND decision_notes!='[]' ORDER BY attempt_id DESC LIMIT 1`,
+    [ticket_id],
+  );
+  if (source === undefined) return [];
+  const known_lost = opener_not_delivered && source.attempt_id === open?.attempt_id;
+  if (!known_lost && opener_delivered(tx, source)) return [];
+  const notes = notes_of(tx, source.attempt_id);
+  tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE attempt_id=?", [
+    source.attempt_id,
+  ]);
+  return notes;
+}
+
 /**
  * Close the open attempt and open a queued one when the Ticket has stage work due: its stage is
  * not terminal and no proposal waits for review. Stage entry, send back, restart and move use it.
+ * The new attempt carries the notes whose opener never reached the agent.
  */
-export function open_next_attempt(tx: TransactionSql, ticket_id: string, now: number): void {
+export function open_next_attempt(
+  tx: TransactionSql,
+  ticket_id: string,
+  now: number,
+  options: { opener_not_delivered?: boolean } = {},
+): void {
+  const previous = open_row(tx, ticket_id);
   close_open_attempt(tx, ticket_id, now);
   const facts = ticket_facts(tx, ticket_id);
   if (facts === undefined || facts.stage_is_terminal || facts.has_pending_proposal) return;
-  insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
+  const carried = take_undelivered_notes(tx, ticket_id, previous, !!options.opener_not_delivered);
+  const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
+  if (carried.length)
+    tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
+      JSON.stringify(carried),
+      attempt_id,
+    ]);
   touch(tx, ticket_id, now);
+}
+
+/**
+ * The open attempt errored with notes its opener may not have delivered. The Ticket shows each
+ * one, and a restart carries them to the next attempt.
+ */
+export function unresolved_notes(
+  sql: ReadSql,
+  ticket_id: string,
+): { decision_id: string; status: string; message: string }[] {
+  const row = open_row(sql, ticket_id);
+  if (row === undefined || row.state !== 'errored' || opener_delivered(sql, row)) return [];
+  const status =
+    (row.opener_message_id === null
+      ? undefined
+      : sql.get<{ state: string }>(
+          "SELECT state FROM recipient_deliveries WHERE substr(submission_id,instr(submission_id,':')+1)=? AND state IN ('uncertain','refused','discarded')",
+          [row.opener_message_id],
+        )?.state) ?? 'uncertain';
+  return notes_of(sql, row.attempt_id).map((note) => ({
+    decision_id: note.operation_id,
+    status,
+    message: note.text,
+  }));
+}
+
+/** The open attempt holds notes that have not reached the agent. */
+export function has_undelivered_notes(sql: ReadSql, ticket_id: string): boolean {
+  const row = open_row(sql, ticket_id);
+  return (
+    row !== undefined && notes_of(sql, row.attempt_id).length > 0 && !opener_delivered(sql, row)
+  );
 }
 
 /**
@@ -180,35 +299,17 @@ export function start_queued_attempt(
 }
 
 /**
- * The opener was handed to delivery, with the decision notes it carries. A restart before this
- * point means it was never sent.
+ * The opener was handed to delivery. A restart before this point means it was never sent.
  */
 export function opener_dispatched(
   tx: TransactionSql,
   attempt_id: number,
-  conversation_id: string,
-  notes: readonly { decision_id: string; sender_message_id: string }[],
   /** The change list of `apply()` carries the time. The writer itself reads none. */
   _now: number,
 ): void {
   tx.run(
     "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started' WHERE attempt_id=? AND opener_dispatch='prepared'",
     [attempt_id],
-  );
-  for (const note of notes)
-    tx.run(
-      "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id=?,sender_message_id=? WHERE decision_id=? AND travel_state='waiting'",
-      [conversation_id, note.sender_message_id, note.decision_id],
-    );
-}
-
-/** Notes that an opener carried and that did not reach the agent wait for the next opener. */
-function return_notes(tx: TransactionSql, row: AttemptRow): void {
-  if (row.opener_message_id === null) return;
-  const prefix = `${row.opener_message_id}|decision|`;
-  tx.run(
-    "UPDATE ticket_decision_messages SET travel_state='waiting',conversation_id=NULL WHERE ticket_id=? AND travel_state='sent' AND substr(sender_message_id,1,?)=?",
-    [row.ticket_id, prefix.length, prefix],
   );
 }
 
@@ -232,7 +333,6 @@ export function settle_opener(
   if (outcome.kind === 'discarded' && outcome.reason === TERMINAL_STAGE_DISCARD) return;
   const any = attempt_row(tx, attempt_id);
   if (any === undefined) return;
-  if (outcome.kind === 'refused' || outcome.kind === 'discarded') return_notes(tx, any);
   const row = holds(tx, attempt_id, 'active');
   if (row === null) return;
   const paired = is_paired_stage(tx, row);
@@ -246,16 +346,15 @@ export function settle_opener(
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now, {});
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
     return fail(tx, row, `could not start (${outcome.reason})`, now, {});
-  open_next_attempt(tx, row.ticket_id, now);
+  open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
 }
 
 /** The opener was never handed to the conversation. The step is due again. */
 export function opener_not_sent(tx: TransactionSql, attempt_id: number, now: number): void {
   const any = attempt_row(tx, attempt_id);
   if (any === undefined) return;
-  return_notes(tx, any);
   if (holds(tx, attempt_id, 'active') === null) return;
-  open_next_attempt(tx, any.ticket_id, now);
+  open_next_attempt(tx, any.ticket_id, now, { opener_not_delivered: true });
 }
 
 /**
@@ -366,12 +465,8 @@ export function restore_after_recovery(
   return attempt_id;
 }
 
-/** Reaching Done ends the step: the attempt closes and every note that has not closed closes. */
+/** Reaching Done ends the step: the attempt closes, and its notes with it. */
 export function end_for_done(tx: TransactionSql, ticket_id: string, now: number): void {
-  tx.run(
-    "UPDATE ticket_decision_messages SET travel_state='closed' WHERE ticket_id=? AND travel_state!='closed'",
-    [ticket_id],
-  );
   close_open_attempt(tx, ticket_id, now);
 }
 

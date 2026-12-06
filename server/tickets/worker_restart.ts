@@ -11,12 +11,11 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import { read_machine } from '../machines/data.ts';
-import { WorkerStepStartResult } from '../runtime/worker_step_readiness_loop.ts';
+import { WorkerStepStartResult } from '../runtime/worker_step_start.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import * as tickets_data from './data/index.ts';
 import * as step_attempts from './data/step_attempts.ts';
-import * as decision_messages from './data/decision_messages.ts';
 import * as locale_configuration from './locale_configuration.ts';
 import { stage_ownership_mode } from './logic/rules/stages.ts';
 import type { Ticket } from './contracts.ts';
@@ -38,7 +37,7 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
     });
   if (
     stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'worker' &&
-    !decision_messages.has_note_without_outcome(sql, ticket_id)
+    !step_attempts.has_undelivered_notes(sql, ticket_id)
   ) {
     throw new PlannerError('validation', 'only a Worker-owned Stage has a worker step to restart', {
       ticket_id,
@@ -127,7 +126,7 @@ export async function restart_worker(
     try {
       if (killed_conversation_id !== null) {
         revision_restarted_in_fresh_conversation = database.read((sql) =>
-          decision_messages.has_undelivered(sql, ticket_id),
+          step_attempts.has_undelivered_notes(sql, ticket_id),
         );
         killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
         await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish);
@@ -210,7 +209,6 @@ export function _unlink_give_back_the_claim_and_write_configuration(
       now: options.now,
     });
   }
-  if (options.recover_after_failure !== false) apply(sql, 'notes_rearmed', ticket_id, options.now);
   options.write_employee_configuration?.(sql, options.now);
 }
 export function _restart_result(

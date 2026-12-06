@@ -36,7 +36,7 @@ import { text_message_content } from '../conversation/message_content.ts';
 import { create_ticket, write_ticket_conversation_start } from '../tickets/data/index.ts';
 import { create_manager } from '../managers/data.ts';
 import { createProject } from '../projects/data/index.ts';
-import { start_ready_worker_step } from '../runtime/worker_step_readiness_loop.ts';
+import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { live_frames } from '../live_updates/testing/client.ts';

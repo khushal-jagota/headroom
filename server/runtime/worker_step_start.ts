@@ -3,16 +3,14 @@ import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { manual_start_exempt } from '../conversation/start_admission/index.ts';
-/** Explicit per-Ticket start path. Polling and scheduling remain in Unit 9. */
-import {
-  ConversationStartAborted,
-  conversation_operation_scope,
-  observe_conversation_operation,
-} from './abort.ts';
-import { observe_shutdown } from '../conversation/shutdown.ts';
+/**
+ * The per-Ticket start of a Worker step: conversation busy check, one guarded write that makes the
+ * queued Step Attempt active, start or reuse the Ticket's conversation, compose the opener with
+ * the attempt's decision notes, send. The mover calls it for each open step opener, and an
+ * explicit start calls it directly.
+ */
+import { ConversationStartAborted, observe_conversation_operation } from './abort.ts';
 import { automatic_ticket_admitted } from './automatic_work.ts';
-import type { StopOptions } from '../lifecycle/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import {
   PromptDeliveryStarted,
@@ -208,7 +206,6 @@ async function _admitted_start_ready_worker_step(
       }
       let fate: PromptDeliveryFate;
       let admitted = false;
-      let prepared_feedback: readonly { decision_id: string }[] = [];
       const feedback_identity_prefix = `${sender_message_id}|decision|`;
       const upload_checks: CheckedVideoUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
@@ -227,18 +224,19 @@ async function _admitted_start_ready_worker_step(
           database,
           ticket_id,
           async (sending_into) => {
-            const feedback = database.read((sql) => {
-              const rows = sql.all<{
-                decision_id: string;
-                model_text: string;
-                command_json: string | null;
-              }>(
-                "SELECT m.decision_id,m.model_text,o.command_json FROM ticket_decision_messages m LEFT JOIN api_operations o ON o.operation_id=m.decision_id AND o.ticket_id=m.ticket_id WHERE m.ticket_id=? AND m.travel_state='waiting' ORDER BY m.created_at,m.rowid",
-                [ticket_id],
-              );
-              return rows;
-            });
-            prepared_feedback = feedback;
+            // The attempt's decision notes go first, each with the pictures and files its decide
+            // operation carried.
+            const feedback = database.read((sql) =>
+              step_attempts.decision_notes(sql, attempt_id).map((note) => ({
+                decision_id: note.operation_id,
+                model_text: note.text,
+                command_json:
+                  sql.get<{ command_json: string }>(
+                    'SELECT command_json FROM api_operations WHERE operation_id=? AND ticket_id=?',
+                    [note.operation_id, ticket_id],
+                  )?.command_json ?? null,
+              })),
+            );
             inline_budget.remaining = inline_image_budget(
               feedback.flatMap((row) => decision_attachments(row.command_json)),
             ).remaining;
@@ -277,18 +275,8 @@ async function _admitted_start_ready_worker_step(
             recording_receipt: {
               sender_id: '',
               submission_id: sender_message_id,
-              in_admission: (tx, sending_into) => {
-                apply(
-                  tx,
-                  'opener_dispatched',
-                  attempt_id,
-                  sending_into,
-                  prepared_feedback.map((row) => ({
-                    decision_id: row.decision_id,
-                    sender_message_id: feedback_identity_prefix + row.decision_id,
-                  })),
-                  options.now(),
-                );
+              in_admission: (tx) => {
+                apply(tx, 'opener_dispatched', attempt_id, options.now());
               },
               admitted: () => {
                 admitted = true;
@@ -415,221 +403,4 @@ export async function tell_a_worker_it_lost_its_memory(
       }
     }, options.signal);
   });
-}
-
-/** Candidate scanning, timer backstop, and per-Ticket task ownership. */
-export class WorkerStepReadinessLoop {
-  private readonly controllers = new Map<string, AbortController>();
-  private readonly in_flight = new Map<string, Promise<unknown>>();
-  private readonly ticket_destinations = new Map<string, string>();
-  private last_destination: string | null = null;
-  private readonly actual = new Set<Promise<void>>();
-  private closing: Promise<void> | undefined;
-  private shutdown_settlement: Promise<void> | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private interval_ms: number | undefined;
-  private stop_requested = false;
-  private poll_queued = false;
-  private readonly options: WorkerStepStartOptions & { before_poll?: () => boolean };
-  constructor(options: WorkerStepStartOptions & { before_poll?: () => boolean }) {
-    this.options = options;
-  }
-  private ready_ticket_ids(): string[] {
-    const database = this.options.connect_database();
-    return database.read((sql) => {
-      // A queued attempt is the work that is due. Done and a filed proposal close it.
-      const rows = sql.all<{ id: string }>(`SELECT t.id FROM ticket_step_attempts a
-        JOIN tickets t ON t.id=a.ticket_id
-        WHERE a.state='queued' AND t.integrity_error_reason IS NULL AND t.is_backlogged=0
-        ORDER BY t.updated_at, t.id`);
-      this.ticket_destinations.clear();
-      let ready = rows
-        .filter(({ id }) => {
-          try {
-            const ticket = tickets_data.read_ticket(sql, id);
-            if (
-              conversation_start.configured_ticket_execution_refusal(database, sql, ticket) !== null
-            )
-              return false;
-            if (
-              !worker_step_readiness.is_ready_for_worker_step(sql, ticket, {
-                worker_type_definition: ticket.workflow,
-              })
-            )
-              return false;
-            this.ticket_destinations.set(id, ticket.machine_id);
-            return true;
-          } catch (error) {
-            if (error instanceof PlannerError && error.code === 'not_found') return false;
-            throw error;
-          }
-        })
-        .map(({ id }) => id);
-      const starts = this.options.conversation_system.start_admission;
-      if (starts) {
-        starts.retain_deferred(
-          'worker-preparation:',
-          new Set(ready.map((id) => `worker-preparation:${id}`)),
-        );
-        ready.sort(
-          (left, right) =>
-            starts.priority([`worker-preparation:${left}`])[1] -
-            starts.priority([`worker-preparation:${right}`])[1],
-        );
-      }
-      const groups = new Map<string, string[]>();
-      for (const id of ready) {
-        const destination = this.ticket_destinations.get(id)!;
-        const group = groups.get(destination) ?? [];
-        group.push(id);
-        groups.set(destination, group);
-      }
-      let destinations = [...groups.keys()];
-      const previous =
-        this.last_destination === null ? -1 : destinations.indexOf(this.last_destination);
-      if (previous >= 0)
-        destinations = [
-          ...destinations.slice(previous + 1),
-          ...destinations.slice(0, previous + 1),
-        ];
-      ready = [];
-      while (destinations.length) {
-        const destination = destinations.shift()!;
-        const group = groups.get(destination)!;
-        ready.push(group.shift()!);
-        if (group.length) destinations.push(destination);
-      }
-      return ready;
-    });
-  }
-  private schedule(ticket_id: string, task: 'step' | 'memory' = 'step'): boolean {
-    if (this.stop_requested || this.in_flight.has(ticket_id)) return false;
-    const destination =
-      this.ticket_destinations.get(ticket_id) ??
-      this.options
-        .connect_database()
-        .read(
-          (sql) =>
-            sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
-              ticket_id,
-            ])?.machine_id,
-        );
-    if (destination === undefined) return false;
-    if (
-      !this.options
-        .connect_database()
-        .read((sql) =>
-          automatic_ticket_admitted(sql, ticket_id, this.options.automatic_tickets_created_after),
-        )
-    )
-      return false;
-    const controller = new AbortController();
-    const operations = conversation_operation_scope(controller.signal);
-    this.controllers.set(ticket_id, controller);
-    const options = { ...this.options, signal: controller.signal };
-    const work = Promise.resolve().then<unknown>(() =>
-      task === 'memory'
-        ? tell_a_worker_it_lost_its_memory(ticket_id, options)
-        : start_ready_worker_step(ticket_id, options),
-    );
-    this.in_flight.set(ticket_id, work);
-    this.last_destination = destination;
-    const actual = work
-      .then(
-        () => {},
-        () => {},
-      )
-      .then(() => operations.settled());
-    this.actual.add(actual);
-    void actual.finally(() => this.actual.delete(actual)).catch(() => {});
-    void work
-      .catch((error) => {
-        if (error instanceof ConversationStartAborted) return;
-        console.error(
-          `worker step task ended in an unhandled failure (ticket=${ticket_id})`,
-          error,
-        );
-      })
-      .finally(() => {
-        this.in_flight.delete(ticket_id);
-        this.controllers.delete(ticket_id);
-      });
-    return true;
-  }
-  poll_once(): string[] {
-    if (this.stop_requested || this.options.before_poll?.()) return [];
-    const ids = this.ready_ticket_ids().filter((id) => this.schedule(id));
-    try {
-      this.tell_every_worker_that_lost_its_memory();
-    } catch (error) {
-      console.error('memory-loss notices could not be scanned for', error);
-    }
-    return ids;
-  }
-  tell_every_worker_that_lost_its_memory(): string[] {
-    return this.options
-      .connect_database()
-      .read(worker_memory.ticket_ids_holding_an_unanswered_memory_loss)
-      .filter((id) => this.schedule(id, 'memory'));
-  }
-  async drain(): Promise<void> {
-    const results = await Promise.allSettled([...this.in_flight.values()]);
-    for (const result of results) {
-      if (result.status === 'rejected' && !(result.reason instanceof ConversationStartAborted))
-        throw result.reason;
-    }
-  }
-  /** Commits in one turn of the event loop share one poll, and it runs after their answer. */
-  wake(): void {
-    if (this.stop_requested || this.interval_ms === undefined || this.poll_queued) return;
-    this.poll_queued = true;
-    setImmediate(() => {
-      this.poll_queued = false;
-      if (!this.stop_requested) this.tick();
-    });
-  }
-  private tick(): void {
-    clearTimeout(this.timer);
-    try {
-      this.poll_once();
-    } catch (error) {
-      console.error('worker-step readiness poll failed', error);
-    }
-    if (!this.stop_requested) {
-      const fallback = this.interval_ms! / 1000;
-      const delay =
-        this.options.conversation_system.start_admission?.poll_delay(fallback) ?? fallback;
-      this.timer = setTimeout(() => this.tick(), delay * 1000);
-    }
-  }
-  start(interval_seconds: number): void {
-    if (this.interval_ms !== undefined || this.stop_requested)
-      throw new Error('worker-step readiness loop already started or stopped');
-    this.interval_ms = interval_seconds * 1000;
-    this.tick();
-  }
-  settled(): Promise<void> {
-    return this.shutdown_settlement ?? Promise.all([this.drain(), ...this.actual]).then(() => {});
-  }
-  stop(options: StopOptions): Promise<void> {
-    if (this.closing) return this.closing;
-    this.stop_requested = true;
-    clearTimeout(this.timer);
-    const deadline = options.deadline;
-    this.shutdown_settlement = Promise.allSettled([this.drain(), ...this.actual]).then(
-      (results) => {
-        const failure = results.find((result) => result.status === 'rejected');
-        if (failure?.status === 'rejected') throw failure.reason;
-      },
-    );
-    this.closing = observe_shutdown(
-      this.shutdown_settlement,
-      { deadline },
-      'Shutdown deadline expired; ownership retained: worker readiness',
-      ['worker readiness'],
-    );
-    // Cancel caller observers now. Their raw operation scopes remain owned above.
-    for (const controller of this.controllers.values()) controller.abort();
-    return this.closing;
-  }
 }
