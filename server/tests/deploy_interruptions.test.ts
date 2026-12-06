@@ -548,9 +548,11 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
               kind: 'prompt_discarded',
             }),
           );
-          expect(
-            (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
-          ).toHaveLength(1);
+          // The discard is recorded before the stop finishes and saves its final snapshot.
+          await core.wait_until_quiescent();
+          const calls = child.last_observation?.calls;
+          expect(calls?.at(-1)?.command).toBe('stop');
+          expect(calls?.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
         } else {
           expect(read(f.database, ticket.id)).toMatchObject({
             worker_step_claim: 'errored',
