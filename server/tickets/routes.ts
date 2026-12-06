@@ -19,13 +19,7 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
-import type {
-  TicketEdit,
-  TicketListFilters,
-  TicketListScope,
-  TicketNeed,
-  ReviewTransferNotice,
-} from './contracts.ts';
+import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
 import {
   ticket_json,
@@ -38,7 +32,6 @@ import {
   copy_text,
 } from './views.ts';
 import type { Json, TicketSummaryMatch } from './views.ts';
-import { notify_review_transfers } from './review_transfer.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
@@ -208,7 +201,6 @@ export function write_patch_ticket(
   body: Json,
   principal: Principal,
   now: number,
-  review_transfer_notices: ReviewTransferNotice[] = [],
 ): Json {
   for (const field of Object.keys(body))
     if (!(TICKET_EDIT_KEYS as readonly string[]).includes(field))
@@ -253,7 +245,6 @@ export function write_patch_ticket(
       title_max_chars: TITLE_MAX_CHARS,
       principal,
       now,
-      review_transfer_notices,
     }),
     now,
   );
@@ -540,24 +531,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.patch<{ Params: { ticket_id: string } }>('/tickets/:ticket_id', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
-    const notices: ReviewTransferNotice[] = [];
     const now = services.clock.nowUnix();
-    const result = services.database.write((tx) =>
+    return services.database.write((tx) =>
       write_patch_ticket(
         tx,
         request.params.ticket_id,
         raw,
         services.identity(request).principal,
         now,
-        notices,
       ),
     );
-    if (services.conversationSystem) {
-      await notify_review_transfers(services.conversationSystem, services.database, notices, {
-        now,
-      });
-    }
-    return result;
   });
   app.post<{ Params: { ticket_id: string } }>(
     '/tickets/:ticket_id/propose',

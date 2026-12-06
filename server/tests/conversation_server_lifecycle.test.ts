@@ -33,7 +33,7 @@ import { startServer } from '../core/start.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import type { TestCompositionContext, StartedServer } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
-import { ManagerWakeLoop } from '../manager_wakes/runtime.ts';
+import { Mover } from '../needs/mover.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import {
   BackendPermissionAsk,
@@ -278,8 +278,8 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   f.database.write((tx) =>
     tx.run("UPDATE tickets SET stage='no-such-stage' WHERE id=?", [broken.id]),
   );
-  const wakePoll = vi.spyOn(ManagerWakeLoop.prototype, 'poll_once');
-  const wakeStop = vi.spyOn(ManagerWakeLoop.prototype, 'stop');
+  const wakePoll = vi.spyOn(Mover.prototype, 'poll_once');
+  const wakeStop = vi.spyOn(Mover.prototype, 'stop');
   const intervals = vi.spyOn(globalThis, 'setInterval');
   const clear_interval = vi.spyOn(globalThis, 'clearInterval');
   const video_cleanup = vi.spyOn(VideoUploadService.prototype, 'recover_and_cleanup');

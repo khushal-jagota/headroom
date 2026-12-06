@@ -15,7 +15,7 @@ A conversation is one agent, working in one folder, with a permanent record of w
 Every chat uses one column for its transcript. Spinners, status dots, tool glyphs, and list markers stay inside that column, before their words.
 
 ```
- person or agent             Worker step · Manager wake · recovery
+ person or agent             Worker step · notice · recovery
  (Send Message)                          │
         └──────────────┬─────────────────┘
                        ▼
@@ -191,9 +191,9 @@ The server serves the Chief's home on its own machine read-only at `/files/chief
 
 The owner can request a fresh recap from any agent. Chief can request one from any Manager or Ticket. A Manager can request one from its own Tickets. A Ticket cannot request one. The request clears the previous recap and sends the standard Panels instruction with the requester identified. Until the next recap, the record keeps when it was asked, so a page can [say that one is being written](design.md#the-head-of-a-work-page).
 
-Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and wakes ([Managers and Chief](managers.md)), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
+Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and [notices](needs.md), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
 
-The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn wakes the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
+The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
 
 After each application save, Headroom updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 

@@ -11,8 +11,6 @@
  * carried it.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { CHIEF } from '../../core/contracts.ts';
-import { create_worker_error_wake } from '../../manager_wakes/data.ts';
 import {
   WORKER_STEP_MESSAGE_PREFIX,
   worker_step_message_id_for_attempt,
@@ -99,9 +97,6 @@ interface TicketFacts {
   readonly has_pending_proposal: boolean;
   readonly stage_is_terminal: boolean;
   readonly ownership_mode: string | null;
-  readonly manager_kind: string;
-  readonly manager_id: string | null;
-  readonly title: string;
   readonly conversation_id: string | null;
 }
 function ticket_facts(sql: ReadSql, ticket_id: string): TicketFacts | undefined {
@@ -110,13 +105,10 @@ function ticket_facts(sql: ReadSql, ticket_id: string): TicketFacts | undefined 
     pending_proposal: string | null;
     is_terminal: number | null;
     ownership_mode: string | null;
-    manager_kind: string;
-    manager_id: string | null;
-    title: string;
     conversation_id: string | null;
   }>(
     "SELECT t.stage,t.pending_proposal,json_extract(s.value,'$.is_terminal') AS is_terminal," +
-      "json_extract(s.value,'$.ownership_mode') AS ownership_mode,t.manager_kind,t.manager_id,t.title,t.conversation_id " +
+      "json_extract(s.value,'$.ownership_mode') AS ownership_mode,t.conversation_id " +
       "FROM tickets t LEFT JOIN json_each(t.workflow_json,'$.stages') s ON json_extract(s.value,'$.id')=t.stage " +
       'WHERE t.id=?',
     [ticket_id],
@@ -127,9 +119,6 @@ function ticket_facts(sql: ReadSql, ticket_id: string): TicketFacts | undefined 
     has_pending_proposal: row.pending_proposal !== null,
     stage_is_terminal: !!row.is_terminal,
     ownership_mode: row.ownership_mode,
-    manager_kind: row.manager_kind,
-    manager_id: row.manager_id,
-    title: row.title,
     conversation_id: row.conversation_id,
   };
 }
@@ -148,32 +137,6 @@ function insert_attempt(
       [ticket_id, stage, state, error_reason, now, now],
     ).lastInsertRowid,
   );
-}
-
-/** Tell the Ticket's supervisor once that an attempt errored. The owner has no conversation. */
-function notify_supervisor_of_error(
-  tx: TransactionSql,
-  ticket_id: string,
-  attempt_id: number,
-  reason: string,
-  now: number,
-): void {
-  const facts = ticket_facts(tx, ticket_id)!;
-  const target =
-    facts.manager_kind === 'chief'
-      ? CHIEF
-      : facts.manager_id && tx.get('SELECT 1 FROM managers WHERE id=?', [facts.manager_id])
-        ? { kind: 'manager' as const, id: facts.manager_id }
-        : null;
-  if (target)
-    create_worker_error_wake(tx, {
-      target,
-      ticket_id,
-      attempt_id,
-      ticket_title: facts.title,
-      error_reason: reason,
-      now,
-    });
 }
 
 /** Close the open attempt, if any. Filing a proposal, Done and every new attempt close it. */
@@ -295,6 +258,11 @@ export function opener_not_sent(tx: TransactionSql, attempt_id: number, now: num
   open_next_attempt(tx, any.ticket_id, now);
 }
 
+/**
+ * The attempt errors. Its supervisor hears of it once, through the error alert the rule set
+ * derives, unless the caller withholds the alert: a deploy capture withholds it while recovery
+ * may still resume the step, and a later failure of that recovery releases it.
+ */
 function fail(
   tx: TransactionSql,
   row: AttemptRow,
@@ -304,9 +272,15 @@ function fail(
 ): void {
   const was_errored = row.state === 'errored';
   set_state(tx, row, 'errored', now, reason);
+  if (options.notify_supervisor === false)
+    tx.run('UPDATE ticket_step_attempts SET error_alert_withheld=1 WHERE attempt_id=?', [
+      row.attempt_id,
+    ]);
+  else if (!was_errored || options.notify_existing_error)
+    tx.run('UPDATE ticket_step_attempts SET error_alert_withheld=0 WHERE attempt_id=?', [
+      row.attempt_id,
+    ]);
   touch(tx, row.ticket_id, now);
-  if (options.notify_supervisor !== false && (!was_errored || options.notify_existing_error))
-    notify_supervisor_of_error(tx, row.ticket_id, row.attempt_id, reason, now);
 }
 
 /**
@@ -328,9 +302,11 @@ export function fail_attempt(
     const facts = ticket_facts(tx, ticket_id);
     if (facts === undefined) return;
     const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'errored', now, reason);
+    if (options.notify_supervisor === false)
+      tx.run('UPDATE ticket_step_attempts SET error_alert_withheld=1 WHERE attempt_id=?', [
+        attempt_id,
+      ]);
     touch(tx, ticket_id, now);
-    if (options.notify_supervisor !== false)
-      notify_supervisor_of_error(tx, ticket_id, attempt_id, reason, now);
     return;
   }
   if (row === undefined || row.attempt_id !== expected.attempt_id || row.state !== expected.state)

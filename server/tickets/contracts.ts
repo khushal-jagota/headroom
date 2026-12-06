@@ -146,15 +146,6 @@ export interface TicketEdit {
   ceiling?: string;
   ceiling_holder?: Principal;
 }
-export interface ReviewTransferNotice {
-  ticket_id: string;
-  ticket_title: string;
-  previous_holder: Principal;
-  new_holder: Principal;
-  new_holder_name: string;
-  notify_previous_holder: boolean;
-  mover_name: string | null;
-}
 export interface TicketDeletion {
   ticket_id: string;
   title: string;

@@ -9,7 +9,7 @@ import * as data from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { eligibleForOwnerReview } from '../navigation/views/logic.ts';
 import { gating_field } from '../tickets/logic/rules/stages.ts';
-import type { Ticket, ReviewTransferNotice } from '../tickets/contracts.ts';
+import type { Ticket } from '../tickets/contracts.ts';
 import type { Database, TransactionSql } from '../core/database/index.ts';
 import {
   fixture,
@@ -176,8 +176,7 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     const db = fixture(),
       left = manager(db, 'Inbox triage'),
       joined = manager(db, 'Sprint hygiene'),
-      t = previous === 'manager' ? under(db, left) : park(db, CHIEF),
-      notices: ReviewTransferNotice[] = [];
+      t = previous === 'manager' ? under(db, left) : park(db, CHIEF);
     expect(review(db)).toEqual([]);
     db.write((tx) =>
       tx.run('UPDATE tickets SET guidance=? WHERE id=?', ['Historical move text λ', t.id]),
@@ -204,7 +203,6 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
         title_max_chars: 200,
         principal: OWNER,
         now: 30,
-        review_transfer_notices: notices,
       });
     });
     const moved = read(db, t.id);
@@ -212,12 +210,6 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     expect(moved.pending_proposal).toEqual(t.pending_proposal);
     expect(moved.updated_at).toBe(30);
     expect(moved.ceiling).toBe(t.ceiling);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({
-      previous_holder: t.ceiling_holder,
-      new_holder: OWNER,
-      notify_previous_holder: false,
-    });
     expect(
       db.read((sql) =>
         sql.get<{ active: number }>(
@@ -245,15 +237,13 @@ test('invalid_holder_edits_refuse_before_or_after_a_manager_move', () => {
     left = manager(db, 'Old Manager'),
     joined = manager(db, 'New Manager'),
     t = under(db, left),
-    before = dump(db),
-    notices: ReviewTransferNotice[] = [];
+    before = dump(db);
   for (const e of [
     { ceiling_holder: { kind: 'manager' as const, id: joined } },
     { manager_id: joined, ceiling_holder: t.ceiling_holder },
   ]) {
-    expect(() => edit(db, t, e, OWNER, 30, notices)).toThrow('must be the user or');
+    expect(() => edit(db, t, e, OWNER, 30)).toThrow('must be the user or');
     expect(dump(db)).toEqual(before);
-    expect(notices).toEqual([]);
   }
 });
 test('historical_invalid_holders_remain_editable_and_repairable', () => {

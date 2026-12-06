@@ -904,9 +904,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   ).toEqual([]);
   expect(
     db.read((sql) =>
-      sql.all("SELECT 1 FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'", [
-        ticket.id,
-      ]),
+      sql.all("SELECT 1 FROM needs WHERE ticket_id=? AND kind='error_alert'", [ticket.id]),
     ),
   ).toEqual([]);
   void system;

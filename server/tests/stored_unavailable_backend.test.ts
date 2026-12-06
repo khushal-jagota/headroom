@@ -12,8 +12,7 @@ import { create_backend_runtime } from '../conversation/snapshot/composition.ts'
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
 import { readinessTestRoutes } from '../runtime/testing.ts';
-import { managerWakeTestArea } from '../manager_wakes/testing.ts';
-import { create_wake } from '../manager_wakes/data.ts';
+import { moverTestArea } from '../needs/testing.ts';
 import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
@@ -77,14 +76,10 @@ function stored_hermes() {
       project_id: 'project',
       clock: { nowUnix: () => 0, now: () => new Date(0) } as never,
     });
-    create_wake(tx, {
-      manager_id: manager.id,
-      ticket_id: ticket.id,
-      source_kind: 'worker_error',
-      source_revision: 1,
-      summary: 'A notice for a Manager saved on Hermes',
-      now: 0,
-    });
+    tx.run(
+      "INSERT INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,created_at,updated_at) VALUES ('turn_failure_notice:hermes:1','turn_failure_notice',?,'manager',?,'A notice for a Manager saved on Hermes','open',0,0)",
+      [ticket.id, manager.id],
+    );
     return manager;
   });
   return { database, path, ticket, manager };
@@ -155,7 +150,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
       },
       testAreas: (context) => [
         readinessTestRoutes(context.shutdown_options),
-        managerWakeTestArea(
+        moverTestArea(
           { ...context, assert_database_owned: context.require_runtime_ownership },
           context.shutdown_options,
         ),
@@ -253,9 +248,10 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     });
 
     // A notice for a Manager saved on Hermes waits, quietly, for a new choice.
-    expect((await call('POST', '/test/poll/manager-wakes')).status).toBe(200);
-    expect(f.database.read((sql) => sql.all('SELECT status FROM manager_wake_batches'))).toEqual([
-      { status: 'pending' },
+    expect((await call('POST', '/test/poll/mover')).status).toBe(200);
+    // The notice waits, open, for a backend this build has.
+    expect(f.database.read((sql) => sql.all('SELECT state FROM needs'))).toEqual([
+      { state: 'open' },
     ]);
 
     // Nothing launched, and nothing failed unhandled.

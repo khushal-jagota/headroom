@@ -2,7 +2,7 @@
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
-import { create_wake } from '../manager_wakes/data.ts';
+import { write_source_failure_notice } from '../needs/data.ts';
 const failure_messages: Record<string, string> = {
   runtime_failure: 'The source script failed.',
   malformed_protocol: 'The source sent an invalid host message.',
@@ -71,20 +71,13 @@ export function notify_episode(
   let target: Principal = { kind: 'chief', id: 'chief' };
   if (source.responsible_kind === 'manager')
     target = { kind: 'manager', id: String(source.responsible_manager_id) };
-  create_wake(sql, {
-    manager_id: target.kind === 'manager' ? target.id : null,
-    ticket_id: null,
-    source_kind: 'source_failure',
-    source_revision: episode.episode,
+  write_source_failure_notice(sql, {
+    source_id: String(source.id),
+    episode: episode.episode,
+    responsibility_revision: Number(source.responsibility_revision),
+    recipient: target,
     summary,
     now,
-    target,
-    source_identity: {
-      source_id: String(source.id),
-      episode: episode.episode,
-      responsibility_revision: Number(source.responsibility_revision),
-      recipient: target,
-    },
   });
 }
 export function set_responsible(

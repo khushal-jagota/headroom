@@ -2,7 +2,7 @@
  *
  * One world is one Panels home: the real server composition (`startServer`) on a private
  * database, the SQLite conversation core over the scripted backend, and a fake clock. In test
- * mode the server runs no Worker or Manager wake loop, so the driver owns both and runs them by
+ * mode the server runs no Worker loop or mover, so the driver owns both and runs them by
  * hand in `settle()`. A restart closes the composition and opens a new one on the same database
  * file. A deploy is a restart with the interruption capture that an update takes between the two.
  *
@@ -29,12 +29,14 @@ import {
 } from '../../tickets/execution_admission.ts';
 import { WAITS } from '../../stalls/registry.ts';
 import { WorkerStepReadinessLoop } from '../../runtime/worker_step_readiness_loop.ts';
-import { ManagerWakeLoop } from '../../manager_wakes/runtime.ts';
+import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import { BackendPromptRejected } from '../../conversation/backends/contracts.ts';
+import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
+import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { seed_machine_lease } from '../../machines/testing/lease.ts';
 import { manager_agent_key } from '../../managers/data.ts';
@@ -123,6 +125,8 @@ export interface Attention {
 export interface World {
   /** Every prompt delivered so far, in order. */
   readonly deliveries: readonly Delivery[];
+  /** How many times start admission refused a supervisor notice, so far. */
+  refused_notice_starts(): number;
   /** The prompts delivered since the last call. */
   take(): Delivery[];
   readonly owner: Actor;
@@ -196,7 +200,7 @@ interface Composition {
   readonly registry: ScriptedBackendRegistry;
   readonly conversations: SqliteProcessConversationSystem;
   readonly workers: WorkerStepReadinessLoop;
-  readonly wakes: ManagerWakeLoop;
+  readonly mover: Mover;
   /** The startup recovery this composition runs in the background. Settle waits for it. */
   readonly recovery: Promise<void>[];
 }
@@ -285,7 +289,7 @@ async function compose(
     message_files: new ConversationMessageFiles(context.config.db_path),
     upload_service: new VideoUploadService(context.database, context.config.db_path),
   });
-  const wakes = new ManagerWakeLoop({
+  const mover = new Mover({
     database: context.database,
     clock: context.clock,
     conversation_system,
@@ -296,12 +300,12 @@ async function compose(
       automatic_tickets_created_after: context.config.automatic_tickets_created_after,
     },
   });
-  return { server, context, registry, conversations: conversations!, workers, wakes, recovery };
+  return { server, context, registry, conversations: conversations!, workers, mover, recovery };
 }
 
 async function stop(current: Composition): Promise<void> {
   await current.workers.stop({ deadline: performance.now() / 1000 + 30 });
-  await current.wakes.stop({ deadline: performance.now() / 1000 + 30 });
+  await current.mover.stop({ deadline: performance.now() / 1000 + 30 });
   await current.server.close({ deadline: performance.now() / 1000 + 30 });
   await current.registry.close();
 }
@@ -368,6 +372,18 @@ export async function open_world(): Promise<World> {
       recorder_failures.push(error);
     }
   };
+  // Start admission's answers to supervisor notices, as the mover asked for them.
+  let refused_notice_starts = 0;
+  const try_start = AutomaticStartAdmission.prototype.try_start;
+  vi.spyOn(AutomaticStartAdmission.prototype, 'try_start').mockImplementation(function (
+    this: AutomaticStartAdmission,
+    request,
+  ) {
+    const admitted = try_start.call(this, request);
+    if (!admitted && request.identity.startsWith(NOTICE_SUBMISSION_PREFIX))
+      refused_notice_starts += 1;
+    return admitted;
+  });
   // Conversations whose next prompt the backend refuses, as a provider refusal does.
   const refusals: string[] = [];
   const write_prompt = ScriptedChild.prototype.write_prompt;
@@ -545,7 +561,7 @@ export async function open_world(): Promise<World> {
       try {
         const started = current.workers.poll_once();
         await current.workers.drain();
-        const woken = await current.wakes.poll_once();
+        const woken = (await current.mover.poll_once()).length;
         if (!options.busy_supervisors) {
           const supervisors = current.context.database.read((sql) =>
             sql.all<{ conversation_id: string }>(
@@ -574,6 +590,7 @@ export async function open_world(): Promise<World> {
 
   const world: World = {
     deliveries,
+    refused_notice_starts: () => refused_notice_starts,
     take() {
       const fresh = deliveries.slice(taken);
       taken = deliveries.length;

@@ -24,7 +24,6 @@ import {
 import type { TicketWorkflowDefinition } from '../../worker_types/contracts.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
-import { create_proposal_wake } from '../../manager_wakes/data.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
@@ -44,7 +43,6 @@ import type {
   PendingTicketProposal,
   EmployeeLaunchConfiguration,
   ResolvedTicketCreationContext,
-  ReviewTransferNotice,
   TicketDeletion,
 } from '../contracts.ts';
 const equal = isDeepStrictEqual;
@@ -370,22 +368,6 @@ export function resolve_ticket_creation_context(
   admission.validate_title(o.title, o.title_max_chars);
   return resolve_ticket_draft_context(sql, o);
 }
-function proposal_wake(tx: TransactionSql, t: Ticket, now: number) {
-  if (!t.pending_proposal || t.ceiling_holder.kind === 'owner') return;
-  const target = t.ceiling_holder;
-  if (target.kind !== 'chief' && target.kind !== 'manager') return;
-  if (target.kind === 'manager' && !tx.get('SELECT 1 FROM managers WHERE id=?', [target.id]))
-    return;
-  create_proposal_wake(tx, {
-    manager_id: target.kind === 'manager' ? target.id : '',
-    target,
-    ticket_id: t.id,
-    proposal_id: t.proposal_id,
-    ticket_title: t.title,
-    proposal_field: t.pending_proposal.field,
-    now,
-  });
-}
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const m = o.manager_id ?? null,
     kind = o.manager_kind || (m ? 'manager' : 'chief');
@@ -469,7 +451,6 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       id,
     ]);
   step_attempts.open_next_attempt(tx, id, o.now);
-  proposal_wake(tx, read_ticket(tx, id), o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
 }
@@ -571,7 +552,6 @@ export function file_current_proposal(
     worker_type_definition: t.workflow,
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
-  proposal_wake(tx, updated, o.now);
   // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.
   if (updated.stage === t.stage) step_attempts.close_open_attempt(tx, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -763,38 +743,6 @@ export function set_ticket_backlog(
     ]);
   return load_ticket_for_write(tx, id);
 }
-function name(sql: ReadSql, p: Principal): string {
-  if (p.kind === 'owner') return 'The user';
-  if (p.kind === 'chief') return 'The Chief';
-  return sql.get<{
-    title: string;
-  }>(`SELECT title FROM ${p.kind === 'manager' ? 'managers' : 'tickets'} WHERE id=?`, [p.id])!
-    .title;
-}
-function transfer(
-  sql: ReadSql,
-  before: Ticket,
-  after: Ticket,
-  actor: Principal,
-  notices?: ReviewTransferNotice[],
-) {
-  if (
-    !before.pending_proposal ||
-    !equal(before.pending_proposal, after.pending_proposal) ||
-    equal(before.ceiling_holder, after.ceiling_holder)
-  )
-    return;
-  const other = !equal(actor, after.ceiling_holder);
-  notices?.push({
-    ticket_id: after.id,
-    ticket_title: after.title,
-    previous_holder: before.ceiling_holder,
-    new_holder: after.ceiling_holder,
-    new_holder_name: name(sql, after.ceiling_holder),
-    notify_previous_holder: other && !equal(actor, before.ceiling_holder),
-    mover_name: other ? name(sql, actor) : null,
-  });
-}
 function release_holder(tx: TransactionSql, id: string, now: number) {
   const t = read_ticket(tx, id);
   if (eligible(t.ceiling_holder, t.manager_kind, t.manager_id)) return;
@@ -812,7 +760,6 @@ export function edit_ticket(
     title_max_chars: number;
     principal: Principal;
     now: number;
-    review_transfer_notices?: ReviewTransferNotice[];
     /** This write empties the recap because a fresh one was asked for. */
     recap_requested?: boolean;
   },
@@ -919,8 +866,6 @@ export function edit_ticket(
   );
   if (!e.ceiling_holder && 'manager_id' in changes) release_holder(tx, id, o.now);
   const u = load_ticket_for_write(tx, id);
-  if (readdress) proposal_wake(tx, u, o.now);
-  transfer(tx, t, u, o.principal, o.review_transfer_notices);
   return u;
 }
 export function classify_ticket(
@@ -930,7 +875,6 @@ export function classify_ticket(
     manager_id: string;
     principal: Principal;
     now: number;
-    review_transfer_notices?: ReviewTransferNotice[];
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id);
@@ -943,7 +887,6 @@ export function classify_ticket(
   );
   release_holder(tx, id, o.now);
   const u = load_ticket_for_write(tx, id);
-  transfer(tx, t, u, o.principal, o.review_transfer_notices);
   return u;
 }
 export function unclassify_ticket(
@@ -953,7 +896,6 @@ export function unclassify_ticket(
     manager_id: string;
     principal: Principal;
     now: number;
-    review_transfer_notices?: ReviewTransferNotice[];
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
@@ -970,7 +912,6 @@ export function unclassify_ticket(
   );
   release_holder(tx, id, o.now);
   const u = load_ticket_for_write(tx, id);
-  transfer(tx, t, u, o.principal, o.review_transfer_notices);
   return u;
 }
 /** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */

@@ -44,8 +44,6 @@ import {
 } from '../tickets/routes.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { ticket_json } from '../tickets/views.ts';
-import { notify_review_transfers } from '../tickets/review_transfer.ts';
-import type { ReviewTransferNotice } from '../tickets/contracts.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { InboxStore } from './data/inbox.ts';
 import type { PublishedFiles } from './data/inbox.ts';
@@ -175,7 +173,6 @@ export function write_ticket_mutation(
   write: WireValue<'CliWrite'>,
   principal: Principal,
   clock: Clock,
-  review_transfer_notices: ReviewTransferNotice[] = [],
 ): Json {
   const args = write.arguments;
   const body = args.body;
@@ -214,7 +211,6 @@ export function write_ticket_mutation(
       container_id: ticket_id,
       member_id: blocker_id,
       now: clock.nowUnix(),
-      review_transfer_notices,
     });
     return { collection: 'blockers', container_id: ticket_id, member_id: blocker_id, ok: true };
   }
@@ -239,14 +235,7 @@ export function write_ticket_mutation(
     return { ...ticket_json(ticket, clock.nowUnix()), filed_stage } as Json;
   }
   if (write.operation === 'ticket.edit')
-    return write_patch_ticket(
-      tx,
-      ticket_id,
-      body,
-      principal,
-      clock.nowUnix(),
-      review_transfer_notices,
-    ) as Json;
+    return write_patch_ticket(tx, ticket_id, body, principal, clock.nowUnix()) as Json;
   if (write.operation === 'ticket.send_back')
     return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
   throw new PlannerError('validation', 'unsupported transactional executor mutation');
@@ -334,10 +323,9 @@ export class AgentWrites {
     const published = await publish();
     if (write.operation === 'message.send')
       return this.deliver_message(envelope, write, principal, identity, published);
-    const notices: ReviewTransferNotice[] = [];
     const mutate = (tx: TransactionSql) => {
       require_same_agent_owner(tx, write.child, principal);
-      return write_ticket_mutation(tx, write, principal, this.clock, notices);
+      return write_ticket_mutation(tx, write, principal, this.clock);
     };
     const options = { identity, published };
     const chat = context.conversationId;
@@ -360,10 +348,6 @@ export class AgentWrites {
             };
           })
         : this.store.accept(envelope, mutate, now_ms(), options);
-    if (receipt.disposition !== 'refused' && notices.length)
-      await notify_review_transfers(this.conversations, this.store.database, notices, {
-        now: this.clock.nowUnix(),
-      });
     return receipt;
   }
   private async deliver_message(

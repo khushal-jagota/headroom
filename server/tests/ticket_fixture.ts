@@ -95,7 +95,6 @@ export function edit(
   edit: TicketEdit,
   principal: Principal = OWNER,
   time = now,
-  notices?: Parameters<typeof data.edit_ticket>[2]['review_transfer_notices'],
 ): Ticket {
   return db.write((tx) =>
     apply(tx, 'edit', t.id, {
@@ -103,7 +102,6 @@ export function edit(
       title_max_chars: 200,
       principal,
       now: time,
-      review_transfer_notices: notices,
     }),
   );
 }

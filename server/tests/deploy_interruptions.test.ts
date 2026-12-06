@@ -259,7 +259,7 @@ test('a recovery failure reports the still-current interrupted attempt once', as
     });
     const wakes = f.database.read((sql) =>
       sql.all<{ summary: string }>(
-        "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
+        "SELECT summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
         [ticket.id],
       ),
     );
@@ -319,7 +319,7 @@ test.each(['refused', 'start error'] as const)(
       await recover_conversations(f.core, f.database);
       const wake = f.database.read((sql) =>
         sql.get<{ summary: string }>(
-          "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
+          "SELECT summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
           [ticket.id],
         ),
       );
@@ -379,7 +379,7 @@ test('a restart during recovery reports uncertainty without replay', async () =>
     expect(read(f.database, ticket.id).step_attempt?.state).toBe('errored');
     const wake = f.database.read((sql) =>
       sql.get<{ summary: string }>(
-        "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
+        "SELECT summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
         [ticket.id],
       ),
     );

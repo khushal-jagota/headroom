@@ -1,5 +1,6 @@
 import { recipient_lifecycle, require_recipient_available } from './lifecycles.ts';
 import { apply } from '../../tickets/core/apply.ts';
+import { settle_submission } from '../../needs/data.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
@@ -246,19 +247,14 @@ function outcome_reason(outcome: Record<string, unknown>): string | null {
 }
 /**
  * The ledger's one settle point. Owners whose work is a prompt hear its outcome here, in the
- * same write: the Worker step for its opener.
+ * same write: the Worker step for its opener, and the needs a notice carried.
  */
 function settled(tx: TransactionSql, submission_id: string, state: string, reason: string | null) {
   const sender_message_id = submission_id.slice(submission_id.indexOf(':') + 1);
   // The core's times are Unix seconds.
-  apply(
-    tx,
-    'opener_settled_by_ledger',
-    sender_message_id,
-    state,
-    reason,
-    Math.floor(Date.now() / 1000),
-  );
+  const now = Math.floor(Date.now() / 1000);
+  apply(tx, 'opener_settled_by_ledger', sender_message_id, state, reason, now);
+  settle_submission(tx, sender_message_id, state, now);
 }
 export function decode_recipient_message(
   sql: ReadSql,
