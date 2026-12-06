@@ -1,7 +1,18 @@
 /** These risks are not reached by the core's no-participant recovery tests. */
 import { afterEach, expect, test, vi } from 'vitest';
-import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
-import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import {
+  RECOVERY_PROMPT,
+  recover_conversations,
+} from '../conversation/deploy_interruptions/coordinator.ts';
+import {
+  PromptDeliveryMode,
+  PromptDeliveryQueued,
+  PromptDeliveryRefused,
+} from '../conversation/contracts.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { SqliteProcessConversationSystem } from '../conversation/system.ts';
+import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
+import { ticketStatusLabel } from '../tickets/logic/status_presentation.ts';
 import { Deferred } from '../core/deferred.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -16,13 +27,17 @@ import { seed_machine_lease } from '../machines/testing/lease.ts';
 import { create, read } from './ticket_fixture.ts';
 import {
   reconcile,
+  import_captured_turns,
   bind_delivery,
   settle_delivery,
   select_recoveries,
   admit_recovery,
   report_recovery_failure,
 } from '../conversation/deploy_interruptions/data.ts';
-import { interruption_identity } from '../conversation/deploy_interruptions/identity.ts';
+import {
+  interruption_identity,
+  recovery_message_identity,
+} from '../conversation/deploy_interruptions/identity.ts';
 import {
   manifest_from_dict,
   read_manifests,
@@ -89,7 +104,7 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
     expect(references).toEqual([
       { interruption_id: interruption_identity(capture, capture.turns[0]), expected_stage: null },
     ]);
-    const notice = f.database.write((tx) =>
+    f.database.write((tx) =>
       bind_delivery(
         tx,
         'core',
@@ -98,7 +113,9 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
         new Map([[references[0].interruption_id, 'recovery']]),
       ),
     );
-    expect(notice).toContain('A deployment ended this turn.');
+    expect(
+      f.database.read((sql) => sql.get('SELECT status FROM deploy_interruption_deliveries')),
+    ).toEqual({ status: 'intent' });
     f.database.write((tx) =>
       settle_delivery(
         tx,
@@ -156,10 +173,10 @@ test('recovery restores only the captured claim and refused delivery errors that
     const references = f.database.read(select_recoveries).get('core')!;
     expect(references).toHaveLength(1);
     f.database.write((tx) => {
-      expect(admit_recovery(tx, 'core', references, 101)).toBeNull();
-      expect(readClaim(tx)).toBe('errored');
-      bind_delivery(tx, 'core', 2, references);
-      expect(admit_recovery(tx, 'core', references, 101)).toBeNull();
+      expect(admit_recovery(tx, 'core', references, 101, 2)).toBeNull();
+      expect(tx.get('SELECT restored_claim_revision FROM deploy_interruption_deliveries')).toEqual({
+        restored_claim_revision: 9,
+      });
     });
     expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(9);
     f.database.write((tx) =>
@@ -186,10 +203,6 @@ test('recovery restores only the captured claim and refused delivery errors that
     ).toEqual({ recovery_state: 'unable_to_resume' });
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  }
-  function readClaim(sql: import('../core/database/contracts.ts').ReadSql) {
-    return sql.get<{ worker_step_claim: string }>('SELECT worker_step_claim FROM tickets')!
-      .worker_step_claim;
   }
 });
 test('a recovery failure reports the still-current interrupted claim once', async () => {
@@ -341,8 +354,7 @@ test('a restart during recovery reports uncertainty without replay', async () =>
     );
     const references = f.database.read(select_recoveries).get('core')!;
     f.database.write((tx) => {
-      bind_delivery(tx, 'core', 2, references);
-      admit_recovery(tx, 'core', references, 101);
+      admit_recovery(tx, 'core', references, 101, 2);
       reconcile(tx, [], 102);
     });
     expect(f.database.read(select_recoveries).size).toBe(0);
@@ -402,6 +414,157 @@ test('invalid and symlink capture evidence stays unavailable rather than zero in
     'invalid captured turns',
   );
 });
+
+test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delivered'] as const)(
+  'a lost-task notice arrives first after a Mac interruption: %s',
+  async (outcome) => {
+    const directory = mkdtempSync(join(tmpdir(), 'mac-interruption-'));
+    directories.push(directory);
+    const f = setup({
+      record: deployment_participants(join(directory, 'conversation.sqlite')),
+      behavior:
+        outcome === 'refused' || outcome === 'unknown'
+          ? {
+              error: {
+                name: outcome === 'refused' ? 'PromptWriteRefused' : 'PromptWriteFailed',
+                message: 'Test delivery failure',
+              },
+            }
+          : outcome === 'context_not_delivered'
+            ? { result: { composed_content_delivered: false } }
+            : outcome === 'started'
+              ? { barrier: 'lost-task-receipt' }
+              : undefined,
+    });
+    await f.start();
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+    const ticket = create(f.database);
+    const capture = manifest({ deployment_id: 'mac-process:new' });
+    f.database.write((tx) => {
+      tx.run(
+        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7 WHERE id=?",
+        [ticket.id],
+      );
+      tx.run(
+        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
+      );
+      tx.run("INSERT INTO conversation_background_tasks VALUES ('core','lost','Background job')");
+      import_captured_turns(
+        tx,
+        {
+          ...capture,
+          turns: [
+            {
+              ...capture.turns[0],
+              owner_kind: 'ticket',
+              owner_id: ticket.id,
+              claim_revision: 7,
+              claim: 'out',
+            },
+          ],
+        },
+        100,
+        { claim_error_reason: 'interrupted by a machine restart', ended_by: 'A machine restart' },
+      );
+    });
+    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
+    const core = new SqliteProcessConversationSystem(f.core.options);
+    try {
+      if (outcome === 'changed claim') {
+        const admit = f.store.admit_sender_messages.bind(f.store);
+        vi.spyOn(f.store, 'admit_sender_messages').mockImplementationOnce((...args) => {
+          f.database.write((tx) =>
+            tx.run(
+              "UPDATE tickets SET worker_step_claim='out',worker_step_claim_revision=12 WHERE id=?",
+              [ticket.id],
+            ),
+          );
+          return admit(...args);
+        });
+      }
+      const references = f.database.read(select_recoveries).get('core')!;
+      const recovery_id = recovery_message_identity(references.map((ref) => ref.interruption_id));
+      await core.tell_agents_of_background_tasks_lost_at_restart();
+      if (outcome === 'started') {
+        const child = await f.child;
+        await child.wait_for_barrier('lost-task-receipt');
+        const acquire = vi.spyOn(core, 'acquire_settled');
+        const explicit = core.send('core', text_message_content(RECOVERY_PROMPT), {
+          sender_label: 'Panels deployment recovery',
+          mode: PromptDeliveryMode.send_now,
+          recovery_references: references,
+          sender_message_id: recovery_id,
+        });
+        try {
+          await vi.waitFor(() => expect(acquire).toHaveBeenCalled());
+        } finally {
+          await child.release('lost-task-receipt');
+        }
+        expect(await explicit).toBeInstanceOf(PromptDeliveryQueued);
+        expect((await child.inspect()).calls.map((call) => call.command)).not.toContain(
+          'cancel_running_turn',
+        );
+      }
+      const delivery = () =>
+        f.database.read((sql) =>
+          sql.get('SELECT status,restored_claim_revision FROM deploy_interruption_deliveries'),
+        );
+      const recovery_state = () =>
+        f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions'));
+      if (outcome === 'changed claim') {
+        await vi.waitFor(() =>
+          expect(
+            f.store.read_events_after('core', 0).some((event) => event.kind === 'prompt'),
+          ).toBe(true),
+        );
+        expect(delivery()).toBeUndefined();
+        expect(read(f.database, ticket.id)).toMatchObject({
+          worker_step_claim: 'out',
+          worker_step_claim_revision: 12,
+        });
+        expect(recovery_state()).toEqual({ recovery_state: 'awaiting_action' });
+        const { delivered_text } = await (await f.child).inspect();
+        expect(delivered_text).toEqual([expect.stringContaining('Background job')]);
+        expect(delivered_text[0]).not.toContain('interruption context');
+      } else {
+        await vi.waitFor(() =>
+          expect(delivery()).toEqual({
+            status: outcome,
+            restored_claim_revision: 9,
+          }),
+        );
+        if (outcome === 'started') {
+          expect(await core.is_running('core')).toBe(true);
+          expect(ticketStatusLabel(read(f.database, ticket.id).ticket_status)).toBe('Agent owned');
+          expect(recovery_state()).toEqual({ recovery_state: 'resumed' });
+          const child = await f.child;
+          expect((await child.inspect()).delivered_text).toEqual([
+            expect.stringMatching(/interruption context[\s\S]*Background job/),
+          ]);
+          await child.finish();
+          await child.flush_events();
+          await vi.waitFor(() =>
+            expect(f.store.sender_message_outcome('core', recovery_id)).toMatchObject({
+              kind: 'prompt_discarded',
+            }),
+          );
+          expect(
+            (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
+          ).toHaveLength(1);
+        } else {
+          expect(read(f.database, ticket.id)).toMatchObject({
+            worker_step_claim: 'errored',
+            worker_step_claim_revision: 10,
+          });
+          expect(recovery_state()).toEqual({ recovery_state: 'unable_to_resume' });
+          expect(f.database.read(select_recoveries).size).toBe(0);
+        }
+      }
+    } finally {
+      await core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+    }
+  },
+);
 
 test('restart reports only the task IDs captured before this process starts work', async () => {
   const f = setup();

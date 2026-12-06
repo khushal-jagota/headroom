@@ -1,3 +1,4 @@
+import type { VideoUploadService } from './conversation/video_uploads/service.ts';
 import { initialize_server_location, read_server_location } from './server_link/data.ts';
 import { install_server_link } from './server_link/http.ts';
 import { install_slow_task_logging } from './core/slow_tasks.ts';
@@ -38,6 +39,7 @@ export interface AppServices {
   own_app?(app: FastifyInstance): void;
   request_lifetime?: HttpRequestScope;
   conversationSystem?: ConversationSystem;
+  uploads?: VideoUploadService;
   signalAuthority?: SignalNavigationAuthority;
   database: Database;
   clock?: Clock;
@@ -102,6 +104,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       database: services.database,
       registry: services.executor ?? null,
       previews: services.previews,
+      uploads: services.uploads,
     }),
   );
   for (const routes of services.executorRoutes ?? []) app.register(routes);
@@ -156,6 +159,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       config,
       clock,
       conversationSystem: services.conversationSystem,
+      uploads: services.uploads,
       signalAuthority: services.signalAuthority,
       live_subscriptions,
       changes,

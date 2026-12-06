@@ -6,6 +6,7 @@ export interface UploadDestination {
   readonly kind: DestinationKind;
   readonly id: string;
   readonly expected_conversation_id: string | null;
+  readonly message_scope?: string;
 }
 export interface ReserveVideoUpload {
   readonly destination: UploadDestination;
@@ -44,6 +45,7 @@ export function destination_to_json(destination: UploadDestination): string {
     kind: destination.kind,
     id: destination.id,
     expected_conversation_id: destination.expected_conversation_id,
+    message_scope: destination.message_scope,
   });
 }
 export function destination_from_json(raw: string): UploadDestination {
@@ -52,7 +54,10 @@ export function destination_from_json(raw: string): UploadDestination {
     throw new TypeError('invalid upload destination');
   const fields = value as Record<string, unknown>;
   if (
-    Object.keys(fields).sort().join(',') !== 'expected_conversation_id,id,kind' ||
+    Object.keys(fields).some(
+      (key) => !['expected_conversation_id', 'id', 'kind', 'message_scope'].includes(key),
+    ) ||
+    (fields.message_scope !== undefined && typeof fields.message_scope !== 'string') ||
     typeof fields.kind !== 'string' ||
     !['chief', 'manager', 'ticket', 'conversation'].includes(fields.kind) ||
     typeof fields.id !== 'string' ||
@@ -67,5 +72,6 @@ export function destination_from_json(raw: string): UploadDestination {
     kind: fields.kind as DestinationKind,
     id: fields.id,
     expected_conversation_id: fields.expected_conversation_id,
+    ...(typeof fields.message_scope === 'string' ? { message_scope: fields.message_scope } : {}),
   };
 }

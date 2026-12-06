@@ -4,7 +4,7 @@
   import type { DriverPresentation } from "../../lib/drivers/contracts";
   import { driverFor } from "../../lib/drivers/presentation";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
-  import { remainingPercent, usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
+  import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { failureNote, resetsIn, type UsageAccount } from "../../lib/usage/usageAccounts";
   let { accounts, drivers, now }: {
     accounts: readonly UsageAccount[]; drivers: readonly DriverPresentation[] | undefined; now: number;
@@ -58,7 +58,7 @@
         <p class="none">No figures for this account yet.</p>
       {:else}
         {#each account.windows as window (window.id)}
-          {@const left = remainingPercent(window.used_percent)}
+          {@const left = window.remaining_percent}
           {@const reset = resetsIn(window.resets_at, now)}
           <div class="window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)} data-allowance-window={window.id}>
             <span class="window-label">{window.label}</span>

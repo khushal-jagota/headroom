@@ -408,3 +408,38 @@ test('test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_threa
   await expect(thread).toHaveCount(1, { timeout: WAIT_MS });
   await captureSuccess(page, 'ticket-queued-delivered-once.png');
 });
+
+// The dock row works both ways: a click on its empty space opens the closed conversation and
+// closes the open one, and its options are in the page's ••• menu. Where a click lands in the
+// row, past Focus / Full, is real hit-testing in the full layout, which only a browser has.
+test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_page_menu', async ({
+  signalServer,
+  newContext,
+}) => {
+  const ticketId = await createTicketConversation(signalServer, { conversationId: 'e2e-ticket-row-close', title: 'Close from the row' });
+  const page = await openTicketConversation(signalServer, ticketId, await newContext(), '[data-conversation-input]');
+  const opened = page.locator('[data-conversation-pane][data-conversation-state="opened"]');
+  const row = page.locator('[data-conversation-rest-bar]');
+  await expect(row.locator('[aria-label="Conversation options"]')).toHaveCount(0);
+
+  // The page's ••• carries the conversation's options. Pressing it, and its rows, keeps the conversation open.
+  await page.locator('[data-stage-top-line] [data-page-actions]').click();
+  const newConversation = page.locator('[data-page-action="conversation-new"]');
+  await expect(newConversation).toHaveText('New conversation');
+  await newConversation.click();
+  await expect(newConversation).toHaveText('Confirm — this ends the current one');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+  // The top line is not the conversation's row.
+  await page.locator('[data-stage-top-line] [data-page-facts]').click();
+  await expect(opened).toHaveCount(1);
+
+  // Focus / Full keeps its own job; the row's empty space closes, and the same place opens again.
+  await row.locator('[data-conversation-lens-choice="full"]').click();
+  await expect(page.locator('[data-conversation-pane][data-conversation-lens="full"]')).toHaveCount(1);
+  await expect(opened).toHaveCount(1);
+  await row.click({ position: { x: 8, y: 16 } });
+  await expect(opened).toHaveCount(0);
+  await row.click({ position: { x: 8, y: 16 } });
+  await expect(opened).toHaveCount(1);
+});

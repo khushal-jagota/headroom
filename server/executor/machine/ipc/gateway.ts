@@ -1,3 +1,6 @@
+import { isAbsolute } from 'node:path';
+import { is_record } from '../../../core/records.ts';
+import { with_message_attachment } from '../../../message_delivery/local_attachment.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_os_error } from '../../../core/system_errors.ts';
 import { MachinePermissionDenied } from '../runner/contracts.ts';
@@ -188,6 +191,50 @@ export class AgentGateway {
       const incoming = decode_value(request.payload, 'IpcWritePayload');
       const submission = safe_component(request.request_id);
       if (this.options.runner.admission_stopped) throw permission('executor admission stopped');
+      if (incoming.operation === 'message.attach') {
+        const { target, message_id, path, filename } = incoming.arguments;
+        if (
+          !is_record(target) ||
+          typeof target.kind !== 'string' ||
+          typeof target.id !== 'string' ||
+          typeof message_id !== 'string' ||
+          typeof path !== 'string' ||
+          !isAbsolute(path) ||
+          typeof filename !== 'string'
+        )
+          throw new ExecutorValidationError('Invalid message attachment.');
+        const client = this.options.client;
+        if (!client?.upload_message_attachment)
+          throw connection('Home unavailable for attachments.');
+        const signal = AbortSignal.any([
+          this.controller.signal,
+          AbortSignal.timeout(Math.max(1, Math.ceil((deadline - monotonic()) * 1000))),
+        ]);
+        const recipient = { kind: target.kind, id: target.id };
+        try {
+          const result = await with_message_attachment(
+            path,
+            (name, count, chunks) =>
+              client.upload_message_attachment!(
+                child.reference,
+                recipient,
+                message_id,
+                name,
+                count,
+                chunks,
+                signal,
+              ),
+            filename,
+          );
+          return { request_id: request.request_id, result, error: null };
+        } catch (error) {
+          const reason =
+            error instanceof ExecutorHttpError && error.status === 404
+              ? 'Update Home before sending attachments.'
+              : failure_detail(error);
+          throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
+        }
+      }
       const support = HOME_SUPPORT.get(incoming.operation);
       if (support !== undefined) {
         if (this.options.client === null)

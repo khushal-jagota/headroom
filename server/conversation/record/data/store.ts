@@ -69,6 +69,7 @@ import type {
   RecordCommitParticipant,
   ConversationAttentionFacts,
   WorkerStepMemoryNote,
+  PromptAdmission,
 } from '../contracts.ts';
 import {
   LIFECYCLE_CONTRACT_VERSION,
@@ -781,16 +782,14 @@ export class ConversationStore
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null = null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null = null,
-  ): string | null {
-    return this.#write((tx) => {
+  ): void {
+    this.#write((tx) => {
       const bind = this.#participants.bind_interruption_delivery;
-      const value =
-        bind === undefined
-          ? null
-          : synchronously(() =>
-              bind(tx, conversation_id, turn_number, references, recovery_sender_message_ids),
-            );
-      return { value, payloads: [] };
+      if (bind !== undefined)
+        synchronously(() =>
+          bind(tx, conversation_id, turn_number, references, recovery_sender_message_ids),
+        );
+      return { value: undefined, payloads: [] };
     });
   }
 
@@ -1267,8 +1266,9 @@ export class ConversationStore
     options: {
       lifecycle_if_all_suppressed?: readonly LifecycleFact[];
       automatic_compaction?: boolean;
+      recovery_turn_number?: number;
     } = {},
-  ): readonly PromptDispatchDecision[] {
+  ): PromptAdmission {
     return this.#write((tx) => {
       const prepared = this.#prepare_attention(tx, conversation_id);
       const revisions = this.#claim_revisions(tx, conversation_id);
@@ -1281,13 +1281,7 @@ export class ConversationStore
             : synchronously(() =>
                 admit(tx, conversation_id, message.sender_message_id, this.integer_now()),
               );
-        const recover = this.#participants.admit_recovery;
         let reason = decision.suppression_reason;
-        if (reason === null && message.recovery_references.length > 0 && recover !== undefined) {
-          reason = synchronously(() =>
-            recover(tx, conversation_id, message.recovery_references, this.integer_now()),
-          );
-        }
         // A queued automatic Ticket prompt can outlive the stage that created it.
         if (reason === null && message.sender_message_id !== null) {
           const terminal = tx.get(
@@ -1333,6 +1327,19 @@ export class ConversationStore
           if (ticket === undefined || !ticket_needs_memory_notice(tx, ticket.id))
             reason = 'worker_memory_notice_no_longer_needed';
         }
+        const recover = this.#participants.admit_recovery;
+        if (reason === null && message.recovery_references.length > 0 && recover !== undefined) {
+          reason = synchronously(() =>
+            recover(
+              tx,
+              conversation_id,
+              message.recovery_references,
+              this.integer_now(),
+              options.recovery_turn_number,
+              message.sender_message_id,
+            ),
+          );
+        }
         if (reason !== null) {
           const previous = tx.get<{ payload: string }>(
             "SELECT payload FROM conversation_events WHERE conversation_id=? AND kind='prompt_discarded' " +
@@ -1356,6 +1363,27 @@ export class ConversationStore
           is_memory_notice: memory_notice,
         });
       });
+      const admit_bound = this.#participants.admit_bound_recovery;
+      const interruption_notice =
+        options.recovery_turn_number === undefined ||
+        admit_bound === undefined ||
+        decisions.every((value) => value.suppression_reason !== null)
+          ? null
+          : synchronously(() =>
+              admit_bound(
+                tx,
+                conversation_id,
+                options.recovery_turn_number!,
+                messages.some((message) => message.recovery_references.length > 0)
+                  ? messages.flatMap((message, index) =>
+                      decisions[index].suppression_reason === null
+                        ? message.recovery_references
+                        : [],
+                    )
+                  : null,
+                this.integer_now(),
+              ),
+            );
       const lifecycle =
         decisions.length > 0 && decisions.every((value) => value.suppression_reason !== null)
           ? (options.lifecycle_if_all_suppressed ?? [])
@@ -1368,7 +1396,7 @@ export class ConversationStore
         this.#participate(tx, conversation_id, written);
       }
       return {
-        value: decisions,
+        value: { decisions, interruption_notice },
         payloads: discarded,
         always_announce: revisions !== this.#claim_revisions(tx, conversation_id),
       };

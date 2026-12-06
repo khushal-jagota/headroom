@@ -1,5 +1,7 @@
 /** Durable bounded intake, atomic adoption, and conservative recovery. */
 import { randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
+import { Readable } from 'node:stream';
 import { mkdirSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -232,7 +234,13 @@ export class VideoUploadService {
 
   async transfer(upload_id: string, chunks: AsyncIterable<Uint8Array>): Promise<VideoUploadStatus> {
     if (this.sealed) throw new VideoUploadError('Video uploads are shutting down.', 503);
-    const operation = this.receive_transfer(upload_id, chunks);
+    const abort =
+      this.signal && chunks instanceof Readable
+        ? addAbortListener(this.signal, () => chunks.destroy())
+        : undefined;
+    const operation = this.receive_transfer(upload_id, chunks).finally(() =>
+      abort?.[Symbol.dispose](),
+    );
     this.transfers.add(operation);
     void operation.then(
       () => this.transfers.delete(operation),
@@ -423,6 +431,8 @@ export class VideoUploadService {
     const prepare = (tx: TransactionSql) => {
       const row = this.row(tx, upload_id);
       const stored = destination_from_json(row.destination_json);
+      if (stored.message_scope !== destination.message_scope)
+        throw new VideoUploadError('This attachment belongs to another submission.', 409);
       const same_destination = stored.kind === destination.kind && stored.id === destination.id;
       const retry =
         row.sender_message_id === sender_message_id &&
@@ -451,6 +461,16 @@ export class VideoUploadService {
       };
     };
     return transaction ? prepare(transaction) : this.database.write(prepare);
+  }
+
+  pin_message_file(tx: TransactionSql, checked: CheckedVideoUpload, conversation_id: string): void {
+    const row = this.checked_row(tx, checked);
+    if (row.conversation_id !== conversation_id || !['admitted', 'linked'].includes(row.state))
+      throw new VideoUploadError('The attachment is not in this conversation.', 409);
+    tx.run(
+      "UPDATE conversation_video_uploads SET state='linked',outcome='accepted' WHERE upload_id=?",
+      [checked.upload_id],
+    );
   }
 
   adopt(checked: CheckedVideoUpload, conversation_id: string): KeptMessageFile {

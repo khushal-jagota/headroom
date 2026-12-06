@@ -17,6 +17,8 @@ export type UsageAccountWindow = {
   /** "7 days · Fable". */
   readonly label: string;
   readonly used_percent: number;
+  /** Whole percentage left for display. */
+  readonly remaining_percent: number;
   /** Null when the provider names no reset. */
   readonly resets_at: string | null;
   readonly model_scope: string | null;

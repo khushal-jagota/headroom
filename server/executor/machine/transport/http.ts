@@ -1,3 +1,8 @@
+import {
+  ATTACHMENT_CHILD_HEADER,
+  EXECUTOR_MESSAGE_ATTACHMENT_PATH,
+  message_attachment_path,
+} from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
@@ -285,6 +290,45 @@ export class MachineHttpClient {
     if (typeof value.return_url !== 'string')
       throw new ExecutorValidationError('The sign-in return address is unavailable.');
     return value.return_url;
+  }
+  async upload_message_attachment(
+    child: ChildReference,
+    target: { kind: string; id: string },
+    message_id: string,
+    filename: string,
+    byte_count: number,
+    body: AsyncIterable<Uint8Array>,
+    signal: AbortSignal,
+  ): Promise<JsonObject> {
+    return await this.sessions.request(
+      {
+        loop: 'items',
+        method: 'PUT',
+        path: message_attachment_path(
+          EXECUTOR_MESSAGE_ATTACHMENT_PATH,
+          target,
+          message_id,
+          filename,
+        ),
+        body,
+        byte_count,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(byte_count),
+          [ATTACHMENT_CHILD_HEADER]: Buffer.from(encode_bounded(child, 'ChildReference')).toString(
+            'base64url',
+          ),
+        },
+        stall_timeout: settings.FILE_TRANSFER_STALL_SECONDS,
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+        return decode_bounded(bytes, 'JsonObject');
+      },
+    );
   }
   async read(request: LiveReadRequest, signal?: AbortSignal) {
     const reply = await this.json({

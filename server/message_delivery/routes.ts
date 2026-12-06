@@ -14,32 +14,16 @@ import { MessageAcceptedForDelivery, MessageRecordedToOwner } from './contracts.
 import type { MessageDeliveryResult } from './contracts.ts';
 import { send_message, type SendMessageOptions } from './service.ts';
 import { answer_at_acceptance } from './acceptance.ts';
+import {
+  principal,
+  receive_message_attachment,
+  scoped_message_attachments,
+} from './message_attachments.ts';
+import { MESSAGE_ATTACHMENT_PATH } from './attachment_transport.ts';
+import { Readable } from 'node:stream';
 import { request_recap } from './recap_request.ts';
 
-export function principal(raw: unknown): Principal {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new PlannerError('validation', 'target must be a principal object');
-  }
-  const value = raw as Record<string, unknown>;
-  const kind = value.kind;
-  if (typeof kind !== 'string' || !['owner', 'chief', 'manager', 'ticket'].includes(kind)) {
-    throw new PlannerError(
-      'validation',
-      'recipient kind must be owner, chief, manager, or ticket',
-      {
-        kind: kind ?? null,
-      },
-    );
-  }
-  const id = value.id;
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new PlannerError('validation', `${kind} recipient id is required`, { id: id ?? null });
-  }
-  if ((kind === 'owner' || kind === 'chief') && id.trim() !== kind) {
-    throw new PlannerError('validation', `${kind} principal id must be ${kind}`, { id });
-  }
-  return { kind: kind as Principal['kind'], id: id.trim() };
-}
+export { principal } from './message_attachments.ts';
 export function result_json(result: MessageDeliveryResult): Record<string, unknown> {
   return {
     target: result.recipient,
@@ -90,6 +74,22 @@ export function message_files(raw: unknown): { file_name: string; data: string }
   });
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  if (services.uploads !== undefined) {
+    const uploads = services.uploads;
+    await app.register(async (scope) => {
+      scope.removeAllContentTypeParsers();
+      scope.addContentTypeParser('*', (_request, payload, done) => done(null, payload));
+      scope.put(MESSAGE_ATTACHMENT_PATH.slice('/api'.length), (request) =>
+        receive_message_attachment(
+          uploads,
+          services.identity(request),
+          request.query,
+          request.headers['content-length'],
+          request.body instanceof Readable ? request.body : request.raw,
+        ),
+      );
+    });
+  }
   app.post('/messages/send', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const recipient = principal(request.body.target);
@@ -98,10 +98,22 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       'mode' in request.body ? message_delivery_mode(request.body.mode) : message_delivery_mode();
     if (!services.conversationSystem) throw new Error('conversation system is unavailable');
     const files = message_files(request.body.files);
+    const context = services.identity(request);
     if (files.length && recipient.kind === 'owner')
       throw new PlannerError('validation', 'files cannot be sent to the owner');
     const sent_message_id =
       typeof request.body.message_id === 'string' ? request.body.message_id : null;
+    const admission = scoped_message_attachments(
+      services.database,
+      services.config.db_path,
+      context,
+      recipient,
+      message,
+      sent_message_id,
+      request.body.attachment_upload_ids,
+    );
+    if (admission !== null && files.length)
+      throw new PlannerError('validation', 'Choose one attachment format.');
     // The server keeps each file under the recipient's conversation once that conversation is known.
     const content = (conversation_id: string) =>
       conversation_message_content(
@@ -118,11 +130,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         services.conversationSystem!,
         services.database,
         services.clock,
-        services.identity(request),
+        context,
         recipient,
-        files.length ? content : message,
+        admission?.content.bind(admission) ?? (files.length ? content : message),
         mode as PromptDeliveryMode,
-        options,
+        { ...options, admission },
       );
     if (!('message_id' in request.body)) return result_json(await send());
     const message_id = request.body.message_id;
@@ -136,6 +148,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       (recording_receipt) => send({ sender_message_id: message_id, recording_receipt }),
       {
         submission_id: message_id,
+        in_admission: (tx, id) => admission?.pin_message_files(tx, id),
         accepted: (conversation_id): Record<string, unknown> => ({
           target: recipient,
           conversation_id,

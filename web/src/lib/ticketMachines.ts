@@ -2,12 +2,8 @@ import type { Machine } from "./machines/contracts";
 import type { ConversationSignal } from "./conversationSignal";
 import type { TicketGroup } from "../../../server/tickets/logic/status_presentation";
 
-/**
- * The API's `locale` for a Ticket on an external machine. The server stores `external`, but
- * the API answers `macos` while installed iPhone builds 16 and 17 read that value.
- */
-export const EXTERNAL_LOCALE = "macos";
-export type TicketLocale = "vps" | typeof EXTERNAL_LOCALE;
+export const EXTERNAL_LOCALE = "external" satisfies TicketLocale;
+export type TicketLocale = import("../../../server/tickets/contracts.ts").TicketLocale;
 export type ExecutorIdentity = {
   protocol_version: number;
   application_revision: string;

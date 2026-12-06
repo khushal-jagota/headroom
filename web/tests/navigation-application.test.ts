@@ -6,7 +6,7 @@ import { currentSnapshot,continuity,conversation } from './support/navigation/fi
 import type { TicketRecord,NavigationRecord,ViewRecord } from '../src/lib/navigation/contracts';
 import { buildWorkspaceRail } from '../src/lib/workspaceRail';
 
-const ticket:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'a',value:{title:'A',recap:'',recap_preview:'',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Plan',workflow_label:'Coding',stage:'needs_plan',ticket_status:'empty',blocked:false,created_at:1,updated_at:1,worker_step_claim_out:false,deadline:null,project_id:'p',manager_kind:'manager',manager_id:'parent',conversation_id:'a-conversation',is_backlogged:false,ceiling:'needs_plan',ceiling_holder:{kind:'owner',id:'owner'},gating_field:'plan',proposal_field:null,proposal_revision:0,proposal_created_at:null,stage_ownership:'worker',terminal:false,machine_id:'ee17b608-a449-4966-a808-a791ba7df1c7',locale:'macos'}};
+const ticket:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'a',value:{title:'A',recap:'',recap_preview:'',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Plan',workflow_label:'Coding',stage:'needs_plan',ticket_status:'empty',blocked:false,created_at:1,updated_at:1,worker_step_claim_out:false,deadline:null,project_id:'p',manager_kind:'manager',manager_id:'parent',conversation_id:'a-conversation',is_backlogged:false,ceiling:'needs_plan',ceiling_holder:{kind:'owner',id:'owner'},gating_field:'plan',proposal_field:null,proposal_revision:0,proposal_created_at:null,stage_ownership:'worker',terminal:false,machine_id:'ee17b608-a449-4966-a808-a791ba7df1c7',locale:'external'}};
 const records:NavigationRecord[]=[ticket,conversation('a-conversation'),{kind:'manager',id:'parent',value:{sidebar_position:0,title:'Parent',recap:'',recap_preview:'',recap_updated_at:null,created_at:1,updated_at:1,project_id:'p',settled:false,conversation_id:null}},{kind:'project',id:'p',value:{name:'Project'}}];
 
 describe('application presentation',()=>{
@@ -33,6 +33,7 @@ describe('application presentation',()=>{
       expect(first.managersById.get('parent')?.tickets[0]).toBe(first.ticketsById.get('a'));
       expect(first.ticketsByParent.get('manager:parent')?.[0]).toBe(first.ticketsById.get('a'));
       expect(first.ticketMastheadsById.get('a')?.project).toBe('Project');
+      expect(first.ticketMastheadsById.get('a')?.locale).toBe('external');
       const missingParent={...view,publication:{...view.publication,records:view.publication.records.filter(record=>record.kind!=='manager')}};
       expect(presentationFor(missingParent).ticketMastheadsById.has('a')).toBe(false);
       expect(createNavigationPresentationCache()(view)).not.toBe(first);

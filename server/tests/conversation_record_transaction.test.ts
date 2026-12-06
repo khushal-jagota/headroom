@@ -437,7 +437,8 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
       sender_message_id,
     });
   expect(
-    store.admit_sender_messages(conversation_id, [message('queued-step')])[0]!.suppression_reason,
+    store.admit_sender_messages(conversation_id, [message('queued-step')]).decisions[0]!
+      .suppression_reason,
   ).toBeNull();
   advance(database, ticket);
   expect(
@@ -447,7 +448,7 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
         message(decision_id),
         message('ordinary-message'),
       ])
-      .map((decision) => decision.suppression_reason),
+      .decisions.map((decision) => decision.suppression_reason),
   ).toEqual(['ticket_stage_is_terminal', 'ticket_stage_is_terminal', null]);
   expect(
     store

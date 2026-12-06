@@ -1,9 +1,12 @@
 <script lang="ts">
-  /** A page's ••• button and its menu. The groups are separated by a line. */
+  /** A page's ••• button and its menu. The groups are separated by a line. An open
+   *  conversation's options lead the menu as their own group (stageConversation), and the
+   *  button is drawn only while the menu has a row. */
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
+  import { stageConversation } from "../../lib/stage/frame.svelte";
 
   let { groups }: { groups: PageMenuEntry[][] } = $props();
 
@@ -13,12 +16,15 @@
   /** The field row that is being edited, and what is typed in it. */
   let editing = $state<string | null>(null);
   let draft = $state("");
-  const shown = $derived(groups.filter(group => group.length > 0));
+  /** The row that asks its confirm question, waiting for a second press. */
+  let armed = $state<string | null>(null);
+  const shown = $derived([stageConversation.options, ...groups].filter(group => group.length > 0));
   const id = $props.id();
 
   function close(focusTrigger = false): void {
     open = false;
     editing = null;
+    armed = null;
     if (focusTrigger) anchor?.querySelector("button")?.focus();
   }
 
@@ -28,6 +34,7 @@
 
   async function choose(entry: PageMenuEntry): Promise<void> {
     if ("run" in entry) {
+      if (entry.confirm && armed !== entry.id) { armed = entry.id; return; }
       // Focus goes back first, so a dialog the action opens returns it here too.
       close(true);
       entry.run();
@@ -75,6 +82,7 @@
 
 <svelte:window onpointerdown={outside} />
 
+{#if shown.length > 0}
 <span class="page-actions" bind:this={anchor}>
   <Button variant="ghost" class="page-actions-trigger" aria-label="Page actions" title="Page actions"
     aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-page-actions
@@ -96,13 +104,14 @@
           </form>
         {:else}
           <button type="button" class="item" role="menuitem" disabled={entry.disabled} data-page-action={entry.id} onclick={() => void choose(entry)}>
-            <span class="label">{entry.label}</span>
+            <span class="label">{"run" in entry && armed === entry.id ? entry.confirm : entry.label}</span>
             {#if entry.value !== undefined}<span class="value">{entry.value}</span>{/if}
           </button>
         {/if}
       {/each}
     {/each}
   </div>
+{/if}
 {/if}
 
 <style>

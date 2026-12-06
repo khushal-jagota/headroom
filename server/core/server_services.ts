@@ -430,6 +430,7 @@ export class ServerServices {
       database,
       changes,
       previews: areas.previews,
+      uploads,
       areas: [
         ...areas.areas,
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
@@ -456,7 +457,7 @@ export class ServerServices {
         },
         {
           prefix: '/api/conversation/video-uploads',
-          routes: createVideoUploadRoutes(uploads, conversation_http, media_lifetime.signal),
+          routes: createVideoUploadRoutes(uploads, conversation_http),
         },
         {
           prefix: '/api/conversation',

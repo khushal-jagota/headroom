@@ -251,7 +251,7 @@ private struct UsageLedgerAccount: View {
     }
 
     private func row(_ window: UsageAccounts.Window) -> some View {
-        let left = UsagePresentation.left(window.usedPercent)
+        let left = window.displayedPercentLeft
         let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
         return HStack(spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
