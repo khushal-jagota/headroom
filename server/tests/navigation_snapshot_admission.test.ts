@@ -511,10 +511,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       at,
       whole: false,
     });
-    const placed: [number, number] = [
-      ticket.pending_proposal!.created_at,
-      ticket.pending_proposal_revision,
-    ];
+    const placed: [number, number] = [ticket.pending_proposal!.created_at, ticket.proposal_id];
     const proposalKey = `ticket:${ticket.id}:proposal`;
     // No skips: every card is new.
     expect(state()).toEqual({
@@ -725,10 +722,7 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
     // Replace the proposal on the 65th item (past the old 60-card window cap).
     const lastId = ids[64];
     f.database.write((tx) =>
-      tx.run(
-        'UPDATE tickets SET pending_proposal_revision = pending_proposal_revision + 1 WHERE id = ?',
-        [lastId],
-      ),
+      tx.run('UPDATE tickets SET proposal_id = proposal_id + 1 WHERE id = ?', [lastId]),
     );
     const after = f.database.read(read_review_queue);
     expect(after.counts).toEqual({

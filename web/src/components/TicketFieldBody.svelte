@@ -12,7 +12,7 @@
     value?: string;
     editable: boolean;
     emptyText: string;
-    onSave?: (raw: string) => Promise<unknown>;
+    onSave?: (raw: string, replaced: string) => Promise<unknown>;
     draft?: InlineEditDraft;
   } = $props();
   const field = createQuery(() => ({

@@ -198,6 +198,9 @@
     "ts_20261206_step_attempts": [
       "ts_20261203_recap_requests"
     ],
+    "ts_20261207_proposal_id": [
+      "ts_20261206_step_attempts"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

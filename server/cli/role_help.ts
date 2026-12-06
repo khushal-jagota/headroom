@@ -11,7 +11,7 @@ const READS: Card[number] = [
   'What needs whom',
   ['review', 'ticket list', 'ticket show', 'ticket history', 'manager list', 'manager show'],
 ];
-const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back', 'ticket complete']];
+const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
 const STEER = [
   'ticket schema',
   'ticket create',

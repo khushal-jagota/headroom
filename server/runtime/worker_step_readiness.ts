@@ -6,7 +6,7 @@ import { stage_definition, gating_field } from '../tickets/logic/rules/stages.ts
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
-import { has_note_without_outcome } from '../tickets/decision_messages.ts';
+import { has_note_without_outcome } from '../tickets/data/decision_messages.ts';
 export function worker_step_blocker(
   sql: ReadSql,
   ticket: Ticket,

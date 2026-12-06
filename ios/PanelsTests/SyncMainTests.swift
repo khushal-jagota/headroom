@@ -34,7 +34,7 @@ extension SyncMainTests {
             XCTAssertTrue(($0 as? APIError)?.isUpdateRequired == true)
         }
         let recreated = APIClient(baseURL: server)
-        XCTAssertThrowsError(try recreated.request(try recreated.url("/api/tickets/t1/accept/brief")))
+        XCTAssertThrowsError(try recreated.request(try recreated.url("/api/tickets/t1/decision-operations/op-1")))
         XCTAssertFalse(NativeBuildGate.requiresUpdate(URL(string: "https://different.example")!))
     }
 

@@ -2,7 +2,7 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
-import { release_for_move } from '../tickets/data/step_attempts.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { capture_ticket_attention } from '../notifications/attention.ts';
 import { read_manager } from '../managers/data.ts';
 import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
@@ -81,28 +81,7 @@ export function write_work_destination(
   if (current.conversation_id !== null)
     tx.run('DELETE FROM agent_launch_tokens WHERE conversation_id=?', [current.conversation_id]);
   if (owner.kind === 'ticket') {
-    const ticket = read_ticket(tx, owner.id);
-    // A failed destination setup can leave no checkout. Keep the last published work in that case.
-    const retained = tx.get<WorkMoveProof>(
-      'SELECT published_branch,published_revision FROM tickets WHERE id=?',
-      [owner.id],
-    );
-    const published =
-      proof.published_revision === null && retained?.published_revision != null ? retained : proof;
-    tx.run(
-      'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,updated_at=? WHERE id=?',
-      [
-        machine_id,
-        ticket_locale(machine_id),
-        published.published_branch,
-        published.published_revision,
-        now,
-        owner.id,
-      ],
-    );
-    if (ticket.step_attempt !== null)
-      release_for_move(tx, owner.id, ticket.step_attempt.attempt_id, now);
-    capture_ticket_attention(tx, owner.id, now);
+    apply(tx, 'move', owner.id, { machine_id, proof, now });
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES (?,NULL,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=NULL,machine_id=excluded.machine_id',

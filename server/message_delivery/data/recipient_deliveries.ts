@@ -1,10 +1,10 @@
 import { recipient_lifecycle, require_recipient_available } from './lifecycles.ts';
+import { apply } from '../../tickets/core/apply.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { RecipientDeliveryStale } from '../contracts.ts';
-import { settle_step_opener } from '../../tickets/data/step_attempts.ts';
 /** A normalized recipient prompt and its exact native attempts. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -250,7 +250,7 @@ function outcome_reason(outcome: Record<string, unknown>): string | null {
  */
 function settled(tx: TransactionSql, submission_id: string, state: string, reason: string | null) {
   const sender_message_id = submission_id.slice(submission_id.indexOf(':') + 1);
-  settle_step_opener(tx, sender_message_id, state, reason, Date.now());
+  apply(tx, 'opener_settled_by_ledger', sender_message_id, state, reason, Date.now());
 }
 export function decode_recipient_message(
   sql: ReadSql,

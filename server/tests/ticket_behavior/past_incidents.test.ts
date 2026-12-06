@@ -39,7 +39,7 @@ test('#18: a send back during a running turn leaves the newer proposal as filed'
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
     needs: 'owner_approval',
-    pending_proposal: { field: 'what_changes', revision: 2, body: 'Second.' },
+    pending_proposal: { field: 'what_changes', proposal_id: 2, body: 'Second.' },
   });
 });
 
@@ -109,7 +109,7 @@ test.fails('#30: a Manager message to a blocked Worker brings no duplicate propo
     await world.end_turn(ticket);
   }
   await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ pending_proposal: { revision: 1 } });
+  expect(await world.ticket(ticket)).toMatchObject({ pending_proposal: { proposal_id: 1 } });
   expect(world.take().filter((delivery) => delivery.to === `manager:${manager}`)).toEqual([]);
 });
 

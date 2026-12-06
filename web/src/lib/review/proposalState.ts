@@ -25,7 +25,7 @@ export type ProposalDraftSyncInput = {
 
 /** Synchronize proposal card draft state across identity changes and revision bumps.
  *
- *  A holder change increments `proposal.revision` without changing `identity`, so an unsaved
+ *  A holder change increments `proposal.proposal_id` without changing `identity`, so an unsaved
  *  `revisionText` stays intact unless a saved decision exists for `decisionKey`.
  */
 export function syncProposalDraftState(
@@ -58,7 +58,7 @@ export function syncProposalDraftState(
 
 /** Build the canonical approve payload from the card's current revision and note. */
 export function buildProposalApproveDecision(input: {
-  proposal: Pick<PendingTicketProposal, "revision">;
+  proposal: Pick<PendingTicketProposal, "proposal_id">;
   message: string;
   attachments?: SentMessagePiece[];
   finalApproval: boolean;
@@ -71,14 +71,14 @@ export function buildProposalApproveDecision(input: {
       message: input.message || null,
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(!input.finalApproval ? { next_ceiling: input.nextCeiling, next_holder: input.nextHolder } : {}),
-      expected_proposal_revision: input.proposal.revision
+      proposal_id: input.proposal.proposal_id
     }
   };
 }
 
 /** Build the canonical send-back payload from the card's current revision and preserved note. */
 export function buildProposalSendBackDecision(input: {
-  proposal: Pick<PendingTicketProposal, "revision">;
+  proposal: Pick<PendingTicketProposal, "proposal_id">;
   message: string;
   attachments?: SentMessagePiece[];
 }): ReviewDecision {
@@ -87,7 +87,7 @@ export function buildProposalSendBackDecision(input: {
     body: {
       message: input.message,
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
-      expected_proposal_revision: input.proposal.revision
+      proposal_id: input.proposal.proposal_id
     }
   };
 }

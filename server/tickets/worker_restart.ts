@@ -2,6 +2,7 @@ import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
+import { apply } from './core/apply.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** Kill a Ticket's conversation, unlink it, and start a fresh worker step. */
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -15,7 +16,7 @@ import * as conversation_start from '../runtime/conversation_start.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import * as tickets_data from './data/index.ts';
 import * as step_attempts from './data/step_attempts.ts';
-import * as decision_messages from './decision_messages.ts';
+import * as decision_messages from './data/decision_messages.ts';
 import * as locale_configuration from './locale_configuration.ts';
 import { stage_ownership_mode } from './logic/rules/stages.ts';
 import type { Ticket } from './contracts.ts';
@@ -138,8 +139,9 @@ export async function restart_worker(
       // old source and an errored claim so cleanup still gates its replacement.
       database.write((sql) => {
         finish_recipient_lifecycle(sql, target, generation);
-        step_attempts.fail_attempt(
+        apply(
           sql,
+          'step_failed',
           ticket_id,
           {
             attempt_id: ticket.step_attempt?.attempt_id ?? null,
@@ -193,22 +195,22 @@ export function _unlink_give_back_the_claim_and_write_configuration(
   )
     return;
   if (options.recover_after_failure === false) {
-    step_attempts.fail_attempt(
+    apply(
       sql,
+      'step_failed',
       ticket_id,
       step_attempts.expected_open_attempt(sql, ticket_id),
       'Restart failed after the old Worker stopped. Retry restart before this Ticket can start again.',
       options.now,
     );
-  } else step_attempts.open_next_attempt(sql, ticket_id, options.now);
+  } else apply(sql, 'step_requeued', ticket_id, options.now);
   if (options.killed_conversation_id !== null) {
-    tickets_data.clear_ticket_conversation_link(sql, ticket_id, {
+    apply(sql, 'conversation_link_cleared', ticket_id, {
       expected_conversation_id: options.killed_conversation_id,
       now: options.now,
     });
   }
-  if (options.recover_after_failure !== false)
-    decision_messages.rearm_after_restart(sql, ticket_id);
+  if (options.recover_after_failure !== false) apply(sql, 'notes_rearmed', ticket_id);
   options.write_employee_configuration?.(sql, options.now);
 }
 export function _restart_result(

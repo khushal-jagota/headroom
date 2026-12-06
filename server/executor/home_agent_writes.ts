@@ -1,5 +1,7 @@
 import { answer_at_acceptance } from '../message_delivery/acceptance.ts';
 /** Bind canonical agent mutations and native message dispatch to one inbox position. */
+import { apply } from '../tickets/core/apply.ts';
+import { lookup } from '../tickets/core/decide.ts';
 import { IncomingMessage } from 'node:http';
 import { addAbortListener } from 'node:events';
 import { ADMITTED_REQUEST_SCOPE } from '../core/http/lifetime.ts';
@@ -38,10 +40,9 @@ import { ENTRIES } from '../membership/collections.ts';
 import {
   write_create_ticket,
   write_patch_ticket,
-  write_reject_ticket_proposal,
   ticket_created_event,
 } from '../tickets/routes.ts';
-import { file_proposal_with_stage } from '../tickets/data/index.ts';
+import { read_ticket } from '../tickets/data/index.ts';
 import { ticket_json } from '../tickets/views.ts';
 import { notify_review_transfers } from '../tickets/review_transfer.ts';
 import type { ReviewTransferNotice } from '../tickets/contracts.ts';
@@ -229,7 +230,7 @@ export function write_ticket_mutation(
       throw new PlannerError('validation', 'proposal body must be text');
     if (body.expected_stage != null && typeof body.expected_stage !== 'string')
       throw new PlannerError('validation', 'expected_stage must be text');
-    const { ticket, filed_stage } = file_proposal_with_stage(tx, ticket_id, {
+    const { ticket, filed_stage } = apply(tx, 'propose', ticket_id, {
       body: body.body,
       principal,
       now: clock.nowUnix(),
@@ -247,8 +248,48 @@ export function write_ticket_mutation(
       review_transfer_notices,
     ) as Json;
   if (write.operation === 'ticket.send_back')
-    return write_reject_ticket_proposal(tx, ticket_id, body, principal, clock.nowUnix()) as Json;
+    return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
   throw new PlannerError('validation', 'unsupported transactional executor mutation');
+}
+/**
+ * Machine code from before `decide` sends a send back as its own operation, with the proposal
+ * revision it read. It runs as decide, and answers with the Ticket as before.
+ */
+function send_back_from_earlier_machine_code(
+  tx: TransactionSql,
+  ticket_id: string,
+  body: Record<string, unknown>,
+  principal: Principal,
+  now: number,
+): Json {
+  const ticket = read_ticket(tx, ticket_id);
+  const proposal_id = body.expected_proposal_revision;
+  if (proposal_id === undefined || proposal_id === null)
+    throw new PlannerError('validation', 'a decision note requires expected_proposal_revision');
+  const operation_id =
+    typeof body.decision_id === 'string'
+      ? body.decision_id
+      : `machine:${ticket_id}:${String(proposal_id)}:send_back`;
+  // A retry after the send back finds its saved receipt. Nothing is parked by then.
+  if (lookup(tx, ticket_id, operation_id, principal).receipt?.outcome === 'applied')
+    return ticket_json(read_ticket(tx, ticket_id), now) as Json;
+  const { receipt } = apply(
+    tx,
+    'decide',
+    ticket_id,
+    operation_id,
+    {
+      decision: 'send_back',
+      field: ticket.pending_proposal?.field ?? '',
+      proposal_id,
+      message: body.message ?? null,
+    },
+    principal,
+    now,
+  );
+  if (receipt?.error)
+    throw new PlannerError(receipt.error.code, receipt.error.message, receipt.error.detail);
+  return ticket_json(read_ticket(tx, ticket_id), now) as Json;
 }
 export class AgentWrites {
   readonly store: InboxStore;

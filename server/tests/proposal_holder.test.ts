@@ -127,6 +127,8 @@ test('rejection_rolls_back_feedback_proposal_and_attempt_together', () => {
         message: 'Keep all rejection writes atomic.',
         principal: OWNER,
         now: 20,
+        proposal_id: t.proposal_id,
+        decision_id: 'test-send-back',
       }),
     ),
   ).toThrow('attention capture failed');

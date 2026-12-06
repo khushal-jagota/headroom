@@ -4,7 +4,7 @@
  * The server keeps the skips and marks each card skipped or new in its Review queue. Only a real browser (its reload and
  * its live revision check) against a real server (its skip list and queue read) shows them together.
  */
-import { api, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
@@ -22,7 +22,7 @@ async function waitingMessages(server: ServerHandle, count: number): Promise<str
       manager: { kind: 'chief', id: 'chief' },
     });
     const conversation = `skipped-${index}`;
-    await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, { next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' } });
+    await decide(server, String(ticket.id), `approve-brief-${ticket.id}`, { decision: 'approve', field: 'brief', next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' } });
     await post(server, `/api/test/signals/${conversation}/start`);
     await post(server, `/api/test/signals/${conversation}/finish`);
     await bindConversation(server, 'ticket', String(ticket.id), conversation);

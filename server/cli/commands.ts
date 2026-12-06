@@ -847,8 +847,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('kickoff_title', '--kickoff-title <TEXT>', text, {
       description: 'Retitle the Ticket while approving its brief.',
     }),
-    option('expected_proposal_revision', '--expected-proposal-revision <INTEGER>', integer(1), {
-      description: 'The proposal revision you read. Default: the revision read now.',
+    option('proposal_id', '--proposal-id <INTEGER>', integer(1), {
+      description: 'The proposal you read. Default: the proposal parked now.',
     }),
     json_output(),
   ]);
@@ -870,12 +870,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'The Ticket it waits for.',
       required: true,
     }),
-    json_output(),
-  ]);
-  command('ticket complete', 'Complete a Stage that the owner owns with its value.', [
-    TICKET_ID(),
-    argument('field', '<FIELD>', text, {}),
-    ...text_input('value'),
     json_output(),
   ]);
   command('ticket create', 'Create one Ticket from a JSON object.', [
@@ -1011,8 +1005,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('ticket send-back', 'Send the pending proposal of a Ticket back with guidance.', [
     TICKET_ID(),
     ...text_input(),
-    option('expected_proposal_revision', '--expected-proposal-revision <INTEGER>', integer(1), {
-      description: 'The proposal revision you read. Default: the revision read now.',
+    option('proposal_id', '--proposal-id <INTEGER>', integer(1), {
+      description: 'The proposal you read. Default: the proposal parked now.',
     }),
     json_output(),
   ]);

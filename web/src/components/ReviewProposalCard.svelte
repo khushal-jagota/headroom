@@ -205,7 +205,7 @@
   $effect(() => {
     const loaded = healthyDetail;
     if (!loaded || detail.isFetching || !isStale(loaded)) return;
-    const mismatch = JSON.stringify([currentKey,loaded.pending_proposal?.field,loaded.pending_proposal?.created_at,loaded.pending_proposal?.revision]);
+    const mismatch = JSON.stringify([currentKey,loaded.pending_proposal?.field,loaded.pending_proposal?.created_at,loaded.pending_proposal?.proposal_id]);
     if (reconciledMismatch === mismatch) return;
     reconciledMismatch = mismatch;
     // Detail can be behind or ahead. Only the shared queue can settle membership.
@@ -293,7 +293,7 @@
       <div>
         {#if acceptField}
           {#if lc && ticketDetail.pending_proposal}
-            {#key `${ticketDetail.pending_proposal.field}:${ticketDetail.pending_proposal.created_at}:${ticketDetail.pending_proposal.revision}:${lc.workerType}:${lc.stageOrder.join(",")}:${lc.ceilingRange.join(",")}`}
+            {#key `${ticketDetail.pending_proposal.field}:${ticketDetail.pending_proposal.created_at}:${ticketDetail.pending_proposal.proposal_id}:${lc.workerType}:${lc.stageOrder.join(",")}:${lc.ceilingRange.join(",")}`}
             <WorkerProposalCard {ticketId} conversationId={ticketDetail.conversation_id} proposal={ticketDetail.pending_proposal} lifecycle={lc} stage={ticketDetail.stage}
               ceiling={ticketDetail.ceiling} holder={ticketDetail.ceiling_holder} manager={reviewManager} briefDetail={ticketDetail}
               canReturn={Boolean(ticketDetail.conversation_id)}
@@ -313,7 +313,7 @@
              Shift+Enter adds a line; the field never chooses Send it back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
           <DraftComposer
-            draftKey={`proposal:${ticketId}:${cardDetail?.pending_proposal?.revision}`}
+            draftKey={`proposal:${ticketId}:${cardDetail?.pending_proposal?.proposal_id}`}
             uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: cardDetail?.conversation_id ?? null }}
             bind:uploads={revisionUploads}
             bind:value={revisionDraft}

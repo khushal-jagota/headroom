@@ -12,14 +12,14 @@ import type {
 import type { ReviewSkipMarks } from '../../review_skips/contracts.ts';
 
 export interface ReviewQueueProposal {
-  /** Canonical proposal identity: JSON array [ticket_id, field, proposal_field, waiting_since, proposal_revision]. */
+  /** Canonical proposal identity: JSON array [ticket_id, field, proposal_field, waiting_since, proposal_id]. */
   identity: string;
   ticket_id: string;
   field: string;
   proposal_field: string;
   title: string;
   waiting_since: number;
-  proposal_revision: number;
+  proposal_id: number;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
 }

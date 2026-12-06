@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import type { Locator, Page, Response } from '@playwright/test';
 import type { UploadDestination } from '../../server/conversation/video_uploads/contracts.ts';
 import {
-  api, bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, proposeAsWorker, test,
+  api, decide, bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, proposeAsWorker, test,
   ticketPrincipal, WAIT_MS, withDatabase, type JsonObject, type ServerHandle,
 } from './support/fixtures.ts';
 import { createTicketConversation, getJson, openConversationLayer, post } from './support/conversation.ts';
@@ -431,7 +431,8 @@ test('drop and paste reach approval notes on Ticket and Review, including artifa
       project_id: project.id, manager: { kind: 'chief', id: 'chief' },
     });
     const id = String(ticket.id);
-    await api.post(server, `/api/tickets/${id}/accept/brief`, {
+    await decide(server, id, `approve-brief-${id}`, {
+      decision: 'approve', field: 'brief',
       next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
     });
     const link = placement.endsWith('artifact') ? artifact(server, id, 'approval-evidence') : '';
@@ -453,10 +454,12 @@ test('drop and paste reach approval notes on Ticket and Review, including artifa
       { kind: 'ticket', id, expected_conversation_id: detail.conversation_id });
     await captureSuccess(page, `attachments-approval-${placement}.png`);
     const response = await sent(page, `/api/tickets/${id}/decision-operations/`, () => scope.locator('[data-send-back]').click());
-    expect((await response.json()).receipt.outcome).toBe('applied');
+    const { receipt } = await response.json();
+    expect(receipt.outcome).toBe('applied');
     expectUploadPieces(response.request().postDataJSON().attachments, attachments);
+    // The Brief approval made through the same command is this Ticket's other operation.
     const saved = withDatabase(server, (database) => database.read((tx) => tx.get<{ command_json: string }>(
-      'SELECT command_json FROM ticket_decision_operations WHERE ticket_id=?', [id],
+      'SELECT command_json FROM api_operations WHERE operation_id=?', [receipt.operation_id],
     )));
     expectUploadPieces(JSON.parse(saved!.command_json).attachments, attachments);
     await expectPinnedDecisionFiles(server, attachments);

@@ -7,6 +7,7 @@ export const TICKET_FIELDS_ONLY_FROM_ABOVE = new Set([
   'manager_id',
   'manager',
   'field_values',
+  'replaced_field_values',
   'ceiling',
   'ceiling_holder',
 ]);

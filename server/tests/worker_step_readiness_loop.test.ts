@@ -23,8 +23,8 @@ import {
   advance,
 } from './ticket_fixture.ts';
 import * as data from '../tickets/data/index.ts';
-import * as decisions from '../tickets/decision_messages.ts';
-import { apply as apply_decision } from '../tickets/decision_operations.ts';
+import * as decisions from '../tickets/data/decision_messages.ts';
+import { apply as apply_decision } from '../tickets/core/decide.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { conversation_holds_an_unanswered_memory_loss } from '../runtime/worker_memory.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
@@ -437,7 +437,7 @@ test('a decision reaches the next opener after the turn, and restart resends an 
     data.reject_proposal(tx, ticket.id, {
       message: 'Keep the note.',
       principal: OWNER,
-      expected_proposal_revision: proposed.pending_proposal_revision,
+      proposal_id: proposed.proposal_id,
       decision_id: 'test-reject',
       now,
     }),
@@ -504,7 +504,7 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
       {
         decision: 'send_back',
         field: 'what_changes',
-        expected_proposal_revision: proposed.pending_proposal_revision,
+        proposal_id: proposed.proposal_id,
         message: 'See the screenshot.',
         attachments: [
           { piece: 'image', data: png, media_type: 'image/png', file_name: 'shot.png' },
@@ -531,8 +531,8 @@ test('one step carries every pending decision and a done Ticket gets no wake', a
   const ticket = create_ticket(db);
   db.write((tx) =>
     tx.run(
-      `INSERT INTO ticket_decision_messages (decision_id,ticket_id,action,field,proposal_revision,sender_kind,sender_id,request_json,message,model_text,created_at,sender_message_id)
-     SELECT 'second-note',ticket_id,action,field,proposal_revision,sender_kind,sender_id,request_json,message,'Another decision note',created_at,'second-note-message' FROM ticket_decision_messages WHERE ticket_id=? LIMIT 1`,
+      `INSERT INTO ticket_decision_messages (decision_id,ticket_id,action,field,proposal_id,sender_kind,sender_id,request_json,message,model_text,created_at,sender_message_id)
+     SELECT 'second-note',ticket_id,action,field,proposal_id,sender_kind,sender_id,request_json,message,'Another decision note',created_at,'second-note-message' FROM ticket_decision_messages WHERE ticket_id=? LIMIT 1`,
       [ticket.id],
     ),
   );
@@ -957,7 +957,7 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
   const command = {
     decision: 'send_back',
     field: 'what_changes',
-    expected_proposal_revision: proposed.pending_proposal_revision,
+    proposal_id: proposed.proposal_id,
     message: 'Use these files.',
     attachments: refs,
   };

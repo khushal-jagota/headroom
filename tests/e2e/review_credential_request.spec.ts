@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import {
   agentHeaders,
   api,
+  decide,
   bindConversation,
   captureSuccess,
   connectedMessage,
@@ -55,7 +56,7 @@ async function ticket(server: ServerHandle, projectId: string, title: string, co
     manager: { kind: 'chief', id: 'chief' },
   });
   const id = String(created.id);
-  await api.post(server, `/api/tickets/${id}/accept/brief`, { next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' } });
+  await decide(server, id, `approve-brief-${id}`, { decision: 'approve', field: 'brief', next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' } });
   await post(server, `/api/test/signals/${conversationId}/start`);
   await bindConversation(server, 'ticket', id, conversationId);
   return id;

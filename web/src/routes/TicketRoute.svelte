@@ -13,7 +13,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { ticketSection, ticketSectionFacts, ticketSectionHeading, ticketSectionRunLabel, ticketSectionFieldState } from "../lib/ticketSection";
+  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionHeading, ticketSectionRunLabel, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
@@ -259,14 +259,9 @@
     }
   }
 
-  function saveValue(field: string, body: string): Promise<unknown> {
+  function saveValue(field: string, body: string, replaced: string): Promise<unknown> {
     return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, {
-      method: "PATCH", body: { field_values: { [field]: body } }});
-  }
-
-  function completeGate(field: string, body: string): Promise<unknown> {
-    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}/complete/${field}`, {
-      method: "POST", body: { body }});
+      method: "PATCH", body: settledFieldEdit(field, body, replaced)});
   }
 
   function conversationWorkerTypeLabel(detail: TicketDetail): string {
@@ -399,7 +394,7 @@
             {@const completedFields = history.completed}
             {@const stepFields = history.fields}
             {#if currentField}
-              <section class:worker-live-card={detail.pending_proposal?.field !== currentField} class="worker-current" data-worker-live-card data-proposal-created-at={detail.pending_proposal?.created_at} data-proposal-revision={detail.pending_proposal?.revision}>
+              <section class:worker-live-card={detail.pending_proposal?.field !== currentField} class="worker-current" data-worker-live-card data-proposal-created-at={detail.pending_proposal?.created_at} data-proposal-id={detail.pending_proposal?.proposal_id}>
                 {#if detail.pending_proposal?.field === currentField}
                   {#key pageProposalKey}
                     <WorkerProposalCard conversationId={detail.conversation_id} ticketId={stableId} proposal={detail.pending_proposal} lifecycle={lc} stage={detail.stage}
@@ -420,12 +415,6 @@
                           ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
                     </div>
                   {/if}
-                  {#if section?.record.value.stage_ownership === "user"}
-                    <TicketStageSection name={currentField} value={detail.field_values[currentField] ?? ""} lifecycle={lc}
-                      stageState={ticketSectionFieldState(section,currentView,currentField)} ticketStage={detail.stage}
-                      variant="review" editableCurrentValue={true}
-                      onCompleteGate={(raw) => completeGate(currentField, raw)} />
-                  {/if}
                   {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
                 {/if}
               </section>
@@ -441,11 +430,10 @@
                       approval={detail.field_approvals?.[name]}
                       {stageState} lifecycle={lc} ticketStage={detail.stage}
                       emptyText={emptyTicketFieldText} editableValue={true}
-                      editableCurrentValue={false} readerLeftItOpen={readerStageFolds.get(name) ?? false}
+                      readerLeftItOpen={readerStageFolds.get(name) ?? false}
                       onReaderToggle={(open) => readerStageFolds.set(name, open)}
                       runLabel={name === currentField ? ticketSectionRunLabel(section,currentView) : null}
-                      onSaveValue={(raw) => saveValue(name,raw)}
-                      onCompleteGate={(raw) => completeGate(name,raw)} />
+                      onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
                   {/each}
                 </div>
                 {/if}

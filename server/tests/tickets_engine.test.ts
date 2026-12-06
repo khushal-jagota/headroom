@@ -10,8 +10,9 @@ import { register_machine } from '../machines/executor_credentials.ts';
 import { worker_resolve } from '../runtime/conversation_start.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
-import * as blocks from '../core/ticket_blocks.ts';
+import * as blocks from '../tickets/data/blocks.ts';
 import {
   fixture,
   create,
@@ -335,6 +336,8 @@ test('an_unsent_opener_does_not_end_a_newer_attempt', () => {
   expect(read(db, t.id).step_attempt).toEqual(reclaimed.step_attempt);
   expect(read(db, t.id).ticket_status).toBe('agent_owned');
 });
+// Gap: the settled-field edit guard. An edit must name the text it replaces, and a stale text
+// is refused with nothing written.
 test('auto_approval_old_data_and_multi_field_edit', () => {
   const db = fixture();
   let t = create(db, { stated_ceiling: 'needs_implementation', settle_kickoff: false });
@@ -349,10 +352,27 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
     edit(db, t, { field_values: { brief: 'Changed', implementation: 'Not settled' } }),
   ).toThrow();
   expect(row(db, t.id)).toEqual(before);
-  t = edit(db, t, { field_values: { brief: 'Changed', what_changes: 'Changes' } });
+  expect(() => edit(db, t, { field_values: { brief: 'Changed' } })).toThrow(
+    'a field edit must send the text it replaces',
+  );
+  expect(() =>
+    edit(db, t, {
+      field_values: { brief: 'Changed' },
+      replaced_field_values: { brief: 'Not what was read' },
+    }),
+  ).toThrow('the field changed since you read it');
+  expect(row(db, t.id)).toEqual(before);
+  const brief = t.field_values.brief!;
+  t = edit(db, t, {
+    field_values: { brief: 'Changed', what_changes: 'Changes' },
+    replaced_field_values: { brief, what_changes: 'Changes' },
+  });
   expect(t.field_approvals.brief!.method).toBe('unknown');
   expect(t.field_approvals.what_changes!.method).toBe('auto_accept');
-  t = edit(db, t, { field_values: { what_changes: 'Changed', brief: 'Changed' } });
+  t = edit(db, t, {
+    field_values: { what_changes: 'Changed', brief: 'Changed' },
+    replaced_field_values: { what_changes: 'Changes', brief: 'Changed' },
+  });
   expect(Object.values(t.field_approvals).every((a) => a.method === 'unknown')).toBe(true);
   db.write((tx) => tx.run("UPDATE tickets SET field_approvals='{}' WHERE id=?", [t.id]));
   const old = read(db, t.id);
@@ -416,22 +436,25 @@ test('Consequences remains a reviewed report and preserves final approval replay
     ceiling: 'needs_implementation',
   });
   ticket = propose(db, ticket, 'Implemented');
-  const options = {
-    principal: OWNER,
-    now,
+  // Approvals go through decide. A replayed operation answers with its saved receipt.
+  const decide = (operation_id: string, command: Record<string, unknown>) =>
+    db.write((tx) =>
+      apply(tx, 'decide', ticket.id, operation_id, { decision: 'approve', ...command }, OWNER, now),
+    );
+  const scope = {
+    field: 'implementation',
+    proposal_id: ticket.proposal_id,
     next_ceiling: 'needs_consequences',
-    expected_proposal_revision: ticket.pending_proposal_revision,
-    decision_id: 'final-scope-replay',
   };
-  ticket = db.write((tx) => data.accept_proposal(tx, ticket.id, 'implementation', options));
+  const scoped = decide('final-scope-replay', scope);
+  ticket = read(db, ticket.id);
   expect(ticket).toMatchObject({
     stage: 'needs_consequences',
     ceiling: 'needs_consequences',
     ceiling_holder: OWNER,
   });
-  expect(
-    db.write((tx) => data.accept_proposal(tx, ticket.id, 'implementation', options)).stage,
-  ).toBe('needs_consequences');
+  expect(decide('final-scope-replay', scope)).toEqual(scoped);
+  expect(read(db, ticket.id).stage).toBe('needs_consequences');
   const prompt = compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow });
   expect(prompt.model_text).toContain('The ceiling holder reviews the Consequences report.');
   expect(prompt.model_text).toContain('Do not repeat completed side effects.');
@@ -441,22 +464,17 @@ test('Consequences remains a reviewed report and preserves final approval replay
     text: ticket.workflow.stages.find((s) => s.id === ticket.stage)!.instructions,
   });
   ticket = propose(db, ticket, 'Verified consequences');
-  const final = {
-    principal: OWNER,
-    now,
-    expected_proposal_revision: ticket.pending_proposal_revision,
-    decision_id: 'final-report-replay',
-  };
-  ticket = db.write((tx) => data.accept_proposal(tx, ticket.id, 'consequences', final));
+  const final = { field: 'consequences', proposal_id: ticket.proposal_id };
+  const finished = decide('final-report-replay', final);
+  ticket = read(db, ticket.id);
   expect(ticket).toMatchObject({
     stage: 'done',
     ceiling: 'done',
     ceiling_holder: OWNER,
     field_values: { consequences: 'Verified consequences' },
   });
-  expect(db.write((tx) => data.accept_proposal(tx, ticket.id, 'consequences', final))).toEqual(
-    ticket,
-  );
+  expect(decide('final-report-replay', final)).toEqual(finished);
+  expect(read(db, ticket.id)).toEqual(ticket);
   const historical = {
     ...ticket.workflow,
     specialist_skill: null,

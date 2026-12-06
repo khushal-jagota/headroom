@@ -7,7 +7,7 @@
  * message signal and the stored Focus choice meet only in a real browser against a real server.
  * Unit tests cover the Focus filter and the card's group rules alone.
  */
-import { WAIT_MS, agentHeaders, api, bindConversation, connectedMessage, expect, expectResponse, openPage, test, ticketPrincipal } from './support/fixtures.ts';
+import { WAIT_MS, agentHeaders, api, decide, bindConversation, connectedMessage, expect, expectResponse, openPage, test, ticketPrincipal } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card', async ({ signalServer, newContext }) => {
@@ -18,7 +18,8 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
     const created = await api.post(server, '/api/tickets', {
       title, worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
     });
-    await api.post(server, `/api/tickets/${created.id}/accept/brief`, {
+    await decide(server, String(created.id), `approve-brief-${created.id}`, {
+      decision: 'approve', field: 'brief',
       next_ceiling: 'needs_what_changes', next_holder: holder === 'owner' ? { kind: 'owner', id: 'owner' } : { kind: 'manager', id: item.id },
     });
     return String(created.id);

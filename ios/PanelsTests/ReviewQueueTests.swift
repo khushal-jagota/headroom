@@ -5,7 +5,7 @@ import XCTest
 /// The phone's Review queue, one card per purpose. Pure model checks: no server, no
 /// SwiftUI. The shell feeds the same model from the navigation view.
 final class ReviewQueueTests: XCTestCase {
-    private let proposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 1)
+    private let proposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 1)
     private let ticketMessage = ReviewItem(reviewItemType: "message", title: "A", waitingSince: 2, conversationId: "a-conversation", ownerKind: "ticket", ownerId: "a")
     private let chiefMessage = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief")
     private let ask = ReviewItem(reviewItemType: "ask", title: "Manager", waitingSince: 4, conversationId: "manager", ownerKind: "manager", ownerId: "m")
@@ -116,10 +116,10 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(clear.headline, "All clear."); XCTAssertEqual(clear.detail, "Nothing to review."); XCTAssertTrue(clear.passes.isEmpty)
 
         // Server-evaluated `serverSkipped` splits new and skipped passes cleanly.
-        let replaced = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 2, serverSkipped: false)
+        let replaced = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 2, serverSkipped: false)
         let skippedMsg = ReviewItem(reviewItemType: "message", title: "A", waitingSince: 2, conversationId: "a-conversation", ownerKind: "ticket", ownerId: "a", serverSkipped: true)
         let skippedChief = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief", serverSkipped: true)
-        let newer = ReviewItem(reviewItemType: "proposal", ticketId: "b", field: "plan", title: "B", waitingSince: 5, proposalRevision: 1, serverSkipped: false)
+        let newer = ReviewItem(reviewItemType: "proposal", ticketId: "b", field: "plan", title: "B", waitingSince: 5, proposalID: 1, serverSkipped: false)
         queue.pendingSkips = ReviewSkipList()
         let window = [replaced, skippedMsg, skippedChief, newer]
         XCTAssertEqual(queue.counts(window), ReviewSummary(newCount: 2, skippedCount: 2))
@@ -138,7 +138,7 @@ final class ReviewQueueTests: XCTestCase {
     /// other than being decided, as the old restore needed the exact proposal queued.
     func testRefusalComesBackToTheFrontOnce() {
         var queue = ReviewQueue()
-        let gone = ReviewItem(reviewItemType: "proposal", ticketId: "z", field: "plan", title: "Z", waitingSince: 9, proposalRevision: 3)
+        let gone = ReviewItem(reviewItemType: "proposal", ticketId: "z", field: "plan", title: "Z", waitingSince: 9, proposalID: 3)
         queue.startPass(.new, in: [chiefMessage, ask]); reconcile(&queue, [chiefMessage, ask])
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         let refusal = ReviewRefusal(item: gone, note: "Not sent · the reviewer changed.", refusalID: "op-1")
@@ -231,13 +231,13 @@ final class ReviewQueueTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalStore(url: directory.appendingPathComponent("review.store"))
         let outbox = Outbox(store: store)
-        let gone = TicketProposal(field: "plan", body: "Gone", proposedBy: "worker", createdAt: 9, revision: 3)
-        let retried = TicketProposal(field: "plan", body: "Again", proposedBy: "worker", createdAt: 1, revision: 1)
+        let gone = TicketProposal(field: "plan", body: "Gone", proposedBy: "worker", createdAt: 9, proposalID: 3)
+        let retried = TicketProposal(field: "plan", body: "Again", proposedBy: "worker", createdAt: 1, proposalID: 1)
         try outbox.save(PendingWork(id: "refused", created: .now, kind: .approval, state: .failed, note: "Not sent · moved", ticketID: "z", proposal: gone), server: "a")
         try outbox.save(PendingWork(id: "first", created: .now, kind: .approval, state: .failed, note: "Not sent", ticketID: "a", proposal: retried), server: "a")
         try outbox.save(PendingWork(id: "second", created: .now, kind: .approval, ticketID: "a", proposal: retried), server: "a")
         let refusals = ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [proposal], title: { $0.ticketID == "z" ? "Moved Ticket" : nil }, waits: { _ in true })
-        XCTAssertEqual(refusals.map(\.item.id), ["z:plan:9.0:revision:3"])
+        XCTAssertEqual(refusals.map(\.item.id), ["z:plan:9.0:proposal:3"])
         XCTAssertEqual(refusals.first?.item.title, "Moved Ticket")
         XCTAssertEqual(refusals.first?.note, "Not sent · moved")
         // Decided, replaced or not carried by the view: nothing is shown or counted.

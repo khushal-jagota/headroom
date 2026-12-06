@@ -66,7 +66,7 @@ These issues surfaced from inspecting `ios/`, `web/src/`, server routes, and set
    - Previous profiles showed ~1,451 ms main-thread hangs from synchronous SwiftData queries during `ReviewView` renders and per-keystroke MainActor SQLite writes in `saveDraft`.
    - Align on replacing per-render queries with an in-memory `ReviewSavedWork` snapshot (invalidated only on Outbox writes) plus debounced off-main draft persistence.
 3. **Idempotent Decisions, Silent Offline Outbox & Reviewer Conflicts (`Outbox.swift`, `ReviewDecision.swift`):**
-   - Proposal writes must send `POST /api/tickets/:id/decision-operations/:op_id` with `expected_proposal_revision` and freeze the command into SwiftData Outbox before network dispatch.
+   - Proposal writes must send `POST /api/tickets/:id/decision-operations/:op_id` with `proposal_id` and freeze the command into SwiftData Outbox before network dispatch.
    - On timeout (`.uncertain`) or reconnect, check `GET /api/tickets/:id/decision-operations/:op_id` before re-POSTing so decisions never double-apply.
    - On HTTP 200 `receipt.outcome="refused"` (for example, reviewer moved mid-review), surface an inline refusal state on the card while preserving the user's draft note and attachments.
 4. **Navigation Architecture & Dual-Mounted Composer Leaks (`AppShell.swift`, `ChiefView.swift`, `ConversationModel.swift`):**

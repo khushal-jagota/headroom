@@ -14,6 +14,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   api,
+  decide,
   bindConversation,
   connectedMessage,
   expect,
@@ -32,7 +33,8 @@ async function ticketMessage(server: ServerHandle, finishTurn = true, artifact =
     title: 'Reply proof ticket', worker_type: 'coding', brief: 'Agreed brief.',
     project_id: project.id, manager: { kind: 'chief', id: 'chief' },
   });
-  await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, {
+  await decide(server, String(ticket.id), `approve-brief-${ticket.id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
   });
   await post(server, `/api/test/signals/${conversation}/start`);

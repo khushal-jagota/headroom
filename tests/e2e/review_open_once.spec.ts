@@ -10,6 +10,7 @@
 import { mkdirSync } from 'node:fs';
 import {
   api,
+  decide,
   captureSuccess,
   expect,
   openPage,
@@ -29,7 +30,8 @@ async function waitingTicket(server: ServerHandle, projectId: string, title: str
     manager: { kind: 'chief', id: 'chief' },
   });
   const id = String(ticket.id);
-  await api.post(server, `/api/tickets/${id}/accept/brief`, {
+  await decide(server, id, `approve-brief-${id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });

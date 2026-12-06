@@ -980,7 +980,7 @@ that starts from another device. Its update writes go only to the loopback fixtu
 ## Decision notes
 
 Ticket and Review keep Approve and Send back on the protected outbox path. Both
-carry the complete note with the exact proposal revision and stable operation
+carry the complete note with the exact proposal id and stable operation
 identity. The shared server action saves the decision and attributed instruction
 together. Full history shows the actual Worker prompt as a system message.
 

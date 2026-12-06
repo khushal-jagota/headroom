@@ -1833,10 +1833,6 @@ select {
   gap: var(--space-3);
 }
 
-.ticket-stage-section--review {
-  gap: var(--space-4);
-}
-
 /* Kickoff's worker launch setup is one quiet form row, not another surface. */
 .employee-configuration-setup {
   display: flex;

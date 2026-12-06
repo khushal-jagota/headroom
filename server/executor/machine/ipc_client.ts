@@ -14,7 +14,10 @@ import {
 import { decode_json, decode_value, encode_frame, ExecutorValidationError } from '../protocol.ts';
 import type { IpcOperation, IpcResponse, JsonObject, MacLocalStatus } from '../wire.generated.ts';
 
-/** The six Ticket and message writes keep their transactional operations. */
+/**
+ * The Ticket and message writes keep their transactional operations. A decision goes as its
+ * route, and its operation id makes a retry safe.
+ */
 export function cli_mutation(method: string, path: string, body: unknown): [string, JsonObject] {
   const blocker = /^\/api\/collections\/blockers\/([^/]+)\/([^/]+)$/.exec(path);
   if (blocker && (method === 'PUT' || method === 'DELETE'))
@@ -29,9 +32,6 @@ export function cli_mutation(method: string, path: string, body: unknown): [stri
   if (method === 'POST' && path === '/api/tickets')
     return ['ticket.create', { body } as JsonObject];
   const proposal = /^\/api\/tickets\/([^/]+)\/propose$/.exec(path);
-  const rejection = /^\/api\/tickets\/([^/]+)\/reject$/.exec(path);
-  if (method === 'POST' && rejection)
-    return ['ticket.send_back', { ticket_id: rejection[1], body } as JsonObject];
   const patch = /^\/api\/tickets\/([^/]+)$/.exec(path);
   if (method === 'POST' && proposal)
     return ['ticket.propose', { ticket_id: proposal[1], body } as JsonObject];

@@ -125,6 +125,8 @@ export function accept(
       now: time,
       next_ceiling,
       next_holder,
+      proposal_id: data.read_ticket(tx, t.id).proposal_id,
+      decision_id: `test:${t.id}:${data.read_ticket(tx, t.id).proposal_id}:approve`,
     }),
   );
 }

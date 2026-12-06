@@ -101,7 +101,6 @@ export interface Actor {
   unblock(ticket: string, blocker: string): Promise<Response>;
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
-  complete(ticket: string, field: string, body: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
 }
@@ -433,17 +432,32 @@ export async function open_world(): Promise<World> {
   const actor = (authorization: () => string | null): Actor => {
     const as = (method: string, route: string, body?: Body) =>
       call(method, route, body, authorization());
+    // Approve and send back are the one decide command. A refused decision answers like the
+    // routes it replaced, with the refusal's status.
+    const decide = async (ticket: string, command: Body): Promise<Response> => {
+      const operation = `${ticket}:${command.proposal_id}:${command.decision}`;
+      const response = await as(
+        'POST',
+        `/tickets/${ticket}/decision-operations/${encodeURIComponent(operation)}`,
+        command,
+      );
+      const error = response.body?.receipt?.error;
+      return error
+        ? { status: error.code === 'agent_forbidden' ? 403 : 400, body: { error } }
+        : response;
+    };
     return {
       propose: (ticket, body = 'Proposal.') => as('POST', `/tickets/${ticket}/propose`, { body }),
       async approve(ticket, options = {}) {
-        // The CLI's `ticket approve`: read the parked proposal, then accept its revision.
+        // The CLI's `ticket approve`: read the parked proposal, then decide it.
         const detail = await read_ticket(ticket);
         const proposal = detail.pending_proposal;
         if (!proposal) throw new Error(`${ticket} has no proposal to approve`);
         const final_approval = detail.workflow.advance?.[detail.stage] === 'done';
-        return as('POST', `/tickets/${ticket}/accept/${proposal.field}`, {
-          expected_proposal_revision: proposal.revision,
-          decision_id: `${ticket}:${proposal.revision}:accept`,
+        return decide(ticket, {
+          decision: 'approve',
+          field: proposal.field,
+          proposal_id: proposal.proposal_id,
           ...(options.note === undefined ? {} : { message: options.note }),
           ...(final_approval
             ? {}
@@ -458,10 +472,11 @@ export async function open_world(): Promise<World> {
         const detail = await read_ticket(ticket);
         const proposal = detail.pending_proposal;
         if (!proposal) throw new Error(`${ticket} has no proposal to send back`);
-        return as('POST', `/tickets/${ticket}/reject`, {
+        return decide(ticket, {
+          decision: 'send_back',
+          field: proposal.field,
+          proposal_id: proposal.proposal_id,
           message: note,
-          expected_proposal_revision: proposal.revision,
-          decision_id: `${ticket}:${proposal.revision}:reject`,
         });
       },
       edit: (ticket, body) => as('PATCH', `/tickets/${ticket}`, body),
@@ -470,8 +485,6 @@ export async function open_world(): Promise<World> {
       unblock: (ticket, blocker) => as('DELETE', `/collections/blockers/${ticket}/${blocker}`),
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
-      complete: (ticket, field, body) =>
-        as('POST', `/tickets/${ticket}/complete/${field}`, { body }),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
       message(to, text) {
         const target =
