@@ -117,8 +117,11 @@ export function has_undelivered(sql: ReadSql, ticket_id: string): boolean {
     ) !== undefined
   );
 }
-/** After a restart, every sent note that did not reach the agent travels with the next opener. */
-export function rearm_after_restart(sql: TransactionSql, ticket_id: string): void {
+/**
+ * After a restart, every sent note that did not reach the agent travels with the next opener.
+ * `_now` is the time that the change list of `apply()` carries. The writer itself reads none.
+ */
+export function rearm_after_restart(sql: TransactionSql, ticket_id: string, _now: number): void {
   sql.run(
     "UPDATE ticket_decision_messages AS m SET travel_state='waiting',conversation_id=NULL " +
       `WHERE m.ticket_id=? AND m.travel_state='sent' AND ${OPENER_LEDGER_STATE}!='delivered'`,

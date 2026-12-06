@@ -115,6 +115,11 @@ export interface CreateOptions {
   title?: string;
 }
 
+export interface Attention {
+  on: string[];
+  raised: Record<string, number>;
+}
+
 export interface World {
   /** Every prompt delivered so far, in order. */
   readonly deliveries: readonly Delivery[];
@@ -136,6 +141,9 @@ export interface World {
   advance(seconds: number): void;
   ticket(id: string): Promise<any>;
   review(): Promise<any>;
+  /** What asks for the owner's attention about the Ticket: the flags that are on, and how many
+   * times each flag rose. A rise is what the owner's devices hear. */
+  attention(ticket: string): Attention;
   /** End the Worker's running turn. A late outcome is an end after the step moved on. */
   end_turn(ticket: string, ending?: 'completed' | 'failed'): Promise<void>;
   /** End the running turn of a supervisor. */
@@ -618,6 +626,23 @@ export async function open_world(): Promise<World> {
     },
     ticket: read_ticket,
     review: async () => ok(await call('GET', '/review', undefined, null)),
+    attention: (ticket) =>
+      current.context.database.read((sql) => ({
+        on: sql
+          .all<{ notification_type: string }>(
+            "SELECT notification_type FROM notification_attention_state WHERE subject_kind='ticket' AND subject_id=? AND active=1 ORDER BY notification_type",
+            [ticket],
+          )
+          .map((row) => row.notification_type),
+        raised: Object.fromEntries(
+          sql
+            .all<{ notification_type: string; rises: number }>(
+              "SELECT notification_type,count(*) rises FROM notification_attention_edges WHERE subject_kind='ticket' AND subject_id=? GROUP BY notification_type ORDER BY notification_type",
+              [ticket],
+            )
+            .map((row) => [row.notification_type, row.rises]),
+        ),
+      })),
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),

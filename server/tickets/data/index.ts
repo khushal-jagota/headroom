@@ -22,10 +22,7 @@ import {
   workflow_to_json,
 } from '../../worker_types/store.ts';
 import type { TicketWorkflowDefinition } from '../../worker_types/contracts.ts';
-import {
-  capture_ticket_attention,
-  forget_notification_subject,
-} from '../../notifications/attention.ts';
+import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import { create_proposal_wake } from '../../manager_wakes/data.ts';
 import * as decision_messages from './decision_messages.ts';
@@ -474,7 +471,6 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   step_attempts.open_next_attempt(tx, id, o.now);
   proposal_wake(tx, read_ticket(tx, id), o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
-  capture_ticket_attention(tx, id, o.now);
   return load_ticket_for_write(tx, id);
 }
 export function _apply_decision(
@@ -535,7 +531,6 @@ export function _apply_decision(
         ]);
       blocks.touch_blocked_ticket(tx, b.blocked_ticket_id, now);
     }
-  capture_ticket_attention(tx, t.id, now);
   return read_ticket(tx, t.id);
 }
 export function file_current_proposal(
@@ -760,14 +755,12 @@ export function set_ticket_backlog(
   const t = load_ticket_for_write(tx, id);
   if (terminal(t))
     throw new PlannerError('validation', 'terminal Tickets cannot change backlog state');
-  if (t.is_backlogged !== o.is_backlogged) {
+  if (t.is_backlogged !== o.is_backlogged)
     tx.run('UPDATE tickets SET is_backlogged=?,updated_at=? WHERE id=?', [
       Number(o.is_backlogged),
       o.now,
       id,
     ]);
-    capture_ticket_attention(tx, id, o.now);
-  }
   return load_ticket_for_write(tx, id);
 }
 function name(sql: ReadSql, p: Principal): string {
@@ -810,7 +803,6 @@ function release_holder(tx: TransactionSql, id: string, now: number) {
     now,
     id,
   ]);
-  capture_ticket_attention(tx, id, now);
 }
 export function edit_ticket(
   tx: TransactionSql,
@@ -926,7 +918,6 @@ export function edit_ticket(
     [...Object.values(changes), o.now, id],
   );
   if (!e.ceiling_holder && 'manager_id' in changes) release_holder(tx, id, o.now);
-  if ('ceiling' in e || 'ceiling_holder' in e) capture_ticket_attention(tx, id, o.now);
   const u = load_ticket_for_write(tx, id);
   if (readdress) proposal_wake(tx, u, o.now);
   transfer(tx, t, u, o.principal, o.review_transfer_notices);
@@ -1044,13 +1035,11 @@ export function write_ticket_conversation_start(
       'UPDATE tickets SET conversation_id=?,updated_at=? WHERE id=? AND conversation_id IS NULL',
       [o.conversation_id, o.now, id],
     ).changes
-  ) {
+  )
     tx.run('INSERT INTO ticket_conversations (conversation_id,ticket_id) VALUES (?,?)', [
       o.conversation_id,
       id,
     ]);
-    capture_ticket_attention(tx, id, o.now);
-  }
   return load_ticket_for_write(tx, id);
 }
 export function remove_ticket_conversation_start(
@@ -1071,7 +1060,6 @@ export function remove_ticket_conversation_start(
     id,
     o.conversation_id,
   ]);
-  capture_ticket_attention(tx, id, o.now);
 }
 export function clear_ticket_conversation_link(
   tx: TransactionSql,
@@ -1086,7 +1074,6 @@ export function clear_ticket_conversation_link(
     'UPDATE tickets SET conversation_id=NULL,updated_at=? WHERE id=? AND conversation_id=?',
     [o.now, id, o.expected_conversation_id],
   ).changes;
-  if (changed) capture_ticket_attention(tx, id, o.now);
   return changed;
 }
 /** Automatic maintenance follows the current Ticket's permission to run. */
@@ -1137,7 +1124,6 @@ export function delete_ticket_records(
   o: {
     now: number;
     even_while_running?: boolean;
-    capture_attention?: boolean;
   },
 ): TicketDeletion {
   const t = tx.get<{
@@ -1166,10 +1152,7 @@ export function delete_ticket_records(
       r.blocking_ticket_id,
       r.blocked_ticket_id,
     ]);
-    if (r.blocking_ticket_id === id)
-      blocks.touch_blocked_ticket(tx, r.blocked_ticket_id, o.now, {
-        capture_attention: o.capture_attention ?? true,
-      });
+    if (r.blocking_ticket_id === id) blocks.touch_blocked_ticket(tx, r.blocked_ticket_id, o.now);
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
@@ -1246,7 +1229,6 @@ export function move_ticket(
   );
   if (ticket.step_attempt !== null)
     step_attempts.release_for_move(tx, id, ticket.step_attempt.attempt_id, o.now);
-  capture_ticket_attention(tx, id, o.now);
 }
 function ticket_published(
   sql: ReadSql,

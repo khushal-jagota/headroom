@@ -116,9 +116,10 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
     if (failure === 'business') expect(run().receipt?.outcome).toBe('refused');
     else expect(run).toThrow();
     expect(state(db)).toEqual(before);
-    expect(db.read((sql) => sql.all('SELECT * FROM api_operations'))).toHaveLength(
-      failure === 'business' ? 1 : 0,
-    );
+    // The fixture's own approval of the Brief keeps its receipt too.
+    expect(
+      db.read((sql) => sql.all("SELECT * FROM api_operations WHERE operation_id='atomic'")),
+    ).toHaveLength(failure === 'business' ? 1 : 0);
     if (failure === 'receipt') db.write((tx) => tx.run('DROP TRIGGER refuse_receipt'));
     vi.restoreAllMocks();
     expect(run().receipt?.outcome).toBe(failure === 'business' ? 'refused' : 'applied');

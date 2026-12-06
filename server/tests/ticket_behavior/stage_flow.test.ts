@@ -59,6 +59,16 @@ test('a proposal parked for the owner reaches the review list and no agent', asy
   expect(await world.ticket(ticket)).toMatchObject({ needs: 'owner_approval' });
   const review = await world.review();
   expect(review.cards.map((card: any) => card.ticket_id ?? card.id)).toContain(ticket);
+  // The owner's review is attention: it rises once, an unrelated edit does not raise it again,
+  // and the decision ends it.
+  expect(world.attention(ticket)).toEqual({
+    on: ['awaiting_approval'],
+    raised: { awaiting_approval: 1 },
+  });
+  expect((await world.worker(ticket).edit(ticket, { recap: 'Waiting.' })).status).toBe(200);
+  expect(world.attention(ticket).raised).toEqual({ awaiting_approval: 1 });
+  expect((await world.owner.approve(ticket, { ceiling: 'none' })).status).toBe(200);
+  expect(world.attention(ticket).on).toEqual([]);
 });
 
 test('an approval opens the next step with the decision in one prompt (#23)', async () => {
@@ -188,13 +198,18 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.work(ticket);
   await world.settle();
   world.take();
+  expect(world.attention(ticket).on).toEqual([]);
   expect((await world.owner.move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
-  // The old Manager can no longer act, so the proposal returns to the owner.
+  // The old Manager can no longer act, so the proposal returns to the owner, as attention.
   expect(await world.ticket(ticket)).toMatchObject({
     manager: { kind: 'manager', id: second },
     ceiling_holder: { kind: 'owner', id: 'owner' },
     needs: 'owner_approval',
+  });
+  expect(world.attention(ticket)).toEqual({
+    on: ['awaiting_approval'],
+    raised: { awaiting_approval: 1 },
   });
   expect(world.take()).toEqual([]);
   expect(JSON.stringify((await world.review()).cards)).toContain(ticket);

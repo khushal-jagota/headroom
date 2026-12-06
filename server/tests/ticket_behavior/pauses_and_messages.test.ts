@@ -23,6 +23,8 @@ test('a Ticket created behind a blocker parks its Brief, and starts once unblock
   await world.settle();
   expect(world.take().map((delivery) => delivery.to)).toEqual([`ticket:${blocker}`]);
   expect(await world.ticket(blocked)).toMatchObject({ blocked: true, needs: 'blocked' });
+  // A parked Brief behind a live blocker asks for no approval yet.
+  expect(world.attention(blocked).on).toEqual([]);
   await finish(world, blocker);
   await world.settle();
   // Creation behind a blocker does not approve the Brief. Done lifts the block only.
@@ -31,6 +33,11 @@ test('a Ticket created behind a blocker parks its Brief, and starts once unblock
     stage: 'needs_brief',
     needs: 'owner_approval',
     pending_proposal: { field: 'brief' },
+  });
+  // The blocker's Done changed the blocked Ticket too, so its review asks for attention now.
+  expect(world.attention(blocked)).toEqual({
+    on: ['awaiting_approval'],
+    raised: { awaiting_approval: 1 },
   });
   expect(world.take().filter((delivery) => delivery.to === `ticket:${blocked}`)).toEqual([]);
   expect((await world.owner.approve(blocked, { ceiling: 'none' })).status).toBe(200);
@@ -78,6 +85,22 @@ test('backlog stops new steps, and resume opens the waiting step', async () => {
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_implementation' },
   ]);
+});
+
+test('backlog quiets a parked owner review, and resume asks again', async () => {
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  await world.settle();
+  await world.work(ticket, 'What changes.');
+  await world.settle();
+  expect(world.attention(ticket).on).toEqual(['awaiting_approval']);
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
+  expect(world.attention(ticket).on).toEqual([]);
+  expect((await world.owner.resume(ticket)).status).toBe(200);
+  expect(world.attention(ticket)).toEqual({
+    on: ['awaiting_approval'],
+    raised: { awaiting_approval: 2 },
+  });
 });
 
 test('the final approval reaches Done and starts no further turn (#23)', async () => {

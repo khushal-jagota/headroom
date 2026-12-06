@@ -108,7 +108,9 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
       context.database.write((sql) =>
         reconcile_live_activity_attempts(sql, context.clock.nowUnix()),
       );
-      unsubscribe = context.changes.subscribe(() => loop.wake());
+      // Only a commit that changed attention, a Review skip or a phone's Live Activity can make a
+      // push due. The timer retries the rest.
+      unsubscribe = context.changes.attention.subscribe(() => loop.wake());
       loop.start(context.config.tick_seconds);
     },
     close(options) {

@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import { OWNER, CHIEF, type Principal } from '../core/contracts.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as authority from '../core/authority/service.ts';
-import * as attention from '../notifications/attention.ts';
 import * as data from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { eligibleForOwnerReview } from '../navigation/views/logic.ts';
 import { gating_field } from '../tickets/logic/rules/stages.ts';
 import type { Ticket, ReviewTransferNotice } from '../tickets/contracts.ts';
@@ -25,6 +25,23 @@ import {
   worker,
 } from './ticket_fixture.ts';
 afterEach(() => vi.restoreAllMocks());
+/**
+ * Approve at the writer, below the decide command. The decide command refuses a Ticket holder
+ * earlier, by shape, and keeps a receipt. These cases prove the writer's own rule.
+ */
+function accept_at_writer(db: Database, t: Ticket, next_holder: Principal, time: number): Ticket {
+  return db.write((tx) =>
+    data.accept_proposal(tx, t.id, {
+      field: 'what_changes',
+      principal: OWNER,
+      now: time,
+      next_ceiling: 'needs_implementation',
+      next_holder,
+      proposal_id: data.read_ticket(tx, t.id).proposal_id,
+      decision_id: `test:${t.id}:writer-approve`,
+    }),
+  );
+}
 function park(db: Database, holder: Principal, time = 10): Ticket {
   return propose(
     db,
@@ -90,7 +107,7 @@ test('ticket_cannot_hold_or_decide_its_own_ceiling', () => {
   const db = fixture(),
     t = park(db, OWNER),
     self = worker(t.id);
-  expect(() => accept(db, t, 'what_changes', 'needs_implementation', self)).toThrow(
+  expect(() => accept_at_writer(db, t, self, now)).toThrow(
     "ceiling holder must be the user or the Ticket's direct manager",
   );
   expect(() =>
@@ -118,20 +135,26 @@ test('rejection_rolls_back_feedback_proposal_and_attempt_together', () => {
   db.write((tx) =>
     tx.run("UPDATE tickets SET conversation_id='c_atomic_rejection' WHERE id=?", [t.id]),
   );
-  vi.spyOn(attention, 'capture_ticket_attention').mockImplementation(() => {
-    throw new Error('attention capture failed');
-  });
+  // The attention observer fails inside the decision's transaction, so nothing of it stays.
   expect(() =>
-    db.write((tx) =>
-      data.reject_proposal(tx, t.id, {
-        message: 'Keep all rejection writes atomic.',
-        principal: OWNER,
-        now: 20,
-        proposal_id: t.proposal_id,
-        decision_id: 'test-send-back',
-      }),
-    ),
-  ).toThrow('attention capture failed');
+    db.write((tx) => {
+      tx.run('ALTER TABLE notification_attention_state RENAME TO attention_state_unavailable');
+      apply(
+        tx,
+        'decide',
+        t.id,
+        'test-send-back',
+        {
+          decision: 'send_back',
+          field: 'what_changes',
+          proposal_id: t.proposal_id,
+          message: 'Keep all rejection writes atomic.',
+        },
+        OWNER,
+        20,
+      );
+    }),
+  ).toThrow('no such table: notification_attention_state');
   const unchanged = read(db, t.id);
   expect(unchanged.pending_proposal).toEqual(t.pending_proposal);
   expect(unchanged.step_attempt).toBeNull();
@@ -176,7 +199,7 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
           return current.run(sql, p);
         },
       });
-      data.edit_ticket(guard(tx), t.id, {
+      apply(guard(tx), 'edit', t.id, {
         edit: { manager_id: joined },
         title_max_chars: 200,
         principal: OWNER,
@@ -292,7 +315,7 @@ test('declared_ticket_authority_never_admits_a_review_holder', () => {
           settle_kickoff: false,
         });
       else if (operation === 'edit') edit(db, target, { ceiling_holder: holder }, OWNER, 30);
-      else accept(db, target, 'what_changes', 'needs_implementation', holder, 30);
+      else accept_at_writer(db, target, holder, 30);
     }).toThrow('must be the user or');
     expect(dump(db)).toEqual(before);
   }

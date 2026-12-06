@@ -210,7 +210,7 @@ export function _unlink_give_back_the_claim_and_write_configuration(
       now: options.now,
     });
   }
-  if (options.recover_after_failure !== false) apply(sql, 'notes_rearmed', ticket_id);
+  if (options.recover_after_failure !== false) apply(sql, 'notes_rearmed', ticket_id, options.now);
   options.write_employee_configuration?.(sql, options.now);
 }
 export function _restart_result(

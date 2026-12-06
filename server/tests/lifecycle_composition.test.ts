@@ -15,7 +15,7 @@ import {
   propose,
 } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
-import { set_ticket_backlog } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { SCHEMA_VERSION } from '../navigation/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
@@ -351,7 +351,7 @@ test.each(['web', 'apns'] as const)(
     });
     const table = transport === 'web' ? 'notification_deliveries' : 'notification_apns_deliveries';
     database.write((sql) =>
-      set_ticket_backlog(sql, second.id, { principal: OWNER, now: time, is_backlogged: true }),
+      apply(sql, 'backlog', second.id, { principal: OWNER, now: time, is_backlogged: true }),
     );
     database.write((sql) => notificationData.queue_deliveries(sql, time));
     expect(
@@ -371,14 +371,14 @@ test.each(['web', 'apns'] as const)(
       ),
     ).toEqual([]);
     database.write((sql) =>
-      set_ticket_backlog(sql, second.id, { principal: OWNER, now: time, is_backlogged: false }),
+      apply(sql, 'backlog', second.id, { principal: OWNER, now: time, is_backlogged: false }),
     );
     const attempted: string[] = [];
     const send = (route: string) => {
       attempted.push(route);
       const deferred = route.includes(first.id) ? second : first;
       database.write((sql) =>
-        set_ticket_backlog(sql, deferred.id, { principal: OWNER, now: time, is_backlogged: true }),
+        apply(sql, 'backlog', deferred.id, { principal: OWNER, now: time, is_backlogged: true }),
       );
       return { delivered: true };
     };
@@ -406,7 +406,7 @@ test.each(['web', 'apns'] as const)(
       ),
     )!.generation;
     database.write((sql) =>
-      set_ticket_backlog(sql, deferred.id, {
+      apply(sql, 'backlog', deferred.id, {
         principal: OWNER,
         now: time + 1,
         is_backlogged: false,
@@ -581,7 +581,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
   }
 });
 
-test('notification wakes subscribe to commits and stop before the shared drain waits', async () => {
+test('notification wakes follow attention commits and stop before the shared drain waits', async () => {
   const { context } = setup();
   const start = vi.spyOn(NotificationLoop.prototype, 'start').mockImplementation(() => {});
   const wake = vi.spyOn(NotificationLoop.prototype, 'wake').mockImplementation(() => {});
@@ -605,14 +605,17 @@ test('notification wakes subscribe to commits and stop before the shared drain w
   });
   await services.start();
   expect(start).toHaveBeenCalledWith(context.config.tick_seconds);
+  // A commit that changed no attention cannot make a push due, so it does not wake the loop.
   context.changes.emit();
+  expect(wake).not.toHaveBeenCalled();
+  context.changes.attention.emit();
   expect(wake).toHaveBeenCalledTimes(1);
   const deadline = performance.now() / 1000 + 1;
   const closing = services.close({ deadline });
   expect(stop).toHaveBeenCalledWith({ deadline });
   expect(order).toEqual(['held fenced']);
   expect(deadlines).toEqual([deadline]);
-  context.changes.emit();
+  context.changes.attention.emit();
   expect(wake).toHaveBeenCalledTimes(1);
   first.resolve();
   await closing;
