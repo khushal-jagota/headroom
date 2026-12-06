@@ -166,7 +166,7 @@ The source transaction runs publication, its navigation participant, artifact li
 The core's save-attempt scope rolls runtime field mutations and producer dirty marks back with the record.
 Only committed rows reach the tail. The five status readers also check the current Signal authority.
 
-The record participants also use the needs area. `write_turn_failure_notice` in `needs/data.ts` writes a failed Ticket turn's notice for its review holder. A sender message id with the notice prefix marks a notice, and `admit_notice_submission` decides at dequeue whether a held notice still goes, with its suppression reason. These bindings do not implement deployment receipt settlement.
+The record participants also use the Ticket core. `report_ticket_turns` in `tickets/turn_reports.ts` reports a Ticket's turns to its open attempt through `apply()`. The needs area keeps notices: a sender message id with the notice prefix marks a notice, and `admit_notice_submission` decides at dequeue whether a held notice still goes, with its suppression reason. These bindings do not implement deployment receipt settlement.
 
 The `createConversationCore(context)` factory receives the shared publication coordinator.
 Core adapters pass `context.publication.save_attempt`, a `current_read` callback, and `context.revoke_signal` through the corresponding core options.

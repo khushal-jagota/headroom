@@ -10,9 +10,13 @@
  * blocker that reaches Done, adds that Ticket itself. Observers follow from the change list:
  * no writer calls them.
  *
+ * A Ticket change always emits the change signal, even inside a silent write of the conversation
+ * record, so the mover and the screens see it.
+ *
  * Reads do not need the door. Read a Ticket with the read functions of `tickets/data/`.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { announce_change_after_commit } from '../../core/database/index.ts';
 import { observe_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
@@ -186,5 +190,6 @@ export function apply<K extends TicketIntent>(
     ),
   };
   for (const observe of OBSERVERS) observe(tx, change);
+  if (change.ticket_ids.length > 0) announce_change_after_commit(tx);
   return result;
 }

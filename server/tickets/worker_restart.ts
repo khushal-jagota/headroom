@@ -73,6 +73,7 @@ export async function restart_worker(
   let killed_conversation_id: string | null = null;
   let killed_conversation_looked_running = false;
   let revision_restarted_in_fresh_conversation = false;
+  let step_queued = false;
   // Refuse before the lock: a Home setup holds that lock until its Worker runs.
   database.read((sql) => require_restartable(sql, principal, ticket_id));
   await conversation_start.run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
@@ -102,6 +103,8 @@ export async function restart_worker(
             write_employee_configuration: options.write_employee_configuration,
             now: options.now(),
           });
+          // Read in the restart's own write: the mover may take the step as soon as it commits.
+          step_queued = step_attempts.read_open_attempt(sql, ticket_id)?.state === 'queued';
         });
       } catch (error) {
         if (killed_conversation_id !== null && cleanup_checked) {
@@ -162,6 +165,7 @@ export async function restart_worker(
       killed_conversation_id,
       killed_conversation_looked_running,
       revision_restarted_in_fresh_conversation,
+      step_queued,
     ),
   );
 }
@@ -202,18 +206,20 @@ export function _unlink_give_back_the_claim_and_write_configuration(
     });
   options.write_employee_configuration?.(sql, options.now);
 }
-/** The restart's reply. The fresh step is queued for the mover, or names what holds it. */
+/**
+ * The restart's reply. `step_queued` says whether the restart queued a fresh step for the mover.
+ * While that step still waits, `step_waits_for` names what holds it.
+ */
 export function _restart_result(
   sql: ReadSql,
   ticket_id: string,
   killed_conversation_id: string | null,
   killed_conversation_looked_running: boolean,
   revision_restarted_in_fresh_conversation: boolean,
+  step_queued: boolean,
 ): Record<string, unknown> {
   const restarted = tickets_data.read_ticket(sql, ticket_id);
-  // The mover can take the fresh step as soon as the restart commits.
   const state = restarted.step_attempt?.state;
-  const step_queued = state === 'queued' || state === 'active';
   return {
     ticket_id,
     killed_conversation_id,

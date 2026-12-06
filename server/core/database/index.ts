@@ -79,6 +79,19 @@ export function notice_after_commit(tx: TransactionSql, notice: string): void {
   notices.add(notice);
 }
 
+/** The open writes that changed rows a screen or the mover reads, so even a silent write emits. */
+const announcedWrites = new WeakSet<BetterSqlite3.Database>();
+/**
+ * Make this write emit the change signal after it commits, even when it is silent. A silent write
+ * is silent because its own rows concern no screen. A participant that also changes such rows in
+ * the same transaction, such as the Ticket core, calls this.
+ */
+export function announce_change_after_commit(tx: TransactionSql): void {
+  const connection = writeScopeConnections.get(tx) ?? openWrites.at(-1);
+  if (!connection) throw new TypeError('a change announcement needs an open write');
+  announcedWrites.add(connection);
+}
+
 const BUSY_TIMEOUT_MS = 5000;
 const AUXILIARY_BUSY_TIMEOUT_MS = 500;
 let nextSavepoint = 0;
@@ -816,7 +829,9 @@ function createOwnedDatabase<Tx extends TransactionSql>(
       let result: T;
       let changed = false;
       let notices: Set<string> | undefined;
+      let announced = false;
       commitNotices.delete(writer);
+      announcedWrites.delete(writer);
       openWrites.push(writer);
       try {
         if (writeOptions?.busyTimeoutMs !== undefined)
@@ -832,12 +847,14 @@ function createOwnedDatabase<Tx extends TransactionSql>(
         changed = after.count !== before.count;
         timed_task('db.commit', () => writer.exec('COMMIT'));
         notices = commitNotices.get(writer);
+        announced = announcedWrites.has(writer);
       } catch (error) {
         if (writer.inTransaction) writer.exec('ROLLBACK');
         throw error;
       } finally {
         openWrites.pop();
         commitNotices.delete(writer);
+        announcedWrites.delete(writer);
         try {
           if (writeOptions?.busyTimeoutMs !== undefined)
             writer.pragma(`busy_timeout = ${options.busyTimeoutMs}`);
@@ -845,7 +862,7 @@ function createOwnedDatabase<Tx extends TransactionSql>(
           writing = false;
         }
       }
-      if (changed && writeOptions?.changeSignal !== 'silent') {
+      if (changed && (writeOptions?.changeSignal !== 'silent' || announced)) {
         try {
           options.onChange?.();
         } catch (error) {

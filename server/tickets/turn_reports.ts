@@ -5,6 +5,10 @@
  * `apply()`, stamped with that attempt. The writers ignore a report the attempt has moved past, so
  * a repeated or late report changes nothing.
  *
+ * A turn belongs to the attempt only once the attempt's opener has reached the conversation. A
+ * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
+ * The opener's own turn, and any later turn, follow it.
+ *
  * The record knows turns, not Tickets: the server injects this function when it composes the
  * record, so conversation code never imports Ticket code.
  */
@@ -16,6 +20,22 @@ interface OpenAttempt {
   readonly attempt_id: number;
   readonly state: 'active' | 'waiting';
   readonly turn_number: number | null;
+  readonly opener_message_id: string | null;
+}
+
+/** The attempt's opener is a prompt in the conversation. */
+function opener_reached(
+  tx: TransactionSql,
+  conversation_id: string,
+  attempt: OpenAttempt,
+): boolean {
+  return (
+    attempt.opener_message_id !== null &&
+    tx.get(
+      "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND json_extract(payload,'$.sender_message_id')=?",
+      [conversation_id, attempt.opener_message_id],
+    ) !== undefined
+  );
 }
 
 /** The reason a failed turn gives: the error summary of its ending. */
@@ -38,7 +58,7 @@ export function report_ticket_turns(
       turn = fact;
   if (turn === undefined) return;
   const attempt = tx.get<OpenAttempt>(
-    'SELECT a.attempt_id,a.state,a.turn_number FROM tickets t JOIN ticket_step_attempts a ' +
+    'SELECT a.attempt_id,a.state,a.turn_number,a.opener_message_id FROM tickets t JOIN ticket_step_attempts a ' +
       "ON a.ticket_id=t.id AND a.state IN ('active','waiting') WHERE t.conversation_id=?",
     [transition.conversation_id],
   );
@@ -47,7 +67,8 @@ export function report_ticket_turns(
   const follows = attempt.state === 'active' && attempt.turn_number === turn.turn_number;
   switch (turn.status) {
     case 'running':
-      if (!follows) apply(tx, 'attempt_started', attempt_id, turn.turn_number, now);
+      if (!follows && opener_reached(tx, transition.conversation_id, attempt))
+        apply(tx, 'attempt_started', attempt_id, turn.turn_number, now);
       return;
     case 'completed':
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
