@@ -17,6 +17,8 @@ import type {
   NativeMessageOperation,
   PromptDeliveryMode,
 } from '../conversation/contracts.ts';
+import { scoped_message_attachments } from '../message_delivery/message_attachments.ts';
+import { HttpError } from '../core/http/errors.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
 import {
@@ -274,6 +276,11 @@ export class AgentWrites {
       write.child.conversation_id,
     );
     const principal = context.principal;
+    if (write.operation === 'message.attach')
+      throw new PlannerError(
+        'validation',
+        'Update the sending machine to send message attachments.',
+      );
     if (write.operation === CLI_REQUEST)
       return this.relay_request(envelope, write, context, identity, await publish());
     // Its ordinary routes refuse such a write at the HTTP door. These operations refuse it here.
@@ -326,13 +333,21 @@ export class AgentWrites {
     published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const body = write.arguments.body;
-    if (is_json_object(body) && message_principal(body.target).kind === 'owner')
-      return this.accept_owner_message(envelope, write, principal, identity, published);
-    const previous = this.store.preflight(envelope, { identity });
-    if (previous !== null) return previous;
     if (!is_json_object(body))
       throw new PlannerError('validation', 'message body must be an object');
+    if ('files' in body && (!Array.isArray(body.files) || body.files.length))
+      throw new PlannerError(
+        'validation',
+        'Update the sending machine to send message attachments.',
+      );
     const recipient = message_principal(body.target);
+    if (recipient.kind === 'owner') {
+      if ('attachment_upload_ids' in body)
+        throw new PlannerError('validation', 'Files require an agent recipient.');
+      return this.accept_owner_message(envelope, write, principal, identity, published);
+    }
+    const previous = this.store.preflight(envelope, { identity });
+    if (previous !== null) return previous;
     const message = message_text(body.message);
     const mode = Object.hasOwn(body, 'mode')
       ? message_delivery_mode(body.mode)
@@ -341,6 +356,16 @@ export class AgentWrites {
       require_same_agent_owner(sql, write.child, principal);
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
     });
+    const context = { principal, conversationId: envelope.conversation_id };
+    const admission = scoped_message_attachments(
+      this.store.database,
+      this.store.staging.db_path,
+      context,
+      recipient,
+      message,
+      envelope.submission_id,
+      body.attachment_upload_ids,
+    );
     const files = await retain_published_message_files(published);
     const message_record = {
       submission_id: envelope.submission_id,
@@ -368,13 +393,14 @@ export class AgentWrites {
             this.conversations,
             this.store.database,
             this.clock,
-            { principal, conversationId: envelope.conversation_id },
+            context,
             recipient,
-            message,
+            admission?.content.bind(admission) ?? message,
             mode,
             {
               sender_message_id: envelope.submission_id,
               recording_receipt,
+              admission,
               chief_admission_signal: chief_admission?.signal,
             },
           ),
@@ -397,6 +423,7 @@ export class AgentWrites {
             admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
             this.store.require_file_owner(tx, envelope);
             this.store.require_unchanged_files(envelope, published);
+            admission?.pin_message_files(tx, conversation_id);
             const accepted: WireValue<'AcceptanceReceipt'> = {
               sender_id: envelope.sender_id,
               submission_id: envelope.submission_id,
@@ -438,6 +465,7 @@ export class AgentWrites {
         },
       );
     } catch (error) {
+      if (error instanceof HttpError) throw new PlannerError('validation', error.message);
       if (!(error instanceof ConversationStartAborted && chief_admission?.signal.aborted))
         throw error;
       return this.store.database.write((tx) => {

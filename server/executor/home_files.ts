@@ -79,12 +79,14 @@ function deferred<T>() {
 
 /** Stateless physical staging, supplied to the inbox before the transfer owner is built. */
 export class FileStaging {
+  readonly db_path: string;
   readonly machine_id: string;
   readonly staging: string;
   private readonly tickets: string;
   private readonly managers: string;
 
   constructor(db_path: string, machine_id = ORIGINAL_MAC_MACHINE_ID) {
+    this.db_path = db_path;
     this.machine_id = machine_id;
     const root = dirname(resolve_path_sync(db_path));
     this.staging =
