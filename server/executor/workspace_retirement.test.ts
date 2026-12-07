@@ -10,7 +10,8 @@ import { TestClock } from '../core/clock.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { delete_ticket_records } from '../tickets/data/index.ts';
+import { OWNER } from '../core/contracts.ts';
+import { apply } from '../tickets/core/apply.ts';
 import {
   read_workspace_states_for_tickets,
   register_workspace,
@@ -213,7 +214,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
         "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,'child','machine','ticket',?,0)",
         [identity.executor_incarnation, ticket.id],
       );
-      delete_ticket_records(tx, server_era.id, { now });
+      apply(tx, 'delete', server_era.id, { principal: OWNER, now });
       tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [
         foreign_ended.id,
       ]);

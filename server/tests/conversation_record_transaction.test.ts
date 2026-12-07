@@ -3,7 +3,12 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { expect, test } from 'vitest';
 import { fixture, fixture_path, create, advance } from './ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
-import { ResolvedConversationStart, PromptDeliveryMode } from '../conversation/contracts.ts';
+import {
+  ResolvedConversationStart,
+  PromptDeliveryMode,
+  PromptDispatchDecision,
+} from '../conversation/contracts.ts';
+import { pre_dispatch_validate } from '../needs/data.ts';
 import {
   PromptEventPayload,
   ContextCompactedEventPayload,
@@ -386,14 +391,11 @@ test('dispatch memory reads keep a current wake after its claim is released', ()
       'UPDATE conversations SET automatically_compacted_through_sequence=2 WHERE conversation_id=?',
       [conversation_id],
     );
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
     tx.run(
-      "UPDATE tickets SET conversation_id=?,worker_step_claim='none',worker_step_claim_revision=2 WHERE id=?",
-      [conversation_id, ticket.id],
+      "INSERT INTO ticket_step_attempts(ticket_id,stage,state,opener_message_id,opener_dispatch,opened_at,updated_at) SELECT id,stage,'closed',?,'dispatch_started',0,0 FROM tickets WHERE id=?",
+      [wake, ticket.id],
     );
-    tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,1,?,'dispatch_started')", [
-      ticket.id,
-      wake,
-    ]);
   });
   const note = store.worker_step_memory_note(conversation_id, ['unregistered', wake]);
   expect(note?.after_sender_message_id).toBe(wake);
@@ -402,10 +404,18 @@ test('dispatch memory reads keep a current wake after its claim is released', ()
 
 // An automatic prompt can remain queued while the Ticket reaches Done. The
 // final admission must discard it, while an ordinary message stays eligible.
+// The store asks the needs hook, as the server wires it.
 test('terminal Ticket discards queued step and decision prompts at admission', () => {
   const database = fixture();
   const ticket = create(database);
-  const store = new ConversationStore(database, { integer_now: () => 100 });
+  const store = new ConversationStore(database, {
+    integer_now: () => 100,
+    pre_dispatch_validate: (tx, sender_message_id, now) =>
+      new PromptDispatchDecision({
+        sender_message_id,
+        suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+      }),
+  });
   const conversation_id = 'terminal-admission';
   store.create_conversation(
     new ResolvedConversationStart({
@@ -418,17 +428,12 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
       access: 'full',
     }),
   );
-  const decision_id = database.write((tx) => {
+  database.write((tx) => {
     tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
-    tx.run("INSERT INTO worker_step_dispatch_intents VALUES (?,?,?,'dispatch_started')", [
-      ticket.id,
-      100,
-      'queued-step',
-    ]);
-    return tx.get<{ sender_message_id: string }>(
-      'SELECT sender_message_id FROM ticket_decision_messages WHERE ticket_id=? LIMIT 1',
+    tx.run(
+      "UPDATE ticket_step_attempts SET state='active',opener_message_id='queued-step',opener_dispatch='dispatch_started' WHERE ticket_id=? AND state!='closed'",
       [ticket.id],
-    )!.sender_message_id;
+    );
   });
   const message = (sender_message_id: string) =>
     new PromptDiscardedEventPayload({
@@ -443,16 +448,12 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
   advance(database, ticket);
   expect(
     store
-      .admit_sender_messages(conversation_id, [
-        message('queued-step'),
-        message(decision_id),
-        message('ordinary-message'),
-      ])
+      .admit_sender_messages(conversation_id, [message('queued-step'), message('ordinary-message')])
       .decisions.map((decision) => decision.suppression_reason),
-  ).toEqual(['ticket_stage_is_terminal', 'ticket_stage_is_terminal', null]);
+  ).toEqual(['need_ended', null]);
   expect(
     store
       .read_events_after(conversation_id, 0)
       .filter((event) => event.kind === 'prompt_discarded'),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 });

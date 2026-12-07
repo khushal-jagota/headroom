@@ -11,7 +11,7 @@ import type {
 } from './contracts.ts';
 import { ticket_need, ticketIsTerminal } from '../navigation/views/logic.ts';
 import * as data from './data/index.ts';
-import { blocker_summary } from '../core/ticket_blocks.ts';
+import { blocker_summary } from './data/blocks.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -106,7 +106,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     pending_proposal:
       ticket.pending_proposal === null
         ? null
-        : { ...ticket.pending_proposal, revision: ticket.pending_proposal_revision },
+        : { ...ticket.pending_proposal, proposal_id: ticket.proposal_id },
     created_at: ticket.created_at,
     updated_at: ticket.updated_at,
   };

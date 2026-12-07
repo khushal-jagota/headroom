@@ -157,11 +157,14 @@ async function populate(
     const proposed = await request('POST', `/api/tickets/${ticket_id}/propose`, proposal, {
       authorization: worker(ticket_id),
     });
-    await request('POST', `/api/tickets/${ticket_id}/accept/consequences`, {
-      expected_proposal_revision: (proposed.pending_proposal as Json).revision,
-      next_holder: { kind: 'owner', id: 'owner' },
-      next_ceiling: 'none',
-    });
+    const proposal_id = (proposed.pending_proposal as Json).proposal_id;
+    const decided = await request(
+      'POST',
+      `/api/tickets/${ticket_id}/decision-operations/smoke:${ticket_id}:${String(proposal_id)}`,
+      { decision: 'approve', field: 'consequences', proposal_id },
+    );
+    if ((decided.receipt as Json).outcome !== 'applied')
+      throw new Error(`smoke approval was refused: ${JSON.stringify(decided.receipt)}`);
   }
   await request('PATCH', `/api/tickets/${a2}`, {
     recap: 'The populated smoke Ticket awaits its next authorized step.',

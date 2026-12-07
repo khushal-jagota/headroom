@@ -9,12 +9,8 @@ import type {
   WorkerTypeDefinition,
   TicketWorkflowDefinition,
 } from './contracts.ts';
-import {
-  validate_definition,
-  validate_workflow,
-  validate_completion_stage,
-  workflow_manifest,
-} from './registry.ts';
+import { validate_definition, workflow_manifest } from './registry.ts';
+import { validate_workflow, validate_completion_stage } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);

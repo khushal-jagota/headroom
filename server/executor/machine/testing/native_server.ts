@@ -35,7 +35,7 @@ import {
 } from '../../../conversation/contracts.ts';
 import { MessageText, text_message_content } from '../../../conversation/message_content.ts';
 import type { MessageContent } from '../../../conversation/message_content.ts';
-import { create_ticket, write_ticket_conversation_start } from '../../../tickets/data/index.ts';
+import { apply } from '../../../tickets/core/apply.ts';
 
 /** One deadline bounds a fixture observation. Production owns every operation and process. */
 async function wait_until<T>(
@@ -185,7 +185,7 @@ export async function start_native_server(
       const conversation_id = 'native_' + backend + '_' + randomUUID().replaceAll('-', '');
       const model = backend === 'claude' ? 'haiku' : NATIVE_CODEX_MODEL;
       const ticket = context.database.write((tx) =>
-        create_ticket(tx, {
+        apply(tx, 'create', {
           title: 'Native ' + backend + ' rehearsal',
           principal: OWNER,
           now: context.clock.nowUnix(),
@@ -217,7 +217,7 @@ export async function start_native_server(
         }),
       );
       context.database.write((tx) =>
-        write_ticket_conversation_start(tx, ticket.id, {
+        apply(tx, 'conversation_started', ticket.id, {
           conversation_id,
           backend,
           model,

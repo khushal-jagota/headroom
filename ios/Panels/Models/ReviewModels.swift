@@ -140,7 +140,7 @@ struct ReviewQueueProposal: Codable, Equatable, Sendable {
     let title: String
     let waitingSince: Double
     let proposalField: String
-    let proposalRevision: Int
+    let proposalID: Int
     let identity: String
     let skipped: Bool
     let skipMark: ReviewSkipWireMarks
@@ -150,7 +150,7 @@ struct ReviewQueueProposal: Codable, Equatable, Sendable {
         case field, title
         case waitingSince = "waiting_since"
         case proposalField = "proposal_field"
-        case proposalRevision = "proposal_revision"
+        case proposalID = "proposal_id"
         case identity, skipped
         case skipMark = "skip_mark"
     }
@@ -329,7 +329,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
                 if !ticket.messages.isEmpty || ticket.ask != nil { ticketsWithOtherParts.insert(ticket.id) }
                 if let proposal = ticket.proposal {
                     var item = ReviewItem(reviewItemType: "proposal", ticketId: proposal.ticketId, field: proposal.field,
-                                          title: proposal.title, waitingSince: proposal.waitingSince, proposalRevision: proposal.proposalRevision)
+                                          title: proposal.title, waitingSince: proposal.waitingSince, proposalID: proposal.proposalID)
                     item.serverSkipped = proposal.skipped
                     item.skipMark = proposal.skipMark
                     item.proposalIdentity = proposal.identity
@@ -408,7 +408,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var field: String = ""
     let title: String
     let waitingSince: Double
-    let proposalRevision: Int?
+    let proposalID: Int?
     var conversationId: String? = nil
     var addressId: String? = nil
     var ownerKind: String? = nil
@@ -430,7 +430,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var serverSkipped = false
     /// Server-stamped skip mark to send back to `POST /api/review-skips`.
     var skipMark: ReviewSkipWireMarks? = nil
-    /// Canonical server proposal identity (`JSON.stringify([ticketId, field, proposalField, createdAt, revision])`).
+    /// Canonical server proposal identity (`JSON.stringify([ticketId, field, proposalField, createdAt, proposalID])`).
     var proposalIdentity: String? = nil
 
     var isProposal: Bool { reviewItemType == "proposal" }
@@ -443,7 +443,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         switch reviewItemType {
         case "message": "message:\(conversationId ?? ""):\(waitingSince)"
         case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
-        default: "\(ticketId):\(field):\(waitingSince)" + (proposalRevision.map { ":revision:\($0)" } ?? "")
+        default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
     }
     /// The server-stamped skip mark, falling back to this card's own fields in synthetic tests.
@@ -456,7 +456,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
             return ReviewSkipWireMarks(asks: [conversationId ?? "": waitingSince])
         default:
             return ReviewSkipWireMarks(proposal: .init(identity: proposalIdentity ?? id,
-                                                       order: [waitingSince, Double(proposalRevision ?? 0)]))
+                                                       order: [waitingSince, Double(proposalID ?? 0)]))
         }
     }
     /// The Ticket this card belongs to, if any; it names the card's Open ticket link.
@@ -472,9 +472,9 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         default: return nil
         }
     }
-    init(reviewItemType: String, ticketId: String = "", field: String = "", title: String, waitingSince: Double, proposalRevision: Int? = nil, conversationId: String? = nil, ownerKind: String? = nil, ownerId: String? = nil, ownerReadThroughSequence: Int = 0, addressCurrent: Bool = true, serverSkipped: Bool = false) {
+    init(reviewItemType: String, ticketId: String = "", field: String = "", title: String, waitingSince: Double, proposalID: Int? = nil, conversationId: String? = nil, ownerKind: String? = nil, ownerId: String? = nil, ownerReadThroughSequence: Int = 0, addressCurrent: Bool = true, serverSkipped: Bool = false) {
         self.reviewItemType = reviewItemType; self.ticketId = ticketId; self.field = field; self.title = title; self.waitingSince = waitingSince
-        self.proposalRevision = proposalRevision.flatMap { $0 > 0 ? $0 : nil }
+        self.proposalID = proposalID.flatMap { $0 > 0 ? $0 : nil }
         self.conversationId = conversationId; self.ownerKind = ownerKind; self.ownerId = ownerId
         self.ownerReadThroughSequence = ownerReadThroughSequence; self.addressCurrent = addressCurrent
         self.serverSkipped = serverSkipped

@@ -21,7 +21,11 @@ import {
   type RunChoice,
 } from '../conversation/logic/run_choice.ts';
 import { read_next_run_choice } from '../conversation/record/data/run_choice.ts';
-import { read_ticket, ticket_run_choice } from '../tickets/data/index.ts';
+import {
+  read_ticket,
+  refuse_message_the_ticket_would_drop,
+  ticket_run_choice,
+} from '../tickets/data/index.ts';
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
@@ -205,6 +209,8 @@ async function send_message_owned(
             );
             if (prior !== null) return prior;
           }
+          if (sender !== null)
+            database.read((sql) => refuse_message_the_ticket_would_drop(sql, recipient.id, sender));
           return conversation_start.send_to_ticket_conversation(
             conversations,
             database,

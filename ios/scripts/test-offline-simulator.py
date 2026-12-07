@@ -137,7 +137,7 @@ def main() -> int:
             artifacts=[],
         )
         ticket["pending_proposal"].update(
-            body="A short proposal to check on the train.", revision=1, created_at=index
+            body="A short proposal to check on the train.", proposal_id=1, created_at=index
         )
         tickets[ticket["id"]] = ticket
     manifest = {
@@ -835,7 +835,7 @@ def main() -> int:
                 ),
                 "gating_field": stage.get("gating_field") if DESIGN_REVIEW else "wireframe",
                 "proposal_field": proposal["field"] if proposal else None,
-                "proposal_revision": proposal["revision"] if proposal else 0,
+                "proposal_id": proposal["proposal_id"] if proposal else 0,
                 "proposal_created_at": proposal["created_at"] if proposal else None,
                 "stage_ownership": "worker",
                 "terminal": stage.get("is_terminal", False),
@@ -1103,14 +1103,14 @@ def main() -> int:
                 proposal = None
                 if waiting["proposal"]:
                     identity = json.dumps([key[1], value["gating_field"], value["proposal_field"],
-                                           value["proposal_created_at"], value["proposal_revision"]],
+                                           value["proposal_created_at"], value["proposal_id"]],
                                           separators=(",", ":"))
                     skip_mark = mark(proposal={"identity": identity, "order": [
-                        value["proposal_created_at"], value["proposal_revision"]]})
+                        value["proposal_created_at"], value["proposal_id"]]})
                     proposal = dict(identity=identity, ticket_id=key[1], field=value["gating_field"],
                                     proposal_field=value["proposal_field"], title=title,
                                     waiting_since=value["proposal_created_at"],
-                                    proposal_revision=value["proposal_revision"],
+                                    proposal_id=value["proposal_id"],
                                     skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
                 messages = [message(skip_key, conversation, address_of(conversation, "ticket", key[1]),
                                     "ticket", key[1], title, recap)
@@ -1586,7 +1586,7 @@ def main() -> int:
                             proposal.update(
                                 field="implementation"
                                 if action == "implementation" else "consequences",
-                                            revision=revision, created_at=revision,
+                                            proposal_id=revision, created_at=revision,
                                             body="Assembled native review " + action)
                             ticket.update(pending_proposal=proposal, proof_revision=revision,
                                           ticket_status="awaiting_approval")
@@ -1612,7 +1612,7 @@ def main() -> int:
                             ticket["stage"] = "needs_what_changes"
                             ticket["pending_proposal"]["field"] = "what_changes"
                         if mode == "refused":
-                            ticket["pending_proposal"]["revision"] += 1
+                            ticket["pending_proposal"]["proposal_id"] += 1
                         if mode == "settings":
                             # Rare Ticket settings need a Ticket with no proposal waiting.
                             ticket["pending_proposal"] = None
@@ -1641,7 +1641,7 @@ def main() -> int:
                         arrival.update(id="offline-new", title="Add the summary screen",
                                        recap="The final Review page in four states.")
                         arrival["pending_proposal"].update(
-                            created_at=9, revision=1,
+                            created_at=9, proposal_id=1,
                             body="Show what waits, in two tones, with one quiet return button.")
                         tickets["offline-new"] = arrival
                 elif REVIEW_QUEUE and name.startswith("review-move/"):
@@ -1657,13 +1657,13 @@ def main() -> int:
                         for index in range(1, 16):
                             older = copy.deepcopy(tickets["offline-4"])
                             older.update(id=f"older-{index}", title=f"Older {index}")
-                            older["pending_proposal"].update(created_at=index / 100, revision=1)
+                            older["pending_proposal"].update(created_at=index / 100, proposal_id=1)
                             tickets[older["id"]] = older
                 elif REVIEW_LONG and name.startswith("review-long-change/"):
-                    # A newer revision of a skipped proposal: it is new again.
+                    # A newer proposal id on a skipped proposal: it is new again.
                     with lock:
                         ticket = tickets[name.split("/", 1)[1]]
-                        ticket["pending_proposal"]["revision"] += 1
+                        ticket["pending_proposal"]["proposal_id"] += 1
                         ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                 elif REVIEW_QUEUE and name == "review-refuse-decisions":
                     state["refuse_decisions"] = True
@@ -2465,7 +2465,7 @@ def main() -> int:
                     refused = (
                         not proposal
                         or state["refuse_decisions"]
-                        or body["expected_proposal_revision"] != proposal["revision"]
+                        or body["proposal_id"] != proposal["proposal_id"]
                         or body["field"] != proposal["field"]
                     )
                     receipt = dict(
@@ -2473,7 +2473,7 @@ def main() -> int:
                         ticket_id=ticket["id"],
                         decision=body["decision"],
                         field=body["field"],
-                        expected_proposal_revision=body["expected_proposal_revision"],
+                        proposal_id=body["proposal_id"],
                         outcome="refused" if refused else "applied",
                         created_at=int(time.time()),
                         transition=(
@@ -2489,7 +2489,7 @@ def main() -> int:
                                 ceiling=body.get("next_ceiling", ticket["ceiling"]),
                                 ceiling_holder=body.get("next_holder", ticket["ceiling_holder"]),
                                 ticket_status="ready",
-                                pending_proposal_revision=body["expected_proposal_revision"] + 1,
+                                proposal_id=body["proposal_id"] + 1,
                             )
                         ),
                         error=(
@@ -2511,22 +2511,6 @@ def main() -> int:
                             "approve" if body["decision"] == "approve" else "sendBack"
                         )
                     value = {"receipt_contract": 1, "receipt": receipt}
-                elif "/accept/" in path:
-                    ticket = tickets[path.split("/")[3]]
-                    if (
-                        not ticket["pending_proposal"]
-                        or body["expected_proposal_revision"]
-                        != ticket["pending_proposal"]["revision"]
-                    ):
-                        self.respond({"error": {"message": "This changed, review again"}}, 409)
-                        return
-                    ticket["pending_proposal"] = None
-                    state["writes"].append("approve")
-                    value = {}
-                elif path.endswith("/reject"):
-                    tickets[path.split("/")[3]]["pending_proposal"] = None
-                    state["writes"].append("sendBack")
-                    value = {}
                 elif path.endswith(("/permission-answers", "/user-input-answers")):
                     ask = state["asks"][path.split("/")[-2]]
                     ask.update(pending_user_input=None, pending_permission_ask=None)

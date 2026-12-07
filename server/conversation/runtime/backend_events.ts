@@ -236,7 +236,6 @@ export async function take_backend_event_with_receipt(
             predicted: null,
             compacted: false,
             compaction_result: null,
-            failure_notice: false,
           };
     if (
       interpreted.lifecycle.length > 0 &&
@@ -255,7 +254,6 @@ export async function take_backend_event_with_receipt(
           predicted: null,
           compacted: false,
           compaction_result: null,
-          failure_notice: false,
         };
       }
     }
@@ -309,7 +307,6 @@ export async function take_backend_event_with_receipt(
                 automatic_compaction_confirmed: compaction_confirmed,
                 working_turn_compaction_confirmed,
                 automatic_compaction_result: interpreted.compaction_result,
-                create_failure_notice: interpreted.failure_notice,
               },
             );
             if (live && event instanceof VendorSessionCursorRebound) {

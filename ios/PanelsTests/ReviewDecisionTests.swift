@@ -58,9 +58,9 @@ import UniformTypeIdentifiers
         XCTAssertNil(decision.error)
     }
 
-    func testReadOnlyApprovalIgnoresLegacyEditsAndCarriesExactRevisionAndNextGate() async throws {
+    func testReadOnlyApprovalIgnoresLegacyEditsAndCarriesExactProposalIDAndNextGate() async throws {
         let (original, api, item) = try await setupDecision()
-        let revision = try XCTUnwrap(original.proposal?.revision)
+        let proposalID = try XCTUnwrap(original.proposal?.proposalID)
         let identity = DecisionGuidance.draftIdentity(ticketID: item.ticketId, proposal: try XCTUnwrap(original.proposal))
         LocalStore.shared.saveDraft("An old proposal edit", server: "https://review.invalid", id: identity + ":edit")
         let decision = ReviewDecision()
@@ -73,7 +73,7 @@ import UniformTypeIdentifiers
         let request = try XCTUnwrap(ReviewStub.state.protectedWrites.first)
         XCTAssertTrue(request.url!.path.contains("/decision-operations/"))
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
-        XCTAssertEqual(body["expected_proposal_revision"] as? Int, revision)
+        XCTAssertEqual(body["proposal_id"] as? Int, proposalID)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(request.httpBody))
         XCTAssertEqual(command.decision, "approve")
         XCTAssertEqual(command.field, "wireframe")
@@ -118,7 +118,7 @@ import UniformTypeIdentifiers
         decision.acceptScopeRead(current)
         XCTAssertEqual(current.ceiling, ticket.stage)
         XCTAssertEqual(current.ceilingHolder, chief)
-        XCTAssertEqual(current.pendingProposal?.revision, proposal.revision)
+        XCTAssertEqual(current.pendingProposal?.proposalID, proposal.proposalID)
         XCTAssertEqual(decision.revisionDraft, "Keep this proposal note")
         XCTAssertFalse(decision.resolved)
         XCTAssertTrue(decision.ready)
@@ -185,7 +185,7 @@ import UniformTypeIdentifiers
         let other = APIClient(baseURL: URL(string: "https://other.invalid")!)
         let foreign = await decision.approve(api: other, ceiling: "needs_implementation", holder: .init(kind: "owner", id: "owner"), guidance: displayed)
         XCTAssertFalse(foreign)
-        ReviewStub.state.bumpRevision()
+        ReviewStub.state.bumpProposalID()
         await decision.load(item: item, api: api, discardDraft: true)
         let stale = await decision.approve(api: api, ceiling: "needs_implementation", holder: .init(kind: "owner", id: "owner"), guidance: displayed)
         XCTAssertFalse(stale)
@@ -197,8 +197,8 @@ import UniformTypeIdentifiers
         let (decision, api, item) = try await setupDecision()
         decision.revisionDraft = "Keep my unsaved note"
         let exactOld = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
-            title: item.title, waitingSince: item.waitingSince, proposalRevision: try XCTUnwrap(decision.proposal?.revision))
-        ReviewStub.state.bumpRevision()
+            title: item.title, waitingSince: item.waitingSince, proposalID: try XCTUnwrap(decision.proposal?.proposalID))
+        ReviewStub.state.bumpProposalID()
         await decision.load(item: item, api: api)
         // GET caching is asynchronous; prove the replacement cache, not a still-valid A cache.
         await LocalStore.shared.flushCache()
@@ -215,9 +215,9 @@ import UniformTypeIdentifiers
         await decision.load(item: item, api: api, discardDraft: true)
         XCTAssertTrue(decision.ready)
         XCTAssertEqual(decision.revisionDraft, "")
-        ReviewStub.state.bumpRevision()
+        ReviewStub.state.bumpProposalID()
         let staleGesture = await decision.approve(api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
-        XCTAssertTrue(staleGesture) // Saved locally; the protected server compares this exact revision.
+        XCTAssertTrue(staleGesture) // Saved locally; the protected server compares this exact proposal id.
         await settle(api)
         XCTAssertEqual(Outbox.shared.entries("https://review.invalid").last?.state, .failed)
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
@@ -246,14 +246,14 @@ import UniformTypeIdentifiers
         // Later terminal facts for other identities, and success for this identity, are not errors.
         let proposal = try XCTUnwrap(decision.proposal)
         let server = LocalStore.server(api.baseURL)
-        for (id, ticketID, field, revision, created, state) in [
-            ("success", item.ticketId, proposal.field, proposal.revision, proposal.createdAt, PendingWork.State.sent),
-            ("field", item.ticketId, "other-field", proposal.revision, proposal.createdAt, .failed),
-            ("revision", item.ticketId, proposal.field, proposal.revision + 10, proposal.createdAt, .failed),
-            ("time", item.ticketId, proposal.field, proposal.revision, proposal.createdAt + 100, .failed),
-            ("ticket", "other-ticket", proposal.field, proposal.revision, proposal.createdAt, .failed),
+        for (id, ticketID, field, proposalID, created, state) in [
+            ("success", item.ticketId, proposal.field, proposal.proposalID, proposal.createdAt, PendingWork.State.sent),
+            ("field", item.ticketId, "other-field", proposal.proposalID, proposal.createdAt, .failed),
+            ("proposal id", item.ticketId, proposal.field, proposal.proposalID + 10, proposal.createdAt, .failed),
+            ("time", item.ticketId, proposal.field, proposal.proposalID, proposal.createdAt + 100, .failed),
+            ("ticket", "other-ticket", proposal.field, proposal.proposalID, proposal.createdAt, .failed),
         ] {
-            let other = TicketProposal(field: field, body: "Other", proposedBy: "worker", createdAt: created, revision: revision)
+            let other = TicketProposal(field: field, body: "Other", proposedBy: "worker", createdAt: created, proposalID: proposalID)
             try Outbox.shared.save(PendingWork(id: id, created: .now, kind: .sendBack, state: state,
                 note: "Unrelated \(id)", ticketID: ticketID, proposal: other), server: server)
         }
@@ -265,7 +265,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(restored.error, work.note)
         XCTAssertEqual(restored.revisionDraft, decision.revisionDraft)
         XCTAssertTrue(restored.ready)
-        ReviewStub.state.bumpRevision()
+        ReviewStub.state.bumpProposalID()
         let replacement = ReviewDecision()
         await replacement.load(item: item, api: api, discardDraft: true)
         XCTAssertNil(replacement.error, "A replacement proposal must not inherit an old decision error")
@@ -291,7 +291,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(command.attachments?.map(\.fileName), ["notes.txt"], "The pictures and files travel in the frozen decision")
         // The refused card, rebuilt from the refusal alone.
         let refused = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
-                                 waitingSince: proposal.createdAt, proposalRevision: proposal.revision)
+                                 waitingSince: proposal.createdAt, proposalID: proposal.proposalID)
         let restored = ReviewDecision()
         restored.restoreRefusedNote(api: api, item: refused)
         XCTAssertEqual(restored.revisionDraft, "Please split the screens")
@@ -299,7 +299,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(restored.noteAttachments.attachments.first?.mediaType, "text/plain")
     }
 
-    func testRestoredSendBackCarriesOriginalRevisionAndHoldsServerRefusal() async throws {
+    func testRestoredSendBackCarriesOriginalProposalIDAndHoldsServerRefusal() async throws {
         let (decision, api, _) = try await setupDecision()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -307,7 +307,7 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         let proposal = try XCTUnwrap(decision.proposal)
         let command = DecisionCommand(decision: "send_back", field: proposal.field,
-            expectedProposalRevision: proposal.revision, message: "Keep these words")
+            proposalID: proposal.proposalID, message: "Keep these words")
         let body = try APIClient.encodeReviewDecision(command)
         try Outbox(store: LocalStore(url: url)).save(PendingWork(id: "restored", created: .now,
             kind: .sendBack, state: .waiting, ticketID: decision.ticket!.id,
@@ -319,7 +319,7 @@ import UniformTypeIdentifiers
         await restored.drain(api: api)
         let request = try XCTUnwrap(ReviewStub.state.protectedWrites.first)
         let posted = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
-        XCTAssertEqual(posted["expected_proposal_revision"] as? Int, proposal.revision)
+        XCTAssertEqual(posted["proposal_id"] as? Int, proposal.proposalID)
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
         let saved = try XCTUnwrap(Outbox(store: LocalStore(url: url)).entries(server).first)
         XCTAssertEqual(saved.state, .failed)
@@ -342,18 +342,18 @@ import UniformTypeIdentifiers
     private func protectedResponse() -> [String: Any] {
         ["receipt_contract": 1, "receipt": [
             "operation_id": "protected-operation", "ticket_id": "protected-ticket",
-            "decision": "approve", "field": "wireframe", "expected_proposal_revision": 15,
+            "decision": "approve", "field": "wireframe", "proposal_id": 15,
             "outcome": "applied", "created_at": 100,
             "transition": ["stage": "needs_implementation", "ceiling": "needs_implementation",
                            "ceiling_holder": ["kind": "owner", "id": "owner"],
-                           "ticket_status": "ready", "pending_proposal_revision": 16],
+                           "ticket_status": "ready", "proposal_id": 16],
             "error": NSNull(),
         ]]
     }
 
     func testProtectedDecisionsReuseFrozenBytesAndLookupWithoutCache() async throws {
         let api = protectedAPI()
-        let command = DecisionCommand(decision: "approve", field: "wireframe", expectedProposalRevision: 15,
+        let command = DecisionCommand(decision: "approve", field: "wireframe", proposalID: 15,
             nextCeiling: "needs_implementation",
             nextHolder: DecisionHolder(kind: "owner", id: "owner"))
         let encoded = try APIClient.encodeReviewDecision(command)
@@ -364,7 +364,7 @@ import UniformTypeIdentifiers
         try assertSharedDecisionBody(object, named: "approve")
         // A persisted payload can retain insignificant JSON whitespace. Never re-encode it.
         let frozen = Data(" \n".utf8) + encoded + Data("\n".utf8)
-        let differentHolder = DecisionCommand(decision: "approve", field: "wireframe", expectedProposalRevision: 15,
+        let differentHolder = DecisionCommand(decision: "approve", field: "wireframe", proposalID: 15,
             nextCeiling: command.nextCeiling,
             nextHolder: DecisionHolder(kind: "chief", id: "chief"))
         do {
@@ -400,10 +400,10 @@ import UniformTypeIdentifiers
 
     func testProtectedReceiptIdentityAndUnknownResponsesCannotSettleOrFallBack() async throws {
         let api = protectedAPI()
-        let command = DecisionCommand(decision: "approve", field: "wireframe", expectedProposalRevision: 15)
+        let command = DecisionCommand(decision: "approve", field: "wireframe", proposalID: 15)
         let original = protectedResponse()
         for (key, value) in [("operation_id", "other"), ("ticket_id", "other"), ("decision", "send_back"),
-                             ("field", "other"), ("expected_proposal_revision", 16)] as [(String, Any)] {
+                             ("field", "other"), ("proposal_id", 16)] as [(String, Any)] {
             var changed = original
             var receipt = try XCTUnwrap(changed["receipt"] as? [String: Any])
             receipt[key] = value; changed["receipt"] = receipt
@@ -487,7 +487,7 @@ import UniformTypeIdentifiers
     func testGuidanceAloneIsKeptWhenProposalChanges() async throws {
         let (decision, api, item) = try await setupDecision()
         decision.revisionDraft = "Keep my send-back words"
-        ReviewStub.state.bumpRevision()
+        ReviewStub.state.bumpProposalID()
         await decision.load(item: item, api: api)
         XCTAssertTrue(decision.changed)
         XCTAssertEqual(decision.revisionDraft, "Keep my send-back words")
@@ -533,11 +533,11 @@ private final class ReviewStubState: @unchecked Sendable {
     func reset(ticket: Data, manifest: Data) {
         lock.withLock { self.ticket = ticket; self.manifest = manifest; recorded = []; failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; failNextScopeRead = false; ticketReadRequests = [] }
     }
-    func bumpRevision() {
+    func bumpProposalID() {
         lock.withLock {
             var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
             var proposal = object["pending_proposal"] as! [String: Any]
-            proposal["revision"] = (proposal["revision"] as! Int) + 1
+            proposal["proposal_id"] = (proposal["proposal_id"] as! Int) + 1
             object["pending_proposal"] = proposal
             ticket = try! JSONSerialization.data(withJSONObject: object)
         }
@@ -578,17 +578,17 @@ private final class ReviewStubState: @unchecked Sendable {
                 let currentTicket = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
                 let current = currentTicket["pending_proposal"] as! [String: Any]
                 let decision = command["decision"] as! String
-                let revision = command["expected_proposal_revision"] as! Int
-                let refused = failing || current["revision"] as? Int != revision
+                let proposalID = command["proposal_id"] as! Int
+                let refused = failing || current["proposal_id"] as? Int != proposalID
                 let action = decision == "approve" ? "accepting" : "sending it back"
                 let receipt: [String: Any] = [
                     "operation_id": id, "ticket_id": currentTicket["id"]!, "decision": decision,
-                    "field": command["field"]!, "expected_proposal_revision": revision,
+                    "field": command["field"]!, "proposal_id": proposalID,
                     "outcome": refused ? "refused" : "applied", "created_at": 100,
                     "transition": refused ? NSNull() : [
                         "stage": "needs_implementation", "ceiling": "needs_implementation",
                         "ceiling_holder": ["kind": "owner", "id": "owner"],
-                        "ticket_status": "ready", "pending_proposal_revision": revision + 1,
+                        "ticket_status": "ready", "proposal_id": proposalID + 1,
                     ],
                     "error": refused ? ["code": "validation",
                         "message": "the visible proposal changed; read it again before \(action)",

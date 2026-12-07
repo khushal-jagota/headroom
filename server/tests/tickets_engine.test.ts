@@ -1,5 +1,5 @@
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
-// protects stage/claim ordering and atomic row updates that pure decision tests omit.
+// protects stage/attempt ordering and atomic row updates that pure decision tests omit.
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import { compose_worker_step_prompt } from '../runtime/logic/worker_step_prompt.ts';
@@ -10,8 +10,10 @@ import { register_machine } from '../machines/executor_credentials.ts';
 import { worker_resolve } from '../runtime/conversation_start.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
-import * as worker_step from '../tickets/data/worker_step.ts';
-import * as blocks from '../core/ticket_blocks.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { record_ticket_integrity } from '../tickets/core/integrity.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
+import * as blocks from '../tickets/data/blocks.ts';
 import {
   fixture,
   create,
@@ -21,7 +23,7 @@ import {
   advance,
   read,
   row,
-  claim,
+  start_step,
   now,
   worker,
 } from './ticket_fixture.ts';
@@ -241,10 +243,10 @@ test('a_ticket_created_with_a_live_blocker_never_starts_until_it_clears', () => 
     });
   expect(t.stage).toBe('needs_what_changes');
   expect(t.ticket_status).toBe('blocked');
-  expect(claim(db, t.id)).toBeNull();
+  expect(start_step(db, t.id)).toBeNull();
   advance(db, blocker);
   expect(read(db, t.id).ticket_status).toBe('empty');
-  expect(claim(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
+  expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
 test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   const db = fixture(),
@@ -268,14 +270,14 @@ test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
       ),
     ),
   ).toEqual(blockers.map(() => [t.id]));
-  expect(claim(db, t.id)).toBeNull();
+  expect(start_step(db, t.id)).toBeNull();
   for (const index of [2, 0, 3]) {
     advance(db, blockers[index]!);
     expect(read(db, t.id).ticket_status).toBe('blocked');
-    expect(claim(db, t.id)).toBeNull();
+    expect(start_step(db, t.id)).toBeNull();
   }
   advance(db, blockers[1]!);
-  expect(claim(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
+  expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
 test('a_creation_blocker_outranks_a_parked_brief', () => {
   const db = fixture(),
@@ -289,7 +291,7 @@ test('a_creation_blocker_outranks_a_parked_brief', () => {
   expect(t.pending_proposal).not.toBeNull();
   expect(t.ticket_status).toBe('blocked');
   expect(accept(db, t, 'brief', 'needs_what_changes').ticket_status).toBe('blocked');
-  expect(claim(db, t.id)).toBeNull();
+  expect(start_step(db, t.id)).toBeNull();
 });
 test('a_failed_creation_block_rolls_the_whole_create_back', () => {
   const db = fixture(),
@@ -319,27 +321,24 @@ test('a_failed_creation_block_rolls_the_whole_create_back', () => {
     ),
   ).toEqual([]);
 });
-test('a_claim_release_does_not_fire_once_the_ticket_has_moved_on', () => {
+test('an_unsent_opener_does_not_end_a_newer_attempt', () => {
   const db = fixture(),
     t = create(db),
-    claimed = claim(db, t.id)!;
+    claimed = start_step(db, t.id)!;
   expect(claimed).not.toBeNull();
   const not_sent = (time: number) =>
-    db.write((tx) =>
-      worker_step.apply_worker_step_event(
-        tx,
-        t.id,
-        { kind: 'opener_not_sent', claim_revision: claimed.worker_step_claim_revision },
-        time,
-      ),
-    );
-  expect(not_sent(now)).not.toBeNull();
-  const reclaimed = claim(db, t.id, now + 5)!;
+    db.write((tx) => step_attempts.opener_not_sent(tx, claimed.step_attempt!.attempt_id, time));
+  not_sent(now);
+  expect(read(db, t.id).step_attempt?.state).toBe('queued');
+  const reclaimed = start_step(db, t.id, now + 5)!;
   expect(reclaimed.ticket_status).toBe(claimed.ticket_status);
-  expect(reclaimed.worker_step_claim_revision).not.toBe(claimed.worker_step_claim_revision);
-  expect(not_sent(now + 6)).toBeNull();
+  expect(reclaimed.step_attempt!.attempt_id).not.toBe(claimed.step_attempt!.attempt_id);
+  not_sent(now + 6);
+  expect(read(db, t.id).step_attempt).toEqual(reclaimed.step_attempt);
   expect(read(db, t.id).ticket_status).toBe('agent_owned');
 });
+// Gap: the settled-field edit guard. An edit must name the text it replaces, and a stale text
+// is refused with nothing written.
 test('auto_approval_old_data_and_multi_field_edit', () => {
   const db = fixture();
   let t = create(db, { stated_ceiling: 'needs_implementation', settle_kickoff: false });
@@ -354,10 +353,27 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
     edit(db, t, { field_values: { brief: 'Changed', implementation: 'Not settled' } }),
   ).toThrow();
   expect(row(db, t.id)).toEqual(before);
-  t = edit(db, t, { field_values: { brief: 'Changed', what_changes: 'Changes' } });
+  expect(() => edit(db, t, { field_values: { brief: 'Changed' } })).toThrow(
+    'a field edit must send the text it replaces',
+  );
+  expect(() =>
+    edit(db, t, {
+      field_values: { brief: 'Changed' },
+      replaced_field_values: { brief: 'Not what was read' },
+    }),
+  ).toThrow('the field changed since you read it');
+  expect(row(db, t.id)).toEqual(before);
+  const brief = t.field_values.brief!;
+  t = edit(db, t, {
+    field_values: { brief: 'Changed', what_changes: 'Changes' },
+    replaced_field_values: { brief, what_changes: 'Changes' },
+  });
   expect(t.field_approvals.brief!.method).toBe('unknown');
   expect(t.field_approvals.what_changes!.method).toBe('auto_accept');
-  t = edit(db, t, { field_values: { what_changes: 'Changed', brief: 'Changed' } });
+  t = edit(db, t, {
+    field_values: { what_changes: 'Changed', brief: 'Changed' },
+    replaced_field_values: { what_changes: 'Changes', brief: 'Changed' },
+  });
   expect(Object.values(t.field_approvals).every((a) => a.method === 'unknown')).toBe(true);
   db.write((tx) => tx.run("UPDATE tickets SET field_approvals='{}' WHERE id=?", [t.id]));
   const old = read(db, t.id);
@@ -421,22 +437,25 @@ test('Consequences remains a reviewed report and preserves final approval replay
     ceiling: 'needs_implementation',
   });
   ticket = propose(db, ticket, 'Implemented');
-  const options = {
-    principal: OWNER,
-    now,
+  // Approvals go through decide. A replayed operation answers with its saved receipt.
+  const decide = (operation_id: string, command: Record<string, unknown>) =>
+    db.write((tx) =>
+      apply(tx, 'decide', ticket.id, operation_id, { decision: 'approve', ...command }, OWNER, now),
+    );
+  const scope = {
+    field: 'implementation',
+    proposal_id: ticket.proposal_id,
     next_ceiling: 'needs_consequences',
-    expected_proposal_revision: ticket.pending_proposal_revision,
-    decision_id: 'final-scope-replay',
   };
-  ticket = db.write((tx) => data.accept_proposal(tx, ticket.id, 'implementation', options));
+  const scoped = decide('final-scope-replay', scope);
+  ticket = read(db, ticket.id);
   expect(ticket).toMatchObject({
     stage: 'needs_consequences',
     ceiling: 'needs_consequences',
     ceiling_holder: OWNER,
   });
-  expect(
-    db.write((tx) => data.accept_proposal(tx, ticket.id, 'implementation', options)).stage,
-  ).toBe('needs_consequences');
+  expect(decide('final-scope-replay', scope)).toEqual(scoped);
+  expect(read(db, ticket.id).stage).toBe('needs_consequences');
   const prompt = compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow });
   expect(prompt.model_text).toContain('The ceiling holder reviews the Consequences report.');
   expect(prompt.model_text).toContain('Do not repeat completed side effects.');
@@ -446,22 +465,17 @@ test('Consequences remains a reviewed report and preserves final approval replay
     text: ticket.workflow.stages.find((s) => s.id === ticket.stage)!.instructions,
   });
   ticket = propose(db, ticket, 'Verified consequences');
-  const final = {
-    principal: OWNER,
-    now,
-    expected_proposal_revision: ticket.pending_proposal_revision,
-    decision_id: 'final-report-replay',
-  };
-  ticket = db.write((tx) => data.accept_proposal(tx, ticket.id, 'consequences', final));
+  const final = { field: 'consequences', proposal_id: ticket.proposal_id };
+  const finished = decide('final-report-replay', final);
+  ticket = read(db, ticket.id);
   expect(ticket).toMatchObject({
     stage: 'done',
     ceiling: 'done',
     ceiling_holder: OWNER,
     field_values: { consequences: 'Verified consequences' },
   });
-  expect(db.write((tx) => data.accept_proposal(tx, ticket.id, 'consequences', final))).toEqual(
-    ticket,
-  );
+  expect(decide('final-report-replay', final)).toEqual(finished);
+  expect(read(db, ticket.id)).toEqual(ticket);
   const historical = {
     ...ticket.workflow,
     specialist_skill: null,
@@ -481,36 +495,19 @@ test('Consequences remains a reviewed report and preserves final approval replay
   expect(read(db, ticket.id).workflow).toEqual(historical);
 });
 
-// Gap: an opener's outcome can arrive after a newer step took the claim, and an uncertain note
+// Gap: an opener's outcome can arrive after a newer attempt started, and an uncertain note
 // must produce a matching workspace body and version without a Ticket edit.
-test('a late opener outcome changes only its own claim and versions unresolved feedback', () => {
+test('a late opener outcome changes only its own attempt and versions unresolved feedback', () => {
   const db = fixture();
   const ticket = create(db);
-  const first = claim(db, ticket.id)!;
+  const first = start_step(db, ticket.id)!;
+  db.write((tx) => step_attempts.opener_not_sent(tx, first.step_attempt!.attempt_id, now));
+  const newer = start_step(db, ticket.id)!;
   db.write((tx) =>
-    worker_step.apply_worker_step_event(
-      tx,
-      ticket.id,
-      { kind: 'opener_not_sent', claim_revision: first.worker_step_claim_revision },
-      now,
-    ),
+    step_attempts.settle_opener(tx, first.step_attempt!.attempt_id, { kind: 'uncertain' }, now),
   );
-  const newer = claim(db, ticket.id)!;
-  const late = db.write((tx) =>
-    worker_step.apply_worker_step_event(
-      tx,
-      ticket.id,
-      {
-        kind: 'opener',
-        claim_revision: first.worker_step_claim_revision,
-        outcome: { kind: 'uncertain' },
-      },
-      now,
-    ),
-  );
-  expect(late).toBeNull();
-  expect(read(db, ticket.id).worker_step_claim_revision).toBe(newer.worker_step_claim_revision);
-  expect(read(db, ticket.id).worker_step_claim).toBe('out');
+  expect(read(db, ticket.id).step_attempt).toEqual(newer.step_attempt);
+  expect(read(db, ticket.id).step_attempt?.state).toBe('active');
   const resources = new TicketWorkspaceResources();
   const capture = () =>
     db.read((sql) => {
@@ -525,16 +522,22 @@ test('a late opener outcome changes only its own claim and versions unresolved f
       };
     });
   const before = capture();
-  // The note travelled in an opener whose outcome the ledger holds as uncertain.
+  // The note travelled in the newer opener, whose outcome the ledger holds as uncertain, and the
+  // attempt errored.
+  const opener = db.read(
+    (sql) =>
+      sql.get<{ opener_message_id: string }>(
+        'SELECT opener_message_id FROM ticket_step_attempts WHERE attempt_id=?',
+        [newer.step_attempt!.attempt_id],
+      )!.opener_message_id,
+  );
   db.write((tx) => {
+    step_attempts.opener_dispatched(tx, newer.step_attempt!.attempt_id, now);
     tx.run(
-      "UPDATE ticket_decision_messages SET travel_state='sent',conversation_id='conv_note',sender_message_id='opener|decision|'||decision_id WHERE ticket_id=?",
-      [ticket.id],
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,'conv_note','{}','{}','uncertain','attempt')",
+      ['conv_note:' + opener, ticket.id],
     );
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('conv_note:opener','ticket',?,'conv_note','{}','{}','uncertain','attempt')",
-      [ticket.id],
-    );
+    step_attempts.settle_opener(tx, newer.step_attempt!.attempt_id, { kind: 'uncertain' }, now);
   });
   const unresolved = capture();
   expect(unresolved.revision).not.toEqual(before.revision);
@@ -543,7 +546,8 @@ test('a late opener outcome changes only its own claim and versions unresolved f
   ]);
   db.write((tx) =>
     tx.run(
-      "UPDATE recipient_deliveries SET state='delivered' WHERE submission_id='conv_note:opener'",
+      "UPDATE recipient_deliveries SET state='delivered' WHERE submission_id='conv_note:'||?",
+      [opener],
     ),
   );
   const resolved = capture();
@@ -566,4 +570,23 @@ test('a workflow without Consequences completes on final approval', () => {
   ticket = propose(db, ticket, 'Complete');
   ticket = accept(db, ticket, 'implementation');
   expect(ticket).toMatchObject({ stage: 'done', field_values: { implementation: 'Complete' } });
+});
+// Risk: the startup audit records a saved Ticket that no longer loads through `apply()`, and an
+// observer that parses the broken values throws, so the server never starts. Nothing else runs
+// the audit against stored values that do not parse.
+test('the startup audit records Tickets whose saved values no longer parse', () => {
+  const db = fixture();
+  const workflow = create(db).id;
+  const holder = create(db).id;
+  db.write((tx) => {
+    tx.run("UPDATE tickets SET workflow_json='{' WHERE id=?", [workflow]);
+    tx.run("UPDATE tickets SET ceiling_holder='{' WHERE id=?", [holder]);
+  });
+  const issues = db.write((tx) => record_ticket_integrity(tx, now));
+  expect(issues.map((issue) => issue.detail.ticket_id).sort()).toEqual([workflow, holder].sort());
+  expect(
+    db.read((sql) =>
+      sql.all('SELECT id FROM tickets WHERE integrity_error_reason IS NOT NULL ORDER BY id'),
+    ),
+  ).toEqual([workflow, holder].sort().map((id) => ({ id })));
 });

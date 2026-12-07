@@ -21,6 +21,7 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 ## People, attention, and screens
 
 - [Managers and Chief](managers.md) — shared direction, child Tickets, and the conversations that supervise them.
+- [Needs and the mover](needs.md) — the follow-ups a change calls for, and the one loop that carries them out.
 - [Review](review.md) — the pass through everything waiting on the owner.
 - [Measures](measures.md) — dated numbers, the sources that collect them, and datasets.
 - [Historical attention](attention.md) — where the owner's recorded involvement went between two dates.

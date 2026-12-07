@@ -1,0 +1,56 @@
+# Needs and the mover
+
+A **need** is one thing a runner must do because of a change: send a Worker its next step, tell a Manager that a proposal waits for it, or tell a supervisor that a Worker errored. Needs say *what* must happen. One loop, the **mover**, decides *when*, and hands each need to delivery.
+
+## Where needs come from
+
+Every change to a Ticket goes through the core door, `apply()`, in one SQLite transaction. After each change, one pure rule set looks at the Ticket and lists the needs it must have now. A diff compares that list with the stored rows:
+
+- a need the rules call for, with no row, opens;
+- an open or finished need the rules no longer call for goes, and is never sent;
+- a notice already handed to delivery moves to `stopping`, and goes once delivery settles it;
+- a step already running is the Worker's turn. A send back or Done moves it to `stopping`, and the mover interrupts the turn. Any other change lets the turn finish.
+
+The rule set derives:
+
+- a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a user-owned stage's opener ran;
+- a **review notice**, when a Manager or the Chief holds a parked proposal;
+- an **error alert**, when a supervised Ticket's attempt errors;
+- a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.
+
+One source outside Ticket state writes its own notices, in the same write as the event: a [measure source](measures.md) failure. A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
+
+An owner review is not a need. The owner has no conversation, so a proposal parked with the owner is [attention](attention.md), not work for a runner.
+
+## Keys that cannot repeat
+
+Each need is keyed by the occasion that caused it: a step opener and an error alert by the attempt id, a review notice by the proposal id and its holder. Those ids never repeat. A finished need stays as `done` while the rules still call for it, so an unrelated later change, such as a recap edit, finds the row and sends nothing again. When the occasion ends, for example when the proposal is decided, the key goes and so does the row. A new proposal, or a review moved to another holder, is a new key and a new notice.
+
+## The mover
+
+The mover wakes on the [change signal](live-updates.md) and on a slow timer. Outside conditions, such as a free start slot or an idle conversation, only decide when it tries again. They never create needs.
+
+For steps, it starts each ready Ticket's queued attempt and sends its opener, with the decision notes stored on that attempt. See [Worker steps](worker-steps.md). Before that, it interrupts every turn that a change asked to stop.
+
+For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. The [recipient ledger](conversations.md) records that message like any other, and its settle point settles every need in it, in the same write. A step opener settles the same way: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
+
+- delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
+- refused or dropped: the notices open again after a short wait;
+- held behind a running turn or in a Mac mailbox: they stay in flight until the ledger settles.
+
+A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses review notices, but not error alerts.
+
+## Decisions that shape it
+
+- **Derive what, signal when.** Ticket state decides which needs exist. Signals and timers only decide when the mover looks.
+- **The occasion is the memory.** No per-path "already sent" marks. The need's own row stops a repeat.
+- **Delivery owns the outcome.** The mover keeps no batch state. The recipient ledger is the one record of what reached a conversation.
+
+## Code
+
+- `server/needs/logic/derive.ts`: the rule set.
+- `server/needs/data.ts`: the diff, the notice writers, and every change to a need.
+- `server/needs/mover.ts`: the mover.
+- `server/tickets/core/apply.ts`: the observer that runs the diff after each change.
+
+_Last verified: 2026-12-07._

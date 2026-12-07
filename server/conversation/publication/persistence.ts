@@ -1,5 +1,6 @@
 /** Producer-private state on the caller's ordinary source transaction. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { TicketChange } from '../../tickets/core/apply.ts';
 import type {
   ConversationAttention,
   ConversationSignalPublicationV1,
@@ -55,6 +56,47 @@ export function associations(sql: ReadSql): readonly SignalAssociationEffect[] {
 
 export function mark_changed(tx: TransactionSql, conversation_id: string): void {
   tx.run('INSERT OR IGNORE INTO signal_publication_dirty VALUES(?)', [conversation_id]);
+}
+
+function associate(
+  tx: TransactionSql,
+  ticket_id: string,
+  relation: 'current' | 'historical',
+  before_conversation_id: string | null,
+  after_conversation_id: string | null,
+): void {
+  tx.run(
+    "INSERT INTO signal_publication_associations(value) VALUES(json_object('owner_kind','ticket','owner_id',?,'relation',?,'before_conversation_id',?,'after_conversation_id',?))",
+    [ticket_id, relation, before_conversation_id, after_conversation_id],
+  );
+}
+
+/**
+ * The `apply()` observer for Ticket Signal sources. Every change to a Ticket asks for its
+ * conversation's publication again, and the coordinator republishes only what differs. A
+ * conversation that becomes or stops being the Ticket's current one, or one the Ticket gains or
+ * loses, is an association change.
+ */
+export function observe_ticket_signal_sources(tx: TransactionSql, change: TicketChange): void {
+  for (const { ticket_id, before, after } of change.tickets) {
+    const was = before?.conversation_id ?? null;
+    const is = after?.conversation_id ?? null;
+    if (was !== null) mark_changed(tx, was);
+    if (is !== null) mark_changed(tx, is);
+    if (was !== is) associate(tx, ticket_id, 'current', was, is);
+    const had = new Set(before?.linked_conversation_ids);
+    const has = new Set(after?.linked_conversation_ids);
+    for (const conversation_id of had)
+      if (!has.has(conversation_id)) {
+        mark_changed(tx, conversation_id);
+        associate(tx, ticket_id, 'historical', conversation_id, null);
+      }
+    for (const conversation_id of has)
+      if (!had.has(conversation_id)) {
+        mark_changed(tx, conversation_id);
+        associate(tx, ticket_id, 'historical', null, conversation_id);
+      }
+  }
 }
 
 /**

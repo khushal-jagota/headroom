@@ -12,19 +12,18 @@ import {
 import { text_message_content } from '../conversation/message_content.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
-import { ticketStatusLabel } from '../tickets/logic/status_presentation.ts';
 import { Deferred } from '../core/deferred.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setup } from './conversation_core_fixture.ts';
+import { create } from './ticket_fixture.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { canonical_ticket_execution_refusal } from '../tickets/execution_admission.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { conversation_machine_refusal } from '../machines/conversation_machine.ts';
 import { seed_machine_lease } from '../machines/testing/lease.ts';
-import { create, read } from './ticket_fixture.ts';
 import {
   reconcile,
   import_captured_turns,
@@ -32,7 +31,6 @@ import {
   settle_delivery,
   select_recoveries,
   admit_recovery,
-  report_recovery_failure,
 } from '../conversation/deploy_interruptions/data.ts';
 import {
   interruption_identity,
@@ -68,8 +66,6 @@ function manifest(overrides: Partial<CaptureManifest> = {}): CaptureManifest {
         display_name: 'Work',
         owner_kind: 'unknown',
         owner_id: null,
-        claim_revision: null,
-        claim: null,
       },
     ],
     ...overrides,
@@ -85,7 +81,7 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
       ),
     );
     const capture = manifest();
-    f.database.write((tx) => reconcile(tx, [capture], 100));
+    f.database.write((tx) => reconcile(tx, [capture]));
     expect(
       f.database.read((sql) =>
         sql.get('SELECT exact_match,recovery_state FROM deploy_interruptions'),
@@ -96,13 +92,13 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
         (sql) => sql.get<{ epoch: string }>('SELECT epoch FROM conversation_runtime_epoch')!.epoch,
       ),
     ).not.toBe('test-runtime');
-    f.database.write((tx) => reconcile(tx, [capture], 101));
+    f.database.write((tx) => reconcile(tx, [capture]));
     expect(
       f.database.read((sql) => sql.all('SELECT interruption_id FROM deploy_interruptions')),
     ).toHaveLength(1);
     const references = f.database.read(select_recoveries).get('core')!;
     expect(references).toEqual([
-      { interruption_id: interruption_identity(capture, capture.turns[0]), expected_stage: null },
+      { interruption_id: interruption_identity(capture, capture.turns[0]) },
     ]);
     f.database.write((tx) =>
       bind_delivery(
@@ -130,242 +126,13 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
             provider_identity: null,
           },
         ],
-        { now: 102 },
+        {},
       ),
     );
     expect(
       f.database.read((sql) => sql.all('SELECT * FROM deploy_interruption_deliveries')),
     ).toEqual([]);
     expect(f.database.read(select_recoveries).size).toBe(1);
-  } finally {
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  }
-});
-test('recovery restores only the captured claim and refused delivery errors that restored revision', async () => {
-  const f = setup();
-  try {
-    await f.start();
-    const ticket = create(f.database);
-    f.database.write((tx) => {
-      tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7 WHERE id=?",
-        [ticket.id],
-      );
-      tx.run(
-        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-      );
-    });
-    const capture = manifest();
-    const owned: CaptureManifest = {
-      ...capture,
-      turns: [
-        {
-          ...capture.turns[0],
-          owner_kind: 'ticket',
-          owner_id: ticket.id,
-          claim_revision: 7,
-          claim: 'out',
-        },
-      ],
-    };
-    f.database.write((tx) => reconcile(tx, [owned], 100));
-    expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(8);
-    const references = f.database.read(select_recoveries).get('core')!;
-    expect(references).toHaveLength(1);
-    f.database.write((tx) => {
-      expect(admit_recovery(tx, 'core', references, 101, 2)).toBeNull();
-      expect(tx.get('SELECT restored_claim_revision FROM deploy_interruption_deliveries')).toEqual({
-        restored_claim_revision: 9,
-      });
-    });
-    expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(9);
-    f.database.write((tx) =>
-      settle_delivery(
-        tx,
-        'core',
-        [
-          {
-            kind: 'attempt',
-            identity: 'prompt:2',
-            turn_number: 2,
-            operation: 'prompt',
-            status: 'refused',
-            provider_identity: null,
-          },
-        ],
-        { now: 102 },
-      ),
-    );
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
-    expect(read(f.database, ticket.id).worker_step_claim_revision).toBe(10);
-    expect(
-      f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions')),
-    ).toEqual({ recovery_state: 'unable_to_resume' });
-  } finally {
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  }
-});
-test('a recovery failure reports the still-current interrupted claim once', async () => {
-  const f = setup();
-  try {
-    await f.start();
-    const ticket = create(f.database);
-    f.database.write((tx) => {
-      tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
-        [ticket.id],
-      );
-      tx.run(
-        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-      );
-    });
-    const capture = manifest();
-    f.database.write((tx) =>
-      reconcile(
-        tx,
-        [
-          {
-            ...capture,
-            turns: [
-              {
-                ...capture.turns[0],
-                owner_kind: 'ticket',
-                owner_id: ticket.id,
-                claim_revision: 7,
-                claim: 'out',
-              },
-            ],
-          },
-        ],
-        100,
-      ),
-    );
-    const references = f.database.read(select_recoveries).get('core')!;
-    f.database.write((tx) => {
-      report_recovery_failure(tx, references, 'recovery failed before delivery', 101);
-      report_recovery_failure(tx, references, 'recovery failed before delivery', 102);
-    });
-    const wakes = f.database.read((sql) =>
-      sql.all<{ summary: string }>(
-        "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
-        [ticket.id],
-      ),
-    );
-    expect(wakes).toHaveLength(1);
-    expect(wakes[0].summary).toContain('Panels restart interrupted this Worker');
-    expect(wakes[0].summary).toContain('Inspect its conversation before restarting it');
-    expect(f.database.read(select_recoveries).size).toBe(0);
-  } finally {
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  }
-});
-test.each(['refused', 'start error'] as const)(
-  'recovery %s before binding notifies the supervisor',
-  async (failure) => {
-    const f = setup();
-    try {
-      await f.start();
-      const ticket = create(f.database);
-      f.database.write((tx) => {
-        tx.run(
-          "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
-          [ticket.id],
-        );
-        tx.run(
-          "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-        );
-      });
-      const capture = manifest();
-      f.database.write((tx) =>
-        reconcile(
-          tx,
-          [
-            {
-              ...capture,
-              turns: [
-                {
-                  ...capture.turns[0],
-                  owner_kind: 'ticket',
-                  owner_id: ticket.id,
-                  claim_revision: 7,
-                  claim: 'out',
-                },
-              ],
-            },
-          ],
-          100,
-        ),
-      );
-      if (failure === 'refused')
-        vi.spyOn(f.core, 'send').mockResolvedValue(
-          new PromptDeliveryRefused({ refusal_reason: 'model_resolution_failed' }),
-        );
-      else vi.spyOn(f.core, 'is_running').mockRejectedValue(new Error('start error'));
-      await recover_conversations(f.core, f.database);
-      const wake = f.database.read((sql) =>
-        sql.get<{ summary: string }>(
-          "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
-          [ticket.id],
-        ),
-      );
-      expect(wake?.summary).toContain(
-        failure === 'refused' ? 'recovery was refused' : 'recovery failed before delivery',
-      );
-      expect(f.database.read(select_recoveries).size).toBe(0);
-    } finally {
-      await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-    }
-  },
-);
-test('a restart during recovery reports uncertainty without replay', async () => {
-  const f = setup();
-  try {
-    await f.start();
-    const ticket = create(f.database);
-    f.database.write((tx) => {
-      tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7,manager_kind='chief' WHERE id=?",
-        [ticket.id],
-      );
-      tx.run(
-        "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-      );
-    });
-    const capture = manifest();
-    f.database.write((tx) =>
-      reconcile(
-        tx,
-        [
-          {
-            ...capture,
-            turns: [
-              {
-                ...capture.turns[0],
-                owner_kind: 'ticket',
-                owner_id: ticket.id,
-                claim_revision: 7,
-                claim: 'out',
-              },
-            ],
-          },
-        ],
-        100,
-      ),
-    );
-    const references = f.database.read(select_recoveries).get('core')!;
-    f.database.write((tx) => {
-      admit_recovery(tx, 'core', references, 101, 2);
-      reconcile(tx, [], 102);
-    });
-    expect(f.database.read(select_recoveries).size).toBe(0);
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
-    const wake = f.database.read((sql) =>
-      sql.get<{ summary: string }>(
-        "SELECT summary FROM manager_wakes WHERE ticket_id=? AND source_kind='worker_error'",
-        [ticket.id],
-      ),
-    );
-    expect(wake?.summary).toContain('recovery delivery is uncertain');
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
@@ -379,9 +146,9 @@ test('lost wire intent becomes unknown at restart and cannot automatically resum
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       ),
     );
-    f.database.write((tx) => reconcile(tx, [manifest()], 100));
+    f.database.write((tx) => reconcile(tx, [manifest()]));
     f.database.write((tx) => bind_delivery(tx, 'core', 2));
-    f.database.write((tx) => reconcile(tx, [], 101));
+    f.database.write((tx) => reconcile(tx, []));
     expect(
       f.database.read((sql) => sql.get('SELECT status FROM deploy_interruption_deliveries')),
     ).toEqual({ status: 'unknown' });
@@ -415,7 +182,7 @@ test('invalid and symlink capture evidence stays unavailable rather than zero in
   );
 });
 
-test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delivered'] as const)(
+test.each(['started', 'refused', 'unknown', 'context_not_delivered'] as const)(
   'a lost-task notice arrives first after a Mac interruption: %s',
   async (outcome) => {
     const directory = mkdtempSync(join(tmpdir(), 'mac-interruption-'));
@@ -438,50 +205,16 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
     });
     await f.start();
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-    const ticket = create(f.database);
     const capture = manifest({ deployment_id: 'mac-process:new' });
     f.database.write((tx) => {
-      tx.run(
-        "UPDATE tickets SET conversation_id='core',worker_step_claim='out',worker_step_claim_revision=7 WHERE id=?",
-        [ticket.id],
-      );
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
       tx.run("INSERT INTO conversation_background_tasks VALUES ('core','lost','Background job')");
-      import_captured_turns(
-        tx,
-        {
-          ...capture,
-          turns: [
-            {
-              ...capture.turns[0],
-              owner_kind: 'ticket',
-              owner_id: ticket.id,
-              claim_revision: 7,
-              claim: 'out',
-            },
-          ],
-        },
-        100,
-        { claim_error_reason: 'interrupted by a machine restart', ended_by: 'A machine restart' },
-      );
+      import_captured_turns(tx, capture, { ended_by: 'A machine restart' });
     });
-    expect(read(f.database, ticket.id).worker_step_claim).toBe('errored');
     const core = new SqliteProcessConversationSystem(f.core.options);
     try {
-      if (outcome === 'changed claim') {
-        const admit = f.store.admit_sender_messages.bind(f.store);
-        vi.spyOn(f.store, 'admit_sender_messages').mockImplementationOnce((...args) => {
-          f.database.write((tx) =>
-            tx.run(
-              "UPDATE tickets SET worker_step_claim='out',worker_step_claim_revision=12 WHERE id=?",
-              [ticket.id],
-            ),
-          );
-          return admit(...args);
-        });
-      }
       const references = f.database.read(select_recoveries).get('core')!;
       const recovery_id = recovery_message_identity(references.map((ref) => ref.interruption_id));
       await core.tell_agents_of_background_tasks_lost_at_restart();
@@ -506,36 +239,13 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
         );
       }
       const delivery = () =>
-        f.database.read((sql) =>
-          sql.get('SELECT status,restored_claim_revision FROM deploy_interruption_deliveries'),
-        );
+        f.database.read((sql) => sql.get('SELECT status FROM deploy_interruption_deliveries'));
       const recovery_state = () =>
         f.database.read((sql) => sql.get('SELECT recovery_state FROM deploy_interruptions'));
-      if (outcome === 'changed claim') {
-        await vi.waitFor(() =>
-          expect(
-            f.store.read_events_after('core', 0).some((event) => event.kind === 'prompt'),
-          ).toBe(true),
-        );
-        expect(delivery()).toBeUndefined();
-        expect(read(f.database, ticket.id)).toMatchObject({
-          worker_step_claim: 'out',
-          worker_step_claim_revision: 12,
-        });
-        expect(recovery_state()).toEqual({ recovery_state: 'awaiting_action' });
-        const { delivered_text } = await (await f.child).inspect();
-        expect(delivered_text).toEqual([expect.stringContaining('Background job')]);
-        expect(delivered_text[0]).not.toContain('interruption context');
-      } else {
-        await vi.waitFor(() =>
-          expect(delivery()).toEqual({
-            status: outcome,
-            restored_claim_revision: 9,
-          }),
-        );
+      {
+        await vi.waitFor(() => expect(delivery()).toEqual({ status: outcome }));
         if (outcome === 'started') {
           expect(await core.is_running('core')).toBe(true);
-          expect(ticketStatusLabel(read(f.database, ticket.id).ticket_status)).toBe('Agent owned');
           expect(recovery_state()).toEqual({ recovery_state: 'resumed' });
           const child = await f.child;
           expect((await child.inspect()).delivered_text).toEqual([
@@ -554,10 +264,6 @@ test.each(['started', 'changed claim', 'refused', 'unknown', 'context_not_delive
           expect(calls?.at(-1)?.command).toBe('stop');
           expect(calls?.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
         } else {
-          expect(read(f.database, ticket.id)).toMatchObject({
-            worker_step_claim: 'errored',
-            worker_step_claim_revision: 10,
-          });
           expect(recovery_state()).toEqual({ recovery_state: 'unable_to_resume' });
           expect(f.database.read(select_recoveries).size).toBe(0);
         }
@@ -655,7 +361,7 @@ test('startup recovery leaves admission available to the update after a refused 
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
-      reconcile(tx, [manifest()], 100);
+      reconcile(tx, [manifest()]);
     });
     expect(f.database.read(select_recoveries).size).toBe(1);
     const send = f.core.send.bind(f.core);
@@ -686,7 +392,7 @@ test('core shutdown cancels a recovery backoff through its existing signal', asy
     tx.run(
       "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
     );
-    reconcile(tx, [manifest()], 100);
+    reconcile(tx, [manifest()]);
   });
   f.core.start_admission.configure_destinations(() => false);
   const try_start = f.core.start_admission.try_start.bind(f.core.start_admission);
@@ -721,7 +427,7 @@ test('recovery releases its deferred reservation when execution becomes unavaila
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
-      reconcile(tx, [manifest()], 100);
+      reconcile(tx, [manifest()]);
     });
     f.core.start_admission.configure_destinations(() => false);
     const try_start = f.core.start_admission.try_start.bind(f.core.start_admission);
@@ -765,7 +471,7 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
       tx.run(
         "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
       );
-      reconcile(tx, [manifest()], 100);
+      reconcile(tx, [manifest()]);
     });
     await recover_conversations(f.core, f.database, { startup: true });
     expect(f.children).toHaveLength(0);

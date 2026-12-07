@@ -25,13 +25,8 @@ import {
   observe_events as observe_credential_requests,
   reconcile_deliveries as reconcile_credential_requests,
 } from './credentials/requests/data.ts';
-import { ManagerWakeLoop } from './manager_wakes/runtime.ts';
-import {
-  all_sender_messages_are_manager_notices,
-  admit_notice_batch,
-  mark_notices_leaving_queue,
-  create_ticket_failure_notice,
-} from './manager_wakes/data.ts';
+import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
+import { report_ticket_turns } from './tickets/turn_reports.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
@@ -41,7 +36,8 @@ import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
-import { close_home_worker_setups } from './ticket_workspaces/worker_setup.ts';
+import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
+import { record_ticket_integrity } from './tickets/core/integrity.ts';
 import {
   conversation_attention_snapshot,
   advance_conversation_attention,
@@ -53,10 +49,7 @@ import { conversation_routes } from './tickets/conversation_routes.ts';
 import { routes as membership } from './membership/routes.ts';
 import { configure_conversation_start } from './runtime/conversation_start.ts';
 import { configure_chief_resources } from './worker_settings/resource_versions.ts';
-import {
-  audit_ticket_registry_integrity,
-  automated_maintenance_suppression_reason,
-} from './tickets/data/index.ts';
+import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
@@ -95,23 +88,18 @@ export function createAreasRuntime(
       },
       startup_participant: reconcile_credential_requests,
       integer_now: () => clock.nowUnix(),
-      all_are_notices: all_sender_messages_are_manager_notices,
-      mark_notices_leaving_queue,
-      automated_maintenance_suppression_reason,
+      all_are_notices: (_sql, _conversation_id, sender_message_ids) =>
+        sender_message_ids.every(is_notice_submission),
+      may_start_turn,
       is_memory_notice: is_memory_notice_sender_message_id,
-      failure_notice: create_ticket_failure_notice,
-      admit_notice(tx, conversation_id, sender_message_id, now) {
-        const [is_manager_notice, suppression_reason] = admit_notice_batch(tx, {
-          conversation_id,
+      transaction_participant: (tx, transition) =>
+        report_ticket_turns(tx, transition, clock.nowUnix()),
+      pre_dispatch_validate: (tx, sender_message_id, now) =>
+        new PromptDispatchDecision({
           sender_message_id,
-          now,
-        });
-        return new PromptDispatchDecision({
-          sender_message_id,
-          is_manager_notice,
-          suppression_reason,
-        });
-      },
+          is_manager_notice: is_notice_submission(sender_message_id),
+          suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+        }),
       prepare_attention(tx, conversation_id) {
         const snapshot = conversation_attention_snapshot(tx, conversation_id);
         if (snapshot === null) return null;
@@ -168,8 +156,8 @@ export function createAreasRuntime(
     bindRuntimeFacts(facts: ConversationViewRuntime['runtime_facts']): void {
       conversation.bind_runtime_facts(facts);
     },
-    prepare(database: Database) {
-      return database.write((tx) => audit_ticket_registry_integrity(tx, { startup: true }));
+    prepare(database: Database, clock: Clock) {
+      return database.write((tx) => record_ticket_integrity(tx, clock.nowUnix()));
     },
     prepareRecord(
       database: Database,
@@ -189,7 +177,7 @@ export function createAreasRuntime(
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
       // A Home setup ran inside the previous server process, which is gone.
-      database.write(close_home_worker_setups);
+      database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
       configure_conversation_start(database, config);
       configure_chief_resources(config);
@@ -259,30 +247,12 @@ export function createAreasRuntime(
 
 /** The lifecycle composer opts into production loops at this composition point. */
 export interface AreaLoopOptions {
-  managerWakes?: boolean;
   measureSources?: boolean;
 }
 export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOptions = {}) {
   let sources: SourceScheduleLoop | undefined;
-  let wakes: ManagerWakeLoop | undefined;
-  let unsubscribe: (() => void) | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
-  if (options.managerWakes) {
-    context.assert_database_owned();
-    if (!context.conversationSystem) throw new Error('Manager wakes require a conversation system');
-    wakes = new ManagerWakeLoop({
-      database: context.database,
-      clock: context.clock,
-      conversation_system: context.conversationSystem,
-      assert_database_owned: context.assert_database_owned,
-      workspace_context: {
-        db_path: context.config.db_path,
-        workspace_root: context.config.workspace_root,
-        automatic_tickets_created_after: context.config.automatic_tickets_created_after,
-      },
-    });
-  }
   if (options.measureSources && context.config.automatic_tickets_created_after === undefined) {
     context.assert_database_owned();
     sources = new SourceScheduleLoop({
@@ -296,16 +266,13 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
   return {
     start(): void {
       sources?.start(context.config.tick_seconds);
-      if (!wakes) return;
-      unsubscribe = context.changes.subscribe(() => wakes?.wake());
-      wakes.start(context.config.tick_seconds);
     },
     stop(options: StopOptions): Promise<void> {
       if (closing) return closing;
       const stop = options;
       const drains: Promise<unknown>[] = [];
       actual_stop = Promise.resolve().then(async () => {
-        for (const actual of [() => wakes?.settled(), () => sources?.settled()]) {
+        for (const actual of [() => sources?.settled()]) {
           try {
             drains.push(Promise.resolve(actual()));
           } catch (error) {
@@ -326,13 +293,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
         'Shutdown deadline expired; ownership retained: area loops',
         ['area loops'],
       );
-      try {
-        unsubscribe?.();
-      } catch (error) {
-        drains.push(Promise.reject(error));
-      }
-      unsubscribe = undefined;
-      for (const close of [() => wakes?.stop(stop), () => sources?.stop(stop)]) {
+      for (const close of [() => sources?.stop(stop)]) {
         try {
           drains.push(
             Promise.resolve(close()).catch((error: unknown) => {
@@ -345,7 +306,6 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       }
       return closing;
     },
-    settled: () =>
-      actual_stop ?? Promise.all([wakes?.settled(), sources?.settled()]).then(() => {}),
+    settled: () => actual_stop ?? Promise.all([sources?.settled()]).then(() => {}),
   };
 }

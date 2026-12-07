@@ -11,13 +11,8 @@ import type { Clock } from '../core/clock.ts';
 import { OWNER } from '../core/contracts.ts';
 import { createProject } from '../projects/data/index.ts';
 import { create_manager } from '../managers/data.ts';
-import {
-  create_ticket,
-  file_current_proposal,
-  edit_ticket,
-  read_ticket,
-} from '../tickets/data/index.ts';
-import { write_claim } from '../tickets/data/worker_step.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { TITLE_MAX_CHARS } from '../tickets/contracts.ts';
 import { filesRoot } from '../files/logic/paths.ts';
 import { finalize as artifactLinks } from '../files/catalog/links.ts';
@@ -102,7 +97,7 @@ export function build_fake_environment_database(path: string, now: number): Fake
         ];
         const tickets = specifications.map((specification) => {
           let ticket = database.write((tx) =>
-            create_ticket(tx, {
+            apply(tx, 'create', {
               ...specification,
               principal: OWNER,
               now,
@@ -111,15 +106,16 @@ export function build_fake_environment_database(path: string, now: number): Fake
           );
           if ('proposal' in specification) {
             const principal = { kind: 'ticket' as const, id: ticket.id };
-            ticket = database.write((tx) =>
-              file_current_proposal(tx, ticket.id, {
-                body: specification.proposal!,
-                principal,
-                now,
-              }),
+            ticket = database.write(
+              (tx) =>
+                apply(tx, 'propose', ticket.id, {
+                  body: specification.proposal!,
+                  principal,
+                  now,
+                }).ticket,
             );
             ticket = database.write((tx) =>
-              edit_ticket(tx, ticket.id, {
+              apply(tx, 'edit', ticket.id, {
                 edit: { recap: specification.recap },
                 title_max_chars: TITLE_MAX_CHARS,
                 principal,
@@ -130,9 +126,17 @@ export function build_fake_environment_database(path: string, now: number): Fake
           return ticket;
         });
         tickets[2] = database.write((tx) => {
-          write_claim(tx, tickets[2].id, 'errored', now, {
-            error_reason: 'could not start (backend_did_not_start)',
-          });
+          apply(
+            tx,
+            'step_failed',
+            tickets[2].id,
+            {
+              attempt_id: tickets[2].step_attempt?.attempt_id ?? null,
+              state: tickets[2].step_attempt?.state ?? null,
+            },
+            'could not start (backend_did_not_start)',
+            now,
+          );
           return read_ticket(tx, tickets[2].id);
         });
         return { projects, managers, tickets };
