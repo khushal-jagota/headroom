@@ -1,24 +1,28 @@
 <script lang="ts">
   import { cycleRailFocus, railFocus, RAIL_FOCUS_CHOICES, setRailFocus, type RailFocusSetting } from "../lib/railFocus.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
-  import { pulseTiming } from "../lib/stage/seams";
+  import { pulseTiming, reducedMotion } from "../lib/stage/seams";
 
   let aimed = $state<RailFocusSetting | null>(null);
   let dragging = $state(false);
   let press: { pointerId: number; x: number } | null = null;
 
   // Each new position pulses its deep colour, then goes back (assets/app.css): the colour comes
-  // in over the pulse's in, holds, and goes over its out.
-  let fresh = $state(false);
+  // in over the pulse's in and holds (data-fresh), then goes over its out (data-settling).
+  // Reduced motion keeps today's look.
+  let pulsePhase = $state<"fresh" | "settling" | null>(null);
   let shownSetting: RailFocusSetting | null = null;
   $effect(() => {
     const setting = railFocus.setting;
-    if (shownSetting === null || setting === shownSetting) { shownSetting = setting; return; }
+    const changed = shownSetting !== null && setting !== shownSetting;
     shownSetting = setting;
-    fresh = true;
+    if (!changed) return;
+    if (reducedMotion()) { pulsePhase = null; return; }
     const timing = pulseTiming();
-    const timer = setTimeout(() => { fresh = false; }, timing.in + timing.hold);
-    return () => clearTimeout(timer);
+    pulsePhase = "fresh";
+    const toSettling = setTimeout(() => { pulsePhase = "settling"; }, timing.in + timing.hold);
+    const toRest = setTimeout(() => { pulsePhase = null; }, timing.total);
+    return () => { clearTimeout(toSettling); clearTimeout(toRest); };
   });
 
   function stopAt(event: PointerEvent): RailFocusSetting {
@@ -102,7 +106,8 @@
   {...shortcutAttributes("focus")}
   data-setting={railFocus.setting}
   data-dragging={dragging ? "" : undefined}
-  data-fresh={fresh ? "" : undefined}
+  data-fresh={pulsePhase === "fresh" ? "" : undefined}
+  data-settling={pulsePhase === "settling" ? "" : undefined}
   onpointerdown={pointerDown}
   onpointerenter={pointerMove}
   onpointermove={pointerMove}

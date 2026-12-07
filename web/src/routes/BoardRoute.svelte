@@ -105,10 +105,12 @@
   const seamColourOfProject = (projectId: string | null) => projectSeamColour(projectId, projectsForSeams.data?.projects);
   const seamTicket = $derived.by(() => {
     const raw = opening.markedTicketId ? workspace?.rawTicketsById.get(opening.markedTicketId)?.value : undefined;
-    if (!raw) return null;
+    // Not loaded yet: a Ticket opened from a Manager's page belongs to that Manager.
+    if (!raw) return opening.openManagerId ? { owner: opening.openManagerId, projectId: managerProjectId(opening.openManagerId) } : null;
     const managerId = "manager_id" in raw ? raw.manager_id : null;
     const owner = managerId ?? ("manager_kind" in raw && raw.manager_kind === "chief" ? "chief" : null);
-    const projectId = managerId ? managerProjectId(managerId) : "project_id" in raw ? raw.project_id : null;
+    // A settled Manager's record carries no project, so its Ticket's own project stands in.
+    const projectId = (managerId ? managerProjectId(managerId) : null) ?? ("project_id" in raw ? raw.project_id : null);
     return { owner, projectId };
   });
   const seamPlace = $derived.by<SeamPlace | null>(() => {
