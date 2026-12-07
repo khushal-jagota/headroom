@@ -19,6 +19,15 @@ export const retire_ticket_triggers_step: SchemaStepBody = {
       'ticket_workspace_fields_update',
       'ticket_workspace_insert',
       'ticket_workspace_stage',
+      // Conversation history and Signal sources: the conversations a Ticket has.
+      'history_ticket_delete',
+      'history_ticket_insert',
+      'signal_source_ticket_conversations_delete',
+      'signal_source_ticket_conversations_insert',
+      'signal_source_ticket_conversations_update',
+      'signal_source_tickets_delete',
+      'signal_source_tickets_insert',
+      'signal_source_tickets_update',
     ])
       tx.run(`DROP TRIGGER ${name}`);
   },

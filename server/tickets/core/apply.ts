@@ -30,6 +30,8 @@ import { read_ticket_image, type TicketImage } from '../data/images.ts';
 import * as decide from './decide.ts';
 import { reconcile_ticket_needs } from '../../needs/data.ts';
 import { observe_ticket_workspace } from '../../ticket_workspaces/data.ts';
+import { observe_ticket_history } from '../../conversation/history/ticket_catalog.ts';
+import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
 import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
 import type { DecisionOperationResponse } from '../contracts.ts';
 
@@ -216,6 +218,8 @@ const OBSERVERS: readonly TicketObserver[] = [
   observe_ticket_attention,
   observe_ticket_needs,
   observe_ticket_workspace,
+  observe_ticket_history,
+  observe_ticket_signal_sources,
 ];
 
 export function apply<K extends TicketIntent>(
