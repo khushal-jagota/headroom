@@ -124,6 +124,8 @@ export interface Actor {
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
+  /** `panels ticket delete`, with `--force` when asked. */
+  delete(ticket: string, options?: { force?: boolean }): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
   /** The CLI's `send-message`: home answers `accepted` once it holds the message, as it does for
    * an agent's machine, and delivery goes on after the answer. */
@@ -577,6 +579,8 @@ export async function open_world(): Promise<World> {
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
+      delete: (ticket, options = {}) =>
+        as('DELETE', `/tickets/${ticket}${options.force ? '?force=true' : ''}`),
       message(to, text) {
         // Without a message_id the route answers after delivery, with its fate.
         return as('POST', '/messages/send', { target: target_body(to), message: text });

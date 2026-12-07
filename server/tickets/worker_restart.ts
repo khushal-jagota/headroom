@@ -4,6 +4,7 @@ import {
 } from '../message_delivery/data/lifecycles.ts';
 import { apply } from './core/apply.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
+import { live_command_run } from '../command_runs/home.ts';
 /**
  * Kill a Ticket's conversation and prove that it stopped, then report the restart through
  * `apply(worker_restarted)`. The core closes the old attempt whatever its state and queues a
@@ -92,7 +93,10 @@ export async function restart_worker(
       });
       return step_attempts.read_open_attempt(tx, ticket_id)?.state === 'queued';
     });
-    return database.read((sql) => _restart_result(sql, ticket_id, null, false, false, step_queued));
+    return database.read((sql) => ({
+      ..._restart_result(sql, ticket_id, null, false, false, step_queued),
+      reruns_command: true,
+    }));
   }
   await conversation_start.run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
     const ticket = database.read((sql) => {
@@ -237,6 +241,21 @@ export function _restart_result(
 ): Record<string, unknown> {
   const restarted = tickets_data.read_ticket(sql, ticket_id);
   const state = restarted.step_attempt?.state;
+  let step_waits_for =
+    state === 'queued'
+      ? worker_step_readiness.worker_step_blocker(sql, restarted, {
+          worker_type_definition: restarted.workflow,
+        })
+      : null;
+  // A command restart marks the last run's turn as stopping. When that run already ended, the
+  // mover clears the mark on its next pass, and nothing waits. A live run is the last run.
+  if (
+    step_waits_for === worker_step_readiness.LAST_TURN_STOPPING &&
+    stage_ownership_mode(restarted.stage, { worker_type_definition: restarted.workflow }) ===
+      'command'
+  )
+    step_waits_for =
+      live_command_run(sql, ticket_id) === null ? null : 'the last run is still being stopped';
   return {
     ticket_id,
     killed_conversation_id,
@@ -250,11 +269,6 @@ export function _restart_result(
     ticket_status: restarted.ticket_status,
     conversation_id: restarted.conversation_id,
     step_queued,
-    step_waits_for:
-      state === 'queued'
-        ? worker_step_readiness.worker_step_blocker(sql, restarted, {
-            worker_type_definition: restarted.workflow,
-          })
-        : null,
+    step_waits_for,
   };
 }

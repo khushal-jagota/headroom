@@ -12,6 +12,7 @@ import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
 import { turn_is_stopping } from '../needs/data.ts';
+export const LAST_TURN_STOPPING = 'the last turn is still being stopped';
 export function worker_step_blocker(
   sql: ReadSql,
   ticket: Ticket,
@@ -32,7 +33,7 @@ export function worker_step_blocker(
   if (ticket.ticket_status !== 'empty') {
     return `the Ticket is at ${ticket.ticket_status}, so no worker step is due`;
   }
-  if (turn_is_stopping(sql, ticket.id)) return 'the last turn is still being stopped';
+  if (turn_is_stopping(sql, ticket.id)) return LAST_TURN_STOPPING;
   if (ticket.step_attempt?.state === 'waiting')
     return 'the paired Stage opener already ran for this Stage entry';
   if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';

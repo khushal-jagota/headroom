@@ -332,6 +332,27 @@ export function write_delivery_failure_notice(
   );
 }
 
+/**
+ * An approval's note reaches the next attempt's opener. A command stage's opener is the command,
+ * so the Ticket's Worker hears the note as a notice too.
+ */
+export function write_approval_note_notice(
+  tx: TransactionSql,
+  notice: { ticket_id: string; operation_id: string; summary: string; now: number },
+): void {
+  insert(
+    tx,
+    {
+      need_key: `approval_note_notice:${notice.operation_id}`,
+      kind: 'approval_note_notice',
+      ticket_id: notice.ticket_id,
+      recipient: { kind: 'ticket', id: notice.ticket_id },
+      summary: notice.summary,
+    },
+    notice.now,
+  );
+}
+
 /** How a notice names a principal. */
 function principal_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'The owner';
@@ -379,21 +400,24 @@ export function write_assignment_notice(
 const TICKET_PAUSED =
   "EXISTS (SELECT 1 FROM tickets r WHERE r.id=n.recipient_id AND (r.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=r.id AND blocker.stage!='done')))";
 
+/** The notices a Ticket's Worker hears. */
+const TICKET_NOTICE_KINDS = "('delivery_failure_notice','approval_note_notice')";
 /**
  * Open notices the mover may offer now: past their retry wait, and not paused by a backlog. A
- * Ticket hears only a delivery failure notice, and not while it is backlogged or blocked.
+ * Ticket hears only a delivery failure notice or an approval note notice, and not while it is
+ * backlogged or blocked.
  */
 const OFFERABLE =
   "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
-  "AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT " +
+  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind IN ${TICKET_NOTICE_KINDS} AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
   "AND NOT (n.kind='review_notice' AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))";
 
-/** A Done Ticket's Worker no longer hears of its undelivered messages. */
+/** A Done Ticket's Worker no longer hears its open notices. */
 function drop_notices_to_done_tickets(tx: TransactionSql): void {
   tx.run(
-    "DELETE FROM needs WHERE kind='delivery_failure_notice' AND state='open' AND recipient_kind='ticket' " +
+    `DELETE FROM needs WHERE kind IN ${TICKET_NOTICE_KINDS} AND state='open' AND recipient_kind='ticket' ` +
       "AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=needs.recipient_id AND t.stage='done')",
   );
 }

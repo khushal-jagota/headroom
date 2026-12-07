@@ -28,6 +28,8 @@ export interface DecisionTransition {
   ceiling_holder: DecisionHolder;
   ticket_status: TicketStatus;
   proposal_id: number;
+  /** Where the approval's note went, when it went beyond the next opener. */
+  note_delivery?: string;
 }
 export interface DecisionReceipt {
   operation_id: string;

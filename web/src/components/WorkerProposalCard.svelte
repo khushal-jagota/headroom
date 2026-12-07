@@ -262,6 +262,8 @@
   </div>
   {#if proposal.command_run}
     <p class="command-run" data-command-run>
+      <span data-proposed-by>Proposed by the command</span>
+      <span aria-hidden="true">·</span>
       <a href={`/files/tickets/${encodeURIComponent(ticketId)}/artifacts/${proposal.command_run.run_record}/run.json`} target="_blank" rel="noopener">Run record</a>
       {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
     </p>
@@ -333,7 +335,7 @@
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
   .context { margin-top:var(--space-4); }
-  .command-run { display:flex; gap:var(--space-3); align-items:baseline; margin:var(--space-3) 0 0; font-size:var(--type-xs); }
+  .command-run { display:flex; gap:var(--space-2); align-items:baseline; margin:var(--space-3) 0 0; font-size:var(--type-xs); }
   .checkout-changed { color:var(--text-strong); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }

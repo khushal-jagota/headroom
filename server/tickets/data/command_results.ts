@@ -63,7 +63,8 @@ export function receive_command_result(
       };
     }
   }
-  const reason = `${judged.reason}. Run record: ${record}`;
+  // Machine code's detail can end in its own period.
+  const reason = `${judged.reason.replace(/\.+$/, '')}. Run record: ${record}`;
   if (judged.kind === 'interrupted') step_attempts.command_interrupted(tx, attempt_id, reason, now);
   else step_attempts.command_failed(tx, attempt_id, reason, now);
 }
