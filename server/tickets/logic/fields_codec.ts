@@ -7,7 +7,7 @@ import type {
   TicketFieldApprovals,
   TicketFieldValues,
 } from '../contracts.ts';
-import { gating_field } from './machine.ts';
+import { gating_field } from './rules/stages.ts';
 function require(condition: unknown): asserts condition {
   if (!condition) throw new PlannerError('validation', 'corrupt ticket field state');
 }

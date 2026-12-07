@@ -10,6 +10,7 @@
  */
 import {
   api,
+  decide,
   bindConversation,
   connectedMessage,
   expect,
@@ -44,7 +45,8 @@ async function waitingMessages(server: ServerHandle, count: number): Promise<voi
       manager: { kind: 'chief', id: 'chief' },
     });
     const conversation = `transition-${index}`;
-    await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, {
+    await decide(server, String(ticket.id), `approve-brief-${ticket.id}`, {
+      decision: 'approve', field: 'brief',
       next_ceiling: 'needs_what_changes',
       next_holder: { kind: 'owner', id: 'owner' },
     });

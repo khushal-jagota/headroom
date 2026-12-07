@@ -10,7 +10,7 @@ import type { FieldStageVisualState } from './ui';
 export type TicketSection = {
   readonly record: {readonly id:string; readonly value:Pick<TicketValue,
     'stage'|'gating_field'|'stage_ownership'|'terminal'|'ticket_status'|'ceiling'|'ceiling_holder'|
-    'is_backlogged'|'blocked'|'conversation_id'|'proposal_field'|'proposal_created_at'|'proposal_revision'|'worker_setup'>};
+    'is_backlogged'|'blocked'|'conversation_id'|'proposal_field'|'proposal_created_at'|'proposal_id'|'worker_setup'>};
   readonly detail: TicketDetail;
   readonly lifecycle: Lifecycle;
 };
@@ -25,8 +25,15 @@ export function ticketSection(detail:TicketDetail | undefined,configuration:Work
     ceiling:detail.ceiling,ceiling_holder:detail.ceiling_holder,is_backlogged:detail.is_backlogged ?? false,
     blocked:detail.blocked ?? false,conversation_id:detail.conversation_id,
     proposal_field:detail.pending_proposal?.field ?? null,proposal_created_at:detail.pending_proposal?.created_at ?? null,
-    proposal_revision:detail.pending_proposal?.revision ?? 0,worker_setup:detail.worker_setup ?? null,
+    proposal_id:detail.pending_proposal?.proposal_id ?? 0,worker_setup:detail.worker_setup ?? null,
   }}};
+}
+
+/** The PATCH body for an edit of a settled field. It names the text the edit replaces, the
+ *  settled text the editor showed when editing began, and the server refuses the edit when the
+ *  field changed since. */
+export function settledFieldEdit(field:string,body:string,replaced:string):{field_values:Record<string,string>;replaced_field_values:Record<string,string>} {
+  return {field_values:{[field]:body},replaced_field_values:{[field]:replaced}};
 }
 
 /** What the server decided about this Ticket. The page always asks the live view for its

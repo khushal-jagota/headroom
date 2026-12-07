@@ -42,7 +42,11 @@ struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
-struct TicketProposal: Codable, Sendable { let field: String; let body: String; let proposedBy: String; let createdAt: Double; let revision: Int }
+struct TicketProposal: Codable, Sendable {
+    let field: String; let body: String; let proposedBy: String; let createdAt: Double; let proposalID: Int
+    /// The snake-case strategies read and write `proposalID` as `proposal_id`.
+    private enum CodingKeys: String, CodingKey { case field, body, proposedBy, createdAt, proposalID = "proposalId" }
+}
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
 struct TicketBackendCatalog: Decodable, Sendable {

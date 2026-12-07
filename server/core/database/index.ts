@@ -59,6 +59,39 @@ export function registerReadFunction(
   register(name, callback);
 }
 
+/** The connection of each active write scope, so a scope can leave a notice for its commit. */
+const writeScopeConnections = new WeakMap<ReadSql, BetterSqlite3.Database>();
+/** The connections whose write door is open, innermost last. */
+const openWrites: BetterSqlite3.Database[] = [];
+/** Notices that the current write left for its commit. A rollback drops them. */
+const commitNotices = new WeakMap<BetterSqlite3.Database, Set<string>>();
+/**
+ * Ask the write door to announce `notice` after this transaction commits. A rolled-back write
+ * announces nothing. A savepoint that rolls back keeps its notice, so a notice can be spare.
+ * A wrapper around a scope is not a scope itself, so it leaves the notice with the innermost
+ * open write.
+ */
+export function notice_after_commit(tx: TransactionSql, notice: string): void {
+  const connection = writeScopeConnections.get(tx) ?? openWrites.at(-1);
+  if (!connection) throw new TypeError('a commit notice needs an open write');
+  let notices = commitNotices.get(connection);
+  if (!notices) commitNotices.set(connection, (notices = new Set()));
+  notices.add(notice);
+}
+
+/** The open writes that changed rows a screen or the mover reads, so even a silent write emits. */
+const announcedWrites = new WeakSet<BetterSqlite3.Database>();
+/**
+ * Make this write emit the change signal after it commits, even when it is silent. A silent write
+ * is silent because its own rows concern no screen. A participant that also changes such rows in
+ * the same transaction, such as the Ticket core, calls this.
+ */
+export function announce_change_after_commit(tx: TransactionSql): void {
+  const connection = writeScopeConnections.get(tx) ?? openWrites.at(-1);
+  if (!connection) throw new TypeError('a change announcement needs an open write');
+  announcedWrites.add(connection);
+}
+
 const BUSY_TIMEOUT_MS = 5000;
 const AUXILIARY_BUSY_TIMEOUT_MS = 500;
 let nextSavepoint = 0;
@@ -244,6 +277,7 @@ function scope<T, Sql extends ReadSql = TransactionSql>(
           : {}),
       })
     : reader;
+  if (writable) writeScopeConnections.set(capability, connection);
   rollbackProofs.set(capability, () => {
     if (!active || !writable || !connection.inTransaction) return () => false;
     const witnesses = [...(savepointScopes.get(connection) ?? [])];
@@ -267,6 +301,7 @@ function scope<T, Sql extends ReadSql = TransactionSql>(
   } finally {
     functionScopes.delete(capability);
     rollbackProofs.delete(capability);
+    writeScopeConnections.delete(capability);
     active = false;
     for (const clear of clearFunctions) clear();
   }
@@ -369,6 +404,8 @@ export function createDatabase(
   options: {
     commitSteps?: readonly CommitStep[];
     onChange?: () => void;
+    /** Each notice that a committed write left with `notice_after_commit`. */
+    onNotice?: (notice: string) => void;
   } = {},
 ): Database {
   path = assert_test_database_path(path);
@@ -770,6 +807,7 @@ function createOwnedDatabase<Tx extends TransactionSql>(
     busyTimeoutMs: number;
     commitSteps?: readonly CommitStep[];
     onChange?: () => void;
+    onNotice?: (notice: string) => void;
     auxiliary?: boolean;
     safeIntegers?: boolean;
   },
@@ -790,6 +828,11 @@ function createOwnedDatabase<Tx extends TransactionSql>(
       writing = true;
       let result: T;
       let changed = false;
+      let notices: Set<string> | undefined;
+      let announced = false;
+      commitNotices.delete(writer);
+      announcedWrites.delete(writer);
+      openWrites.push(writer);
       try {
         if (writeOptions?.busyTimeoutMs !== undefined)
           writer.pragma(`busy_timeout = ${writeOptions.busyTimeoutMs}`);
@@ -803,10 +846,15 @@ function createOwnedDatabase<Tx extends TransactionSql>(
         const after = writer.prepare('SELECT total_changes() AS count').get() as { count: number };
         changed = after.count !== before.count;
         timed_task('db.commit', () => writer.exec('COMMIT'));
+        notices = commitNotices.get(writer);
+        announced = announcedWrites.has(writer);
       } catch (error) {
         if (writer.inTransaction) writer.exec('ROLLBACK');
         throw error;
       } finally {
+        openWrites.pop();
+        commitNotices.delete(writer);
+        announcedWrites.delete(writer);
         try {
           if (writeOptions?.busyTimeoutMs !== undefined)
             writer.pragma(`busy_timeout = ${options.busyTimeoutMs}`);
@@ -814,13 +862,20 @@ function createOwnedDatabase<Tx extends TransactionSql>(
           writing = false;
         }
       }
-      if (changed && writeOptions?.changeSignal !== 'silent') {
+      if (changed && (writeOptions?.changeSignal !== 'silent' || announced)) {
         try {
           options.onChange?.();
         } catch (error) {
           console.error('post-commit change signal failed', error);
         }
       }
+      // A silent write still announces its notices: silence only spares the screens.
+      for (const notice of notices ?? [])
+        try {
+          options.onNotice?.(notice);
+        } catch (error) {
+          console.error('post-commit notice failed', error);
+        }
       return result;
     },
     read<T>(work: (sql: ReadSql) => T): T {

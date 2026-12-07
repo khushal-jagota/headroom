@@ -65,7 +65,7 @@ function toProposalItem(proposal: ReviewQueueProposal): NavigationReviewProposal
     title: proposal.title,
     waiting_since: proposal.waiting_since,
     proposal_field: proposal.proposal_field,
-    proposal_revision: proposal.proposal_revision,
+    proposal_id: proposal.proposal_id,
   };
 }
 
@@ -171,7 +171,7 @@ function applyLocalMasks(card: WebReviewCard, masks: LocalReviewMasks): WebRevie
         item.proposal.field,
         item.proposal.proposal_field,
         item.proposal.waiting_since,
-        item.proposal.proposal_revision,
+        item.proposal.proposal_id,
       ])
     ]
       ? item.proposal

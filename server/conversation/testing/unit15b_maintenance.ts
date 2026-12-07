@@ -21,8 +21,8 @@ import { compose_worker_step_prompt } from '../../runtime/logic/worker_step_prom
 import {
   MEMORY_NOTICE_MESSAGE_PREFIX,
   conversation_holds_an_unanswered_memory_loss,
-  ticket_needs_memory_notice,
 } from '../../runtime/worker_memory.ts';
+import { open_memory_notice_tickets } from '../../needs/data.ts';
 
 interface Spec {
   database: string;
@@ -127,9 +127,11 @@ export async function run(spec: Spec): Promise<unknown> {
       rows,
       native: await registry.inspect(identity),
       open_memory_only: store.open_turn_holds_only_memory_notices(identity),
-      eligibility: store.automated_maintenance_suppression_reason(identity),
+      eligibility: store.idle_compaction_refusal(identity),
       debt: database.read((sql) => conversation_holds_an_unanswered_memory_loss(sql, identity)),
-      notice_candidate: database.read((sql) => ticket_needs_memory_notice(sql, 't_worker')),
+      notice_candidate: database.read((sql) =>
+        open_memory_notice_tickets(sql).includes('t_worker'),
+      ),
     });
   };
   const freeze_selection = async (change: () => unknown | Promise<unknown>) => {
@@ -145,7 +147,9 @@ export async function run(spec: Spec): Promise<unknown> {
   try {
     if (spec.case === 'memory_only') {
       database.write((tx) =>
-        tx.run("UPDATE tickets SET worker_step_claim='out' WHERE id='t_worker'"),
+        tx.run(
+          "UPDATE ticket_step_attempts SET state='active' WHERE ticket_id='t_worker' AND state!='closed'",
+        ),
       );
       await send('real work');
       await finish();
@@ -184,7 +188,9 @@ export async function run(spec: Spec): Promise<unknown> {
       await capture('real-work-restores-compaction', [owner]);
     } else if (['held_batch', 'steer_accepted', 'steer_uncertain'].includes(spec.case)) {
       database.write((tx) =>
-        tx.run("UPDATE tickets SET worker_step_claim='out' WHERE id='t_worker'"),
+        tx.run(
+          "UPDATE ticket_step_attempts SET state='active' WHERE ticket_id='t_worker' AND state!='closed'",
+        ),
       );
       await send('work that compacts', false, false, true);
       await compact();
@@ -216,7 +222,7 @@ export async function run(spec: Spec): Promise<unknown> {
           const sender_message_id = `worker_step_message_t_worker:${revision}`;
           database.write((tx) =>
             tx.run(
-              "INSERT INTO worker_step_dispatch_intents VALUES ('t_worker',?,?, 'dispatch_started')",
+              "INSERT INTO ticket_step_attempts(attempt_id,ticket_id,stage,state,opener_message_id,opener_dispatch,opened_at,updated_at) SELECT ?,id,stage,'closed',?,'dispatch_started',0,0 FROM tickets WHERE id='t_worker'",
               [revision, sender_message_id],
             ),
           );

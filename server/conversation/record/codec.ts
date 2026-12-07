@@ -99,7 +99,6 @@ function promptFields(stored: ObjectValue) {
       const reference = object(value, 'recovery reference must be an object');
       return new DeploymentRecoveryReference({
         interruption_id: text(reference, 'interruption_id'),
-        expected_stage: optionalText(reference, 'expected_stage'),
       });
     }),
   };
@@ -503,7 +502,6 @@ export function conversation_event_payload_json_object(
           ? {
               recovery_references: payload.recovery_references.map((reference) => ({
                 interruption_id: reference.interruption_id,
-                expected_stage: reference.expected_stage,
               })),
             }
           : {}),

@@ -1,10 +1,7 @@
 /** Exact ordered text that Panels supplies for one explicit worker step. */
 import type { Ticket } from '../../tickets/contracts.ts';
-import {
-  stage_ownership_mode,
-  gating_field,
-  at_or_beyond_ceiling,
-} from '../../tickets/logic/machine.ts';
+import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
+import { proposal_reviewer } from '../../tickets/logic/rules/review.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import { render_workflow_guide } from '../../worker_types/guidance.ts';
 export const READ_YOUR_TICKET_COMMAND = 'panels ticket show brief';
@@ -33,12 +30,20 @@ export function compose_worker_step_prompt(
   ticket: Ticket,
   options: {
     worker_type_definition: WorkflowDefinition;
+    /** The attempt resumes a step whose last turn was cut off, for this reason. */
+    resume_reason?: string | null;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
   const ownership = stage_ownership_mode(ticket.stage, options);
   const ownership_wire = ownership ?? 'terminal';
-  const waits_for_review = at_or_beyond_ceiling(ticket.stage, ticket.ceiling, options);
+  const waits_for_review =
+    proposal_reviewer({
+      stage: ticket.stage,
+      ceiling: ticket.ceiling,
+      holder: ticket.ceiling_holder,
+      workflow: options.worker_type_definition,
+    }) !== null;
   let instruction =
     field === 'consequences' && ownership !== 'user'
       ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
@@ -63,6 +68,11 @@ export function compose_worker_step_prompt(
         : `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
           `take the next step and propose the '${field}' field for approval. ` +
           `Stage owner: ${ownership_wire}.`;
+  if (options.resume_reason != null)
+    instruction =
+      `Your last turn on this step was cut off: ${options.resume_reason}. ` +
+      'Check what it left behind, and do not repeat an external action that may already have happened. ' +
+      instruction;
   instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;

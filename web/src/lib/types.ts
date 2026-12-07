@@ -76,7 +76,7 @@ export type PendingTicketProposal = {
   body: string;
   proposed_by: string;
   created_at: number;
-  revision: number;
+  proposal_id: number;
 };
 
 export type Principal = {

@@ -1,6 +1,6 @@
 # Shared navigation engine
 
-Navigation owns every record derivation and one shared view engine. Later domains do not register navigation sources or implement views. Their writes use the write door. Existing source triggers populate `navigation_dirty`; the navigation commit step resolves dependencies, derives all affected roots, updates records, journals the revision, and updates the shared projection.
+Navigation owns every record derivation and one shared view engine. Later domains do not register navigation sources or implement views. Their writes use the write door. Source triggers populate `navigation_dirty`, except for Tickets: the Ticket door, `apply()`, marks Tickets through its observer in `data/ticket_changes.ts`. Then the navigation commit step resolves dependencies, derives all affected roots, updates records, journals the revision, and updates the shared projection.
 
 `data/derivation.ts` covers Tickets, Managers, Chief, Projects, conversations, addresses, and totals. Ticket records carry the approval limit label from the Ticket’s saved workflow. It reads canonical source rows. `views/projection.ts` owns memberships, counts, owner relationships, and change footprints. `views/read.ts` owns bounded windows, closures, Review context, paging, overlap, and recap references.
 
@@ -20,6 +20,6 @@ Delivery uses a scoped coordinator: poll committed change footprints, recapture 
 
 ## Adding later domain writers
 
-No navigation registration is required. Preserve source trigger declarations and parameter names, and write through the shared door.
+No navigation registration is required. Preserve source trigger declarations and parameter names, and write through the shared door. A Ticket write goes through `apply()`, which marks navigation itself.
 
 Resource providers remain separate. Implement `ResourceProvider` from `server/resource_versions/contracts.ts`, add it to that registry, and test recognized keys, body coherence, revisions, and authority.

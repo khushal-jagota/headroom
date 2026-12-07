@@ -10,12 +10,12 @@ export class StoredTicketIntegrityError extends PlannerError {
     super('validation', 'Ticket integrity failure', { ticket_id, reason });
   }
 }
-export type DecisionRevision = number | bigint;
+export type ProposalId = number | bigint;
 export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
 export interface DecisionCommand {
   decision: 'approve' | 'send_back';
   field: string;
-  expected_proposal_revision: DecisionRevision;
+  proposal_id: ProposalId;
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
@@ -27,14 +27,14 @@ export interface DecisionTransition {
   ceiling: string;
   ceiling_holder: DecisionHolder;
   ticket_status: TicketStatus;
-  pending_proposal_revision: number;
+  proposal_id: number;
 }
 export interface DecisionReceipt {
   operation_id: string;
   ticket_id: string;
   decision: DecisionCommand['decision'];
   field: string;
-  expected_proposal_revision: DecisionRevision;
+  proposal_id: ProposalId;
   outcome: 'applied' | 'refused';
   transition: DecisionTransition | null;
   error: { code: string; message: string; detail: Record<string, unknown> } | null;
@@ -47,7 +47,19 @@ export interface DecisionOperationResponse {
 export type NextCeiling = string;
 /** Where a Ticket runs, derived from its `machine_id`: the home, or an external machine. */
 export type TicketLocale = 'vps' | 'external';
-export type WorkerStepClaim = 'none' | 'out' | 'errored';
+/**
+ * A Step Attempt is one try at the work of a Ticket's stage. Each entry into a stage opens one.
+ * queued: the work is due. active: its opener went out and the Worker owns the step. waiting: a
+ * paired stage's opener ran and the stage waits for the people in it. errored: the try failed and
+ * needs a restart. closed: over. A Ticket has at most one attempt that is not closed.
+ */
+export type StepAttemptState = 'queued' | 'active' | 'waiting' | 'errored' | 'closed';
+export interface StepAttempt {
+  attempt_id: number;
+  stage: string;
+  state: Exclude<StepAttemptState, 'closed'>;
+  error_reason: string | null;
+}
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */
 export const TICKET_NEEDS = [
@@ -107,8 +119,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   ceiling: string;
   ceiling_holder: Principal;
   ticket_status: TicketStatus;
-  worker_step_claim: WorkerStepClaim;
-  worker_step_claim_revision: number;
+  /** The open Step Attempt, or null when no step is open. */
+  step_attempt: StepAttempt | null;
   conversation_id: string | null;
   field_values: TicketFieldValues;
   field_approvals: TicketFieldApprovals;
@@ -118,7 +130,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   locale: TicketLocale;
   machine_id: string;
   is_backlogged: boolean;
-  pending_proposal_revision: number;
+  proposal_id: number;
 }
 export interface TicketEdit {
   title?: string;
@@ -129,17 +141,10 @@ export interface TicketEdit {
   manager?: Principal;
   recap?: string;
   field_values?: TicketFieldValues;
+  /** For each edited field, the settled text the edit replaces. */
+  replaced_field_values?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
-}
-export interface ReviewTransferNotice {
-  ticket_id: string;
-  ticket_title: string;
-  previous_holder: Principal;
-  new_holder: Principal;
-  new_holder_name: string;
-  notify_previous_holder: boolean;
-  mover_name: string | null;
 }
 export interface TicketDeletion {
   ticket_id: string;

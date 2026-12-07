@@ -21,8 +21,9 @@ if dcol == "delivery_status":
       WHEN m.delivery_status IN ('sending','queued','uncertain') AND (SELECT r.state FROM recipient_deliveries r WHERE r.submission_id=m.conversation_id||':'||CASE WHEN instr(m.sender_message_id,'|decision|')>0 THEN substr(m.sender_message_id,1,instr(m.sender_message_id,'|decision|')-1) ELSE m.sender_message_id END) IN ('refused','discarded') THEN 'waiting'
       WHEN m.delivery_status IN ('sending','queued','uncertain') THEN 'sent' ELSE 'waiting' END FROM ticket_decision_messages m JOIN tickets t ON t.id=m.ticket_id ORDER BY m.decision_id"""))
 f["decision_open_index"] = bool(q("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ticket_decision_messages_open'"))
-f["done_claims"] = dict(q("SELECT worker_step_claim,count(*) FROM tickets WHERE stage='done' GROUP BY 1"))
-f["unfinished_claims"] = h(q("SELECT id,worker_step_claim,worker_step_claim_revision FROM tickets WHERE stage!='done' ORDER BY id"))
+if "worker_step_claim" in cols("tickets"):
+    f["done_claims"] = dict(q("SELECT worker_step_claim,count(*) FROM tickets WHERE stage='done' GROUP BY 1"))
+    f["unfinished_claims"] = h(q("SELECT id,worker_step_claim,worker_step_claim_revision FROM tickets WHERE stage!='done' ORDER BY id"))
 # ts_0024
 f["backend_snapshot_columns"] = cols("machine_backend_snapshots")
 f["backend_snapshot_rows"] = q("SELECT count(*) FROM machine_backend_snapshots")[0][0]

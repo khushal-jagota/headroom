@@ -15,23 +15,3 @@ export function matches_occurrence(
       : captured_epoch !== null && captured_epoch === current_epoch;
   return exact && ['intent', 'running', 'unavailable'].includes(current_status ?? '');
 }
-export function claim_matches(values: {
-  readonly exact: boolean;
-  readonly captured_conversation: string;
-  readonly current_conversation: string | null;
-  readonly captured_revision: number | null;
-  readonly current_revision: number;
-  readonly captured_claim: string | null;
-  readonly current_claim: string;
-  readonly stage: string;
-}): boolean {
-  return (
-    values.exact &&
-    values.stage !== 'done' &&
-    values.current_conversation === values.captured_conversation &&
-    values.captured_claim === 'out' &&
-    values.current_claim === 'out' &&
-    values.captured_revision !== null &&
-    values.captured_revision === values.current_revision
-  );
-}

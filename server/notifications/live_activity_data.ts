@@ -1,4 +1,6 @@
 import type { TransactionSql, ReadSql } from '../core/database/contracts.ts';
+import { notice_after_commit } from '../core/database/index.ts';
+import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import type {
   APNsDevice,
   APNsResult,
@@ -46,6 +48,8 @@ export function register_live_activity(
     ['owner', device.device_token, device.bundle_id, device.environment],
   );
   if (!registered) return { registered: false, applied: false, generation: 0 };
+  // A report or a new token can make a Live Activity push due, so the push loop wakes for it.
+  notice_after_commit(sql, ATTENTION_CHANGED);
   sql.run(
     'INSERT INTO notification_live_activities(device_id,updated_at) VALUES (?,?) ON CONFLICT(device_id) DO NOTHING',
     [registered.device_id, now],

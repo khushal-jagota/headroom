@@ -38,7 +38,8 @@
     draft?: InlineEditDraft;
     onStart?: () => void;
     onCancel?: () => unknown;
-    onSave: (raw: string) => Promise<unknown>;
+    /** `replaced` is the settled text the editor showed when this edit began. */
+    onSave: (raw: string, replaced: string) => Promise<unknown>;
   } = $props();
 
   let el = $state<HTMLDivElement | null>(null);
@@ -48,6 +49,8 @@
   let reverting = false;
   let disposed = false;
   let editSnapshot = "";
+  // The settled text shown when this edit began. A draft keeps it across a remount.
+  let editBase = untrack(() => draft?.replaced ?? rawValue());
   let markdownSurface: EditableManagedMarkdownSurface | null = null;
   let markdownSurfaceHost: HTMLDivElement | null = null;
   let activeMarkdownMode: boolean | null = null;
@@ -91,6 +94,8 @@
     onStart?.();
     editing = true;
     error = null;
+    editBase = rawValue();
+    if (draft) draft.replaced = editBase;
     if (!markdown) editSnapshot = editableMarkupSnapshot(el);
   }
 
@@ -130,8 +135,8 @@
     inFlight = true;
     error = null;
     try {
-      await onSave(raw);
-      if (draft) { draft.value = null; draft.error = null; }
+      await onSave(raw, draft?.replaced ?? editBase);
+      if (draft) { draft.value = null; draft.error = null; draft.replaced = null; }
       if (markdown) pendingMarkdownSave = null;
       editing = false;
       paint(raw);

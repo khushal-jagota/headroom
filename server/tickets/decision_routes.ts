@@ -4,7 +4,8 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { install_numeric_json_parser } from '../core/http/numeric_intake.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import * as operations from './decision_operations.ts';
+import * as operations from './core/decide.ts';
+import { apply } from './core/apply.ts';
 
 export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   install_numeric_json_parser(app);
@@ -20,8 +21,9 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
       return services.database.write((tx) =>
-        operations.apply(
+        apply(
           tx,
+          'decide',
           request.params.ticket_id,
           request.params.operation_id,
           request.body as Record<string, unknown>,

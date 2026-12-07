@@ -26,6 +26,7 @@ export const TICKET_EDIT_KEYS = [
   'manager',
   'recap',
   'field_values',
+  'replaced_field_values',
   'ceiling',
   'ceiling_holder',
 ] as const;

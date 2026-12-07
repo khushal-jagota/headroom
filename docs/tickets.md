@@ -31,7 +31,6 @@ Worker files a proposal for the current stage
                   next stage
 ```
 
-
 A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Headroom never repeats a proposal commit after an uncertain result.
 
 Only the Ticket's own Worker files proposals. The owner, Chief, and Managers decide them, and never write them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
@@ -42,11 +41,15 @@ By default a new Ticket's ceiling is on Brief and its holder is whoever created 
 
 If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief when creation supplies no Brief text.
 
-On a collaborative stage, the person can also complete the gate directly, without a Worker proposal. That uses the same resolver and still moves one stage. A reply typed into the conversation never decides a proposal. Approval and Send back enforce any supplied proposal revision in the same write as the decision. Protected decision receipts retain an exact command and its outcome for the Ticket's lifetime. Repeating that command returns its saved result, even after the Ticket advances.
+Every stage, a collaborative one too, settles through a Worker proposal. A reply typed into the conversation never decides a proposal. Approve and Send back are one `decide` command. It names the parked proposal by its proposal id, and the core refuses it if that proposal is no longer parked. Filing a proposal, or moving a parked one to a new holder, gives it a new id. Each decide call has an operation id. The `api_operations` table keeps its exact command and outcome for the Ticket's lifetime, so a repeat returns the saved result, even after the Ticket advances. The browser, the iPhone and the CLI all decide this way.
 
-The browser and iPhone use protected decisions on Review and Ticket pages. The older accept and reject routes remain available to the CLI and existing callers through the same proposal writers. Those routes do not provide receipt recovery.
+Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
-Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. Editing the text clears that approval.
+## The core door
+
+Every change to a Ticket goes through `apply()` in one SQLite transaction: create, propose, decide, edit, backlog, block, move, restart, the step and recovery outcomes, the Worker setup that a machine reports, and the startup integrity audit. The writers behind it live in `server/tickets/data/`. A test refuses any other production file that writes a Ticket table or imports a write function. Records of other systems keyed by a Ticket, its workspace and artifact links, are the named exceptions. A proposal body passes the sync checks inside `apply(propose)`; a failed check files nothing and tells the Worker why.
+
+After each writer, `apply()` hands a change list to its observers, in order, in the same transaction. The list names the intent, every Ticket it changed and the time, and holds each Ticket as stored before and after the write. Each intent names its own Tickets. A write that also changes another Ticket, such as a blocker that reaches Done or is deleted, adds that Ticket. The observers are the assignment check (a Ticket belongs to the Chief or to one Manager), attention, [needs](needs.md), the Ticket workspace's cleanup clock and field revisions, conversation history, Signal sources, artifact links, navigation, and the revision that an open Ticket page reads. No writer calls them, and a screen sees what they keep with the write. A saved Ticket that no longer loads keeps the needs and attention it had until it loads again. No SQLite trigger sits on a Ticket table. The rules module also holds two rules that later work wires in: who may start a turn (the owner always, others not while the Ticket is Done, backlogged or blocked), and which changes stop a running turn (send back, Done, restart, move and delete).
 
 ## Ceiling, holder, and assignment
 
@@ -60,7 +63,7 @@ Moving a Ticket to another Manager can make the old holder illegal. Then the hol
 
 ## How status is read
 
-A Ticket stores one control fact, the worker-step claim: at rest, out, or errored. [Worker steps](worker-steps.md) owns it. Everything a person calls status is derived on read, in this order: awaiting approval (never while an unfinished blocker is open), errored, agent owned (a step is out), blocked (at rest behind an unfinished blocker), and empty (ready for the next step). A Ticket with a parked proposal and an unfinished blocker reads blocked. The proposal stays on the Ticket and returns to Review, the sidebar and notifications when the last blocker is Done. Ticket reads show the name and recap first, then status, live Worker state, stage, and any gate or unanswered question. The API value `agent_owned` and the human label “Agent owned” mean that a step is out. Native and desktop clients must update before this server release. Updated clients also accept the former value `agent` during rollout and in historical decision receipts. The conversation supplies the live state, so a step can remain out while its Worker is idle. Consequences uses these same activity and status facts. It has no separate waiting group.
+A Ticket stores one control fact, its open Step Attempt: queued, active, waiting, errored, or none. [Worker steps](worker-steps.md) owns it. Everything a person calls status is derived on read, in this order: awaiting approval (never while an unfinished blocker is open), errored, agent owned (an attempt is active), blocked (at rest behind an unfinished blocker), and empty (ready for the next step). A Ticket with a parked proposal and an unfinished blocker reads blocked. The proposal stays on the Ticket and returns to Review, the sidebar and notifications when the last blocker is Done. Ticket reads show the name and recap first, then status, live Worker state, stage, and any gate or unanswered question. The API value `agent_owned` and the human label “Agent owned” mean that an attempt is active. Native and desktop clients must update before this server release. Updated clients also accept the former value `agent` during rollout and in historical decision receipts. The conversation supplies the live state, so an attempt can stay active while its Worker is idle. Consequences uses these same activity and status facts. It has no separate waiting group.
 
 The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Chief pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again. In order, the rule checks a broken record, backlog, a terminal Stage, a proposal the owner holds, a waiting ask, a user-owned Stage, a proposal an agent holds, a blocker, a failed turn, and then the Worker. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Agent owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
@@ -70,11 +73,11 @@ The navigation index stores each Ticket's derived status with its other facts, i
 
 Lists and the command line also give each Ticket one need word: what it waits on, and from whom. It maps the browser's group for the Ticket, except that backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. See [the command line](cli.md).
 
-A parked proposal remains actionable even if an older claim is errored. An errored claim stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, gives back any claim, and starts a fresh step. The claim does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over. The old conversation stays readable with `panels ticket history --previous`. The automatic loop can start the fresh step before the restart does. The restart then reports the new Worker as started, or as still starting. A start can also wait for a free start slot. The restart then says that the Worker has not started yet.
+A parked proposal remains actionable even if an older attempt is errored. An errored attempt stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, opens a new attempt, and starts a fresh step. The attempt does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over. The old conversation stays readable with `panels ticket history --previous`. The automatic loop can start the fresh step before the restart does. The restart then reports the new Worker as started, or as still starting. A start can also wait for a free start slot. The restart then says that the Worker has not started yet.
 
-If new launch settings fail after the old Worker ends, restart clears its old link and marks the claim errored when the database permits cleanup. The settings error remains visible. The Ticket stays stopped until an explicit restart, so old launch settings cannot start another Worker automatically.
+If new launch settings fail after the old Worker ends, restart clears its old link and marks the attempt errored when the database permits cleanup. The settings error remains visible. The Ticket stays stopped until an explicit restart, so old launch settings cannot start another Worker automatically.
 
-If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the claim errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck Worker cleanup before another restart. A user-owned Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Ticket on another machine refuses while that machine is away, because the kill cannot reach it.
+If cleanup cannot establish that the old Worker ended, restart retains the conversation link and launch settings and marks the attempt errored. The cleanup reason stays visible. A failed restart reopens message admission, while unresolved cleanup still blocks a replacement Worker. Use Recheck Worker cleanup before another restart. A user-owned Stage refuses a restart unless there is failed decision feedback and the user explicitly confirms retrying it. That confirmed restart stops the conversation and retries the feedback. A Ticket on another machine refuses while that machine is away, because the kill cannot reach it.
 
 ## Backlog and delete
 
@@ -101,16 +104,17 @@ The Ticket page is the inspector: the stage ladder, the current gate with its pr
 ## Decisions that shape it
 
 - **The ceiling is the product choice.** A person decides, Ticket by Ticket and gate by gate, how much the Worker may do alone.
-- **One door moves a stage.** The resolver moves the Ticket through its saved stages. A preset amendment never moves an existing Ticket.
-- **Status is derived, not stored.** The claim, a parked proposal, and live blockers are enough to say what a Ticket is doing.
+- **One door changes a Ticket.** `apply()` is the only way in, and the resolver behind it moves the Ticket through its saved stages. A preset amendment never moves an existing Ticket.
+- **Status is derived, not stored.** The open attempt, a parked proposal, and live blockers are enough to say what a Ticket is doing.
 - **Holding a review is not authority.** The holder says who must look. It grants no private approval route, and a Worker, which stands above nothing, can never decide its own proposal.
 
 ## Code
 
-- `server/tickets/`: the record, derived status, and writers (`data/`).
-- `server/tickets/logic/`: the stage machine, proposal routing, and the resolver (`machine.ts`, `proposal_routing.ts`, `resolution.ts`).
+- `server/tickets/core/apply.ts`: the door. `server/tickets/core/decide.ts`: the decide command.
+- `server/tickets/data/`: the writers behind the door, and the Ticket reads.
+- `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review.ts` holds the ceiling and who reviews, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 
-_Last verified: 2026-11-25._
+_Last verified: 2026-12-07._
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.

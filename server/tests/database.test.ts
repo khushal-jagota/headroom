@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { createDatabase } from '../core/database/index.ts';
+import { createDatabase, notice_after_commit } from '../core/database/index.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 
@@ -100,6 +100,41 @@ test('failed commit step or asynchronous work rolls the whole transaction back a
   expect(rowsFromProcess(path, 'source')).toEqual([]);
   expect(rowsFromProcess(path, 'derived')).toEqual([]);
   expect(signals).toBe(0);
+});
+
+// The push loop wakes only on this notice, so a lost notice delays a push until the timer, and a
+// notice from a rolled-back write wakes it for nothing. No other case proves the door's order.
+test('a commit notice is announced once after its commit, also from a silent write, and never after a rollback', () => {
+  const path = fixture();
+  const heard: string[] = [];
+  const database = own(
+    createDatabase(path, {
+      onNotice: (notice) => heard.push(`${notice}:${rowsFromProcess(path, 'source').length}`),
+    }),
+  );
+  database.write((sql) => {
+    sql.run('INSERT INTO source VALUES (1)');
+    notice_after_commit(sql, 'attention_changed');
+    notice_after_commit(sql, 'attention_changed');
+  });
+  expect(heard).toEqual(['attention_changed:1']);
+  expect(() =>
+    database.write((sql) => {
+      sql.run('INSERT INTO source VALUES (2)');
+      notice_after_commit(sql, 'attention_changed');
+      throw new Error('refused');
+    }),
+  ).toThrow('refused');
+  database.write((sql) => sql.run('INSERT INTO source VALUES (3)'));
+  expect(heard).toEqual(['attention_changed:1']);
+  database.write(
+    (sql) => {
+      sql.run('INSERT INTO source VALUES (4)');
+      notice_after_commit(sql, 'attention_changed');
+    },
+    { changeSignal: 'silent' },
+  );
+  expect(heard).toEqual(['attention_changed:1', 'attention_changed:3']);
 });
 
 test('read scopes cannot write or retain SQL access; transaction control stays inside the door', () => {

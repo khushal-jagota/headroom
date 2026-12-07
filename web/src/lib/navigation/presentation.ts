@@ -193,14 +193,14 @@ export function navigationWorkingAgentCount(view:EffectiveNavigationView | null 
 }
 
 export function reviewProposalIdentity(item: import('../types').NavigationReviewProposalItem): string {
-  return JSON.stringify([item.ticket_id,item.field,item.proposal_field,item.waiting_since,item.proposal_revision]);
+  return JSON.stringify([item.ticket_id,item.field,item.proposal_field,item.waiting_since,item.proposal_id]);
 }
 
 /** Summary identity admits the body; detail and manifest cannot rewrite the queue. */
 export function reviewProposalDetailMatches(item: import('../types').NavigationReviewProposalItem, detail: Pick<import('../types').TicketDetail,'id' | 'pending_proposal'>): boolean {
   const proposal = detail.pending_proposal;
   return detail.id === item.ticket_id && proposal !== null && proposal.field === item.proposal_field
-    && proposal.created_at === item.waiting_since && proposal.revision === item.proposal_revision;
+    && proposal.created_at === item.waiting_since && proposal.proposal_id === item.proposal_id;
 }
 
 /** Retained metadata never retains authority for a conversation fact. */

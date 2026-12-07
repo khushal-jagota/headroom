@@ -15,7 +15,7 @@ A conversation is one agent, working in one folder, with a permanent record of w
 Every chat uses one column for its transcript. Spinners, status dots, tool glyphs, and list markers stay inside that column, before their words.
 
 ```
- person or agent             Worker step · Manager wake · recovery
+ person or agent             Worker step · notice · recovery
  (Send Message)                          │
         └──────────────┬─────────────────┘
                        ▼
@@ -137,7 +137,9 @@ Claude startup and settings notices appear as persistent system lines, even outs
 
 Each driver declares whether background completion wakes its agent. Claude wakes itself. Codex uses a completion notice from Headroom to resume and read background results. Its experimental native wake setting stays off. Its driver reports the turn and its reason, which appears where a prompt normally goes. Headroom records that turn's text, tools, usage, and ending. The status and spinner show that it works. Queue waits, Steer joins the turn, and Send now interrupts it. For a driver that needs a prompt, Headroom sends a short completion notice through the same route as lost-task notices.
 
-Headroom can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips completed Tickets and conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. A Worker's conversation gets upkeep only while it is its Ticket's current one and the Ticket is not in the backlog. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
+Headroom can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
+
+Delivery never reads Ticket state. Two read-only hooks, set at server start, answer for the Ticket core. `may_start_turn` decides whether a direct message or an idle compaction may start a turn: the owner always gets through, and anyone else, Panels included, is refused while the Ticket is Done, backlogged or blocked, or when the conversation is no longer the Ticket's current one. `pre_dispatch_validate` runs just before a held message is sent, and drops it when the need that it carries has ended. A refused message is suppressed with its reason, such as `ticket_is_blocked`.
 
 Held messages live in memory, so a restart loses anything not yet delivered.
 
@@ -145,7 +147,7 @@ A save that fails for a passing reason, such as contention, retries until it suc
 
 New conversation ends the running turn, discards held work, and links a fresh conversation. The old notebook stays as history, and only the active conversation accepts sends.
 
-After a deploy or ordinary crash interrupts a session, an eligible conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. If a Worker cannot resume or its recovery delivery is uncertain, its supervisor receives a notice to inspect the conversation before a restart. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
+After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
 
 Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. Local and remote retirement are separate proofs. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
 
@@ -153,7 +155,7 @@ Machine code saves exact supervision before native launch and keeps physical pro
 
 Unresolved historical ownership keeps a conversation fenced. Missing cleanup evidence alone does not prove that a child stopped. Restart accepts a successful exact stop even without a start record. The temporary server retirement path can leave an old survivor for operator action. After every home completes a startup of this release, that path can leave the server too.
 
-A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and gets the same one recovery prompt, which resumes the session in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
+A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
 
 ## Worker processes
 
@@ -191,9 +193,9 @@ The server serves the Chief's home on its own machine read-only at `/files/chief
 
 The owner can request a fresh recap from any agent. Chief can request one from any Manager or Ticket. A Manager can request one from its own Tickets. A Ticket cannot request one. The request clears the previous recap and sends the standard Panels instruction with the requester identified. Until the next recap, the record keeps when it was asked, so a page can [say that one is being written](design.md#the-head-of-a-work-page).
 
-Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and wakes ([Managers and Chief](managers.md)), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
+Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goal and [notices](needs.md), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
 
-The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn wakes the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
+The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
 
 After each application save, Headroom updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 

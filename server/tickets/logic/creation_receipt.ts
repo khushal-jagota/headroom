@@ -1,7 +1,7 @@
 import type { Ticket } from '../contracts.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
-import { route_proposal } from './proposal_routing.ts';
-import { stage_index } from './machine.ts';
+import { proposal_reviewer } from './rules/review.ts';
+import { stage_index } from './rules/stages.ts';
 export function supervision_receipt(
   ticket: Ticket,
   o: {
@@ -15,12 +15,12 @@ export function supervision_receipt(
     stages = d.stages.filter((s) => !s.is_terminal),
     auto = stages.filter(
       (s) =>
-        route_proposal({
+        proposal_reviewer({
           stage: s.id,
           ceiling: ticket.ceiling,
           holder: ticket.ceiling_holder,
-          worker_type_definition: d,
-        }).kind === 'auto_accept',
+          workflow: d,
+        }) === null,
     ),
     remaining = stages.filter((s) => stage_index(d, s.id) >= stage_index(d, ticket.stage)),
     autonomous = remaining.filter((s) => auto.includes(s) && s.ownership_mode === 'worker'),

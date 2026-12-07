@@ -16,7 +16,7 @@ const tables: Record<string, string> = {
   dataset_rows: 'dataset_id,date,dimension_key',
   dataset_category_labels: 'dataset_id,dimension,code',
   measure_source_failure_episodes: 'source_id,episode',
-  manager_wakes: 'id',
+  needs: 'need_key',
   resource_source_versions: 'source_kind,source_id',
 };
 interface Spec {
@@ -89,7 +89,7 @@ export function run(spec: Spec) {
               measure_source_id: string;
               source_responsibility_revision: number;
               source_episode: number;
-            }>('SELECT * FROM manager_wakes ORDER BY id')
+            }>("SELECT * FROM needs WHERE kind='source_failure_notice' ORDER BY need_key")
             .map((row) => notice_is_current(sql, row)),
         })),
       );

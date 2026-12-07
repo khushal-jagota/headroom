@@ -59,7 +59,7 @@ When shaping frontend work, preserve the expectation that the ticket worker can 
 
 Record completed external work through ordinary Ticket operations. Search current Tickets first with `panels ticket list --all --search <text>`, and update an aligned Ticket instead of creating a duplicate.
 
-If no aligned Ticket exists, load and follow `panels-ticket-creation`. Create it with `panels ticket create --input-json -`. Use `panels ticket edit <ticket-id> --input-json -` for permitted field corrections. Use `panels ticket complete <ticket-id> <field>` for the unset gate of a user-owned Stage. Panels does not support arbitrary Stage jumps.
+If no aligned Ticket exists, load and follow `panels-ticket-creation`. Create it with `panels ticket create --input-json -`. Use `panels ticket edit <ticket-id> --input-json -` for permitted field corrections. For the unset gate of a user-owned Stage, ask its Worker to propose the value, then approve it with `panels ticket approve`. Panels does not support arbitrary Stage jumps.
 
 Preserve the user's report in Brief and recap text. If an existing Worker type no longer contains a live Ticket's Stage, use an explicit repository migration with that Worker change. Do not repair it through the product API.
 

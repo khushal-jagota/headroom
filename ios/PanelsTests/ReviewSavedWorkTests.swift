@@ -15,7 +15,7 @@ import XCTest
     }
     private func cards(_ count: Int) -> [ReviewItem] {
         (0..<count).map { index in
-            ReviewItem(reviewItemType: "proposal", ticketId: "ticket-\(index)", field: "brief", title: "Ticket", waitingSince: 1, proposalRevision: 2)
+            ReviewItem(reviewItemType: "proposal", ticketId: "ticket-\(index)", field: "brief", title: "Ticket", waitingSince: 1, proposalID: 2)
         }
     }
     func testQueueReadCountAndHostTimingsAcrossRetainedWorkloads() throws {
@@ -66,7 +66,7 @@ import XCTest
         let outbox = Outbox(store: store)
         var reads = 0
         let snapshot = ReviewSavedWork(outbox: outbox) { server in reads += 1; return outbox.reviewSummaries(server) }
-        let proposal = TicketProposal(field: "brief", body: "Read this", proposedBy: "worker", createdAt: 1, revision: 2)
+        let proposal = TicketProposal(field: "brief", body: "Read this", proposedBy: "worker", createdAt: 1, proposalID: 2)
         var work = PendingWork(id: "decision", created: .now, kind: .approval, ticketID: "ticket-0", proposal: proposal)
         try outbox.save(work, server: "a")
         snapshot.refresh("a")
@@ -74,7 +74,7 @@ import XCTest
         XCTAssertTrue(ReviewSavedWork.cards(cards(1), decisions: snapshot.decisions("a")).isEmpty)
         let original = cards(1)[0]
         let replacement = ReviewItem(reviewItemType: "proposal", ticketId: original.ticketId, field: original.field,
-            title: original.title, waitingSince: original.waitingSince, proposalRevision: 3)
+            title: original.title, waitingSince: original.waitingSince, proposalID: 3)
         let unknown = ReviewItem(reviewItemType: "proposal", ticketId: original.ticketId, field: original.field,
             title: original.title, waitingSince: original.waitingSince)
         XCTAssertNotEqual(original.id, replacement.id, "Same-second replacement has its own identity")

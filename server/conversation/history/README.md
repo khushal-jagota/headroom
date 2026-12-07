@@ -1,9 +1,9 @@
 # Conversation history
 
 The history picker reads prior Ticket and Manager conversations from the existing
-`conversation_history_catalog`. The baseline database schema already supplies its
-membership, timestamp, and source-revision triggers. This area adds no schema,
-projection, index, or write during a GET.
+`conversation_history_catalog`. Triggers keep Manager membership. `ticket_catalog.ts`
+keeps Ticket membership as an observer of the Ticket door, `apply()`. This area adds
+no schema, projection, index, or write during a GET.
 
 `routes.ts` serves `/api/conversation-history/:kind/:owner_id` beneath `/api`.
 It validates integer queries before owner-kind selection. `read.ts` uses one

@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
 import { is_record as record } from '../core/records.ts';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -18,13 +19,7 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
-import type {
-  TicketEdit,
-  TicketListFilters,
-  TicketListScope,
-  TicketNeed,
-  ReviewTransferNotice,
-} from './contracts.ts';
+import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
 import {
   ticket_json,
@@ -37,41 +32,11 @@ import {
   copy_text,
 } from './views.ts';
 import type { Json, TicketSummaryMatch } from './views.ts';
-import { notify_review_transfers } from './review_transfer.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { decision_routes } from './decision_routes.ts';
 import { add_work_attention } from '../work_attention.ts';
-
-export function write_reject_ticket_proposal(
-  tx: TransactionSql,
-  ticket_id: string,
-  raw: Record<string, unknown>,
-  principal: Principal,
-  now: number,
-) {
-  const message = body_opt_str(raw, 'message'),
-    decision_id = body_opt_str(raw, 'decision_id');
-  const revision = raw.expected_proposal_revision ?? null;
-  if (
-    revision !== null &&
-    (typeof revision !== 'number' || !Number.isInteger(revision) || revision <= 0)
-  )
-    throw new PlannerError('validation', 'expected_proposal_revision must be a positive integer');
-  if (raw.message != null && revision === null)
-    throw new PlannerError('validation', 'a decision note requires expected_proposal_revision');
-  return ticket_json(
-    data.reject_proposal(tx, ticket_id, {
-      message,
-      decision_id,
-      expected_proposal_revision: revision as number | null,
-      principal,
-      now,
-    }),
-    now,
-  );
-}
 
 export function body_str(body: Json, key: string, fallback = ''): string {
   const raw = key in body ? body[key] : fallback;
@@ -200,7 +165,7 @@ export function write_create_ticket(
   const manager =
       'manager' in raw ? parse_manager(raw.manager) : ({ kind: 'chief', id: 'chief' } as const),
     project = resolveProject(sql, project_id, project_name);
-  const ticket = data.create_ticket(sql, {
+  const ticket = apply(sql, 'create', {
     title,
     principal,
     now,
@@ -236,7 +201,6 @@ export function write_patch_ticket(
   body: Json,
   principal: Principal,
   now: number,
-  review_transfer_notices: ReviewTransferNotice[] = [],
 ): Json {
   for (const field of Object.keys(body))
     if (!(TICKET_EDIT_KEYS as readonly string[]).includes(field))
@@ -269,13 +233,18 @@ export function write_patch_ticket(
     }
     edit.field_values = values;
   }
+  if ('replaced_field_values' in body) {
+    const raw = body.replaced_field_values;
+    if (!record(raw) || Object.values(raw).some((value) => typeof value !== 'string'))
+      throw new PlannerError('validation', 'replaced_field_values must map fields to text');
+    edit.replaced_field_values = raw as Record<string, string>;
+  }
   return ticket_json(
-    data.edit_ticket(sql, ticket_id, {
+    apply(sql, 'edit', ticket_id, {
       edit,
       title_max_chars: TITLE_MAX_CHARS,
       principal,
       now,
-      review_transfer_notices,
     }),
     now,
   );
@@ -562,24 +531,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.patch<{ Params: { ticket_id: string } }>('/tickets/:ticket_id', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
-    const notices: ReviewTransferNotice[] = [];
     const now = services.clock.nowUnix();
-    const result = services.database.write((tx) =>
+    return services.database.write((tx) =>
       write_patch_ticket(
         tx,
         request.params.ticket_id,
         raw,
         services.identity(request).principal,
         now,
-        notices,
       ),
     );
-    if (services.conversationSystem) {
-      await notify_review_transfers(services.conversationSystem, services.database, notices, {
-        now,
-      });
-    }
-    return result;
   });
   app.post<{ Params: { ticket_id: string } }>(
     '/tickets/:ticket_id/propose',
@@ -599,7 +560,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
       return services.database.write((tx) => {
-        const { ticket, filed_stage } = data.file_proposal_with_stage(tx, id, {
+        const { ticket, filed_stage } = apply(tx, 'propose', id, {
           body,
           principal,
           now,
@@ -607,96 +568,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         });
         return { ...ticket_json(ticket, now), filed_stage };
       });
-    },
-  );
-  app.post<{ Params: { ticket_id: string; field: string } }>(
-    '/tickets/:ticket_id/accept/:field',
-    async (request, reply) => {
-      if (!dictionaryBody(request.body, reply)) return;
-      const raw = request.body,
-        revision = raw.expected_proposal_revision ?? null;
-      if (
-        revision !== null &&
-        (typeof revision !== 'number' || !Number.isInteger(revision) || revision <= 0)
-      )
-        throw new PlannerError(
-          'validation',
-          'expected_proposal_revision must be a positive integer',
-        );
-      if (raw.message != null && revision === null)
-        throw new PlannerError('validation', 'a decision note requires expected_proposal_revision');
-      const message = body_opt_str(raw, 'message'),
-        decision_id = body_opt_str(raw, 'decision_id');
-      const next = body_opt_str(raw, 'next_ceiling'),
-        id = request.params.ticket_id,
-        field = request.params.field;
-      const definition = services.database.read((sql) => data.read_ticket(sql, id).workflow);
-      validate_field(definition, field);
-      const next_ceiling = next,
-        next_holder =
-          raw.next_holder == null ? null : required_principal(raw.next_holder, 'next_holder'),
-        now = services.clock.nowUnix();
-      return services.database.write((tx) =>
-        ticket_json(
-          data.accept_proposal(tx, id, field, {
-            principal: services.identity(request).principal,
-            now,
-            next_ceiling,
-            next_holder,
-            expected_proposal_revision: revision as number | null,
-            message,
-            decision_id,
-          }),
-          now,
-        ),
-      );
-    },
-  );
-  app.post<{ Params: { ticket_id: string } }>(
-    '/tickets/:ticket_id/reject',
-    async (request, reply) => {
-      if (!dictionaryBody(request.body, reply)) return;
-      const now = services.clock.nowUnix(),
-        raw = request.body;
-      return services.database.write((tx) =>
-        write_reject_ticket_proposal(
-          tx,
-          request.params.ticket_id,
-          raw,
-          services.identity(request).principal,
-          now,
-        ),
-      );
-    },
-  );
-  app.post<{ Params: { ticket_id: string; field: string } }>(
-    '/tickets/:ticket_id/complete/:field',
-    async (request, reply) => {
-      if (!dictionaryBody(request.body, reply)) return;
-      const body = body_str(request.body, 'body'),
-        id = request.params.ticket_id,
-        field = request.params.field,
-        ticket = services.database.read((sql) => data.read_ticket(sql, id));
-      validate_field(ticket.workflow, field);
-      if (
-        ticket.conversation_id &&
-        services.conversationSystem &&
-        (await services.conversationSystem.is_running(ticket.conversation_id))
-      )
-        throw new PlannerError('already_running', 'ticket conversation is still running', {
-          ticket_id: id,
-        });
-      const now = services.clock.nowUnix();
-      return services.database.write((tx) =>
-        ticket_json(
-          data.complete_user_owned_gate(tx, id, field, {
-            new_body: body,
-            principal: services.identity(request).principal,
-            now,
-          }),
-          now,
-        ),
-      );
     },
   );
   for (const [action, is_backlogged] of [
@@ -710,7 +581,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         const id = request.params.ticket_id,
           now = services.clock.nowUnix();
         services.database.write((tx) =>
-          data.set_ticket_backlog(tx, id, {
+          apply(tx, 'backlog', id, {
             is_backlogged,
             principal: services.identity(request).principal,
             now,

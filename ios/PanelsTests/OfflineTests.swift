@@ -766,7 +766,7 @@ import XCTest
         let detail = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
         let proposal = try XCTUnwrap(detail.pendingProposal)
         return PendingWork(id: id, created: .now, kind: kind, ticketID: detail.id, proposal: proposal,
-            approval: kind == .approval ? ReviewApproval(expectedProposalRevision: proposal.revision, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
+            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
             guidance: guidance ?? (kind == .sendBack ? "Keep these exact words" : nil))
     }
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
@@ -780,7 +780,7 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .waiting, "A lost response is not shown")
         XCTAssertEqual(store.draft(server: server, id: "approval-guidance"), "  Exact approval note 🪶  ", "A lost response cannot clear the draft")
-        OfflineProtocol.state.bumpRevision() // The receipt is read before any current proposal.
+        OfflineProtocol.state.bumpProposalID() // The receipt is read before any current proposal.
         outbox = relaunch()
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .sent)
@@ -890,7 +890,7 @@ import XCTest
         let outbox = Outbox(store: store)
         try outbox.enqueue(try decision("approve"), api: api)
         try outbox.enqueue(try decision("return", kind: .sendBack), api: api)
-        OfflineProtocol.state.bumpRevision()
+        OfflineProtocol.state.bumpProposalID()
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.entries(server).map(\.state), [.failed, .failed])
         XCTAssertEqual(outbox.entries(server).first?.note, "Not sent · Proposal changed")
@@ -1147,11 +1147,11 @@ private final class OfflineState: @unchecked Sendable {
             }
         }
     }
-    func bumpRevision() {
+    func bumpProposalID() {
         lock.withLock {
             var value = try! JSONSerialization.jsonObject(with: values.ticket) as! [String: Any]
             var proposal = value["pending_proposal"] as! [String: Any]
-            proposal["revision"] = (proposal["revision"] as! Int) + 1
+            proposal["proposal_id"] = (proposal["proposal_id"] as! Int) + 1
             value["pending_proposal"] = proposal
             values.ticket = try! JSONSerialization.data(withJSONObject: value)
         }
@@ -1218,12 +1218,12 @@ private final class OfflineState: @unchecked Sendable {
                 let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
                 let ticket = try JSONSerialization.jsonObject(with: values.ticket) as! [String: Any]
                 let current = ticket["pending_proposal"] as? [String: Any]
-                let refused = (body["expected_proposal_revision"] as? Int) != (current?["revision"] as? Int)
+                let refused = (body["proposal_id"] as? Int) != (current?["proposal_id"] as? Int)
                 let value: [String: Any] = ["receipt_contract": 1, "receipt": [
                     "operation_id": operationID, "ticket_id": String(path.split(separator: "/")[2]),
-                    "decision": body["decision"]!, "field": body["field"]!, "expected_proposal_revision": body["expected_proposal_revision"]!,
+                    "decision": body["decision"]!, "field": body["field"]!, "proposal_id": body["proposal_id"]!,
                     "outcome": refused ? "refused" : "applied", "created_at": 100,
-                    "transition": refused ? NSNull() : ["stage": "needs_implementation", "ceiling": "needs_implementation", "ceiling_holder": ["kind": "owner", "id": "owner"], "ticket_status": "ready", "pending_proposal_revision": 16],
+                    "transition": refused ? NSNull() : ["stage": "needs_implementation", "ceiling": "needs_implementation", "ceiling_holder": ["kind": "owner", "id": "owner"], "ticket_status": "ready", "proposal_id": 16],
                     "error": refused ? ["code": "changed_proposal", "message": "Proposal changed", "detail": [:]] : NSNull()
                 ]]
                 let response = try JSONSerialization.data(withJSONObject: value)

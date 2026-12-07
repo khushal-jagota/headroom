@@ -192,7 +192,7 @@ server's read point catches up; a newer message brings it back.
 ## Decisions
 
 An approval or send-back freezes its command, with its note's pictures and files,
-its operation ID and exact body bytes once, with the proposal's field, revision and
+its operation ID and exact body bytes once, with the proposal's field, proposal id and
 creation time. Before every submit it
 checks its receipt. A receipt settles it: applied is done, refused restores the
 proposal with the server's note. Only an explicit absence permits a submit, with the

@@ -2,8 +2,7 @@ import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
 import { notificationTestArea } from './notifications/testing.ts';
 /** Comparison composition. Each area appends its test-only route registration here. */
-import { managerWakeTestArea } from './manager_wakes/testing.ts';
-import { readinessTestRoutes } from './runtime/testing.ts';
+import { moverTestArea } from './needs/testing.ts';
 import type { Area } from './core/authority/register.ts';
 import { startServer } from './core/start.ts';
 import { remember_ticket_choice } from './runtime/conversation_start.ts';
@@ -99,10 +98,9 @@ await startServer({
         });
       },
   testAreas: (context): readonly Area[] => [
-    readinessTestRoutes(context.shutdown_options),
     sourceTestArea({ ...context, assert_database_owned: context.require_runtime_ownership }),
     notificationTestArea,
-    managerWakeTestArea(
+    moverTestArea(
       { ...context, assert_database_owned: context.require_runtime_ownership },
       context.shutdown_options,
     ),

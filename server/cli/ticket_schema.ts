@@ -38,6 +38,8 @@ const EDIT: Record<TicketEditKey, string> = {
   recap: 'Replace the recap text.',
   field_values:
     'Stage result fields to replace: {"FIELD_ID": "text"}. Editing clears the approval.',
+  replaced_field_values:
+    'Required with field_values: the text each field held when you read it, {"FIELD_ID": "text"}. The edit is refused if a field changed since.',
   ceiling: 'A new ceiling Stage.',
   ceiling_holder: 'Who decides at the ceiling: owner, the Chief, or a Manager, as {"kind","id"}.',
 };

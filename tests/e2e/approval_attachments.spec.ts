@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { WAIT_MS, api, expect, openPage, proposeAsWorker, test, withDatabase } from './support/fixtures.ts';
+import { WAIT_MS, api, decide, expect, openPage, proposeAsWorker, test, withDatabase } from './support/fixtures.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -25,7 +25,8 @@ test('the approval note sends a picked picture and a pasted file back with Send 
     manager: { kind: 'chief', id: 'chief' },
   });
   const ticketId = String(ticket.id);
-  await api.post(server, `/api/tickets/${ticketId}/accept/brief`, {
+  await decide(server, ticketId, `approve-brief-${ticketId}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
@@ -66,7 +67,8 @@ test('the approval note sends a picked picture and a pasted file back with Send 
   );
   await card.locator('[data-send-back]').click();
   const response = await sent;
-  expect((await response.json()).receipt.outcome).toBe('applied');
+  const { receipt } = await response.json();
+  expect(receipt.outcome).toBe('applied');
   const attachments = response.request().postDataJSON().attachments;
   expect(attachments).toEqual([
     // The note keeps the picture's measured size (the PNG is one pixel), and a file has none.
@@ -74,9 +76,12 @@ test('the approval note sends a picked picture and a pasted file back with Send 
     { piece: 'attachment_upload', upload_id: fileStatus.upload_id },
   ]);
 
+  // The Brief approval made through the same command is this Ticket's other operation.
   const saved = withDatabase(server, (db) =>
     db.read((tx) =>
-      tx.get<{ command_json: string }>('SELECT command_json FROM ticket_decision_operations WHERE ticket_id=?', [ticketId]),
+      tx.get<{ command_json: string }>('SELECT command_json FROM api_operations WHERE operation_id=?', [
+        receipt.operation_id,
+      ]),
     ),
   );
   expect(JSON.parse(saved!.command_json).attachments).toEqual(attachments);

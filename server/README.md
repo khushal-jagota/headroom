@@ -166,7 +166,7 @@ The source transaction runs publication, its navigation participant, artifact li
 The core's save-attempt scope rolls runtime field mutations and producer dirty marks back with the record.
 Only committed rows reach the tail. The five status readers also check the current Signal authority.
 
-The record participants also use the Manager wake area's canonical Ticket failure target and durable notice-batch membership readers. `create_ticket_failure_notice` and `all_sender_messages_are_manager_notices` live in `manager_wakes/data.ts`; the existing `create_turn_failure_wake` remains the only failure-wake writer. Admission uses that area's existing `admit_notice_batch` and preserves its notice flag and suppression reason. These bindings do not implement deployment receipt settlement or queued-notice marking.
+The record participants also use the Ticket core. `report_ticket_turns` in `tickets/turn_reports.ts` reports a Ticket's turns to its open attempt through `apply()`. The needs area keeps notices: a sender message id with the notice prefix marks a notice, and `admit_notice_submission` decides at dequeue whether a held notice still goes, with its suppression reason. These bindings do not implement deployment receipt settlement.
 
 The `createConversationCore(context)` factory receives the shared publication coordinator.
 Core adapters pass `context.publication.save_attempt`, a `current_read` callback, and `context.revoke_signal` through the corresponding core options.
@@ -183,7 +183,7 @@ Shutdown seals new request/write admission and stops new connections before any 
 It closes live sockets and event streams immediately. Ordinary admitted responses and media work can finish during the shared grace.
 At grace expiry it logs named pending stages, closes remaining connections, and aborts remaining media work.
 Handlers, hooks, iterator operations, provider work, and native resources remain owned after a connection closes.
-Worker readiness and Manager wakes cancel at stop start. Every independent stop begins before drain waits.
+The mover cancels its step and notice sends at stop start. Every independent stop begins before drain waits.
 
 All service observers require the same `StopOptions` absolute monotonic deadline. No leaf creates a fallback budget. Their required `settled()` joins report actual work and cleanup. Embedded close callers supply their initial options. Test-host close hooks read the already-published options through `TestCompositionContext.shutdown_options()`.
 The application keeps waiting after grace. When every actual stage and native resource settles, it runs ordered finalizers automatically.
