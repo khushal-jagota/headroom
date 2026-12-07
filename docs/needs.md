@@ -16,7 +16,7 @@ The rule set derives:
 - a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a user-owned stage's opener ran;
 - a **review notice**, when a Manager or the Chief holds a parked proposal;
 - an **error alert**, when a supervised Ticket's attempt errors;
-- a **memory notice**, when a turn of the open attempt compacted the Worker's conversation and the Ticket is not backlogged. It is keyed by the attempt and the compaction, and the mover sends it once.
+- a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.
 
 One source outside Ticket state writes its own notices, in the same write as the event: a [measure source](measures.md) failure. A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
 

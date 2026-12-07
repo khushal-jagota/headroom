@@ -53,14 +53,13 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     error_reason: string | null;
     opener_message_id: string | null;
     compacted_through_sequence: number | null;
-    is_backlogged: number;
     last_closed_attempt_id: number | null;
   }>(
     "SELECT t.title,json_extract(t.pending_proposal,'$.field') AS parked_field,t.proposal_id," +
       't.ceiling_holder,t.manager_kind,t.manager_id,' +
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
-      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,t.is_backlogged,' +
+      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
     [ticket_id],
@@ -76,7 +75,6 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
   return {
     ticket_id,
     title: row.title,
-    is_backlogged: !!row.is_backlogged,
     parked_field: row.parked_field,
     proposal_id: Number(row.proposal_id),
     holder,
@@ -513,11 +511,16 @@ export function pre_dispatch_validate(
   return opener?.state === 'closed' ? 'need_ended' : null;
 }
 
-/** Tickets whose memory notice is open: their Workers wait to hear what they lost. */
+/**
+ * Tickets whose memory notice is open and can go now: the step's turn runs, so the notice steers
+ * into it, and the Ticket is not backlogged. A waiting attempt's notice goes in its next turn,
+ * so the notice never wakes an idle Worker on its own.
+ */
 export function open_memory_notice_tickets(sql: ReadSql): string[] {
   return sql
     .all<{ ticket_id: string }>(
-      "SELECT ticket_id FROM needs WHERE kind='memory_notice' AND state='open' ORDER BY created_at,ticket_id",
+      "SELECT n.ticket_id FROM needs n JOIN tickets t ON t.id=n.ticket_id JOIN ticket_step_attempts a ON a.ticket_id=n.ticket_id AND a.state='active' " +
+        "WHERE n.kind='memory_notice' AND n.state='open' AND t.is_backlogged=0 ORDER BY n.created_at,n.ticket_id",
     )
     .map((row) => row.ticket_id);
 }

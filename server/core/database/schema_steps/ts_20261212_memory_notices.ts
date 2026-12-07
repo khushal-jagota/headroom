@@ -5,9 +5,8 @@
  *
  * Live state converts without loss: an active or waiting attempt whose conversation compacted
  * during a working turn after its last Worker step prompt still owes its Worker the notice. A
- * memory notice already sent is such a prompt, so it is not owed again. The attempt gets the
- * outcome, and the notice opens unless the Ticket is backlogged; the rule set opens it when the
- * backlog ends.
+ * memory notice already sent, or whose delivery is uncertain, is such a prompt, so it is not
+ * owed again. The attempt gets the outcome and an open notice; the mover chooses when it goes.
  */
 import type { SchemaStepBody } from './contracts.ts';
 
@@ -32,15 +31,15 @@ export const memory_notices_step: SchemaStepBody = {
       'UPDATE ticket_step_attempts SET compacted_through_sequence=(SELECT c.working_turn_compacted_through_sequence ' +
         'FROM tickets t JOIN conversations c ON c.conversation_id=t.conversation_id ' +
         'WHERE t.id=ticket_step_attempts.ticket_id AND c.working_turn_compacted_through_sequence > ' +
-        "(SELECT MAX(e.sequence) FROM conversation_events e WHERE e.conversation_id=c.conversation_id AND e.kind='prompt' " +
+        "(SELECT MAX(e.sequence) FROM conversation_events e WHERE e.conversation_id=c.conversation_id AND e.kind IN ('prompt','prompt_delivery_uncertain') " +
         "AND substr(json_extract(e.payload,'$.sender_message_id'),1,12)='worker_step_')) " +
         "WHERE state IN ('active','waiting')",
     );
     tx.run(
       'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,state,created_at,updated_at) ' +
         "SELECT 'memory_notice:'||a.ticket_id||':'||a.attempt_id||':'||a.compacted_through_sequence,'memory_notice',a.ticket_id,'ticket',a.ticket_id," +
-        `'open',${NOW},${NOW} FROM ticket_step_attempts a JOIN tickets t ON t.id=a.ticket_id ` +
-        "WHERE a.state IN ('active','waiting') AND a.compacted_through_sequence IS NOT NULL AND t.is_backlogged=0",
+        `'open',${NOW},${NOW} FROM ticket_step_attempts a ` +
+        "WHERE a.state IN ('active','waiting') AND a.compacted_through_sequence IS NOT NULL",
     );
   },
 };

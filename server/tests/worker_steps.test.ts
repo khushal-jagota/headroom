@@ -704,6 +704,14 @@ test('a compaction during the step turn steers one memory notice, once', async (
     apply(tx, 'conversation_compacted', attempt_id, 1, 2, now);
   });
   const loop = mover(db, system, options);
+  // A waiting step's notice goes in its next turn, so it never wakes an idle Worker.
+  db.write((tx) =>
+    tx.run("UPDATE ticket_step_attempts SET state='waiting' WHERE attempt_id=?", [attempt_id]),
+  );
+  expect(loop.send_memory_notices()).toEqual([]);
+  db.write((tx) =>
+    tx.run("UPDATE ticket_step_attempts SET state='active' WHERE attempt_id=?", [attempt_id]),
+  );
   expect(loop.send_memory_notices()).toEqual([ticket.id]);
   await loop.drain();
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
@@ -713,6 +721,12 @@ test('a compaction during the step turn steers one memory notice, once', async (
       expect.objectContaining({ text: expect.stringContaining('Your context was compacted') }),
     ]),
   });
+  expect(loop.send_memory_notices()).toEqual([]);
+  // A backlog and its end do not make the sent notice new again.
+  for (const is_backlogged of [true, false])
+    db.write((tx) =>
+      data.set_ticket_backlog(tx, ticket.id, { is_backlogged, principal: OWNER, now }),
+    );
   expect(loop.send_memory_notices()).toEqual([]);
   await loop.stop({ deadline: performance.now() / 1000 + 1 });
 });

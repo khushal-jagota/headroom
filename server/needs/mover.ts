@@ -285,7 +285,11 @@ export class Mover {
     if (this.options.steps) {
       await this.stop_turns();
       started.push(...this.start_steps());
-      this.send_memory_notices();
+      try {
+        this.send_memory_notices();
+      } catch (error) {
+        console.error('memory notices could not be sent', error);
+      }
     }
     return [...started, ...this.send_notices()];
   }

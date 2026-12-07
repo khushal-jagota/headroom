@@ -9,7 +9,6 @@ import type { DerivedNeed } from '../contracts.ts';
 export interface TicketNeedFacts {
   readonly ticket_id: string;
   readonly title: string;
-  readonly is_backlogged: boolean;
   /** The field of the parked proposal, or null. */
   readonly parked_field: string | null;
   readonly proposal_id: number;
@@ -63,13 +62,12 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       recipient: facts.holder,
       summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
     });
-  // A compaction during the step's turn: the Worker hears once what it lost. A backlogged Ticket
-  // waits, as its steps do.
+  // A compaction during the step's turn: the Worker hears once what it lost. The need lasts while
+  // the attempt is open, so a sent notice stays done. When to send is the mover's choice.
   if (
     facts.open_attempt !== null &&
     (facts.open_attempt.state === 'active' || facts.open_attempt.state === 'waiting') &&
-    facts.open_attempt.compacted_through_sequence !== null &&
-    !facts.is_backlogged
+    facts.open_attempt.compacted_through_sequence !== null
   )
     needs.push({
       need_key: `memory_notice:${facts.ticket_id}:${facts.open_attempt.attempt_id}:${facts.open_attempt.compacted_through_sequence}`,
