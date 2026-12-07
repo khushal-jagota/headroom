@@ -23,6 +23,9 @@ const SENT_WAKE =
   "AND b.status IN ('offering','dispatching','accepted','uncertain','delivered')))";
 /** Unsent, still open. */
 const UNSENT_WAKE = `NOT ${SENT_WAKE}`;
+/** Old wakes name the claim revision, while new needs name the attempt id. */
+const WORKER_ERROR_WAKE =
+  "w.ticket_id=a.ticket_id AND w.source_kind='worker_error' AND w.source_revision=a.legacy_claim_revision";
 const NOW = "CAST(strftime('%s','now') AS INTEGER)";
 
 export const needs_step: SchemaStepBody = {
@@ -54,9 +57,8 @@ export const needs_step: SchemaStepBody = {
     );
     // An errored attempt that never raised a worker-error wake withheld its alert.
     tx.run(
-      "UPDATE ticket_step_attempts SET error_alert_withheld=1 WHERE state='errored' AND NOT EXISTS " +
-        "(SELECT 1 FROM manager_wakes w WHERE w.ticket_id=ticket_step_attempts.ticket_id AND w.source_kind='worker_error' " +
-        'AND w.source_revision=ticket_step_attempts.attempt_id)',
+      "UPDATE ticket_step_attempts AS a SET error_alert_withheld=1 WHERE a.state='errored' AND NOT EXISTS " +
+        `(SELECT 1 FROM manager_wakes w WHERE ${WORKER_ERROR_WAKE})`,
     );
     // Error alerts for errored attempts of supervised Tickets.
     tx.run(
@@ -65,12 +67,12 @@ export const needs_step: SchemaStepBody = {
         "CASE WHEN t.manager_kind='chief' THEN 'chief' ELSE 'manager' END," +
         "CASE WHEN t.manager_kind='chief' THEN 'chief' ELSE t.manager_id END," +
         "'Ticket `'||t.id||'` ('||t.title||') entered the explicit worker-error state: '||COALESCE(a.error_reason,'unknown')||'.'," +
-        "CASE WHEN EXISTS (SELECT 1 FROM manager_wakes w WHERE w.ticket_id=t.id AND w.source_kind='worker_error' " +
-        `AND w.source_revision=a.attempt_id AND ${UNSENT_WAKE}) THEN 'open' ELSE 'done' END,` +
+        `CASE WHEN EXISTS (SELECT 1 FROM manager_wakes w WHERE ${WORKER_ERROR_WAKE} AND ${UNSENT_WAKE}) THEN 'open' ELSE 'done' END,` +
         `${NOW},${NOW} FROM ticket_step_attempts a JOIN tickets t ON t.id=a.ticket_id ` +
         "WHERE a.state='errored' AND a.error_alert_withheld=0 " +
         "AND (t.manager_kind='chief' OR EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id))",
     );
+    tx.run('ALTER TABLE ticket_step_attempts DROP COLUMN legacy_claim_revision');
     // Failed-turn notices that never reached delivery.
     tx.run(
       'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,created_at,updated_at) ' +
