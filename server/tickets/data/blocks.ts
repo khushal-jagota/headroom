@@ -100,6 +100,15 @@ export function blocked_ticket_ids(sql: ReadSql): Set<string> {
       .map((r) => r.blocked_ticket_id),
   );
 }
+/** An unfinished Ticket blocks this one. */
+export function is_blocked(sql: ReadSql, id: string): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=? AND blocker.stage != 'done'",
+      [id],
+    ) !== undefined
+  );
+}
 export function blocker_summary(sql: ReadSql, id: string) {
   const blocked_by = sql
     .all<{

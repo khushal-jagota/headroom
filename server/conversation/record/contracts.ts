@@ -7,6 +7,7 @@ import type {
 import type { CapturedTurn } from '../deploy_interruptions/contracts.ts';
 /** The durable record boundary used by the conversation core. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Principal } from '../../core/contracts.ts';
 import { ConversationRoleMaterials, ResolvedConversationStart } from '../contracts.ts';
 import type {
   ComposerCatalogEntry,
@@ -219,13 +220,23 @@ export interface RecordParticipants {
     settlement: DeliverySettlement,
   ) => void;
   readonly is_memory_notice?: (sender_message_id: string | null) => boolean;
-  readonly automated_maintenance_suppression_reason?: (
+  /**
+   * Whether this sender may start a turn in the conversation, or the reason it may not. Panels
+   * itself has no sender. The server injects the Ticket core's rule, so conversation code never
+   * imports Ticket code. Read-only.
+   */
+  readonly may_start_turn?: (
     sql: ReadSql,
     conversation_id: string,
+    sender: Principal | null,
+    reason: 'message' | 'idle_compaction',
   ) => string | null;
-  readonly admit_notice?: (
+  /**
+   * Asked just before a held message leaves the queue: a message that carries a need goes only
+   * while the need still wants it. A dropped need's own record settles in the same write.
+   */
+  readonly pre_dispatch_validate?: (
     tx: TransactionSql,
-    conversation_id: string,
     sender_message_id: string | null,
     now: number,
   ) => PromptDispatchDecision;
@@ -404,7 +415,8 @@ export interface ConversationRecordStore {
     conversation_id: string,
     through_sequence: number,
   ): ConversationRecord | null;
-  automated_maintenance_suppression_reason(conversation_id: string): string | null;
+  /** Why Panels may not compact this idle conversation now, or null. */
+  idle_compaction_refusal(conversation_id: string): string | null;
   open_turn_holds_only_memory_notices(conversation_id: string): boolean;
   conversations_due_for_automatic_compaction(options: {
     due_at_or_before: number;

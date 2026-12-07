@@ -25,7 +25,7 @@ import {
   observe_events as observe_credential_requests,
   reconcile_deliveries as reconcile_credential_requests,
 } from './credentials/requests/data.ts';
-import { admit_notice_submission, is_notice_submission } from './needs/data.ts';
+import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
 import { report_ticket_turns } from './tickets/turn_reports.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
@@ -48,10 +48,7 @@ import { conversation_routes } from './tickets/conversation_routes.ts';
 import { routes as membership } from './membership/routes.ts';
 import { configure_conversation_start } from './runtime/conversation_start.ts';
 import { configure_chief_resources } from './worker_settings/resource_versions.ts';
-import {
-  audit_ticket_registry_integrity,
-  automated_maintenance_suppression_reason,
-} from './tickets/data/index.ts';
+import { audit_ticket_registry_integrity, may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
@@ -92,20 +89,16 @@ export function createAreasRuntime(
       integer_now: () => clock.nowUnix(),
       all_are_notices: (_sql, _conversation_id, sender_message_ids) =>
         sender_message_ids.every(is_notice_submission),
-      automated_maintenance_suppression_reason,
+      may_start_turn,
       is_memory_notice: is_memory_notice_sender_message_id,
       transaction_participant: (tx, transition) =>
         report_ticket_turns(tx, transition, clock.nowUnix()),
-      admit_notice(tx, _conversation_id, sender_message_id, now) {
-        const is_manager_notice = is_notice_submission(sender_message_id);
-        return new PromptDispatchDecision({
+      pre_dispatch_validate: (tx, sender_message_id, now) =>
+        new PromptDispatchDecision({
           sender_message_id,
-          is_manager_notice,
-          suppression_reason: is_manager_notice
-            ? admit_notice_submission(tx, sender_message_id!, now)
-            : null,
-        });
-      },
+          is_manager_notice: is_notice_submission(sender_message_id),
+          suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+        }),
       prepare_attention(tx, conversation_id) {
         const snapshot = conversation_attention_snapshot(tx, conversation_id);
         if (snapshot === null) return null;

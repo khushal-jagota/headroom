@@ -15,7 +15,8 @@ The rule set derives:
 
 - a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a user-owned stage's opener ran;
 - a **review notice**, when a Manager or the Chief holds a parked proposal;
-- an **error alert**, when a supervised Ticket's attempt errors.
+- an **error alert**, when a supervised Ticket's attempt errors;
+- a **memory notice**, when a turn of the open attempt compacted the Worker's conversation and the Ticket is not backlogged. It is keyed by the attempt and the compaction, and the mover sends it once.
 
 One source outside Ticket state writes its own notices, in the same write as the event: a [measure source](measures.md) failure. A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
 
@@ -37,7 +38,7 @@ For notices, it takes every open notice for one recipient and sends them as one 
 - refused or dropped: the notices open again after a short wait;
 - held behind a running turn or in a Mac mailbox: they stay in flight until the ledger settles.
 
-A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, it goes only if every notice in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses review notices, but not error alerts.
+A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses review notices, but not error alerts.
 
 ## Decisions that shape it
 

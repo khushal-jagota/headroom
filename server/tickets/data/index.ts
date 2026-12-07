@@ -30,6 +30,7 @@ import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from './blocks.ts';
 import * as admission from '../logic/admission.ts';
 import * as review from '../logic/rules/review.ts';
+import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
 import * as employee from '../logic/employee_configuration.ts';
@@ -1016,22 +1017,41 @@ export function restart_worker_step(
       now: o.now,
     });
 }
-/** Automatic maintenance follows the current Ticket's permission to run. */
-export function automated_maintenance_suppression_reason(
+/**
+ * The `may_start_turn` hook that the server gives the conversation record: may this sender start
+ * a turn in this conversation, and if not, why. It reads the door's turn rule for the Ticket that
+ * owns the conversation. Panels itself, such as an idle compaction, has no sender and is not the
+ * owner. A conversation that a Ticket replaced takes no idle compaction. Read-only.
+ */
+export function may_start_turn(
   sql: ReadSql,
   conversation_id: string,
+  sender: Principal | null,
+  reason: 'message' | 'idle_compaction',
 ): string | null {
-  const current = sql.get<{ is_backlogged: number }>(
-    'SELECT is_backlogged FROM tickets WHERE conversation_id=?',
-    [conversation_id],
+  const ticket = sql.get<{
+    id: string;
+    stage: string;
+    is_backlogged: number;
+    workflow_json: string;
+  }>('SELECT id,stage,is_backlogged,workflow_json FROM tickets WHERE conversation_id=?', [
+    conversation_id,
+  ]);
+  if (ticket === undefined)
+    return reason === 'idle_compaction' &&
+      sql.get('SELECT 1 FROM ticket_conversations WHERE conversation_id=?', [conversation_id]) !==
+        undefined
+      ? 'worker_conversation_replaced'
+      : null;
+  const workflow = JSON.parse(ticket.workflow_json) as TicketWorkflowDefinition;
+  return turns.may_start_turn(
+    {
+      is_terminal: !!workflow.stages?.find((stage) => stage.id === ticket.stage)?.is_terminal,
+      is_backlogged: !!ticket.is_backlogged,
+      is_blocked: blocks.is_blocked(sql, ticket.id),
+    },
+    sender,
   );
-  if (current !== undefined) return current.is_backlogged ? 'worker_ticket_backlogged' : null;
-  if (
-    sql.get('SELECT 1 FROM ticket_conversations WHERE conversation_id=?', [conversation_id]) !==
-    undefined
-  )
-    return 'worker_conversation_replaced';
-  return null;
 }
 
 export function write_ticket_last_chosen_configuration(

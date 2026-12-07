@@ -19,6 +19,7 @@ import {
 import { derive_ticket_needs, step_opener_key, type TicketNeedFacts } from './logic/derive.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
+import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
 /** A refused or dropped notice waits this long before the mover offers it again. */
 const RETRY_AFTER_SECONDS = 5;
@@ -51,13 +52,15 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_state: string | null;
     error_reason: string | null;
     opener_message_id: string | null;
+    compacted_through_sequence: number | null;
+    is_backlogged: number;
     last_closed_attempt_id: number | null;
   }>(
     "SELECT t.title,json_extract(t.pending_proposal,'$.field') AS parked_field,t.proposal_id," +
       't.ceiling_holder,t.manager_kind,t.manager_id,' +
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
-      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,' +
+      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,t.is_backlogged,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
     [ticket_id],
@@ -73,6 +76,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
   return {
     ticket_id,
     title: row.title,
+    is_backlogged: !!row.is_backlogged,
     parked_field: row.parked_field,
     proposal_id: Number(row.proposal_id),
     holder,
@@ -87,6 +91,10 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             state: row.attempt_state!,
             error_reason: row.error_reason,
             opener_message_id: row.opener_message_id,
+            compacted_through_sequence:
+              row.compacted_through_sequence === null
+                ? null
+                : Number(row.compacted_through_sequence),
           },
     last_closed_attempt_id:
       row.last_closed_attempt_id === null ? null : Number(row.last_closed_attempt_id),
@@ -470,6 +478,68 @@ export function admit_notice_submission(
   if (reasons.size === 0) return null;
   return_submission(tx, sender_message_id, now);
   return [...reasons].sort().join(',');
+}
+
+/**
+ * The `pre_dispatch_validate` hook: a held message is about to leave delivery's queue. A notice
+ * goes as `admit_notice_submission` decides. A step opener or a memory notice goes only while its
+ * need is still wanted: a send back, Done or a restart that ended its attempt drops it, and the
+ * next attempt's opener carries the work. Any other message is not a need's, and goes. Returns
+ * the drop reason, or null to send.
+ */
+export function pre_dispatch_validate(
+  tx: TransactionSql,
+  sender_message_id: string | null,
+  now: number,
+): string | null {
+  if (sender_message_id === null) return null;
+  if (is_notice_submission(sender_message_id))
+    return admit_notice_submission(tx, sender_message_id, now);
+  const need = tx.get<{ state: string }>(
+    "SELECT state FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
+    [sender_message_id],
+  );
+  if (need !== undefined) {
+    if (need.state !== 'stopping') return null;
+    tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
+    return 'need_ended';
+  }
+  // The need has gone with its attempt.
+  if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';
+  const opener = tx.get<{ state: string }>(
+    'SELECT state FROM ticket_step_attempts WHERE opener_message_id=?',
+    [sender_message_id],
+  );
+  return opener?.state === 'closed' ? 'need_ended' : null;
+}
+
+/** Tickets whose memory notice is open: their Workers wait to hear what they lost. */
+export function open_memory_notice_tickets(sql: ReadSql): string[] {
+  return sql
+    .all<{ ticket_id: string }>(
+      "SELECT ticket_id FROM needs WHERE kind='memory_notice' AND state='open' ORDER BY created_at,ticket_id",
+    )
+    .map((row) => row.ticket_id);
+}
+
+/**
+ * The mover takes a Ticket's open memory notice to send under `submission_id`. It is done at
+ * once: a memory notice is sent at most once, whatever its fate. Its row keeps the submission id
+ * while the need is wanted, so `pre_dispatch_validate` can still drop a held copy. False when no
+ * memory notice is open.
+ */
+export function take_memory_notice(
+  tx: TransactionSql,
+  ticket_id: string,
+  submission_id: string,
+  now: number,
+): boolean {
+  return (
+    tx.run(
+      "UPDATE needs SET state='done',submission_id=?,updated_at=? WHERE ticket_id=? AND kind='memory_notice' AND state='open'",
+      [submission_id, now, ticket_id],
+    ).changes > 0
+  );
 }
 
 /**

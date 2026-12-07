@@ -11,6 +11,9 @@
  * A change that stops a live turn leaves a `stopping` step need: the mover interrupts that turn,
  * and the next opener waits until it has stopped.
  *
+ * Memory notices: each open memory notice steers into its Ticket's conversation, as that Ticket's
+ * one task at a time.
+ *
  * Notices: every open notice for one recipient goes in one message, under one submission id. A
  * start that admission refuses returns the notices to open, and the next pass offers them again.
  */
@@ -40,7 +43,6 @@ import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
-import * as worker_memory from '../runtime/worker_memory.ts';
 import {
   start_ready_worker_step,
   tell_a_worker_it_lost_its_memory,
@@ -283,11 +285,7 @@ export class Mover {
     if (this.options.steps) {
       await this.stop_turns();
       started.push(...this.start_steps());
-      try {
-        this.tell_every_worker_that_lost_its_memory();
-      } catch (error) {
-        console.error('memory-loss notices could not be scanned for', error);
-      }
+      this.send_memory_notices();
     }
     return [...started, ...this.send_notices()];
   }
@@ -370,18 +368,16 @@ export class Mover {
       this.run_ticket_task(id, destinations.get(id)!, 'step'),
     );
   }
-  /** Steer a memory-loss notice into each running step that compaction left unanswered. */
-  tell_every_worker_that_lost_its_memory(): string[] {
-    return this.options.database
-      .read(worker_memory.ticket_ids_holding_an_unanswered_memory_loss)
-      .filter((id) => {
-        const machine = this.options.database.read(
-          (sql) =>
-            sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [id])
-              ?.machine_id,
-        );
-        return machine !== undefined && this.run_ticket_task(id, machine, 'memory');
-      });
+  /** Send each open memory notice: its Worker hears what compaction took. */
+  send_memory_notices(): string[] {
+    return this.options.database.read(needs.open_memory_notice_tickets).filter((id) => {
+      const machine = this.options.database.read(
+        (sql) =>
+          sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [id])
+            ?.machine_id,
+      );
+      return machine !== undefined && this.run_ticket_task(id, machine, 'memory');
+    });
   }
   /** One task per Ticket at a time. It runs on after the pass; `drain` waits for it. */
   private run_ticket_task(

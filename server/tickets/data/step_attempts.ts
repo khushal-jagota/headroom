@@ -30,8 +30,6 @@ export interface ExpectedAttempt {
 
 /** Refusals that mean the Worker cannot start until someone restarts it. */
 const START_FAILURES = new Set(['backend_did_not_start', 'model_resolution_failed']);
-/** A queued opener that a finished Ticket dropped. That is the end of the run, not a failure. */
-const TERMINAL_STAGE_DISCARD = 'ticket_stage_is_terminal';
 
 interface AttemptRow {
   readonly attempt_id: number;
@@ -345,7 +343,6 @@ export function settle_opener(
   outcome: StepOpenerOutcome,
   now: number,
 ): void {
-  if (outcome.kind === 'discarded' && outcome.reason === TERMINAL_STAGE_DISCARD) return;
   const any = attempt_row(tx, attempt_id);
   if (any === undefined) return;
   const row = holds(tx, attempt_id, 'active');
@@ -492,6 +489,26 @@ export function attempt_failed(
   const row = following(tx, attempt_id, turn_number);
   if (row === null) return;
   fail(tx, row, reason, now);
+}
+
+/**
+ * The conversation compacted its working context during the turn the attempt follows. The rule
+ * set derives one memory notice from it, so the Worker hears what it lost.
+ */
+export function conversation_compacted(
+  tx: TransactionSql,
+  attempt_id: number,
+  turn_number: number,
+  sequence: number,
+  now: number,
+): void {
+  const row = following(tx, attempt_id, turn_number);
+  if (row === null) return;
+  tx.run('UPDATE ticket_step_attempts SET compacted_through_sequence=? WHERE attempt_id=?', [
+    sequence,
+    attempt_id,
+  ]);
+  touch(tx, row.ticket_id, now);
 }
 
 /** Resumes in a row for one step, after which an interruption errors the attempt instead. */

@@ -213,6 +213,9 @@
     "ts_20261211_attempt_resumes": [
       "ts_20261210_attempt_turns"
     ],
+    "ts_20261212_memory_notices": [
+      "ts_20261211_attempt_resumes"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

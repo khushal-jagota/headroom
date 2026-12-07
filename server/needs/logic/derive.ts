@@ -9,6 +9,7 @@ import type { DerivedNeed } from '../contracts.ts';
 export interface TicketNeedFacts {
   readonly ticket_id: string;
   readonly title: string;
+  readonly is_backlogged: boolean;
   /** The field of the parked proposal, or null. */
   readonly parked_field: string | null;
   readonly proposal_id: number;
@@ -22,6 +23,7 @@ export interface TicketNeedFacts {
     readonly state: string;
     readonly error_reason: string | null;
     readonly opener_message_id: string | null;
+    readonly compacted_through_sequence: number | null;
   } | null;
   /** The latest closed attempt: the one whose turn can still run after it closed. */
   readonly last_closed_attempt_id: number | null;
@@ -60,6 +62,20 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       kind: 'review_notice',
       recipient: facts.holder,
       summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
+    });
+  // A compaction during the step's turn: the Worker hears once what it lost. A backlogged Ticket
+  // waits, as its steps do.
+  if (
+    facts.open_attempt !== null &&
+    (facts.open_attempt.state === 'active' || facts.open_attempt.state === 'waiting') &&
+    facts.open_attempt.compacted_through_sequence !== null &&
+    !facts.is_backlogged
+  )
+    needs.push({
+      need_key: `memory_notice:${facts.ticket_id}:${facts.open_attempt.attempt_id}:${facts.open_attempt.compacted_through_sequence}`,
+      kind: 'memory_notice',
+      recipient: { kind: 'ticket', id: facts.ticket_id },
+      summary: null,
     });
   // An errored attempt: its supervisor hears of it once.
   const attempt = facts.open_attempt;

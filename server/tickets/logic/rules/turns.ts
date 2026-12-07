@@ -1,7 +1,7 @@
 /**
  * Turn rules: who may start a turn in a Ticket's conversation, and which changes stop a turn
- * that is running. Both are pure. The runners and the mover wire them in; today's delivery and
- * loops do not read them yet.
+ * that is running. Both are pure. The conversation record asks the first through the
+ * `may_start_turn` hook (`tickets/data/index.ts`), and the needs observer reads the second.
  */
 import type { Principal } from '../../../core/contracts.ts';
 
@@ -14,11 +14,11 @@ export interface TurnFacts {
 export type TurnRefusal = 'ticket_is_done' | 'ticket_is_backlogged' | 'ticket_is_blocked';
 
 /**
- * The owner always gets through. The Chief, Managers and other Tickets are refused, with the
- * reason, while the Ticket is Done, backlogged or blocked.
+ * The owner always gets through. The Chief, Managers, other Tickets and Panels itself (no sender)
+ * are refused, with the reason, while the Ticket is Done, backlogged or blocked.
  */
-export function may_start_turn(facts: TurnFacts, sender: Principal): TurnRefusal | null {
-  if (sender.kind === 'owner') return null;
+export function may_start_turn(facts: TurnFacts, sender: Principal | null): TurnRefusal | null {
+  if (sender?.kind === 'owner') return null;
   if (facts.is_terminal) return 'ticket_is_done';
   if (facts.is_backlogged) return 'ticket_is_backlogged';
   if (facts.is_blocked) return 'ticket_is_blocked';

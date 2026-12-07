@@ -119,6 +119,10 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  conversation_compacted: intent(
+    step_attempts.conversation_compacted,
+    ([attempt_id, , , now], _, sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
+  ),
   attempt_interrupted: intent(
     step_attempts.attempt_interrupted,
     ([attempt_id, , , now], _, sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),

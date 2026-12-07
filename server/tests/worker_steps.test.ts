@@ -26,7 +26,7 @@ import * as data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { apply as apply_decision } from '../tickets/core/decide.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { conversation_holds_an_unanswered_memory_loss } from '../runtime/worker_memory.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
@@ -691,36 +691,21 @@ test('the mover test route refuses a missing test conversation system', async ()
   }
 });
 
-// Gap: the in-memory instrument writes no durable compaction events. Seed only the
-// record facts that the scanner reads, then prove delivery into the running turn.
-test('an unanswered compaction steers one notice and an uncertain notice prevents another automatic attempt', async () => {
+// Risk: a compaction during the step's turn leaves the Worker without its guide, or tells it
+// twice. The in-memory instrument reports no turns, so the test stamps the attempt's turn itself.
+test('a compaction during the step turn steers one memory notice, once', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const id = read(db, ticket.id).conversation_id!;
+  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
   db.write((tx) => {
-    tx.run(
-      'INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES (?,1,?,?,?)',
-      [id, 'prompt', JSON.stringify({ sender_message_id: 'worker_step_message_original' }), now],
-    );
-    tx.run(
-      'UPDATE conversations SET automatically_compacted_through_sequence=2 WHERE conversation_id=?',
-      [id],
-    );
+    tx.run('UPDATE ticket_step_attempts SET turn_number=1 WHERE attempt_id=?', [attempt_id]);
+    apply(tx, 'conversation_compacted', attempt_id, 1, 2, now);
   });
   const loop = mover(db, system, options);
-  // Idle compaction carries memory on the next wake but never sends a continuation.
-  expect(db.read((sql) => conversation_holds_an_unanswered_memory_loss(sql, id))).toBe(true);
-  expect(loop.tell_every_worker_that_lost_its_memory()).toEqual([]);
-  db.write((tx) =>
-    tx.run(
-      'UPDATE conversations SET working_turn_compacted_through_sequence=2 WHERE conversation_id=?',
-      [id],
-    ),
-  );
-  expect(loop.tell_every_worker_that_lost_its_memory()).toEqual([ticket.id]);
+  expect(loop.send_memory_notices()).toEqual([ticket.id]);
   await loop.drain();
-  expect(await system.held_prompts(id)).toHaveLength(0);
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
   expect(system.backend_prompt_writes(id)[1]).toMatchObject({
     mode: 'steer',
@@ -728,33 +713,7 @@ test('an unanswered compaction steers one notice and an uncertain notice prevent
       expect.objectContaining({ text: expect.stringContaining('Your context was compacted') }),
     ]),
   });
-  // The instrument does not persist delivered events, so seed its receipt for the scanner.
-  db.write((tx) =>
-    tx.run(
-      'INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES (?,3,?,?,?)',
-      [
-        id,
-        'prompt',
-        JSON.stringify({ sender_message_id: 'worker_step_memory_notice_delivered' }),
-        now,
-      ],
-    ),
-  );
-  expect(loop.tell_every_worker_that_lost_its_memory()).toEqual([]);
-  expect(system.backend_prompt_writes(id)).toHaveLength(2);
-  system.complete_running_turn(id);
-  db.write((tx) =>
-    tx.run(
-      'INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES (?,4,?,?,?)',
-      [
-        id,
-        'prompt_delivery_uncertain',
-        JSON.stringify({ sender_message_id: 'worker_step_memory_notice_uncertain' }),
-        now,
-      ],
-    ),
-  );
-  expect(loop.tell_every_worker_that_lost_its_memory()).toEqual([]);
+  expect(loop.send_memory_notices()).toEqual([]);
   await loop.stop({ deadline: performance.now() / 1000 + 1 });
 });
 
@@ -838,7 +797,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
         sender: null,
         recipient: null,
         recovery_references: [],
-        suppression_reason: 'ticket_stage_is_terminal',
+        suppression_reason: 'need_ended',
         withdrawn_for_edit: false,
       }),
     ),

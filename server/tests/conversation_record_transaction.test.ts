@@ -3,7 +3,12 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { expect, test } from 'vitest';
 import { fixture, fixture_path, create, advance } from './ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
-import { ResolvedConversationStart, PromptDeliveryMode } from '../conversation/contracts.ts';
+import {
+  ResolvedConversationStart,
+  PromptDeliveryMode,
+  PromptDispatchDecision,
+} from '../conversation/contracts.ts';
+import { pre_dispatch_validate } from '../needs/data.ts';
 import {
   PromptEventPayload,
   ContextCompactedEventPayload,
@@ -399,10 +404,18 @@ test('dispatch memory reads keep a current wake after its claim is released', ()
 
 // An automatic prompt can remain queued while the Ticket reaches Done. The
 // final admission must discard it, while an ordinary message stays eligible.
+// The store asks the needs hook, as the server wires it.
 test('terminal Ticket discards queued step and decision prompts at admission', () => {
   const database = fixture();
   const ticket = create(database);
-  const store = new ConversationStore(database, { integer_now: () => 100 });
+  const store = new ConversationStore(database, {
+    integer_now: () => 100,
+    pre_dispatch_validate: (tx, sender_message_id, now) =>
+      new PromptDispatchDecision({
+        sender_message_id,
+        suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+      }),
+  });
   const conversation_id = 'terminal-admission';
   store.create_conversation(
     new ResolvedConversationStart({
@@ -418,7 +431,7 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
   database.write((tx) => {
     tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
     tx.run(
-      "INSERT INTO ticket_step_attempts(ticket_id,stage,state,opener_message_id,opener_dispatch,opened_at,updated_at) SELECT id,stage,'closed','queued-step','dispatch_started',0,0 FROM tickets WHERE id=?",
+      "UPDATE ticket_step_attempts SET state='active',opener_message_id='queued-step',opener_dispatch='dispatch_started' WHERE ticket_id=? AND state!='closed'",
       [ticket.id],
     );
   });
@@ -437,7 +450,7 @@ test('terminal Ticket discards queued step and decision prompts at admission', (
     store
       .admit_sender_messages(conversation_id, [message('queued-step'), message('ordinary-message')])
       .decisions.map((decision) => decision.suppression_reason),
-  ).toEqual(['ticket_stage_is_terminal', null]);
+  ).toEqual(['need_ended', null]);
   expect(
     store
       .read_events_after(conversation_id, 0)
