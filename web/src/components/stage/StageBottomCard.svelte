@@ -193,7 +193,7 @@
      "Character in the frame"). After the rules above, so it shows on the page you are on too. */
   .stage-review:hover { color:var(--place-tile-review-ink); }
   .stage-review:hover::before { background-color:var(--place-tile-review); }
-  .stage-review:hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+  .stage-review:hover :is(.stage-review-count, .stage-review-words, .stage-review-words:not(.stage-review-clear)) { color:var(--place-tile-review-ink); }
   .stage-review:hover :global(svg) { color:var(--place-tile-review-glyph); }
   .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
   .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }

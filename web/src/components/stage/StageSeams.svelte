@@ -49,18 +49,41 @@
       .finished.then(() => node.remove(), () => node.remove());
   }
 
-  /** The one pulse: every seam in full colour, in fast, a short hold, out slowly over the tint. */
+  // The newest pulse, and the sheets that go at its peak, so two colours never show at once.
+  let pulseSheets: HTMLElement[] = [];
+  let lastPulse = { at: -Infinity, peak: 0 };
+  const finalLeaving = new Set<HTMLElement>();
+
+  /** The one pulse: every seam in full colour, in fast, a short hold, out slowly over the tint.
+   *  An earlier pulse, and a final page that is leaving, go at this one's peak. */
   function pulse(colour: string, delayMs: number): void {
     if (!pulseLayer || reducedMotion()) return;
     const timing = pulseTiming(host!);
+    const peakIn = delayMs + timing.in;
+    for (const old of [...pulseSheets, ...finalLeaving]) setTimeout(() => old.remove(), peakIn);
+    finalLeaving.clear();
     const node = sheet(pulseLayer, colour, 0);
-    node.animate(pulseKeyframes(timing), { duration: timing.total, delay: delayMs, fill: "both" })
-      .finished.then(() => node.remove(), () => node.remove());
+    pulseSheets = [node];
+    lastPulse = { at: performance.now(), peak: performance.now() + peakIn };
+    const done = () => { node.remove(); pulseSheets = pulseSheets.filter((sheet) => sheet !== node); };
+    node.animate(pulseKeyframes(timing), { duration: timing.total, delay: delayMs, fill: "both" }).finished.then(done, done);
+  }
+
+  /** Take a sheet away: at the peak of a pulse that has just started, or else by fading. */
+  function goUnderPulse(node: HTMLElement, motion: boolean): void {
+    const now = performance.now();
+    if (motion && now - lastPulse.at < 100) setTimeout(() => node.remove(), Math.max(0, lastPulse.peak - now));
+    else fadeAway(node, motion);
   }
 
   // ---------------------------------------------------------------- the tint that stays
   let settled: { colour: string; node: HTMLElement } | null = null;
   let shownKey: string | null | undefined = undefined;
+  // When the place last changed, and whether its pulse has run: a colour that arrives soon
+  // after a move (its data was still loading) still gets the move's pulse.
+  let movedAt = -Infinity;
+  let pulsedKey: string | null = null;
+  const LATE_COLOUR_MS = 1500;
   function settle(next: SeamPlace | null): void {
     if (!baseLayer) return;
     const first = shownKey === undefined;
@@ -69,7 +92,11 @@
     const colour = next?.colour ?? null;
     const motion = !first && !reducedMotion();
     const timing = pulseTiming(host!);
-    if (moved && colour) pulse(colour, 0);
+    const now = performance.now();
+    if (moved) movedAt = now;
+    const late = !moved && colour !== null && pulsedKey !== shownKey && now - movedAt < LATE_COLOUR_MS;
+    const pulsing = (moved || late) && colour !== null;
+    if (pulsing) { pulse(colour!, 0); pulsedKey = shownKey; }
     if (hovered && hovered.owner === placeOwner) unhover(true);
     if (settled?.colour === colour) return;
     const previous = settled?.node ?? null;
@@ -78,15 +105,12 @@
       const tint = strength("--seam-tint");
       const node = sheet(baseLayer, colour, tint);
       settled = { colour, node };
-      // A move: the tint comes in under the pulse as it fades. A colour that arrives late fades in.
+      // A move: the tint comes in under the pulse as it fades. A colour that changes in place fades in.
       const settleMs = timing.total * 0.7;
-      if (motion && moved) node.animate([{ opacity: 0 }, { opacity: 0, offset: timing.in / settleMs }, { opacity: tint }], { duration: settleMs, easing: "ease-in-out", fill: "backwards" });
+      if (motion && pulsing) node.animate([{ opacity: 0 }, { opacity: 0, offset: timing.in / settleMs }, { opacity: tint }], { duration: settleMs, easing: "ease-in-out", fill: "backwards" });
       else if (motion) node.animate([{ opacity: 0 }, { opacity: tint }], { duration: timing.out, easing: "ease-in-out", fill: "backwards" });
     }
-    if (!previous) return;
-    // Under a pulse the old tint goes at the pulse's peak, so two colours never mix.
-    if (motion && moved && colour) setTimeout(() => previous.remove(), timing.in);
-    else fadeAway(previous, motion);
+    if (previous) goUnderPulse(previous, motion);
   }
   $effect(() => {
     const next = place;
@@ -155,8 +179,12 @@
     if (!finalLayer) return;
     const motion = animate && !reducedMotion();
     if (!shown) {
-      if (finalSheet) fadeAway(finalSheet, motion);
+      const leaving = finalSheet;
       finalSheet = null;
+      if (!leaving) return;
+      // Leaving for a place that pulses: the blue goes at the pulse's peak, however the two arrive.
+      finalLeaving.add(leaving);
+      goUnderPulse(leaving, motion);
       return;
     }
     if (finalSheet) return;
