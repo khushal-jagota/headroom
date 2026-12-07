@@ -14,6 +14,7 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import type { StepAttempt, StepAttemptState } from '../contracts.ts';
+import { record_changed_ticket } from './changed_tickets.ts';
 
 /** The conversation answered a step opener. */
 export type StepOpenerOutcome =
@@ -601,6 +602,9 @@ export function release_unsent_openers(tx: TransactionSql, now: number): string[
   const rows = tx.all<{ attempt_id: number; ticket_id: string }>(
     "SELECT attempt_id,ticket_id FROM ticket_step_attempts WHERE state='active' AND opener_dispatch='prepared' ORDER BY attempt_id",
   );
-  for (const row of rows) opener_not_sent(tx, Number(row.attempt_id), now);
+  for (const row of rows) {
+    record_changed_ticket(row.ticket_id);
+    opener_not_sent(tx, Number(row.attempt_id), now);
+  }
   return rows.map((row) => row.ticket_id);
 }

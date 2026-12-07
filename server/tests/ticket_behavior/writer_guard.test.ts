@@ -18,8 +18,11 @@ import { expect, test } from 'vitest';
 const CORE = /^tickets\/(core|data)\//;
 const NAMED_EXCEPTIONS: Record<string, string[]> = {
   'files/catalog/links.ts': ['ticket_artifact_link_dirty', 'ticket_artifact_links'],
-  'ticket_workspaces/data.ts': ['ticket_workspace_conversations', 'ticket_workspace_lifecycle'],
-  'ticket_workspaces/worker_setup.ts': ['ticket_worker_setups'],
+  'ticket_workspaces/data.ts': [
+    'ticket_workspace_conversations',
+    'ticket_workspace_fields',
+    'ticket_workspace_lifecycle',
+  ],
 };
 /** What production code outside the core may import from `tickets/data/`. */
 const DATA_READS = new Set([
@@ -27,6 +30,7 @@ const DATA_READS = new Set([
   'StepOpenerOutcome',
   'TicketIntegrityAuditFailure',
   'TICKET_STORED_COLUMNS',
+  'TicketImage',
   'audit_ticket_registry_integrity',
   'blocked_ticket_ids',
   'blocker_summary',

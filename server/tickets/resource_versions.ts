@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
-import type { ReadSql } from '../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { TicketChange } from './core/apply.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
@@ -20,10 +21,7 @@ export class TicketWorkspaceResources implements ResourceProvider {
       [ticket_id],
     );
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });
-    const dependencies: [string, string][] = [
-      ['ticket', ticket_id],
-      ['blockers', ticket_id],
-    ];
+    const dependencies: [string, string][] = [['ticket', ticket_id]];
     if (row.manager_id !== null) dependencies.push(['manager', row.manager_id]);
     if (row.project_id !== null) dependencies.push(['project', row.project_id]);
     dependencies.push(
@@ -49,4 +47,16 @@ export class TicketWorkspaceResources implements ResourceProvider {
     ]);
     return { revision, read: () => workspace_ticket(sql, ticket_id) };
   }
+}
+
+/**
+ * The `apply()` observer that moves the revision an open Ticket workspace reads, for every Ticket
+ * a write changed. A new or removed blocker changes the blocked Ticket, so its revision moves too.
+ */
+export function observe_ticket_resource_versions(tx: TransactionSql, change: TicketChange): void {
+  for (const { ticket_id } of change.tickets)
+    tx.run(
+      "INSERT INTO resource_source_versions(source_kind,source_id,revision) VALUES ('workspace-ticket',?,1) ON CONFLICT(source_kind,source_id) DO UPDATE SET revision=revision+1",
+      [ticket_id],
+    );
 }

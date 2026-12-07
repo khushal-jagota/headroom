@@ -1242,32 +1242,28 @@ export class TicketIntegrityAuditFailure extends Error {
     this.ticket_id = ticket_id;
   }
 }
-export function audit_ticket_registry_integrity(
-  tx: TransactionSql,
-  o: {
-    startup?: boolean;
-    worker_type?: string;
-  } = {},
-): PlannerError[] {
-  const rows = o.worker_type
-    ? tx.all<{
-        id: string;
-        integrity_error_reason: string | null;
-      }>('SELECT id,integrity_error_reason FROM tickets WHERE worker_type=? ORDER BY id', [
-        o.worker_type,
-      ])
-    : tx.all<{
-        id: string;
-        integrity_error_reason: string | null;
-      }>('SELECT id,integrity_error_reason FROM tickets ORDER BY id');
-  const issues: PlannerError[] = [];
-  for (const row of rows) {
+/** Refuse when a saved Ticket no longer loads. */
+export function audit_ticket_registry_integrity(sql: ReadSql): void {
+  for (const row of sql.all<{ id: string }>('SELECT id FROM tickets ORDER BY id'))
+    try {
+      load_ticket_for_write(sql, row.id);
+    } catch (error) {
+      throw new TicketIntegrityAuditFailure(row.id, error);
+    }
+}
+/** At startup: each Ticket whose stored integrity error is no longer the one it has now. */
+export function changed_integrity_errors(
+  sql: ReadSql,
+): { ticket_id: string; reason: string | null }[] {
+  const changed: { ticket_id: string; reason: string | null }[] = [];
+  for (const row of sql.all<{ id: string; integrity_error_reason: string | null }>(
+    'SELECT id,integrity_error_reason FROM tickets ORDER BY id',
+  )) {
     let reason: string | null = null;
     try {
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
-      load_ticket_for_write(tx, row.id, !!o.startup);
+      load_ticket_for_write(sql, row.id, true);
     } catch (error) {
-      if (!o.startup) throw new TicketIntegrityAuditFailure(row.id, error);
       reason =
         error instanceof PlannerError
           ? (structural[error.message] ?? 'PlannerError: invalid stored Ticket structure')
@@ -1277,13 +1273,14 @@ export function audit_ticket_registry_integrity(
               ? 'TypeError: invalid stored Ticket member type'
               : 'ValueError: invalid stored Ticket member value';
     }
-    if (o.startup && row.integrity_error_reason !== reason) {
-      tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [reason, row.id]);
-      if (reason)
-        issues.push(
-          new PlannerError('validation', 'Ticket integrity failure', { ticket_id: row.id, reason }),
-        );
-    }
+    if (row.integrity_error_reason !== reason) changed.push({ ticket_id: row.id, reason });
   }
-  return issues;
+  return changed;
+}
+export function record_integrity_error(
+  tx: TransactionSql,
+  id: string,
+  o: { reason: string | null; now: number },
+): void {
+  tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [o.reason, id]);
 }

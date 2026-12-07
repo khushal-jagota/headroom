@@ -75,8 +75,7 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       [id],
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
-  } else if (table === 'ticket_blocks' || table === 'ticket_worker_setups') add('ticket', id);
-  else if (
+  } else if (
     ['ticket_conversations', 'navigation_signal_publications'].includes(table) ||
     table.startsWith('conversation')
   )
@@ -141,7 +140,6 @@ export function derive(
       'SELECT blocker.id,blocker.stage FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=? ORDER BY blocker.id',
       [id],
     );
-    dep('ticket_blocks', id);
     for (const blocker of blockers) dep('tickets', blocker.id);
     const live = blockers.some((blocker) =>
       version <= 2 ? !['done', 'cancelled'].includes(blocker.stage) : blocker.stage !== 'done',
@@ -258,7 +256,6 @@ export function derive(
         recap_updated_at: t.recap_updated_at,
         recap_stage_changed: Boolean(t.recap_stage_changed),
       });
-      dep('ticket_worker_setups', id);
       value.worker_setup = read_worker_setup(sql, id);
     }
     records.push(record(kind, id, value));

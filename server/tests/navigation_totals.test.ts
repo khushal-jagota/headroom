@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
-import { create, fixture } from './ticket_fixture.ts';
+import { create, fixture, now } from './ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 
 // Distinct gap: the navigation step recounts totals only when a conversation's
-// addresses change. No trigger marks the totals for an association row, so this
-// checks that gaining and losing one is still counted after that skip. Reuses the Ticket
+// addresses change. This checks that an event leaves them alone, and that a Ticket that
+// gains and loses a conversation is still counted. Reuses the Ticket
 // fixture and the real producer and navigation commit steps. No server or browser.
 test('an event leaves the totals alone and an association change still recounts them', () => {
   let producer: SignalPublicationCoordinator | undefined;
@@ -58,7 +59,13 @@ test('an event leaves the totals alone and an association change still recounts 
     ),
   ).toBe('agent_owned');
   database.write((tx) =>
-    tx.run("UPDATE tickets SET conversation_id='ticket_conversation' WHERE id=?", [ticket.id]),
+    apply(tx, 'conversation_started', ticket.id, {
+      conversation_id: 'ticket_conversation',
+      backend: 'codex',
+      model: 'fixture',
+      reasoning_effort: null,
+      now,
+    }),
   );
   const conversations = (id: string) =>
     database.read(
@@ -82,17 +89,30 @@ test('an event leaves the totals alone and an association change still recounts 
   });
   expect(conversations('chief:chief')).toBe(2);
 
-  // Only the association row changes, so only the address comparison can recount.
+  // The Ticket moves to a new conversation and keeps the old one in its history.
   database.write((tx) => {
     tx.run(
       `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at)
-      VALUES('earlier_conversation','codex','fixture','/synthetic','full',0)`,
+      VALUES('later_conversation','codex','fixture','/synthetic','full',0)`,
     );
-    tx.run("INSERT INTO ticket_conversations VALUES('earlier_conversation',?)", [ticket.id]);
+    apply(tx, 'conversation_link_cleared', ticket.id, {
+      expected_conversation_id: 'ticket_conversation',
+      now,
+    });
+    apply(tx, 'conversation_started', ticket.id, {
+      conversation_id: 'later_conversation',
+      backend: 'codex',
+      model: 'fixture',
+      reasoning_effort: null,
+      now,
+    });
   });
   expect(conversations('chief:chief')).toBe(3);
   database.write((tx) =>
-    tx.run("DELETE FROM ticket_conversations WHERE conversation_id='earlier_conversation'"),
+    apply(tx, 'conversation_start_removed', ticket.id, {
+      conversation_id: 'later_conversation',
+      now,
+    }),
   );
   expect(conversations('chief:chief')).toBe(2);
   navigation.close();

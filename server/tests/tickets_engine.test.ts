@@ -11,6 +11,7 @@ import { worker_resolve } from '../runtime/conversation_start.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
+import { record_ticket_integrity } from '../tickets/core/integrity.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import * as blocks from '../tickets/data/blocks.ts';
 import {
@@ -569,4 +570,23 @@ test('a workflow without Consequences completes on final approval', () => {
   ticket = propose(db, ticket, 'Complete');
   ticket = accept(db, ticket, 'implementation');
   expect(ticket).toMatchObject({ stage: 'done', field_values: { implementation: 'Complete' } });
+});
+// Risk: the startup audit records a saved Ticket that no longer loads through `apply()`, and an
+// observer that parses the broken values throws, so the server never starts. Nothing else runs
+// the audit against stored values that do not parse.
+test('the startup audit records Tickets whose saved values no longer parse', () => {
+  const db = fixture();
+  const workflow = create(db).id;
+  const holder = create(db).id;
+  db.write((tx) => {
+    tx.run("UPDATE tickets SET workflow_json='{' WHERE id=?", [workflow]);
+    tx.run("UPDATE tickets SET ceiling_holder='{' WHERE id=?", [holder]);
+  });
+  const issues = db.write((tx) => record_ticket_integrity(tx, now));
+  expect(issues.map((issue) => issue.detail.ticket_id).sort()).toEqual([workflow, holder].sort());
+  expect(
+    db.read((sql) =>
+      sql.all('SELECT id FROM tickets WHERE integrity_error_reason IS NOT NULL ORDER BY id'),
+    ),
+  ).toEqual([workflow, holder].sort().map((id) => ({ id })));
 });

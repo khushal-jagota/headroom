@@ -27,7 +27,7 @@ import { MachineRemoteChild } from '../executor/home_remote_child.ts';
 import { ExecutorStore } from '../executor/data/runs.ts';
 import { compose_production_backends } from '../lifecycle/production_bindings.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
-import { write_ticket_conversation_start } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import {
   create_production_conversation_core,
   start_production_server,
@@ -93,7 +93,7 @@ function retained_fixture() {
       'INSERT INTO executor_incarnations(executor_incarnation,machine_id,first_leased_at_ms) VALUES(?,?,?)',
       [incarnation, ORIGINAL_MAC_MACHINE_ID, Date.now() - 120000],
     );
-    write_ticket_conversation_start(tx, ticket.id, {
+    apply(tx, 'conversation_started', ticket.id, {
       conversation_id: 'kept',
       backend: 'codex',
       model: 'model',
@@ -269,7 +269,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     });
     context.record.store.create_conversation(away);
     context.database.write((tx) =>
-      write_ticket_conversation_start(tx, away_ticket.id, {
+      apply(tx, 'conversation_started', away_ticket.id, {
         conversation_id: 'away',
         backend: 'codex',
         model: 'model',
@@ -552,7 +552,7 @@ test("a remote Ticket start follows its machine's advertised driver kinds, or th
       }),
     );
     database.write((tx) =>
-      write_ticket_conversation_start(tx, ticket.id, {
+      apply(tx, 'conversation_started', ticket.id, {
         conversation_id: 'scripted-conversation',
         backend: 'codex',
         model: 'model',

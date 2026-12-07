@@ -227,7 +227,7 @@ export class ServerServices {
     });
     this.publication = publication;
     areas.bindPublication(publication);
-    const integrity_issues = areas.prepare(database);
+    const integrity_issues = areas.prepare(database, clock);
     if (!config.test_mode && (config.dispatch_enabled || config.notifications_enabled))
       this.dispatcher = acquireLock(config.dispatcher_lock_path);
     const executor =

@@ -5,8 +5,8 @@ import * as rules from '../logic/rules/blockers.ts';
 export const LIVE_BLOCKER_PREDICATE = "blocker.stage != 'done'";
 /** A write to one Ticket that changes whether another is blocked. */
 export function touch_blocked_ticket(tx: TransactionSql, id: string, now: number): void {
-  tx.run('UPDATE tickets SET updated_at = ? WHERE id = ?', [now, id]);
   record_changed_ticket(id);
+  tx.run('UPDATE tickets SET updated_at = ? WHERE id = ?', [now, id]);
 }
 export function would_create_active_ticket_block_cycle(
   sql: ReadSql,

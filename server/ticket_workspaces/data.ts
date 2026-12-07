@@ -2,6 +2,7 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WorkspaceIdentity, WorkspaceState } from './contracts.ts';
 import { read_worker_setup } from './worker_setup.ts';
+import type { TicketChange } from '../tickets/core/apply.ts';
 
 type StateRow = { ticket_id: string; ended_at: number | null; deleted: number };
 function state(row: StateRow): WorkspaceState {
@@ -81,4 +82,56 @@ export function can_clean_workspace(sql: ReadSql, expected: WorkspaceState): boo
     read_worker_setup(sql, expected.ticket_id) === null &&
     !has_workspace_activity(sql, expected.ticket_id)
   );
+}
+
+const TERMINAL_STAGE = `EXISTS (SELECT 1 FROM json_each(?, '$.stages') AS stage
+  WHERE json_extract(stage.value, '$.id') = ? AND json_extract(stage.value, '$.is_terminal') = 1)`;
+
+/**
+ * The `apply()` observer that keeps the workspace cleanup clock and the field revisions. A Ticket
+ * that ends starts its clock, a deleted one is marked, and each changed field takes a new
+ * revision with its size.
+ */
+export function observe_ticket_workspace(tx: TransactionSql, change: TicketChange): void {
+  for (const { ticket_id, before, after } of change.tickets) {
+    if (after === null) {
+      if (before !== null)
+        tx.run(
+          'INSERT INTO ticket_workspace_lifecycle(ticket_id,ended_at,deleted) VALUES(?,unixepoch(),1) ' +
+            'ON CONFLICT(ticket_id) DO UPDATE SET ended_at=COALESCE(ended_at,unixepoch()),deleted=1',
+          [ticket_id],
+        );
+      continue;
+    }
+    if (before === null) {
+      tx.run(
+        `INSERT INTO ticket_workspace_lifecycle(ticket_id,ended_at,deleted) VALUES (?, CASE WHEN ${TERMINAL_STAGE} THEN ? ELSE NULL END, 0) ` +
+          'ON CONFLICT(ticket_id) DO UPDATE SET ended_at=excluded.ended_at,deleted=0',
+        [ticket_id, after.workflow_json, after.stage, after.updated_at],
+      );
+      tx.run(
+        'INSERT INTO ticket_workspace_fields SELECT ?, fields.key, 1, length(CAST(fields.value AS BLOB)) FROM json_each(?) fields',
+        [ticket_id, after.field_values],
+      );
+      continue;
+    }
+    if (before.stage !== after.stage || before.workflow_json !== after.workflow_json)
+      tx.run(
+        `UPDATE ticket_workspace_lifecycle SET ended_at=CASE WHEN ${TERMINAL_STAGE} THEN COALESCE(ended_at,?) ELSE NULL END,deleted=0 WHERE ticket_id=?`,
+        [after.workflow_json, after.stage, after.updated_at, ticket_id],
+      );
+    if (before.field_values !== after.field_values) {
+      tx.run(
+        'INSERT INTO ticket_workspace_fields SELECT ?, fields.key, 1, length(CAST(fields.value AS BLOB)) ' +
+          'FROM json_each(?) fields LEFT JOIN json_each(?) prior ON prior.key=fields.key WHERE prior.value IS NOT fields.value ' +
+          'ON CONFLICT(ticket_id,field) DO UPDATE SET revision=revision+1,byte_count=excluded.byte_count',
+        [ticket_id, after.field_values, before.field_values],
+      );
+      tx.run(
+        'UPDATE ticket_workspace_fields SET revision=revision+1,byte_count=0 WHERE ticket_id=? AND field IN ' +
+          '(SELECT prior.key FROM json_each(?) prior WHERE NOT EXISTS (SELECT 1 FROM json_each(?) next WHERE next.key=prior.key))',
+        [ticket_id, before.field_values, after.field_values],
+      );
+    }
+  }
 }
