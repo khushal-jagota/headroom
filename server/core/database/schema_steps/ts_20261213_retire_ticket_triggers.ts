@@ -13,6 +13,12 @@ export const retire_ticket_triggers_step: SchemaStepBody = {
       // Assignment: `apply()` refuses a Ticket whose manager fields disagree.
       'tickets_assignment_insert',
       'tickets_assignment_update',
+      // The Ticket workspace: its cleanup clock and field revisions.
+      'ticket_workspace_delete',
+      'ticket_workspace_fields_insert',
+      'ticket_workspace_fields_update',
+      'ticket_workspace_insert',
+      'ticket_workspace_stage',
     ])
       tx.run(`DROP TRIGGER ${name}`);
   },
