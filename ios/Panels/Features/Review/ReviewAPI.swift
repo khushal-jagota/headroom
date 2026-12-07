@@ -115,11 +115,11 @@ extension APIClient {
         }
         guard receipt.operationId == operationID, receipt.ticketId == ticketID,
               receipt.decision == command.decision, receipt.field == command.field,
-              receipt.proposalID == command.proposalID else {
+              receipt.proposalID == command.proposalID, receipt.usesProposalRevision == command.usesProposalRevision else {
             throw DecisionResponseError.invalid
         }
         switch receipt.outcome {
-        case "applied" where receipt.transition != nil && receipt.error == nil:
+        case "applied" where receipt.transition?.usesProposalRevision == command.usesProposalRevision && receipt.error == nil:
             return receipt
         case "refused" where receipt.transition == nil && receipt.error != nil:
             return receipt

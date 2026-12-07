@@ -157,6 +157,11 @@ note and requires a reload. Proposal identities include the known proposal id, a
 decisions mask only that exact proposal id. A newer proposal on the same Ticket does not
 inherit an older refusal.
 
+Build 21 reads proposal revisions on the previous server and proposal IDs on the
+updated server. A decision uses the request and receipt format of the proposal that
+the phone read. A saved revision command without a receipt fails after Update. The
+phone keeps its note and requires a new review.
+
 The microphone records AAC locally after permission, then calls the existing
 conversation voice-transcription endpoint. Words append to the note. The recording
 is saved on disk first, and the outbox transcribes it, including after reconnect or
