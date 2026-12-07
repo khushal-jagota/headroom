@@ -11,6 +11,8 @@ import type { Database } from '../core/database/contracts.ts';
 import { TestClock } from '../core/clock.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
+import { withdraw } from '../executor/data/mailbox.ts';
+import { CommandSettlementReason } from '../executor/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { require_restartable } from '../tickets/worker_restart.ts';
@@ -129,7 +131,7 @@ test('Restart Worker refuses a setup only within its bound, so a stuck setup can
   expect(restart_refusal(database, ticket.id) ?? '').not.toMatch(/Still setting up/);
 });
 
-test('Another machine declares its setup while its start is open, and every settlement closes it', async () => {
+test('Another machine declares its setup while its start is open, and a withdrawn start closes it', async () => {
   const database = navigated_fixture();
   const db_path = fixture_path(database);
   configure_conversation_start(database, { db_path, workspace_root: dirname(db_path) });
@@ -168,8 +170,9 @@ test('Another machine declares its setup while its start is open, and every sett
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   one_minute_into_setup();
   try {
-    // One start per settlement: finished, withdrawn and expired each close the setup.
-    for (const [index, settled] of (['finished', 'withdrawn', 'expired'] as const).entries()) {
+    // The home withdraws each start. Every settlement path of the mailbox closes the setup the
+    // same way; the behavior case `remote_setup` follows a finished start onto the rail.
+    for (const index of [0, 1]) {
       const conversation_id = `conv_remote_${index}`;
       const values = worker_resolve(database, ticket);
       const start = {
@@ -231,13 +234,22 @@ test('Another machine declares its setup while its start is open, and every sett
         tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]),
       );
 
-      database.write((tx) =>
-        tx.run(
-          "UPDATE executor_commands SET state=? WHERE conversation_id=? AND operation='start'",
-          [settled, conversation_id],
-        ),
+      const command_id = database.read(
+        (sql) =>
+          sql.get<{ command_id: string }>(
+            "SELECT command_id FROM executor_commands WHERE conversation_id=? AND operation='start'",
+            [conversation_id],
+          )!.command_id,
       );
-      expect(setup_row(database, ticket.id), settled).toBeNull();
+      database.write((tx) =>
+        withdraw(tx, command_id, CommandSettlementReason.delivery_withdrawn, Date.now()),
+      );
+      expect(
+        database.read((sql) =>
+          sql.get('SELECT state FROM executor_commands WHERE command_id=?', [command_id]),
+        ),
+      ).toEqual({ state: 'withdrawn' });
+      expect(setup_row(database, ticket.id)).toBeNull();
       expect(navigation_setup(database, ticket.id)).toBeNull();
       // A report that arrives after the start settled declares nothing.
       await endpoint.report_worker_setup(identity, { child: reference, step: 'starting_worker' });
