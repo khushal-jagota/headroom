@@ -13,7 +13,8 @@
  * - a resting claim with a pending proposal has no attempt: filing the proposal ended the step.
  *
  * Attempt ids continue above every old claim revision, so an opener message id or a
- * worker-error notice can never repeat one from before. A deploy-interruption row holds a claim
+ * worker-error notice can never repeat one from before. Errored attempts keep the old revision
+ * until the needs step can match it to the old wake. A deploy-interruption row holds a claim
  * revision that no attempt matches, so its automatic recovery stops; a restart recovers it.
  */
 import type { SchemaStepBody } from './contracts.ts';
@@ -21,8 +22,9 @@ import type { SchemaStepBody } from './contracts.ts';
 export const step_attempts_step: SchemaStepBody = {
   revision: 'ts_20261206_step_attempts',
   apply(tx) {
+    // Keep the space before the temporary column. SQLite leaves it when the needs step drops it.
     tx.run(
-      "CREATE TABLE ticket_step_attempts (attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,stage TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('queued','active','waiting','errored','closed')),error_reason TEXT,opener_message_id TEXT UNIQUE,opener_dispatch TEXT CHECK(opener_dispatch IN ('prepared','dispatch_started')),opened_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)",
+      "CREATE TABLE ticket_step_attempts (attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,stage TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('queued','active','waiting','errored','closed')),error_reason TEXT,opener_message_id TEXT UNIQUE,opener_dispatch TEXT CHECK(opener_dispatch IN ('prepared','dispatch_started')),opened_at INTEGER NOT NULL,updated_at INTEGER NOT NULL, legacy_claim_revision INTEGER)",
     );
     tx.run(
       "CREATE UNIQUE INDEX ticket_step_attempts_open ON ticket_step_attempts(ticket_id) WHERE state!='closed'",
@@ -37,8 +39,9 @@ export const step_attempts_step: SchemaStepBody = {
     // keeps the Ticket's latest opener, whose outcome can still be pending: its late outcome must
     // still find the attempt and return its decision notes.
     tx.run(
-      'INSERT INTO ticket_step_attempts(ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,opened_at,updated_at) ' +
-        'SELECT c.id,c.stage,c.state,NULL,opener.sender_message_id,opener.state,c.updated_at,c.updated_at FROM (' +
+      'INSERT INTO ticket_step_attempts(ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,opened_at,updated_at,legacy_claim_revision) ' +
+        'SELECT c.id,c.stage,c.state,NULL,opener.sender_message_id,opener.state,c.updated_at,c.updated_at,' +
+        "CASE WHEN c.state='errored' THEN c.revision END FROM (" +
         'SELECT t.id,t.stage,t.updated_at,t.worker_step_claim_revision AS revision,' +
         "CASE WHEN t.worker_step_claim='out' THEN 'active' WHEN t.worker_step_claim='errored' THEN 'errored' " +
         "WHEN EXISTS(SELECT 1 FROM ticket_paired_stage_openers o WHERE o.ticket_id=t.id AND o.stage=t.stage) THEN 'waiting' ELSE 'queued' END AS state " +
