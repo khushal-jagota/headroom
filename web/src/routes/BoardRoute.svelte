@@ -33,6 +33,8 @@
   import StageTopLine from "../components/stage/StageTopLine.svelte";
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
+  import StageSeams from "../components/stage/StageSeams.svelte";
+  import { projectSeamColour, SEAM_CHIEF, SEAM_REVIEW, type SeamPlace } from "../lib/stage/seams";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
@@ -97,6 +99,33 @@
     const corrected = correctedWorkspaceAddress(address, (id) => managerIds.has(id));
     if (corrected !== null) window.location.replace(corrected);
   });
+  // The seams' colour (lib/stage/seams.ts): the place's project, the Chief's own, or Review's.
+  const projectsForSeams = createQuery(() => queries.projects());
+  const managerProjectId = (id: string | null | undefined) => id ? workspace?.rawManagersById.get(id)?.value.project_id ?? null : null;
+  const seamColourOfProject = (projectId: string | null) => projectSeamColour(projectId, projectsForSeams.data?.projects);
+  const seamTicket = $derived.by(() => {
+    const raw = opening.markedTicketId ? workspace?.rawTicketsById.get(opening.markedTicketId)?.value : undefined;
+    if (!raw) return null;
+    const managerId = "manager_id" in raw ? raw.manager_id : null;
+    const owner = managerId ?? ("manager_kind" in raw && raw.manager_kind === "chief" ? "chief" : null);
+    const projectId = managerId ? managerProjectId(managerId) : "project_id" in raw ? raw.project_id : null;
+    return { owner, projectId };
+  });
+  const seamPlace = $derived.by<SeamPlace | null>(() => {
+    if (onReview) return { key: "review", colour: SEAM_REVIEW };
+    if (externalPane) return null;
+    if (opening.markedTicketId) return { key: `ticket:${opening.markedTicketId}`, colour: seamColourOfProject(seamTicket?.projectId ?? null) };
+    if (managerId) return { key: `manager:${managerId}`, colour: seamColourOfProject(managerProjectId(managerId)) };
+    if (opening.chiefMarked) return { key: "chief", colour: SEAM_CHIEF };
+    return null;
+  });
+  const seamPlaceOwner = $derived(externalPane ? null : opening.markedTicketId ? seamTicket?.owner ?? null : managerId ?? (opening.chiefMarked ? "chief" : null));
+  function seamCardColour(card: HTMLElement): { owner: string; colour: string } | null {
+    if (card.classList.contains("chief")) return { owner: "chief", colour: SEAM_CHIEF };
+    const id = card.dataset.manager;
+    const colour = id ? seamColourOfProject(managerProjectId(id)) : null;
+    return id && colour ? { owner: id, colour } : null;
+  }
   const selectedItemWorkspace = createQuery(() => ({ ...queries.managerWorkspaceContent(managerId ?? ""), enabled: managerId !== null }));
   let allCards = $derived(workspace?.tickets ?? []);
   let railWindows=$state<Record<string,{anchor:string;direction:'before'|'after'}>>({});
@@ -326,6 +355,7 @@
 <section class="board-screen" data-screen="workspace">
     <div class="board-workspace-wrap">
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+        {#if wideLayout.current}<StageSeams place={seamPlace} placeOwner={seamPlaceOwner} rail={railElement} cardColour={seamCardColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
         <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace">
           <div class="rail-work">

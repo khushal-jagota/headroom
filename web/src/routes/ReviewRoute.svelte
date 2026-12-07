@@ -15,7 +15,10 @@
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
-  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
+  import ReviewCount from "../components/ReviewCount.svelte";
+  import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
+  import { seamMoments, SEAM_REVIEW } from "../lib/stage/seams";
+  import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
@@ -145,9 +148,10 @@
     },
   });
 
+  const waitingCards = $derived(cards.filter((card) => !hidden(card)));
   // The top line's place: "Review", then where the shown card stands among those in this pass.
   const placeFacts = $derived.by(() => {
-    const waiting = cards.filter((card) => !hidden(card));
+    const waiting = waitingCards;
     const at = currentCard ? waiting.findIndex((card) => card.key === currentCard.key) : -1;
     return at < 0 || showFinal ? ["Review"] : ["Review", `${at + 1} of ${waiting.length}`];
   });
@@ -357,6 +361,28 @@
   );
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
+
+  // Character (DESIGN.md): the count of cards left, top right; on each move the seams flash full
+  // blue as the next card lands; the final page holds full blue seams and the cut-out square.
+  const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
+  let moved = $state(false);
+  let seenView: string | null = null;
+  $effect(() => {
+    const view = viewKey;
+    if (!opened || view === 'none') return;
+    untrack(() => {
+      if (seenView !== null && view !== seenView) {
+        moved = true;
+        if (view !== FINAL_VIEW) seamMoments.pulse(SEAM_REVIEW, ARRIVAL_DELAY_MS);
+      }
+      seenView = view;
+    });
+  });
+  $effect(() => {
+    const final = opened && showFinal;
+    untrack(() => seamMoments.finalPage(final, moved));
+  });
+  $effect(() => () => seamMoments.finalPage(false, true));
   $effect.pre(() => {
     const view = viewKey;
     if (!opened) return;
@@ -525,6 +551,10 @@
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <div class="review-root" data-review-root bind:this={rootElement}>
+  <div class="review-character" aria-hidden="true">
+    {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
+    {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}
+  </div>
   <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -598,6 +628,10 @@
 <style>
   .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
+  /* Behind the page (just over the panel's own fill), and cut by the panel's edges. A phone has
+     no room for it. */
+  .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
+  @media (max-width:720px) { .review-character { display:none; } }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
   .review-layer { position:absolute; inset:0; z-index:1; }

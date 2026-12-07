@@ -1,10 +1,25 @@
 <script lang="ts">
   import { cycleRailFocus, railFocus, RAIL_FOCUS_CHOICES, setRailFocus, type RailFocusSetting } from "../lib/railFocus.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
+  import { pulseTiming } from "../lib/stage/seams";
 
   let aimed = $state<RailFocusSetting | null>(null);
   let dragging = $state(false);
   let press: { pointerId: number; x: number } | null = null;
+
+  // Each new position pulses its deep colour, then goes back (assets/app.css): the colour comes
+  // in over the pulse's in, holds, and goes over its out.
+  let fresh = $state(false);
+  let shownSetting: RailFocusSetting | null = null;
+  $effect(() => {
+    const setting = railFocus.setting;
+    if (shownSetting === null || setting === shownSetting) { shownSetting = setting; return; }
+    shownSetting = setting;
+    fresh = true;
+    const timing = pulseTiming();
+    const timer = setTimeout(() => { fresh = false; }, timing.in + timing.hold);
+    return () => clearTimeout(timer);
+  });
 
   function stopAt(event: PointerEvent): RailFocusSetting {
     const { left, width } = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -87,6 +102,7 @@
   {...shortcutAttributes("focus")}
   data-setting={railFocus.setting}
   data-dragging={dragging ? "" : undefined}
+  data-fresh={fresh ? "" : undefined}
   onpointerdown={pointerDown}
   onpointerenter={pointerMove}
   onpointermove={pointerMove}

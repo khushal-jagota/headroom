@@ -57,3 +57,16 @@ Source: https://github.com/JetBrains/JetBrainsMono
 Copyright 2020 The JetBrains Mono Project Authors. Licensed under the SIL Open Font License, Version 1.1.
 The full licence text is retained in [third_party/jetbrains-mono/LICENSE.txt](third_party/jetbrains-mono/LICENSE.txt).
 
+## Archivo
+
+Review's count of cards left is set in Archivo, self-hosted as `assets/fonts/Archivo-Folio.woff2`
+(sha256 `22dfd179ed501c569b094a18d2e745d423c9991538228d20b643ac02f1def4f4`). It is a modified version:
+the variable font `Archivo[wdth,wght].ttf` (sha256 `0e094a7d3c7c4c25cf1310c4b30014f1dae9332220b1c2c88f4fa996f0b05053`)
+instanced at weight 900 and width 62 with fontTools `varLib.instancer`, then cut to the ten digits
+with `pyftsubset` and saved as WOFF2.
+
+Source: https://github.com/Omnibus-Type/Archivo
+
+Copyright 2020 The Archivo Project Authors. Licensed under the SIL Open Font License, Version 1.1.
+The full licence text is retained in [third_party/archivo/LICENSE.txt](third_party/archivo/LICENSE.txt).
+
