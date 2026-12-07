@@ -78,3 +78,7 @@ The write-pause proofs need live's real update press, installer, home trial and 
 ## Added for the 6 Dec iPhone check
 
 Pass `seed_ios_probe.mjs` as the fourth argument to `run_probe_server.mjs` to seed a remote machine and a fractional usage allowance in the fresh database. Set `PROBE_REMOTE_MACHINE` to that fixture machine's ID to compare its Ticket locale in workspace and navigation. Set `BELOW_FLOOR_BUILD` to the same unsupported build when you test multiple supported builds. Set `PROBE_VIDEO_FILE` to a synthetic video to send bytes through the installed app's upload route.
+
+## Check several iPhone builds on one server
+
+Set `PROBE_NAVIGATION_PROJECTION=8` and `PROBE_COMPATIBILITY_BUILDS=19,20,21`. Set `PROBE_EXPECTED_FLOOR` to the floor expected on that server. Use a supported value for `INSTALLED_BUILD` to exercise the full probe. The matrix checks Review, Ticket reads, approval, owner sends, and the live socket for each build. It checks that an unsupported request creates no decision receipt or send outcome. Build 21 and later choose the decision key from the server's pending proposal.
