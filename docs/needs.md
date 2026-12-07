@@ -18,13 +18,19 @@ The rule set derives:
 - an **error alert**, when a supervised Ticket's attempt errors;
 - a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.
 
-One source outside Ticket state writes its own notices, in the same write as the event: a [measure source](measures.md) failure. A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
+Three sources write their own notices, in the same write as the event:
+
+- a [measure source](measures.md) failure, to the Manager or the Chief that is responsible for it;
+- an agent's message that the recipient ledger settles as discarded or refused, to its sender, once. Owner messages and Panels' own notices have no such notice;
+- a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told.
+
+A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
 
 An owner review is not a need. The owner has no conversation, so a proposal parked with the owner is [attention](attention.md), not work for a runner.
 
 ## Keys that cannot repeat
 
-Each need is keyed by the occasion that caused it: a step opener and an error alert by the attempt id, a review notice by the proposal id and its holder. Those ids never repeat. A finished need stays as `done` while the rules still call for it, so an unrelated later change, such as a recap edit, finds the row and sends nothing again. When the occasion ends, for example when the proposal is decided, the key goes and so does the row. A new proposal, or a review moved to another holder, is a new key and a new notice.
+Each need is keyed by the occasion that caused it: a step opener and an error alert by the attempt id, a review notice by the parked field and its holder. Attempt ids never repeat, and a parked field ends when the proposal is decided. A finished need stays as `done` while the rules still call for it, so an unrelated later change, such as a recap edit, finds the row and sends nothing again. When the occasion ends, for example when the proposal is decided, the key goes and so does the row. A proposal after a decision, or a review moved to another holder, is a new key and a new notice. A Worker that files again over its own parked proposal keeps the same key, so its holder does not hear twice.
 
 ## The mover
 
@@ -32,7 +38,7 @@ The mover wakes on the [change signal](live-updates.md) and on a slow timer. Out
 
 For steps, it starts each ready Ticket's queued attempt and sends its opener, with the decision notes stored on that attempt. See [Worker steps](worker-steps.md). Before that, it interrupts every turn that a change asked to stop.
 
-For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. The [recipient ledger](conversations.md) records that message like any other, and its settle point settles every need in it, in the same write. A step opener settles the same way: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
+For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. A Manager or the Chief hears every kind. A Ticket's Worker hears only that its own message did not arrive, and not while its Ticket is backlogged or blocked. A Done Ticket's notice goes unsent. The [recipient ledger](conversations.md) records that message like any other, and its settle point settles every need in it, in the same write. A step opener settles the same way: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
 
 - delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
 - refused or dropped: the notices open again after a short wait;

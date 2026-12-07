@@ -1062,12 +1062,6 @@ function ticket_turn_refusal(
   );
 }
 
-const TURN_REFUSAL_TEXT: Readonly<Record<turns.TurnRefusal, string>> = {
-  ticket_is_done: 'is Done',
-  ticket_is_backlogged: 'is in the backlog',
-  ticket_is_blocked: 'is blocked',
-};
-
 /**
  * Refuse a message that the turn rule would drop, before home answers that it accepted it, so
  * the sender hears why. Delivery asks the rule again when the message leaves the queue.
@@ -1081,7 +1075,7 @@ export function refuse_message_the_ticket_would_drop(
   if (refusal !== null)
     throw new PlannerError(
       'validation',
-      `The message was not delivered: Ticket ${ticket_id} ${TURN_REFUSAL_TEXT[refusal]}.`,
+      `The message was not delivered: Ticket ${ticket_id} ${turns.TURN_REFUSAL_TEXT[refusal]}.`,
       { ticket_id, reason: refusal },
     );
 }

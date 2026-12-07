@@ -256,6 +256,14 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
     on: ['awaiting_approval'],
     raised: { awaiting_approval: 1 },
   });
+  // The new Manager hears of the move once. The old one hears nothing.
+  const [moved, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(moved).toMatchObject({ to: `manager:${second}`, kind: 'notice', ticket });
+  expect(moved!.text).toContain(
+    `The owner moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
+  );
+  await world.settle();
   expect(world.take()).toEqual([]);
   expect(JSON.stringify((await world.review()).cards)).toContain(ticket);
 });

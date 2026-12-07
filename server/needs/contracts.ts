@@ -8,7 +8,8 @@ export type NeedKind =
   /** A Ticket's attempt needs its opener: the stage's instruction and any decision notes. Keyed
    * by attempt id. In flight while the attempt is active, done once a paired stage's opener ran. */
   | 'step_opener'
-  /** A Manager or the Chief holds a parked proposal. Keyed by proposal id and holder. */
+  /** A Manager or the Chief holds a parked proposal. Keyed by its field and holder, so a refile
+   * over the parked proposal keeps the notice. */
   | 'review_notice'
   /** A supervised Ticket's attempt errored. Keyed by attempt id. */
   | 'error_alert'
@@ -16,7 +17,13 @@ export type NeedKind =
    * hears what it lost. Keyed by attempt id and the compaction's sequence. */
   | 'memory_notice'
   /** A measure source failed. Keyed by source, episode and responsibility. Written, not derived. */
-  | 'source_failure_notice';
+  | 'source_failure_notice'
+  /** An agent's message ended discarded or refused: its sender hears once. Keyed by the message's
+   * ledger submission. Written by the ledger's settle point. */
+  | 'delivery_failure_notice'
+  /** A Ticket moved to another Manager or the Chief: the new one hears once. Keyed by the Ticket,
+   * the new assignee and the time. Written by the needs observer of `apply()`. */
+  | 'assignment_notice';
 
 /**
  * `open`: wanted, not started. `in_flight`: handed to a runner. `done`: the runner reported

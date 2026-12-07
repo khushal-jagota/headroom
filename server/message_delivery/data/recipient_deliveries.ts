@@ -1,5 +1,6 @@
 import { recipient_lifecycle, require_recipient_available } from './lifecycles.ts';
-import { settle_submission } from '../../needs/data.ts';
+import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
+import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
@@ -18,6 +19,7 @@ import { with_stored_selection_change } from '../../conversation/record/data/run
 import {
   message_content_json_entries,
   message_content_from_stored,
+  message_content_text,
 } from '../../conversation/message_content.ts';
 import type { PromptDeliveryFate } from '../../conversation/contracts.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
@@ -236,7 +238,13 @@ export function finish_recipient_delivery(
       ],
     ).changes;
     if (changed > 0)
-      settled(tx, attempt.submission_id, state, outcome_reason(outcome as Record<string, unknown>));
+      settled(
+        tx,
+        attempt.submission_id,
+        state,
+        outcome_reason(outcome as Record<string, unknown>),
+        true,
+      );
   });
 }
 /** The reason an outcome names, if any. */
@@ -244,14 +252,70 @@ function outcome_reason(outcome: Record<string, unknown>): string | null {
   const reason = outcome.refusal_reason ?? outcome.reason ?? null;
   return typeof reason === 'string' ? reason : null;
 }
+const SETTLED_STATES = ['delivered', 'refused', 'discarded'];
+
 /**
  * The ledger's one settle point. The needs that a prompt carried hear its outcome here, in the
- * same write: a step opener's attempt, or the notices of a notice message.
+ * same write: a step opener's attempt, or the notices of a notice message. The first time an
+ * agent's message settles discarded or refused, its sender hears of it.
  */
-function settled(tx: TransactionSql, submission_id: string, state: string, reason: string | null) {
+function settled(
+  tx: TransactionSql,
+  submission_id: string,
+  state: string,
+  reason: string | null,
+  first: boolean,
+) {
   const sender_message_id = submission_id.slice(submission_id.indexOf(':') + 1);
   // The core's times are Unix seconds.
-  settle_submission(tx, sender_message_id, state, Math.floor(Date.now() / 1000), reason);
+  const now = Math.floor(Date.now() / 1000);
+  settle_submission(tx, sender_message_id, state, now, reason);
+  if (first && (state === 'refused' || state === 'discarded'))
+    tell_the_sender_it_failed(tx, submission_id, state, reason, now);
+}
+
+/**
+ * An agent's message did not arrive: its sender hears once, through a notice keyed by the
+ * submission. The owner sees each fate on screen, and Panels' own messages carry no sender.
+ */
+function tell_the_sender_it_failed(
+  tx: TransactionSql,
+  submission_id: string,
+  state: 'refused' | 'discarded',
+  reason: string | null,
+  now: number,
+): void {
+  const row = tx.get<{ payload: string; recipient_kind: string; recipient_id: string }>(
+    'SELECT payload,recipient_kind,recipient_id FROM recipient_deliveries WHERE submission_id=?',
+    [submission_id],
+  );
+  if (row === undefined) return;
+  const stored = JSON.parse(row.payload) as Record<string, unknown>;
+  const sender = stored.sender as Principal | null | undefined;
+  if (!sender || (sender.kind !== 'chief' && sender.kind !== 'manager' && sender.kind !== 'ticket'))
+    return;
+  const title = (table: 'tickets' | 'managers') =>
+    tx.get<{ title: string }>(`SELECT title FROM ${table} WHERE id=?`, [row.recipient_id])?.title;
+  const recipient =
+    row.recipient_kind === 'ticket'
+      ? `Ticket \`${row.recipient_id}\` (${title('tickets') ?? 'deleted'})`
+      : row.recipient_kind === 'manager'
+        ? `Manager ${title('managers') ?? row.recipient_id}`
+        : row.recipient_kind === 'chief'
+          ? 'the Chief'
+          : 'its recipient';
+  const why =
+    reason !== null && reason in TURN_REFUSAL_TEXT
+      ? `the Ticket ${TURN_REFUSAL_TEXT[reason as TurnRefusal]}`
+      : (reason ?? (state === 'refused' ? 'its backend refused it' : 'it was dropped'));
+  const text = message_content_text(message_content_from_stored(stored)).trim();
+  const excerpt = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  write_delivery_failure_notice(tx, {
+    submission_id,
+    sender,
+    summary: `Your message to ${recipient} was not delivered: ${why}. It began: "${excerpt}"`,
+    now,
+  });
 }
 export function decode_recipient_message(
   sql: ReadSql,
@@ -294,6 +358,10 @@ export function settle_recipient_event(
   );
   const outcome = delivery_fate_json(outcome_fate(payload));
   const submission_id = `${conversation_id}:${payload.sender_message_id}`;
+  const before = tx.get<{ state: string }>(
+    'SELECT state FROM recipient_deliveries WHERE submission_id=? AND conversation_id=?',
+    [submission_id, conversation_id],
+  );
   tx.run(
     'UPDATE recipient_deliveries SET state=?,outcome=?,settled_at=? WHERE submission_id=? AND conversation_id=?',
     [
@@ -304,7 +372,13 @@ export function settle_recipient_event(
       conversation_id,
     ],
   );
-  settled(tx, submission_id, state, outcome_reason(outcome as Record<string, unknown>));
+  settled(
+    tx,
+    submission_id,
+    state,
+    outcome_reason(outcome as Record<string, unknown>),
+    before !== undefined && !SETTLED_STATES.includes(before.state),
+  );
 }
 
 export function recipient_attempts_for(
