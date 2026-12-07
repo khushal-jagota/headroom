@@ -50,3 +50,5 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 - [Measuring speed](../ops/runbooks/measuring-speed.md) — the scripts that time reads, stalls and clicks, and how to run them.
 
 _Last verified: 2026-11-04._
+
+A dogfood smoke test passed on the fixed head.
