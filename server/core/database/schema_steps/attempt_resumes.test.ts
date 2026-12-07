@@ -1,7 +1,7 @@
 /**
  * The attempt-resumes step on live recovery shapes. The risk is the cutover: an attempt that
- * deploy recovery meant to resume must resume once, with its notes, and an alert that recovery
- * withheld for another reason must not go out now that the flag is gone.
+ * deploy recovery meant to resume must resume once, without repeating notes that arrived, and an
+ * alert that recovery withheld for another reason must not go out now that the flag is gone.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -22,7 +22,7 @@ afterEach(() => {
 const index = SCHEMA_STEPS.findIndex((step) => step.revision === attempt_resumes_step.revision);
 const before = SCHEMA_STEPS.slice(0, index);
 
-it('resumes the attempts deploy recovery held, and records other withheld alerts as sent', () => {
+it('resumes the attempts deploy recovery held once, and records other withheld alerts as sent', () => {
   const root = mkdtempSync(join(tmpdir(), 'attempt-resumes-'));
   roots.push(root);
   const path = join(root, 'test.sqlite');
@@ -73,7 +73,7 @@ it('resumes the attempts deploy recovery held, and records other withheld alerts
         ticket_id: 't_deploy',
         state: 'closed',
         error_reason: 'interrupted by a deploy',
-        decision_notes: '[]',
+        decision_notes: '[{"operation_id":"d1","text":"Note."}]',
         resume_count: 0,
         resume_reason: null,
       },
@@ -97,7 +97,7 @@ it('resumes the attempts deploy recovery held, and records other withheld alerts
         ticket_id: 't_deploy',
         state: 'queued',
         error_reason: null,
-        decision_notes: '[{"operation_id":"d1","text":"Note."}]',
+        decision_notes: '[]',
         resume_count: 1,
         resume_reason: 'interrupted by a deploy',
       },

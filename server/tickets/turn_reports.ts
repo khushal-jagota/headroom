@@ -9,7 +9,7 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, and any later turn, follow it.
  *
- * A turn that ends `interrupted` after a stop that someone asked for leaves the attempt waiting,
+ * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the attempt waiting,
  * as a turn that ended without a proposal does. A turn cut off any other way, or proven stopped
  * when the server starts (`unavailable`), is an interruption: the core's recovery rule decides.
  *
@@ -104,7 +104,10 @@ export function report_ticket_turns(
         apply(tx, 'attempt_interrupted', attempt_id, turn.turn_number, 'the turn was cut off', now);
       return;
     case 'unavailable':
-      if (follows)
+      if (!follows) return;
+      if (stop_was_asked(transition, turn.turn_number))
+        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
+      else
         apply(
           tx,
           'attempt_interrupted',

@@ -143,14 +143,13 @@ export async function restart_worker(
       // old source and an errored claim so cleanup still gates its replacement.
       database.write((sql) => {
         finish_recipient_lifecycle(sql, target, generation);
+        // The kill may have moved the attempt already: a stop leaves it waiting, and a lost
+        // process queues a resume. The failure errors whichever attempt is open now.
         apply(
           sql,
           'step_failed',
           ticket_id,
-          {
-            attempt_id: ticket.step_attempt?.attempt_id ?? null,
-            state: ticket.step_attempt?.state ?? null,
-          },
+          step_attempts.expected_open_attempt(sql, ticket_id),
           `Restart failed. Retry restart: ${error instanceof Error ? error.message : String(error)}`,
           options.now(),
         );

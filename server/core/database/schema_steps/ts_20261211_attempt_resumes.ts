@@ -6,7 +6,8 @@
  *
  * Live state converts without repeats:
  * - An errored attempt whose alert deploy recovery withheld while it tried to resume becomes a
- *   queued resume attempt. Its decision notes move with it, and its step opener opens.
+ *   queued resume attempt, and its step opener opens. Its notes stay behind: the attempt was
+ *   following a running turn, so its opener, and the notes in it, had arrived.
  * - Any other errored attempt with a withheld alert keeps it withheld: its alert is recorded as
  *   done, so dropping the flag sends nothing old.
  *
@@ -18,7 +19,7 @@ import type { SchemaStepBody } from './contracts.ts';
 const NOW = "CAST(strftime('%s','now') AS INTEGER)";
 /** The reasons deploy recovery gave the attempts it meant to resume. */
 const AWAITING_RECOVERY =
-  "state='errored' AND error_alert_withheld=1 AND error_reason IN ('interrupted by a deploy','interrupted by a home crash')";
+  "state='errored' AND error_alert_withheld=1 AND error_reason IN ('interrupted by a deploy','interrupted by a home crash','interrupted by a machine restart')";
 /** The mark that this step puts on the attempts it resumes, before it clears it again. */
 const MARKED = 'resume_count=-1';
 
@@ -31,10 +32,10 @@ export const attempt_resumes_step: SchemaStepBody = {
     tx.run(`UPDATE ticket_step_attempts SET state='closed',updated_at=${NOW} WHERE ${MARKED}`);
     tx.run(
       'INSERT INTO ticket_step_attempts(ticket_id,stage,state,error_reason,opened_at,updated_at,decision_notes,resume_count,resume_reason) ' +
-        `SELECT ticket_id,stage,'queued',NULL,${NOW},${NOW},decision_notes,1,error_reason ` +
+        `SELECT ticket_id,stage,'queued',NULL,${NOW},${NOW},'[]',1,error_reason ` +
         `FROM ticket_step_attempts WHERE ${MARKED} ORDER BY attempt_id`,
     );
-    tx.run(`UPDATE ticket_step_attempts SET decision_notes='[]',resume_count=0 WHERE ${MARKED}`);
+    tx.run(`UPDATE ticket_step_attempts SET resume_count=0 WHERE ${MARKED}`);
     tx.run(
       'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,state,created_at,updated_at) ' +
         "SELECT 'step_opener:'||a.ticket_id||':'||a.attempt_id,'step_opener',a.ticket_id,'ticket',a.ticket_id," +

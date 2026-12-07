@@ -235,15 +235,22 @@ export function open_next_attempt(
   } = {},
 ): void {
   const previous = open_row(tx, ticket_id);
+  // A resume whose opener never arrived is still a resume: the next opener keeps its warning,
+  // and the cap keeps its count.
+  const resume =
+    options.resume ??
+    (options.opener_not_delivered && previous !== undefined
+      ? resume_of(tx, previous.attempt_id)
+      : undefined);
   close_open_attempt(tx, ticket_id, now);
   const facts = ticket_facts(tx, ticket_id);
   if (facts === undefined || facts.stage_is_terminal || facts.has_pending_proposal) return;
   const carried = take_undelivered_notes(tx, ticket_id, previous, !!options.opener_not_delivered);
   const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
-  if (options.resume !== undefined)
+  if (resume !== undefined)
     tx.run('UPDATE ticket_step_attempts SET resume_count=?,resume_reason=? WHERE attempt_id=?', [
-      options.resume.count,
-      options.resume.reason,
+      resume.count,
+      resume.reason,
       attempt_id,
     ]);
   if (carried.length)
@@ -413,7 +420,10 @@ export function expected_open_attempt(sql: ReadSql, ticket_id: string): Expected
     : { attempt_id: Number(row.attempt_id), state: row.state as StepAttempt['state'] };
 }
 
-/** A work move ends the active attempt that it moved. The step starts again on the new machine. */
+/**
+ * A work move ends the attempt that it moved, active or waiting: the move stops the old turn, and
+ * a stop leaves the attempt waiting. The step starts again on the new machine.
+ */
 export function release_for_move(
   tx: TransactionSql,
   ticket_id: string,
@@ -421,7 +431,8 @@ export function release_for_move(
   now: number,
 ): void {
   const row = open_row(tx, ticket_id);
-  if (row === undefined || row.attempt_id !== attempt_id || row.state !== 'active') return;
+  if (row === undefined || row.attempt_id !== attempt_id) return;
+  if (row.state !== 'active' && row.state !== 'waiting') return;
   open_next_attempt(tx, ticket_id, now);
 }
 
@@ -516,6 +527,19 @@ function resume_count(sql: ReadSql, attempt_id: number): number {
       [attempt_id],
     )?.resume_count ?? 0,
   );
+}
+
+function resume_of(
+  sql: ReadSql,
+  attempt_id: number,
+): { count: number; reason: string } | undefined {
+  const row = sql.get<{ resume_count: number; resume_reason: string | null }>(
+    'SELECT resume_count,resume_reason FROM ticket_step_attempts WHERE attempt_id=?',
+    [attempt_id],
+  );
+  return row !== undefined && row.resume_count > 0 && row.resume_reason !== null
+    ? { count: Number(row.resume_count), reason: row.resume_reason }
+    : undefined;
 }
 
 /** Why the attempt's opener resumes cut-off work, or null for an ordinary step. */
