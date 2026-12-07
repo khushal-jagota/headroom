@@ -21,8 +21,8 @@ import { compose_worker_step_prompt } from '../../runtime/logic/worker_step_prom
 import {
   MEMORY_NOTICE_MESSAGE_PREFIX,
   conversation_holds_an_unanswered_memory_loss,
-  ticket_needs_memory_notice,
 } from '../../runtime/worker_memory.ts';
+import { open_memory_notice_tickets } from '../../needs/data.ts';
 
 interface Spec {
   database: string;
@@ -127,9 +127,11 @@ export async function run(spec: Spec): Promise<unknown> {
       rows,
       native: await registry.inspect(identity),
       open_memory_only: store.open_turn_holds_only_memory_notices(identity),
-      eligibility: store.automated_maintenance_suppression_reason(identity),
+      eligibility: store.idle_compaction_refusal(identity),
       debt: database.read((sql) => conversation_holds_an_unanswered_memory_loss(sql, identity)),
-      notice_candidate: database.read((sql) => ticket_needs_memory_notice(sql, 't_worker')),
+      notice_candidate: database.read((sql) =>
+        open_memory_notice_tickets(sql).includes('t_worker'),
+      ),
     });
   };
   const freeze_selection = async (change: () => unknown | Promise<unknown>) => {

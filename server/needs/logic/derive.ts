@@ -22,6 +22,7 @@ export interface TicketNeedFacts {
     readonly state: string;
     readonly error_reason: string | null;
     readonly opener_message_id: string | null;
+    readonly compacted_through_sequence: number | null;
   } | null;
   /** The latest closed attempt: the one whose turn can still run after it closed. */
   readonly last_closed_attempt_id: number | null;
@@ -60,6 +61,19 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       kind: 'review_notice',
       recipient: facts.holder,
       summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
+    });
+  // A compaction during the step's turn: the Worker hears once what it lost. The need lasts while
+  // the attempt is open, so a sent notice stays done. When to send is the mover's choice.
+  if (
+    facts.open_attempt !== null &&
+    (facts.open_attempt.state === 'active' || facts.open_attempt.state === 'waiting') &&
+    facts.open_attempt.compacted_through_sequence !== null
+  )
+    needs.push({
+      need_key: `memory_notice:${facts.ticket_id}:${facts.open_attempt.attempt_id}:${facts.open_attempt.compacted_through_sequence}`,
+      kind: 'memory_notice',
+      recipient: { kind: 'ticket', id: facts.ticket_id },
+      summary: null,
     });
   // An errored attempt: its supervisor hears of it once.
   const attempt = facts.open_attempt;

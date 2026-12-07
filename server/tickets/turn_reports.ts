@@ -9,9 +9,12 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, and any later turn, follow it.
  *
- * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the attempt waiting,
- * as a turn that ended without a proposal does. A turn cut off any other way, or proven stopped
- * when the server starts (`unavailable`), is an interruption: the core's recovery rule decides.
+ * A compaction of the working context during the attempt's turn is `conversation_compacted`.
+ *
+ * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the
+ * attempt waiting, as a turn that ended without a proposal does. A turn cut off any other way,
+ * or proven stopped when the server starts (`unavailable`), is an interruption: the core's
+ * recovery rule decides.
  *
  * The record knows turns, not Tickets: the server injects this function when it composes the
  * record, so conversation code never imports Ticket code.
@@ -50,6 +53,17 @@ function stop_was_asked(transition: LifecycleTransition, turn_number: number): b
   );
 }
 
+/** The working-turn compaction that this write recorded, if it recorded one. */
+function compacted_in(tx: TransactionSql, transition: LifecycleTransition): number | null {
+  const sequence = tx.get<{ sequence: number }>(
+    'SELECT working_turn_compacted_through_sequence AS sequence FROM conversations WHERE conversation_id=?',
+    [transition.conversation_id],
+  )?.sequence;
+  return sequence !== undefined && transition.receipt_sequences.includes(Number(sequence))
+    ? Number(sequence)
+    : null;
+}
+
 /** The reason a failed turn gives: the error summary of its ending. */
 function failure_reason(tx: TransactionSql, conversation_id: string): string {
   const row = tx.get<{ summary: string | null }>(
@@ -78,10 +92,17 @@ export function report_ticket_turns(
   const attempt_id = Number(attempt.attempt_id);
   const follows = attempt.state === 'active' && attempt.turn_number === turn.turn_number;
   switch (turn.status) {
-    case 'running':
-      if (!follows && opener_reached(tx, transition.conversation_id, attempt))
-        apply(tx, 'attempt_started', attempt_id, turn.turn_number, now);
+    case 'running': {
+      if (!follows) {
+        if (opener_reached(tx, transition.conversation_id, attempt))
+          apply(tx, 'attempt_started', attempt_id, turn.turn_number, now);
+        return;
+      }
+      const sequence = compacted_in(tx, transition);
+      if (sequence !== null)
+        apply(tx, 'conversation_compacted', attempt_id, turn.turn_number, sequence, now);
       return;
+    }
     case 'completed':
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       return;

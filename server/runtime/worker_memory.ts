@@ -1,7 +1,9 @@
-/** Route-required memory reads. Automatic scans and notice dispatch belong to Unit 9. */
+/**
+ * Memory-loss reads that delivery uses for idle compaction, and the message ids of Worker steps and
+ * memory notices. A compaction during a step's turn is an outcome on its attempt: see the
+ * `memory_notice` need.
+ */
 import { randomUUID } from 'node:crypto';
-import { can_execute_machine } from '../tickets/locale_configuration.ts';
-import { automated_maintenance_suppression_reason } from '../tickets/data/index.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 export const WORKER_STEP_MESSAGE_PREFIX = 'worker_step_message_';
 export const ANSWERING_SENDER_MESSAGE_PREFIX = 'worker_step_';
@@ -24,16 +26,9 @@ export function conversation_holds_an_unanswered_memory_loss(
   sql: ReadSql,
   conversation_id: string | null,
 ): boolean {
-  return boundary_is_unanswered(sql, conversation_id, 'automatically_compacted_through_sequence');
-}
-function boundary_is_unanswered(
-  sql: ReadSql,
-  conversation_id: string | null,
-  boundary: 'automatically_compacted_through_sequence' | 'working_turn_compacted_through_sequence',
-): boolean {
   if (conversation_id === null) return false;
   const row = sql.get<{ boundary: number }>(
-    `SELECT ${boundary} AS boundary FROM conversations WHERE conversation_id=?`,
+    'SELECT automatically_compacted_through_sequence AS boundary FROM conversations WHERE conversation_id=?',
     [conversation_id],
   );
   if (!row) return false;
@@ -68,41 +63,5 @@ export function an_answer_is_already_waiting(
 ): boolean {
   return [...sender_message_ids_awaiting_outcome].some((identity) =>
     identity.startsWith(ANSWERING_SENDER_MESSAGE_PREFIX),
-  );
-}
-export function ticket_ids_holding_an_unanswered_memory_loss(sql: ReadSql): string[] {
-  return sql
-    .all<{ id: string }>(
-      // An active attempt is never on a done Ticket: Done closes it.
-      `SELECT t.id FROM ticket_step_attempts a JOIN tickets t ON t.id=a.ticket_id
-    WHERE a.state='active' AND t.conversation_id IS NOT NULL`,
-    )
-    .filter((row) => ticket_needs_memory_notice(sql, row.id))
-    .map((row) => row.id);
-}
-export function ticket_needs_memory_notice(sql: ReadSql, ticket_id: string): boolean {
-  const row = sql.get<{
-    conversation_id: string | null;
-    machine_id: string;
-  }>(
-    "SELECT t.conversation_id,t.machine_id FROM tickets t JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state='active' WHERE t.id=?",
-    [ticket_id],
-  );
-  if (!row || !can_execute_machine(row.machine_id, sql)) return false;
-  if (!boundary_is_unanswered(sql, row.conversation_id, 'working_turn_compacted_through_sequence'))
-    return false;
-  if (
-    row.conversation_id !== null &&
-    automated_maintenance_suppression_reason(sql, row.conversation_id) !== null
-  )
-    return false;
-  return (
-    sql.get(
-      `SELECT 1 FROM conversation_events e JOIN conversations c USING(conversation_id)
-    WHERE e.conversation_id=? AND e.kind='prompt_delivery_uncertain'
-      AND e.sequence>c.working_turn_compacted_through_sequence
-      AND substr(json_extract(e.payload,'$.sender_message_id'),1,?)=? LIMIT 1`,
-      [row.conversation_id, MEMORY_NOTICE_MESSAGE_PREFIX.length, MEMORY_NOTICE_MESSAGE_PREFIX],
-    ) === undefined
   );
 }

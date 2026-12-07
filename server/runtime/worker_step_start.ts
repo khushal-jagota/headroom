@@ -39,6 +39,8 @@ import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
+import * as needs from '../needs/data.ts';
+import { can_execute_machine } from '../tickets/locale_configuration.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
 import {
   compose_worker_step_prompt,
@@ -339,6 +341,11 @@ async function _admitted_start_ready_worker_step(
   }
 }
 
+/**
+ * Send a Ticket's open memory notice: the mover's runner for a `memory_notice` need. The notice
+ * steers into the running turn, or starts one. It is sent at most once: the need is done when the
+ * runner takes it. An answer that already waits for the Worker postpones it.
+ */
 export async function tell_a_worker_it_lost_its_memory(
   ticket_id: string,
   options: WorkerStepStartOptions,
@@ -357,7 +364,7 @@ export async function tell_a_worker_it_lost_its_memory(
       const conversation_id = ticket.conversation_id;
       if (
         conversation_id === null ||
-        !database.read((sql) => worker_memory.ticket_needs_memory_notice(sql, ticket_id))
+        !database.read((sql) => can_execute_machine(ticket.machine_id, sql))
       )
         return false;
       if (
@@ -369,9 +376,14 @@ export async function tell_a_worker_it_lost_its_memory(
         )
       )
         return false;
+      const sender_message_id = worker_memory.new_memory_notice_message_id();
+      if (
+        !database.write((tx) =>
+          needs.take_memory_notice(tx, ticket_id, sender_message_id, options.now()),
+        )
+      )
+        return false;
       try {
-        if (!database.read((sql) => worker_memory.ticket_needs_memory_notice(sql, ticket_id)))
-          return false;
         const delivered = await conversation_start.send_to_ticket_conversation(
           options.conversation_system,
           database,
@@ -381,18 +393,16 @@ export async function tell_a_worker_it_lost_its_memory(
             conversation_id,
             sender_label: LOOP_SENDER_LABEL,
             mode: 'steer',
-            sender_message_id: worker_memory.new_memory_notice_message_id(),
+            sender_message_id,
             worker_type_registry: options.worker_type_registry,
             now: options.now(),
             signal: options.signal,
           },
         );
-        if (
+        return !(
           delivered.fate instanceof PromptDeliveryRefused ||
           delivered.fate instanceof PromptDeliverySuppressed
-        )
-          return false;
-        return true;
+        );
       } catch (error) {
         if (error instanceof ConversationStartAborted || is_shutdown_business_cancellation(error))
           throw error;

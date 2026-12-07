@@ -83,9 +83,9 @@ test('#28: a step queued behind a running turn opens the stage the Ticket is at'
   ]);
 });
 
-test.fails('#30: a Manager message to a blocked Worker brings no duplicate proposal', async () => {
-  // Today the message starts a turn, the Worker files its proposal again, and the Manager
-  // hears of the same parked stage a second time.
+test('#30: a Manager message to a blocked Worker brings no duplicate proposal', async () => {
+  // The turn hook now refuses a Manager's message to a blocked Ticket with its reason, so no
+  // turn starts, the Worker files nothing again, and the Manager hears nothing twice.
   const world = await open_world();
   const manager = await world.create_manager();
   const blocker = await world.create();
@@ -99,13 +99,12 @@ test.fails('#30: a Manager message to a blocked Worker brings no duplicate propo
   await world.settle();
   expect((await world.owner.block(ticket, blocker)).status).toBe(200);
   world.take();
-  await world.manager(manager).message({ ticket }, 'Status?');
+  expect((await world.manager(manager).message({ ticket }, 'Status?')).body).toMatchObject({
+    fate: 'suppressed',
+    reason: 'ticket_is_blocked',
+  });
   await world.settle();
-  if (await world.turn_running(ticket)) {
-    await world.worker(ticket).propose(ticket, 'What changes, again.');
-    await world.end_turn(ticket);
-  }
-  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(false);
   expect(await world.ticket(ticket)).toMatchObject({ pending_proposal: { proposal_id: 1 } });
   expect(world.take().filter((delivery) => delivery.to === `manager:${manager}`)).toEqual([]);
 });

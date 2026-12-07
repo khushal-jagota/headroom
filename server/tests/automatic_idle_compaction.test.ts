@@ -2,12 +2,14 @@ import { expect, test } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import { create } from './ticket_fixture.ts';
 import { TokenUsageReported } from '../conversation/backends/contracts.ts';
+import { may_start_turn } from '../tickets/data/index.ts';
 
 // The sweep must not spend a provider turn for a small, unknown, finished, or stopped conversation.
+// A finished Ticket is the turn hook's answer, wired as the server wires it.
 test('idle compaction requires a large recorded count, an unfinished ticket, and a live child', async () => {
   let now = 100;
   const f = setup({
-    record: { integer_now: () => now },
+    record: { integer_now: () => now, may_start_turn },
     core: {
       unix_time_now: () => now,
       monotonic_now: () => now,

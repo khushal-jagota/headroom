@@ -12,6 +12,9 @@ export type NeedKind =
   | 'review_notice'
   /** A supervised Ticket's attempt errored. Keyed by attempt id. */
   | 'error_alert'
+  /** A Ticket's conversation compacted its working context during the attempt's turn: the Worker
+   * hears what it lost. Keyed by attempt id and the compaction's sequence. */
+  | 'memory_notice'
   /** A measure source failed. Keyed by source, episode and responsibility. Written, not derived. */
   | 'source_failure_notice';
 
@@ -23,14 +26,19 @@ export type NeedKind =
 export type NeedState = 'open' | 'in_flight' | 'done' | 'stopping';
 
 /** The kinds that the rule set derives from Ticket state. The others are written by their source. */
-export const DERIVED_KINDS: readonly NeedKind[] = ['step_opener', 'review_notice', 'error_alert'];
+export const DERIVED_KINDS: readonly NeedKind[] = [
+  'step_opener',
+  'review_notice',
+  'error_alert',
+  'memory_notice',
+];
 
 /** A need that Ticket state calls for now. */
 export interface DerivedNeed {
   readonly need_key: string;
   readonly kind: NeedKind;
   readonly recipient: Principal;
-  /** A notice's line. Null for a step opener, which the mover composes when it sends. */
+  /** A notice's line. Null for a step opener or a memory notice, which the mover composes. */
   readonly summary: string | null;
 }
 
