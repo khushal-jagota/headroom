@@ -1,6 +1,7 @@
 import { is_private_chief_name, is_private_ticket_name } from '../logic/paths.ts';
 import MarkdownIt, { type Token } from 'markdown-it';
 import type { TransactionSql } from '../../core/database/contracts.ts';
+import type { TicketChange } from '../../tickets/core/apply.ts';
 const parser = new MarkdownIt({ html: true, linkify: true })
   .enable('table')
   .enable('strikethrough');
@@ -126,6 +127,36 @@ export function managed_href(href: string, origin: string): string | null {
   return (
     `/files/${kind}/${owner ? owner + '/' : ''}` + path.split('/').map(encodeURIComponent).join('/')
   );
+}
+/**
+ * The `apply()` observer that queues the Ticket fields whose links must be read again: every field
+ * of a new Ticket, each field whose value changed or went, and the proposal when it changed. The
+ * `finalize` commit step reads the queue.
+ */
+export function observe_ticket_artifact_links(tx: TransactionSql, change: TicketChange): void {
+  for (const { ticket_id, before, after } of change.tickets) {
+    if (after === null) continue;
+    if (before === null) {
+      tx.run(
+        'INSERT OR IGNORE INTO ticket_artifact_link_dirty SELECT ?,j.key FROM json_each(?) j',
+        [ticket_id, after.field_values],
+      );
+      tx.run("INSERT OR IGNORE INTO ticket_artifact_link_dirty VALUES(?,'@proposal')", [ticket_id]);
+      continue;
+    }
+    if (before.field_values !== after.field_values) {
+      tx.run(
+        "INSERT OR IGNORE INTO ticket_artifact_link_dirty SELECT ?,j.key FROM json_each(?) j WHERE json_extract(?,'$.' || json_quote(j.key)) IS NOT j.value",
+        [ticket_id, after.field_values, before.field_values],
+      );
+      tx.run(
+        "INSERT OR IGNORE INTO ticket_artifact_link_dirty SELECT ?,j.key FROM json_each(?) j WHERE json_type(?,'$.' || json_quote(j.key)) IS NULL",
+        [ticket_id, before.field_values, after.field_values],
+      );
+    }
+    if (before.pending_proposal !== after.pending_proposal)
+      tx.run("INSERT OR IGNORE INTO ticket_artifact_link_dirty VALUES(?,'@proposal')", [ticket_id]);
+  }
 }
 export function finalize(sql: TransactionSql): void {
   if (!sql.get("SELECT 1 FROM sqlite_master WHERE name='ticket_artifact_link_dirty'")) return;

@@ -28,6 +28,10 @@ export const retire_ticket_triggers_step: SchemaStepBody = {
       'signal_source_tickets_delete',
       'signal_source_tickets_insert',
       'signal_source_tickets_update',
+      // Artifact links: the fields whose links must be read again.
+      'artifact_links_deleted_fields',
+      'artifact_links_insert',
+      'artifact_links_update',
     ])
       tx.run(`DROP TRIGGER ${name}`);
   },
