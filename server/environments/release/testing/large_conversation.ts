@@ -8,7 +8,6 @@ import { DEFAULT_BACKEND_INSTANCE_ID } from '../../../drivers/built_in.ts';
 import type { Principal } from '../../../core/contracts.ts';
 import { VIEW_PROJECTION_VERSION } from '../../../conversation/views/contracts.ts';
 import { append_projection } from '../../../conversation/views/data/writer.ts';
-import { link_ticket_conversation } from '../../../tickets/testing/conversation_link.ts';
 import type { ConversationEventKind } from '../../../conversation/events.ts';
 import { conversation_event_payload_from_canonical_json } from '../../../conversation/record/codec.ts';
 import { createDatabase, type TransactionSql } from '../../../core/database/index.ts';
@@ -220,7 +219,17 @@ function seed_history(
 }
 function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHistory) {
   if (principal.kind === 'ticket') {
-    link_ticket_conversation(tx, principal.id, conversation, Math.floor(Date.now() / 1000));
+    // The predecessor still owns this schema. Keep its earlier conversation in Ticket history.
+    const linked = tx.run('UPDATE tickets SET conversation_id=?,updated_at=? WHERE id=?', [
+      conversation,
+      Math.floor(Date.now() / 1000),
+      principal.id,
+    ]);
+    assert.equal(linked.changes, 1);
+    tx.run('INSERT INTO ticket_conversations (conversation_id,ticket_id) VALUES (?,?)', [
+      conversation,
+      principal.id,
+    ]);
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
