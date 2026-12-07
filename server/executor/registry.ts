@@ -29,7 +29,15 @@ import type { MachineRemoteChild } from './home_remote_child.ts';
 import { HomeExecutor } from './home_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
 import type { HomeExecutorOptions } from './home_transport.ts';
-import type { PreviewRequest, ServerMoveNotice } from './wire.generated.ts';
+import type {
+  CommandRunRequest,
+  CommandRunStopRequest,
+  PreviewRequest,
+  ServerMoveNotice,
+} from './wire.generated.ts';
+import { CommandRunReceiverSlot } from '../command_runs/home.ts';
+import { CommandRunRefused } from '../command_runs/contracts.ts';
+import type { CommandRunReceiver } from '../command_runs/contracts.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
@@ -49,6 +57,7 @@ export class HomeExecutorRegistry {
   private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
+  readonly command_runs = new CommandRunReceiverSlot();
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
     | {
@@ -84,6 +93,7 @@ export class HomeExecutorRegistry {
 
   private new_owner(machine_id: string): HomeExecutor {
     const owner = new HomeExecutor(this.database, this.clock, { ...this.options, machine_id });
+    owner.inbox.command_runs = this.command_runs;
     this.owned.add(owner);
     const configuration = this.configuration;
     if (configuration)
@@ -188,6 +198,36 @@ export class HomeExecutorRegistry {
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }
+  }
+
+  /** "Command stages in the core" binds the one receiver of every machine's run results. */
+  bind_command_run_receiver(receiver: CommandRunReceiver): void {
+    this.admit();
+    this.command_runs.receiver = receiver;
+  }
+  /**
+   * Puts a run in its machine's mailbox. A machine that is away gets it when it returns. A
+   * machine whose code predates command runs is refused, and its other work goes on.
+   */
+  async send_command_run(machine_id: string, request: CommandRunRequest): Promise<void> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint || endpoint.presence.current_identity() === null)
+      throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
+    if (!endpoint.presence.supports_command_runs())
+      throw new CommandRunRefused(
+        'update_machine_code',
+        "Update the Ticket's machine code before a command run.",
+      );
+    await endpoint.mailbox.put_command_run(request);
+  }
+  /** Stops a run, as a stop of an agent turn does. A run that already ended needs nothing. */
+  async stop_command_run(machine_id: string, request: CommandRunStopRequest): Promise<void> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint)
+      throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
+    await endpoint.mailbox.put_command_run_stop(request, this.command_runs);
   }
 
   configure(

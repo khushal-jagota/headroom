@@ -18,6 +18,7 @@
     "CREATE TABLE chief_settings (employee_id TEXT PRIMARY KEY, label TEXT NOT NULL, employee_backend TEXT NOT NULL, employee_launch_model TEXT NOT NULL, employee_launch_reasoning_effort TEXT, recap TEXT NOT NULL DEFAULT '', recap_requested_at INTEGER, recap_updated_at INTEGER)",
     "CREATE TABLE client_versions (kind TEXT NOT NULL,device_id TEXT NOT NULL,identity_json TEXT NOT NULL,last_seen_at INTEGER NOT NULL,PRIMARY KEY(kind,device_id))",
     "CREATE TABLE codex_login_rejection (id INTEGER PRIMARY KEY CHECK (id = 1),account_id TEXT NOT NULL,last_refresh TEXT NOT NULL,rejected_at INTEGER NOT NULL)",
+    "CREATE TABLE command_runs (attempt_id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL,machine_id TEXT NOT NULL,command_id TEXT NOT NULL,sent_at_ms INTEGER NOT NULL,ended_at_ms INTEGER,result_json TEXT)",
     "CREATE TABLE conversation_attention_checkpoints (conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id) ON DELETE CASCADE, rules_version INTEGER NOT NULL, head TEXT NOT NULL, snapshot TEXT NOT NULL)",
     "CREATE TABLE conversation_background_tasks (conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),task_id TEXT NOT NULL, task_description TEXT NOT NULL,PRIMARY KEY(conversation_id, task_id))",
     "CREATE TABLE conversation_child_custody (conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id) ON DELETE CASCADE,generation TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('launch_pending','started','retired')),pid INTEGER,birth TEXT,boot TEXT,unit TEXT,runtime_epoch TEXT,occurrence_id TEXT,host TEXT, supervision_record TEXT)",
@@ -134,6 +135,7 @@
     "CREATE INDEX attention_approval_events_time ON attention_approval_events(occurred_at)",
     "CREATE UNIQUE INDEX attention_gate_intervals_open ON attention_gate_intervals(ticket_id) WHERE closed_at IS NULL",
     "CREATE INDEX automatic_start_bindings_turn ON automatic_start_bindings(conversation_id,turn_number)",
+    "CREATE INDEX command_runs_ticket ON command_runs(ticket_id)",
     "CREATE INDEX conversation_ask_latest ON conversation_events(conversation_id,sequence) WHERE kind IN ('permission_asked','user_input_requested')",
     "CREATE INDEX conversation_events_answering_prompt ON conversation_events(conversation_id,sequence) WHERE kind='prompt' AND substr(json_extract(payload,'$.sender_message_id'),1,12)='worker_step_'",
     "CREATE INDEX conversation_held_order ON conversation_held_prompts(conversation_id,position)",
@@ -337,5 +339,5 @@
     "CREATE TRIGGER ticket_workspace_background_ended AFTER DELETE ON conversation_background_tasks BEGIN UPDATE ticket_workspace_lifecycle SET ended_at=unixepoch() WHERE ended_at IS NOT NULL AND deleted=0 AND ticket_id IN (SELECT json_extract(owner.value,'$[1]') FROM conversations c JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=OLD.conversation_id); END",
     "CREATE TRIGGER ticket_workspace_turn_ended AFTER UPDATE OF status ON conversation_lifecycle_facts WHEN NEW.kind='turn' AND NEW.status IN ('completed','failed','interrupted') AND NEW.status<>OLD.status BEGIN UPDATE ticket_workspace_lifecycle SET ended_at=unixepoch() WHERE ended_at IS NOT NULL AND deleted=0 AND ticket_id IN (SELECT json_extract(owner.value,'$[1]') FROM conversations c JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=NEW.conversation_id); END"
   ],
-  "alembicRevision": "ts_20261215_stage_ownership_names"
+  "alembicRevision": "ts_20261216_command_runs"
 }

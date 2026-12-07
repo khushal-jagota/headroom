@@ -9,6 +9,7 @@ import type {
 import type { AsyncCommandJournal, CanonicalReader } from '../storage/journal_contracts.ts';
 import type { MachineNativeChildrenContract } from './contracts.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
+import type { MachineCommandRuns } from '../../../command_runs/machine.ts';
 
 export type OwedOutput = Pick<
   QueuedEnvelope,
@@ -58,6 +59,8 @@ export interface MachineCommandDependencies {
   readonly inputs: {
     download_inputs(command: ChildCommand, signal: AbortSignal): Promise<void>;
   };
+  /** Reports owed results of command runs that this process does not hold. */
+  readonly command_runs?: Pick<MachineCommandRuns, 'replay'>;
   readonly recheck_cleanup: (
     source: ChildReference,
     ticket_id: string,

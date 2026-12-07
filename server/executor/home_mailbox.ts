@@ -20,6 +20,14 @@ import { now_ms } from './clock.ts';
 import { MAX_MAILBOX_WAIT_MS } from './configuration.ts';
 import * as data from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
+import { PlannerError } from '../core/contracts.ts';
+import {
+  end_command_run,
+  read_command_run,
+  record_command_run,
+  stopped_before_delivery,
+} from '../command_runs/home.ts';
+import type { CommandRunReceiverSlot } from '../command_runs/home.ts';
 interface Deferred<T> {
   promise: Promise<T>;
   resolve(value: T | PromiseLike<T>): void;
@@ -274,6 +282,64 @@ export class SqliteCommandMailbox {
       true,
       options,
     );
+  }
+  /** The run and its mailbox command commit together, once for each attempt. */
+  async put_command_run(
+    request: WireValue<'CommandRunRequest'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<WireValue<'MailboxCommand'>> {
+    return this.put(
+      (tx, now) => {
+        const placed = data.insert_command_run_request(tx, request, now, this.machine_id);
+        record_command_run(tx, request, this.machine_id, placed.command_id, now);
+        return placed;
+      },
+      true,
+      options,
+    );
+  }
+  /**
+   * Stops a run. A run that no machine process took yet ends here, as stopped, and its mailbox
+   * command is withdrawn. Otherwise the machine gets the stop. An ended run needs nothing.
+   */
+  async put_command_run_stop(
+    request: WireValue<'CommandRunStopRequest'>,
+    slot: CommandRunReceiverSlot,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    this.admit(options.signal);
+    const operation = this.own(async () => {
+      const now = this.clock();
+      const { placed, settled } = this.database.write((tx) => {
+        const row = read_command_run(tx, request.attempt_id);
+        if (
+          row === null ||
+          row.machine_id !== this.machine_id ||
+          row.ticket_id !== request.ticket_id
+        )
+          throw new PlannerError(
+            'not_found',
+            'No command run of this attempt went to this machine.',
+          );
+        if (row.ended_at_ms !== null) return { placed: null, settled: [] as MailboxSettlements };
+        if (data.is_waiting(tx, row.command_id)) {
+          const settled = data.withdraw(tx, row.command_id, 'delivery_withdrawn', now);
+          end_command_run(tx, this.machine_id, stopped_before_delivery(row, now), slot);
+          return { placed: null, settled };
+        }
+        return {
+          placed: data.insert_command_run_stop_request(tx, request, now, this.machine_id),
+          settled: [] as MailboxSettlements,
+        };
+      });
+      await this.publish_settlements(settled);
+      if (placed !== null) {
+        // The next read takes the new high sequence from the database.
+        this.high = null;
+        this.wake_polls();
+      }
+    });
+    return this.observe(operation, options.signal);
   }
   /** Requires an authenticated executor whose identity the presence owner accepted as current. */
   async poll(

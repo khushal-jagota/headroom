@@ -9,6 +9,7 @@ export interface EnvelopePayloads {
   cli_write: Wire.CliWrite;
   child_stopped: Wire.CommandOutcome;
   answer_application: Wire.AnswerApplication;
+  command_run_ended: Wire.CommandRunEnded;
 }
 export interface EventArgumentPayloads {
   agent_message_delta: Wire.AgentMessageDelta;
@@ -76,6 +77,7 @@ const envelope_roots = {
   cli_write: 'CliWrite',
   child_stopped: 'CommandOutcome',
   answer_application: 'AnswerApplication',
+  command_run_ended: 'CommandRunEnded',
 } as const;
 /** Invoke at the item's original consumer boundary, after generic batch admission. */
 export function decode_envelope_payload<K extends Wire.EnvelopeKind>(

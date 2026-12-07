@@ -129,6 +129,13 @@ export class AgentGateway {
         throw new ExecutorValidationError(
           'This machine no longer publishes previews for Workers; ask the Chief to publish it',
         );
+      // A running command has its own identity. It grants no Panels request yet.
+      const command_run =
+        this.options.runner.command_runs?.identify(request.child_id, request.capability) ?? null;
+      if (command_run !== null)
+        throw permission(
+          `A command run cannot use this request (Ticket ${command_run.ticket_id}, attempt ${command_run.attempt_id}).`,
+        );
       const child = this.options.runner.authenticate(request.child_id, request.capability);
       let deadline = monotonic() + CLI_RESULT_TIMEOUT_SECONDS;
       if (request.response_deadline != null) {

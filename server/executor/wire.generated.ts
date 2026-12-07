@@ -190,6 +190,29 @@ export type CommandResult = {
   preview_result?: PreviewResult | null;
   work_move_result?: WorkMoveSourceResult | null;
 };
+export type CommandRunEnded = {
+  attempt_id: string;
+  checkout_changed: boolean;
+  detail: string | null;
+  ended_at_ms: number;
+  ending: CommandRunEnding;
+  exit_status: number | null;
+  output: string | null;
+  output_too_large: boolean;
+  run_record: string;
+  started_at_ms: number | null;
+  ticket_id: string;
+};
+export type CommandRunEnding = 'exited' | 'timed_out' | 'interrupted' | 'stopped';
+export type CommandRunRequest = {
+  attempt_id: string;
+  command_text: string;
+  context: JsonObject;
+  ticket_id: string;
+  time_limit_seconds: number;
+  workspace_repository: WorkspaceRepository | null;
+};
+export type CommandRunStopRequest = { attempt_id: string; ticket_id: string };
 export type ComposerCatalogEntry = {
   argument_hint?: string | null;
   description: string;
@@ -214,7 +237,8 @@ export type DurableAnswer = {
   option_id: string | null;
   user_input_answers?: UserInputAnswer[] | null;
 };
-export type EnvelopeKind = 'backend_event' | 'cli_write' | 'child_stopped' | 'answer_application';
+export type EnvelopeKind =
+  'backend_event' | 'cli_write' | 'child_stopped' | 'answer_application' | 'command_run_ended';
 export type ExecutorHealthRead = {
   admission_stopped: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
@@ -298,6 +322,7 @@ export type LeaseRequest = {
   admission_stopped: boolean;
   backend_controls?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
+  command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
   going_to_sleep?: boolean;
   identity: ExecutorIdentity;
@@ -390,6 +415,8 @@ export type MailboxCommand = {
   backend_request?: BackendRequest | null;
   child_command?: ChildCommand | null;
   command_id: string;
+  command_run_request?: CommandRunRequest | null;
+  command_run_stop_request?: CommandRunStopRequest | null;
   command_sequence: number;
   created_at_vps_ms: number;
   model_list_request?: ModelListRequest | null;
@@ -697,5 +724,8 @@ export interface WireTypes {
   WorkMoveSourceResult: WorkMoveSourceResult;
   PreviewRequest: PreviewRequest;
   PreviewResult: PreviewResult;
+  CommandRunEnded: CommandRunEnded;
+  CommandRunRequest: CommandRunRequest;
+  CommandRunStopRequest: CommandRunStopRequest;
 }
 export type WireRootName = keyof WireTypes;

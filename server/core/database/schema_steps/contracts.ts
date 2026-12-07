@@ -45,6 +45,7 @@ import { memory_notices_step } from './ts_20261212_memory_notices.ts';
 import { retire_ticket_triggers_step } from './ts_20261213_retire_ticket_triggers.ts';
 import { notice_keys_step } from './ts_20261214_notice_keys.ts';
 import { stage_ownership_names_step } from './ts_20261215_stage_ownership_names.ts';
+import { command_runs_step } from './ts_20261216_command_runs.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -137,6 +138,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   retire_ticket_triggers_step,
   notice_keys_step,
   stage_ownership_names_step,
+  command_runs_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

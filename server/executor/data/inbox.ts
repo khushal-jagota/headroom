@@ -140,6 +140,11 @@ export class InboxStore {
     );
   }
   require_envelope(envelope: WireValue<'QueuedEnvelope'>, identity: ExecutorIdentity): void {
+    // A command run is no child. Its result's writer checks that the run went to this machine.
+    if (envelope.kind === 'command_run_ended') {
+      this.require_sender(identity);
+      return;
+    }
     const child = decode_value(InboxStore.payload_child(envelope.payload), 'ChildReference');
     this.database.read((sql) => {
       require_current_incarnation_in_transaction(
