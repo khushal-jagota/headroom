@@ -52,4 +52,4 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 
 _Last verified: 2026-11-04._
 
-This line was added by a dogfood test Ticket.
+_This line was added by a dogfood test Ticket._
