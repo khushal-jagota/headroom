@@ -131,14 +131,13 @@ export class JournalEngine {
           model_list: null,
         };
         const own = row.executor_incarnation === this.incarnation;
+        // A command run that an earlier process took still owes its result: "interrupted".
+        const owed =
+          (own || command.command_run_request != null) &&
+          this.policy.command_owes_outputs(command, result);
         tx.run(
           "UPDATE commands SET phase='finished',result_json=?,result_reported=?,outputs_published=? WHERE command_id=?",
-          [
-            this.encode(result, 'CommandResult'),
-            own ? 0 : 1,
-            own && this.policy.command_owes_outputs(command, result) ? 0 : 1,
-            row.command_id,
-          ],
+          [this.encode(result, 'CommandResult'), own ? 0 : 1, owed ? 0 : 1, row.command_id],
         );
       }
     });

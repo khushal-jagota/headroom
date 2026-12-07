@@ -314,6 +314,55 @@ export function insert_preview_request(
     machine_id,
   );
 }
+/** A run's result travels through the outbox. The mailbox only carries the run there. */
+export function insert_command_run_request(
+  tx: TransactionSql,
+  request: WireValue<'CommandRunRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      command_run_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
+export function insert_command_run_stop_request(
+  tx: TransactionSql,
+  request: WireValue<'CommandRunStopRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      command_run_stop_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
+/** True while no machine process has taken this command. */
+export function is_waiting(sql: ReadSql, command_id: string): boolean {
+  return read_command_row(sql, command_id)?.state === 'waiting';
+}
 export function insert_work_move_request(
   tx: TransactionSql,
   request: WireValue<'WorkMoveSourceRequest'>,
@@ -1019,6 +1068,15 @@ function result_refusal(
   if (row.executor_incarnation !== incarnation) return 'command_of_another_executor_process';
   if (row.state === 'withdrawn' || row.state === 'expired') return `command_${row.state}`;
   const child = row.command.child_command;
+  // A command run answers its mailbox command with an empty result.
+  if (row.command.command_run_request != null || row.command.command_run_stop_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null ||
+      value.preview_result != null
+      ? 'malformed_result'
+      : null;
   if (row.command.preview_request != null)
     return value.child_outcome != null ||
       value.model_list != null ||
@@ -1133,9 +1191,11 @@ export function finish_by_proof(
 export function replace_incarnation_in_transaction(
   tx: TransactionSql,
   replaced: string,
-  _current: string,
+  current: string,
   now: number,
   machine_id = ORIGINAL_MAC_MACHINE_ID,
+  /** Whether the new process's code takes command runs. */
+  retarget_runs = false,
 ): MailboxSettlements {
   const settled: MailboxSettlement[] = [];
   for (const row of tx.all<{ command_json: string }>(
@@ -1143,6 +1203,18 @@ export function replace_incarnation_in_transaction(
     [machine_id, replaced],
   )) {
     const command = decode_json(row.command_json, 'MailboxCommand');
+    // No process took this run or stop, so the new process takes it. Nothing ran twice. Previous
+    // code cannot read a run, so its process gets none.
+    if (
+      retarget_runs &&
+      (command.command_run_request != null || command.command_run_stop_request != null)
+    ) {
+      tx.run('UPDATE executor_commands SET executor_incarnation=? WHERE command_id=?', [
+        current,
+        command.command_id,
+      ]);
+      continue;
+    }
     const outcome = settlement_result(command, 'refused', 'executor_process_replaced');
     tx.run(
       "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_id=?",

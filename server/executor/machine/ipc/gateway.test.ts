@@ -155,6 +155,45 @@ test('a refused read keeps its own message', async () => {
   });
   expect(read).toHaveBeenCalledTimes(1);
 });
+// Risk: a running command holds a capability for this gateway. Without its own check it reaches
+// authentication as if it were an agent. No other case gives the gateway a command identity.
+test('a command run is refused before it can act as an agent', async () => {
+  const authenticate = vi.fn(),
+    read = vi.fn();
+  const gateway = new AgentGateway({
+    runner: {
+      authenticate,
+      admission_stopped: false,
+      command_runs: {
+        identify: (child_id: string | null, capability: string | null) =>
+          child_id === 'command-run-a_one' && capability === 'run-secret'
+            ? { ticket_id: 't_one', attempt_id: 'a_one' }
+            : null,
+      },
+    } as unknown as GatewayOptions['runner'],
+    outbox: {} as unknown as GatewayOutbox,
+    presence: {} as GatewayOptions['presence'],
+    client: { read },
+    request_exit() {},
+    async settle_catalogs() {},
+    on_failure: (error) => {
+      throw error;
+    },
+  });
+  const response = await gateway.handle({
+    request_id: 'command',
+    operation: 'read',
+    child_id: 'command-run-a_one',
+    capability: 'run-secret',
+    payload: { path: '/api/tickets' },
+  });
+  expect(response.error).toMatchObject({
+    code: 'agent_forbidden',
+    message: 'A command run cannot use this request (Ticket t_one, attempt a_one).',
+  });
+  expect(authenticate).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});
 // Risk: reads and capability probes fail immediately during a server pause. Existing
 // admission tests prove permanent refusals only. Reuse the gateway without a socket.
 test('reads and write capability probes wait through a temporary server failure', async () => {

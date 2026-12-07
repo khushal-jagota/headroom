@@ -60,6 +60,8 @@ function mailbox_admission(command: MailboxCommand): boolean {
       command.backend_request,
       command.work_move_request,
       command.preview_request,
+      command.command_run_request,
+      command.command_run_stop_request,
     ].filter((value) => value != null).length !== 1
   )
     throw new ExecutorValidationError('A mailbox command requires exactly one payload.');

@@ -109,6 +109,18 @@ Machine code also owns provider sign-in, allowance reads, and application previe
 
 After a server move, the owner can separately choose “Move everything” to its new machine. This moves unfinished Tickets, active Managers and the Chief through the ordinary [work move rule](tickets.md#where-the-worker-runs). Each gets a fresh conversation from its record. The old machine stays attached and keeps its work folders. Each item shows its progress and final result, so a partial move does not look complete. The owner can leave and return while the batch runs.
 
+## Command runs
+
+A command stage runs one shell command for a Ticket on the Ticket's machine. The home puts the run in that machine's mailbox with the command text, a time limit and a context. A machine that is away gets it when it returns. The home refuses a run for a machine whose code does not say that it supports runs, and that machine keeps all its agent work. The home Ticket uses the same path through the home's own machine code.
+
+Machine code prepares the Ticket workspace as a Worker start does, then runs the command in `worktree/` under the Worker supervisor. The run has its own supervisor record, so it never stops or replaces the Ticket's Worker. Machine code writes a context file for the command and names it in `PANELS_COMMAND_CONTEXT`. The file holds the home's context and this machine's paths. Machine code removes its own settings from the command's environment, so neither file nor environment carries a secret.
+
+Each run keeps a record in the Ticket's `artifacts/command-runs/<attempt>/`. The record holds the command text, the start and end times, the ending, the exit status, the output (`output.md`), the last part of standard error (`log.txt`) and the head commit at the start and the end. When the two head commits differ, the result says that the checkout changed. Machine code reports facts: the command exited with a status, ran past its time limit, was stopped, or was interrupted. The home decides what they mean.
+
+The result goes through the ordered outbox on its own stream, keyed by the attempt. The home accepts it once and gives it to one receiver in the same transaction. Until a receiver exists, the machine keeps the result. The journal owes every run one result. If machine code restarts during a run, its next start reports the run as interrupted, or sends again the result that the run record already holds. If a new machine process never received a run, the home ends the run as interrupted. A machine code update waits for running commands, as it waits for agent turns. A stop goes through the mailbox. A run that no machine process took yet ends at once as stopped.
+
+A `panels` call from a running command has its own identity, the Ticket and the attempt. The machine refuses every request with that identity for now.
+
 ## Restarts and recovery
 
 A graceful server restart leaves machine code and its current agent turns alive, including machine code on the server’s own machine. The server preserves mailboxes, assignments, results, and receipts, then adopts the same remote children. Pending prompts remain busy until their existing native result arrives. Neither path sends the prompt again.
@@ -158,7 +170,7 @@ Releases ship the TypeScript Mac executor with its own Node runtime. Its first i
 
 Each executor reads the same driver list as the home. Each driver supplies its launch, model list, home folder and skills folder for that machine. The executor is the only program that puts skill links in those skills folders. It makes a missing skills folder, but the provider home must exist. A start or model list request for a backend the machine has no driver for is refused with that reason. It never falls back to another backend.
 
-The home and executor use protocol 27. The home also accepts the protocol one version below and one above, which is what an adjacent release can speak. Each side ignores message fields it does not know. A turn ending may say whether its child can take another prompt; a Mac that leaves this out means the child is reusable. The backend key on the wire can be any driver slug. Each lease lists the driver kinds its machine runs. A machine that lists none runs no backend. The home refuses a remote start for a backend its machine does not run before anything reaches the mailbox, and asks a returning machine for model lists only for the backends it runs. An executor further away receives refusal with its update offer. Before the original credential handover, its existing authority still permits its recovery update. After handover, updates require its credential too. See the [Mac installation runbook](../ops/mac-executor/typescript-installation.md) or [Linux installation runbook](../ops/linux-executor/installation.md).
+The home and executor use protocol 28. The home also accepts the protocol one version below and one above, which is what an adjacent release can speak. Each side ignores message fields it does not know. A turn ending may say whether its child can take another prompt; a Mac that leaves this out means the child is reusable. The backend key on the wire can be any driver slug. Each lease lists the driver kinds its machine runs. A machine that lists none runs no backend. The home refuses a remote start for a backend its machine does not run before anything reaches the mailbox, and asks a returning machine for model lists only for the backends it runs. An executor further away receives refusal with its update offer. Before the original credential handover, its existing authority still permits its recovery update. After handover, updates require its credential too. See the [Mac installation runbook](../ops/mac-executor/typescript-installation.md) or [Linux installation runbook](../ops/linux-executor/installation.md).
 
 The stall checker watches outstanding waits. Each machine's presence clock controls waits that depend on that machine. A sleeping machine does not accrue another machine's awake time. Home-only waits use elapsed home time. The separate watchdog can alarm when the server's own checker stops.
 
@@ -176,6 +188,7 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 
 - `server/executor/`: shared protocol, registry, transport, journals, mailboxes, files, and replay.
 - `server/executor/machine/`: the TypeScript executor for every machine kind, and its packaging. Installed machines start from `server/executor/mac/entrypoint.ts`, so that one file keeps its old path.
+- `server/command_runs/`: command runs. `machine.ts` runs them on a machine, and `home.ts` records them and takes their results on the home.
 - `server/machines/`: destinations and credentials.
 - `server/server_link/`: server identity, address checks, and the machine’s durable move floor.
 - `server/server_move/`: the move run on both servers. `server/executor/machine/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
@@ -185,4 +198,4 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 - `server/environments/linux_executor/`: Linux executor archive, installation, systemd user service, and private enrollment entry.
 - `server/environments/updates/machine/`: shared destination-specific executor offers and archive cache.
 
-_Last verified: 2026-11-24._
+_Last verified: 2026-12-07._

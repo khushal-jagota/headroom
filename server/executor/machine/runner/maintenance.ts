@@ -97,7 +97,8 @@ export class MachineMaintenance
           ),
       ).length +
       records.filter((record) => record.outcome !== null && !record.settled).length +
-      this.dependencies.sources.count();
+      this.dependencies.sources.count() +
+      this.dependencies.command_runs.running();
     return {
       active: children.filter((child) => child.active_turn !== null).length,
       callbacks: children.reduce(

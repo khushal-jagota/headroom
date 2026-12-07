@@ -37,6 +37,8 @@ import { MachineMaintenance } from './maintenance.ts';
 import { MachineRunnerLifetime } from './lifetime.ts';
 import { create_machine_output_publication } from './publication.ts';
 import { MachineWorkspaceCleanup } from './workspaces.ts';
+import { join } from 'node:path';
+import { MachineCommandRuns } from '../../../command_runs/machine.ts';
 
 export class MachineRunner implements MachineRunnerContract {
   private readonly options: MachineRunnerOptions;
@@ -53,6 +55,7 @@ export class MachineRunner implements MachineRunnerContract {
   private readonly lifetime: MachineRunnerLifetime;
   private readonly workspaces: MachineWorkspaceCleanup;
   private readonly retirement: MachineRetirement;
+  readonly command_runs: MachineCommandRuns;
   constructor(options: MachineRunnerOptions) {
     this.options = options;
     const state = new MachineChildState();
@@ -84,6 +87,21 @@ export class MachineRunner implements MachineRunnerContract {
       },
     });
     const publication = create_machine_output_publication(options.outbox);
+    const paths = options.native.paths;
+    const command_runs = new MachineCommandRuns({
+      ticket_folders: paths.ticket_folders,
+      executor_root: paths.root,
+      supervision_root: join(paths.run, 'worker-processes'),
+      mirror_root: join(paths.root, 'cache', 'git-mirrors'),
+      workspace_lock,
+      workspace_git: options.workspace_git,
+      supervision: options.cleanup.runtime,
+      child_processes: options.child_processes,
+      publication,
+      mark_published: (command_id) => options.journal.mark_outputs_published(command_id),
+      now_ms: options.now_ms,
+    });
+    this.command_runs = command_runs;
     events = new MachineRunnerEvents({
       native_children: native,
       state,
@@ -112,6 +130,7 @@ export class MachineRunner implements MachineRunnerContract {
       now_ms: options.now_ms,
       stop_exact: (command, work, invoking) => retirement.stop_exact(command, work, invoking),
       recheck_cleanup: (source, ticket_id) => this.recheck_cleanup(source, ticket_id),
+      command_runs,
     });
     const maintenance = new MachineMaintenance({
       native_children: native,
@@ -120,6 +139,7 @@ export class MachineRunner implements MachineRunnerContract {
       commands: () => commands,
       retirement,
       outbox: options.outbox,
+      command_runs,
       permanently_stopped: () => lifetime.permanently_stopped,
     });
     lifetime = new MachineRunnerLifetime({
@@ -383,14 +403,17 @@ export class MachineRunner implements MachineRunnerContract {
   }
   seal(): void {
     this.lifetime.seal();
+    this.command_runs.seal();
   }
   seal_admission(): void {
     this.state.seal_admission();
   }
   stop(options: StopOptions): Promise<void> {
-    return this.lifetime.stop(options);
+    return Promise.all([this.lifetime.stop(options), this.command_runs.stop_all(options)]).then(
+      () => {},
+    );
   }
   settled(): Promise<void> {
-    return this.lifetime.settled();
+    return Promise.all([this.lifetime.settled(), this.command_runs.settled()]).then(() => {});
   }
 }

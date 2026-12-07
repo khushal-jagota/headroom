@@ -278,6 +278,7 @@ export class MachinePresenceService {
                 replaced: accepted.replaced_incarnation,
                 current: request.identity.executor_incarnation,
                 now_ms: now,
+                command_runs: request.command_runs === true,
               });
         const previous_lease = accepted.previous?.lease;
         const cleanup_changed =
@@ -497,6 +498,10 @@ export class MachinePresenceService {
   }
   supports_ticket_previews(): boolean {
     return this.get_record()?.lease?.ticket_previews === true;
+  }
+  /** Machine code from before command runs leaves this out of its lease. */
+  supports_command_runs(): boolean {
+    return this.get_record()?.lease?.command_runs === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();
