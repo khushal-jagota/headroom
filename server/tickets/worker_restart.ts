@@ -38,11 +38,13 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
       ticket_id,
       worker_setup: setup,
     });
+  const ownership = stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow });
   if (
-    stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'agent' &&
+    ownership !== 'agent' &&
+    ownership !== 'command' &&
     !step_attempts.has_undelivered_notes(sql, ticket_id)
   ) {
-    throw new PlannerError('validation', 'only an agent Stage has a worker step to restart', {
+    throw new PlannerError('validation', 'only an agent or command Stage has a step to restart', {
       ticket_id,
       stage: ticket.stage,
     });
@@ -75,7 +77,23 @@ export async function restart_worker(
   let revision_restarted_in_fresh_conversation = false;
   let step_queued = false;
   // Refuse before the lock: a Home setup holds that lock until its Worker runs.
-  database.read((sql) => require_restartable(sql, principal, ticket_id));
+  const current = database.read((sql) => require_restartable(sql, principal, ticket_id));
+  // A command stage's restart runs the command again. The Worker's conversation stays, and the
+  // mover stops a run that is still going before the next one starts.
+  if (
+    stage_ownership_mode(current.stage, { worker_type_definition: current.workflow }) === 'command'
+  ) {
+    const step_queued = database.write((tx) => {
+      // A model or backend chosen with the restart is for the Worker's later agent stages.
+      options.write_employee_configuration?.(tx, options.now());
+      apply(tx, 'command_restarted', ticket_id, {
+        killed_conversation_id: null,
+        now: options.now(),
+      });
+      return step_attempts.read_open_attempt(tx, ticket_id)?.state === 'queued';
+    });
+    return database.read((sql) => _restart_result(sql, ticket_id, null, false, false, step_queued));
+  }
   await conversation_start.run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
     const ticket = database.read((sql) => {
       const current = require_restartable(sql, principal, ticket_id);

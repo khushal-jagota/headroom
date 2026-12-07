@@ -61,8 +61,16 @@ export function validate_workflow(definition: WorkflowDefinition): void {
       fail('non-terminal stage must declare ownership', { worker_type, stage: stage.id });
     if (stage.is_terminal && stage.ownership_mode !== null)
       fail('terminal stage may not declare ownership', { worker_type, stage: stage.id });
-    if (stage.ownership_mode !== null && !['agent', 'paired'].includes(stage.ownership_mode))
+    if (
+      stage.ownership_mode !== null &&
+      !['agent', 'paired', 'command'].includes(stage.ownership_mode)
+    )
       fail('stage ownership must be a known mode', { worker_type, stage: stage.id });
+    if ((stage.ownership_mode === 'command') !== (stage.command !== undefined))
+      fail('a command stage, and only a command stage, declares its command', {
+        worker_type,
+        stage: stage.id,
+      });
   }
   for (const stage of definition.stages)
     if (!stage.is_terminal && !seenFields.has(stage.gating_field!))

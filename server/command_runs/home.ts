@@ -33,6 +33,15 @@ export function read_command_run(sql: ReadSql, attempt_id: string): CommandRunRo
     ) ?? null
   );
 }
+/** The Ticket's run that has not reported its end, if any. */
+export function live_command_run(sql: ReadSql, ticket_id: string): CommandRunRow | null {
+  return (
+    sql.get<CommandRunRow>(
+      'SELECT attempt_id,ticket_id,machine_id,command_id,ended_at_ms FROM command_runs WHERE ticket_id=? AND ended_at_ms IS NULL',
+      [ticket_id],
+    ) ?? null
+  );
+}
 /** One run for each attempt. The mailbox command and this row commit together. */
 export function record_command_run(
   tx: TransactionSql,
@@ -97,4 +106,17 @@ export function ended_before_start(
     started_at_ms: null,
     ended_at_ms: now_ms,
   };
+}
+/** The newest ended run of a Ticket's stage: the run whose output that stage last received. */
+export function latest_ended_stage_run(
+  sql: ReadSql,
+  ticket_id: string,
+  stage: string,
+): CommandRunEnded | null {
+  const row = sql.get<{ result_json: string }>(
+    'SELECT r.result_json FROM command_runs r JOIN ticket_step_attempts a ON CAST(a.attempt_id AS TEXT)=r.attempt_id ' +
+      'WHERE r.ticket_id=? AND a.ticket_id=? AND a.stage=? AND r.ended_at_ms IS NOT NULL ORDER BY a.attempt_id DESC LIMIT 1',
+    [ticket_id, ticket_id, stage],
+  );
+  return row === undefined ? null : (JSON.parse(row.result_json) as CommandRunEnded);
 }

@@ -9,7 +9,7 @@ import {
 const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
   workflow:
-    'Custom workflow: label, guidance, stages and fields. Consequences is optional. A workflow from ticket show can be copied with matching derived values.',
+    'Custom workflow: label, guidance, stages and fields. Consequences is optional. A workflow from ticket show can be copied with matching derived values. A stage owner is agent, paired or command. A command stage adds command: {text, time_limit_seconds (1 to 86400), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.',
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
@@ -70,6 +70,20 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           instructions: 'Do the work.',
         },
         {
+          id: 'needs_checks',
+          label: 'Checks',
+          gating_field: 'checks',
+          is_terminal: false,
+          ownership_mode: 'command',
+          instructions: 'Panels runs the tests. Their output is the proposal.',
+          command: {
+            text: 'npm test',
+            time_limit_seconds: 1800,
+            secret_names: [],
+            safe_to_rerun: true,
+          },
+        },
+        {
           id: 'done',
           label: 'Done',
           gating_field: null,
@@ -81,6 +95,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
       fields: [
         { id: 'brief', label: 'Brief' },
         { id: 'work', label: 'Work' },
+        { id: 'checks', label: 'Checks' },
       ],
     },
   },

@@ -57,13 +57,18 @@
         <div class="workflow-stage-head">
           <span class="workflow-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
           <label class="workflow-stage-name">Stage name<input value={stage.label} oninput={event => updateStage(index, { label: event.currentTarget.value })} {disabled} required /></label>
-          {#if !stage.is_terminal}
+          {#if stage.ownership_mode === 'command'}
+            <span class="workflow-finish" data-workflow-command>Command</span>
+          {:else if !stage.is_terminal}
             <label class="workflow-stage-owner">Who does it<select value={stage.ownership_mode ?? 'agent'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="agent">Agent</option><option value="paired">Paired</option></select></label>
           {:else}<span class="workflow-finish">Complete</span>{/if}
         </div>
         {#if !stage.is_terminal}
           <div class="workflow-stage-body">
             <label>Result<input value={value.fields.find(field => field.id === stage.gating_field)?.label ?? ''} oninput={event => resultName(index, event.currentTarget.value)} {disabled} required placeholder="What this stage produces" /></label>
+            {#if stage.command}
+              <div class="workflow-command">Panels runs this in the worktree, with a limit of {stage.command.time_limit_seconds} seconds{stage.command.safe_to_rerun ? '. Safe to rerun' : ''}.<pre>{stage.command.text}</pre></div>
+            {/if}
             <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What do you want from this stage?"></textarea></label>
             {#if stage.id !== 'needs_brief'}
               <div class="workflow-stage-actions">
@@ -102,5 +107,7 @@
   .terminal .workflow-stage-head { padding-block: var(--space-3); }
   .terminal input { background: transparent; border-color: transparent; }
   .workflow-finish { font-size: var(--type-xs); color: var(--text-faint); }
+  .workflow-command { font-size: var(--type-xs); color: var(--text-muted); }
+  .workflow-command pre { margin: var(--space-1) 0 0; white-space: pre-wrap; font-family: var(--font-mono); color: var(--text-default); }
   @media (max-width: 500px) { .workflow-stage-head { flex-wrap: wrap; } .workflow-stage-owner { margin-left: calc(var(--space-3) + 2ch); width: calc(100% - var(--space-3) - 2ch); } }
 </style>

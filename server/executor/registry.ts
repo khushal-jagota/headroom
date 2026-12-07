@@ -15,7 +15,7 @@ import { retained_open_runs } from '../conversation/runtime/remote.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { Clock } from '../core/clock.ts';
-import type { Database, ReadSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -210,7 +210,11 @@ export class HomeExecutorRegistry {
    * Puts a run in its machine's mailbox. A machine that is away gets it when it returns. A
    * machine whose code predates command runs is refused, and its other work goes on.
    */
-  async send_command_run(machine_id: string, request: CommandRunRequest): Promise<void> {
+  async send_command_run(
+    machine_id: string,
+    request: CommandRunRequest,
+    options: { in_transaction?: (tx: TransactionSql) => void } = {},
+  ): Promise<void> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint || endpoint.presence.current_identity() === null)
@@ -220,7 +224,7 @@ export class HomeExecutorRegistry {
         'update_machine_code',
         "Update the Ticket's machine code before a command run.",
       );
-    await endpoint.mailbox.put_command_run(request);
+    await endpoint.mailbox.put_command_run(request, options);
   }
   /** Stops a run, as a stop of an agent turn does. A run that already ended needs nothing. */
   async stop_command_run(machine_id: string, request: CommandRunStopRequest): Promise<void> {

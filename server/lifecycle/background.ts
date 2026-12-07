@@ -6,6 +6,7 @@ import { composeAreaLoops } from '../areas.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { prepare_background_loops } from '../core/loops.ts';
+import type { CommandRunTransport } from '../runtime/command_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { StandardsWebPushAdapter } from '../notifications/web_push.ts';
@@ -156,6 +157,8 @@ export function compose_background_services(
     dispatcher_owned: boolean;
     enable_worker_readiness?: boolean;
     before_poll?: () => boolean;
+    /** Carries command stages to their machines: the executor registry. */
+    command_runs?: CommandRunTransport | null;
     areaLoops?: AreaLoopOptions;
     notificationDelivery?: BackgroundServiceFactory;
     stallChecker?: BackgroundServiceFactory;
@@ -273,6 +276,7 @@ export function compose_background_services(
               now: () => context.clock.nowUnix(),
               message_files: new ConversationMessageFiles(context.config.db_path),
               upload_service: new VideoUploadService(context.database, context.config.db_path),
+              command_runs: options.command_runs ?? null,
             }
           : null,
       });

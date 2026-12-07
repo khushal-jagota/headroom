@@ -65,6 +65,7 @@ import type {
   ServerOptions,
 } from './start.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
+import { command_run_receiver } from '../runtime/command_step_start.ts';
 import { ServiceResources } from './service_resources.ts';
 import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
 import { LocalChildCustody } from '../conversation/child_custody.ts';
@@ -242,6 +243,8 @@ export class ServerServices {
       }) ?? null;
     this.executor.own(executor ?? undefined);
     database.read((sql) => executor?.load(sql));
+    // The Ticket core takes every machine's command results.
+    executor?.bind_command_run_receiver(command_run_receiver(() => clock.nowUnix()));
     const before_record: Omit<ConversationCompositionContext, 'record'> = {
       database,
       config,
@@ -383,6 +386,7 @@ export class ServerServices {
     const background = compose_background_services(ownedContext, {
       dispatcher_owned: this.dispatcher !== null,
       enable_worker_readiness: options.enableWorkerReadiness,
+      command_runs: this.executor.value ?? null,
       before_poll: environments
         ? () => {
             const environmentHold = environments.before_worker_readiness_poll();

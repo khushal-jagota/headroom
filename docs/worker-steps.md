@@ -1,6 +1,6 @@
 # Worker steps
 
-A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. Each open attempt has a step-opener [need](needs.md), and the mover carries it out. The job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
+A Worker step is one prompt that asks a Ticket's Worker to fill the current stage, or to revise a proposal that was sent back. On a [command stage](#command-stages), the step is one run of the stage's command instead. Each open attempt has a step-opener [need](needs.md), and the mover carries it out. The job is narrow: notice that a Ticket is ready, start its queued attempt, and send that prompt into the Ticket's conversation. It does not watch the turn, decide the proposal, or advance the stage.
 
 That narrowness is the design. A Worker can run for a long time, a person can talk to it in the same conversation, and the stage moves only when a proposal is filed or a parked proposal is decided. See [Ticket lifecycle](tickets.md#how-a-stage-advances).
 
@@ -68,6 +68,23 @@ On an agent stage the agent runner reports each turn in the Ticket's conversatio
 
 Every Ticket receives its complete workflow guide at kickoff, from its own copy, so a later edit to its Worker type does not change what it reads. Context recovery restores access to that guide. Ordinary later stage prompts identify the current step. A Consequences prompt also carries the completion rule and any report returned for verification. The Worker checks existing results before repeating a side effect. Backlog, blockers, errors, and human engagement requirements still apply.
 
+## Command stages
+
+A command stage's step is one run of its command, not a prompt. The mover starts it in place of an opener, with the same readiness checks, except that a command needs no model. It also waits while the machine's code cannot run commands, and while a turn runs in the Ticket's conversation, so the command and the Worker never use the checkout at once. One guarded write makes the attempt active. The run then goes into the machine's mailbox with a context, and the attempt is marked sent in that same write. The context holds the Ticket and stage, the accepted field values, the attempt and its deadline, and the notes of the decision that opened the attempt. It never holds a secret value. See [Executor](executor.md#command-runs) for the run itself.
+
+```
+ mover ──► command run in the mailbox ──► machine code runs it
+                                                 │
+ apply(command_run_ended) ◄── result, by attempt ┘
+   pass ──► apply(propose): checks, then the ceiling
+   fail ──► errored attempt, one notice to the supervisor
+   interrupted, safe to rerun ──► the recovery rule below
+```
+
+The home's one receiver judges each result. Exit 0 with output is a pass: the output is filed as the stage's proposal through the same checks and ceiling as a Worker's, with a link to its run record. A nonzero exit, a timeout, no output, too much output, or a body that a check refuses is a fail. A fail errors the attempt with its reason and run-record link, and the supervisor hears of it once. It never wakes the Worker, because an automatic fix-and-rerun is a loop. An interruption of a command that is safe to rerun goes through the recovery rule below, and the new run gets the same notes. Any other interruption is a fail, so a command that sends or deploys never acts twice by accident. A Worker cannot file a command stage's proposal.
+
+A send back opens a new attempt, which runs the command again with the note in its context. Restart after a fail runs it again with no note, and leaves the Worker's conversation alone. A send back, Done or a restart that comes while the command still runs stops the run through the mover, and the next run waits until the stopped run reports. Panels refuses a move, and a delete that is not forced, while a command runs. The opener of an agent stage that follows a command stage names that stage and its run record, because a row is not the Worker's context.
+
 ## Where it shows up
 
 The working mark comes from the conversation's one activity value, not the attempt. See [Conversations](conversations.md#what-comes-back-out). A waiting attempt on an agent stage still shows as agent owned while the Ticket waits for a proposal. A Worker can have good reasons to stop, so Panels does not prompt or error it. An errored attempt shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)", "delivery uncertain" or a failed turn's summary. A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself. A restart proves that the old Worker stopped, then reports it through `apply()`: the old attempt closes whatever its state, and a fresh one queues. Only the mover starts it, so the restart's reply says the step is queued, or names what holds it. A turn that someone asked to stop leaves the attempt waiting.
@@ -89,6 +106,8 @@ Database work runs on worker threads, so a database wait does not stop the serve
 
 - `server/runtime/worker_step_readiness.ts`: the readiness decision.
 - `server/runtime/worker_step_start.ts`: one step's start.
+- `server/runtime/command_step_start.ts`: a command stage's start, and the receiver of its result.
+- `server/tickets/data/command_results.ts`: what a run's result does to its attempt.
 - `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note's text and message id.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.

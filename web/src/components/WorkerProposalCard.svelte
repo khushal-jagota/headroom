@@ -260,6 +260,12 @@
   <div class="proposal-prose">
     <MarkdownBlock text={proposal.body} />
   </div>
+  {#if proposal.command_run}
+    <p class="command-run" data-command-run>
+      <a href={`/files/tickets/${encodeURIComponent(ticketId)}/artifacts/${proposal.command_run.run_record}/run.json`} target="_blank" rel="noopener">Run record</a>
+      {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
+    </p>
+  {/if}
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)} data-asking-for-note={askingForNote || undefined}>
@@ -327,6 +333,8 @@
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
   .context { margin-top:var(--space-4); }
+  .command-run { display:flex; gap:var(--space-3); align-items:baseline; margin:var(--space-3) 0 0; font-size:var(--type-xs); }
+  .checkout-changed { color:var(--text-strong); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
   .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash .9s ease-in-out; outline-offset:2px; }

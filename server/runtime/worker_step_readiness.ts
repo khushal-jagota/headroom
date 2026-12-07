@@ -2,7 +2,12 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
-import { stage_definition, gating_field } from '../tickets/logic/rules/stages.ts';
+import {
+  stage_definition,
+  gating_field,
+  stage_ownership_mode,
+} from '../tickets/logic/rules/stages.ts';
+import { read_machine } from '../machines/data.ts';
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
@@ -34,6 +39,11 @@ export function worker_step_blocker(
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;
   }
+  // A command stage needs no model or backend: machine code runs it.
+  if (stage_ownership_mode(ticket.stage, options) === 'command')
+    return locale_configuration.machine_runs_commands(sql, ticket.machine_id)
+      ? null
+      : `the machine ${read_machine(sql, ticket.machine_id).name} needs an update before it runs commands`;
   const model = ticket.employee_launch_model;
   const backend = ticket.employee_backend;
   if (model === null) return 'the Ticket has no saved model';

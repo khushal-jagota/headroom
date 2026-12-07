@@ -3,12 +3,15 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  CommandStageDeclaration,
   FieldDefinition,
   StageDefinition,
   WorkerProfile,
   WorkerTypeDefinition,
   TicketWorkflowDefinition,
 } from './contracts.ts';
+import { MAX_COMMAND_TEXT_LENGTH, MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
+import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { validate_workflow, validate_completion_stage } from '../tickets/logic/rules/workflow.ts';
 
@@ -30,10 +33,57 @@ function text(value: unknown, what: string): string {
     });
   return value;
 }
+function command_declaration(raw: unknown, stage_id: unknown): CommandStageDeclaration {
+  const p = exact(
+    raw,
+    ['text', 'time_limit_seconds', 'secret_names', 'safe_to_rerun'],
+    'command stage declaration',
+  );
+  const command_text = text(p.text, 'command text');
+  if (command_text.length > MAX_COMMAND_TEXT_LENGTH)
+    return fail(
+      `command text must be at most ${MAX_COMMAND_TEXT_LENGTH} characters; put the logic in a repository script`,
+      { stage: stage_id },
+    );
+  const limit = p.time_limit_seconds;
+  if (
+    typeof limit !== 'number' ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_COMMAND_TIME_LIMIT_SECONDS
+  )
+    return fail(
+      `command time_limit_seconds must be a whole number from 1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}`,
+      { stage: stage_id },
+    );
+  if (!Array.isArray(p.secret_names)) return fail('command secret_names must be a list');
+  const secret_names = p.secret_names.map((name) => text(name, 'command secret name'));
+  if (secret_names.some((name) => name.length > MAX_CREDENTIAL_NAME_LENGTH))
+    return fail(`a command secret name must be at most ${MAX_CREDENTIAL_NAME_LENGTH} characters`);
+  if (new Set(secret_names).size !== secret_names.length)
+    return fail('command secret names repeat', { stage: stage_id });
+  if (typeof p.safe_to_rerun !== 'boolean')
+    return fail('command safe_to_rerun must be a boolean', { stage: stage_id });
+  return {
+    text: command_text,
+    time_limit_seconds: limit,
+    secret_names,
+    safe_to_rerun: p.safe_to_rerun,
+  };
+}
 function stage(raw: unknown): StageDefinition {
+  const command_stage = record(raw) && raw.ownership_mode === 'command';
   const payload = exact(
     record(raw) ? { instructions: '', ...raw } : raw,
-    ['id', 'label', 'gating_field', 'is_terminal', 'ownership_mode', 'instructions'],
+    [
+      'id',
+      'label',
+      'gating_field',
+      'is_terminal',
+      'ownership_mode',
+      'instructions',
+      ...(command_stage ? ['command'] : []),
+    ],
     'stage',
   );
   if (typeof payload.instructions !== 'string') return fail('stage instructions must be text');
@@ -42,8 +92,8 @@ function stage(raw: unknown): StageDefinition {
   if (typeof payload.is_terminal !== 'boolean')
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
   const ownership = payload.ownership_mode;
-  if (ownership !== null && ownership !== 'agent' && ownership !== 'paired')
-    return fail('stage ownership_mode must be agent, paired, or null', {
+  if (ownership !== null && ownership !== 'agent' && ownership !== 'paired' && !command_stage)
+    return fail('stage ownership_mode must be agent, paired, command, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {
@@ -51,8 +101,9 @@ function stage(raw: unknown): StageDefinition {
     label: text(payload.label, 'stage label'),
     gating_field,
     is_terminal: payload.is_terminal,
-    ownership_mode: ownership,
+    ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
+    ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
   };
 }
 function field(raw: unknown): FieldDefinition {
@@ -95,6 +146,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       is_terminal: s.is_terminal,
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
+      ...(s.command ? { command: s.command } : {}),
     })),
     fields: definition.fields.map((f) => ({ id: f.id, label: f.label })),
     profile: {

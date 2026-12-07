@@ -22,6 +22,7 @@ import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
+import { live_command_run } from '../command_runs/home.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
 import { restart_worker } from './worker_restart.ts';
@@ -173,6 +174,14 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         });
       }
     }
+    // A forced delete leaves a live command to end on its machine. Its result then finds no attempt.
+    if (
+      !even_while_running &&
+      services.database.read((sql) => live_command_run(sql, ticket.id)) !== null
+    )
+      throw new PlannerError('already_running', 'a command is still running on this Ticket', {
+        ticket_id: ticket.id,
+      });
     const deleted = services.database.write((tx) =>
       apply(tx, 'delete', ticket.id, {
         principal,
