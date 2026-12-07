@@ -40,6 +40,7 @@ const DATA_READS = new Set([
   'expected_open_attempt',
   'has_undelivered_notes',
   'is_command_attempt',
+  'is_running_command_attempt',
   'load_ticket_for_write',
   'may_start_turn',
   'opener_outcome_from_ledger',

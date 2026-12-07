@@ -8,7 +8,7 @@ A credential is a named API key that Headroom keeps for scripts that call outsid
 - **The name.** Each credential has a descriptive, reusable name such as `Panels_posthog_production`. The name says what the key is for. It is not owned by a Project, and a matching name can serve any source.
 - **The resolver.** The host-only lookup that turns a name into a secret at the moment a script asks for it. There is no environment-variable fallback.
 - **Requests.** An agent's ask, inside its own conversation, for a key it needs. The ask appears as a card in Chat, at its place in the conversation, and nowhere else.
-- **The command.** `panels credential` lists names and metadata, files a request, and lets the owner rename a key. It never carries a secret.
+- **The command.** `panels credential` lists names and metadata, files a request, and lets the owner rename a key. Only `panels credential read`, for a running command, prints a value.
 
 ```
  agent ── panels credential request ──► card in its own conversation
@@ -32,6 +32,19 @@ A save keeps the key that was meant, not the paste around it. Spaces at either e
 
 The agent then learns the outcome through an ordinary prompt that names the request and the credential's name. The card shows that delivery's fate separately from the save. A delivery that may have reached the agent is not resent automatically. The owner can retry only a delivery that provably did not happen, and a retry never repeats the save.
 
+## Keys for command runs
+
+A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `panels credential read NAME`, which prints the value with no newline, so `KEY="$(panels credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
+
+The call goes to the command's machine code, which sends it to the home as "the command run of this Ticket and attempt". The home serves the value only when all of these hold:
+
+- it sent that run to the asking machine;
+- that machine is the home's own, because a saved key never leaves the home;
+- the run has not ended, and its attempt is still the Ticket's open attempt;
+- the stage declares the name.
+
+Otherwise the command gets the reason, for example "This command stage does not declare the credential". An agent that runs the command gets a refusal: agents use names only. Machine code writes `[redacted:NAME]` in place of each value that the command read, in its output and log, so a printed key never reaches the proposal body or the run record. The machine check is where sending declared keys to another machine for one run would go, if the owner chooses it.
+
 ## Decisions that shape it
 
 - A secret never appears in a prompt, a chat row, browser storage, or any public read. Agents see names and metadata only.
@@ -46,8 +59,9 @@ The agent then learns the outcome through an ordinary prompt that names the requ
 ## Code
 
 - `server/credentials/`: the store, cipher, resolver, public metadata routes, and the CLI.
+- `server/command_runs/home.ts`: the home's checks for a command run's key read. `server/command_runs/redaction.ts`: the redaction of read values.
 - `server/credentials/requests/`: requests, owner answers, and result delivery.
 - `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the web card.
 - `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `Logic/CredentialRequestEntry.swift`: the iPhone card.
 
-_Last verified: 2026-11-29._
+_Last verified: 2026-12-07._

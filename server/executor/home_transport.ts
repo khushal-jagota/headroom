@@ -25,6 +25,8 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { read_command_run_credential } from '../command_runs/home.ts';
+import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
 import {
   agent_request_context,
   agent_response_json,
@@ -282,6 +284,31 @@ export class HomeExecutor {
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
           };
+        }),
+      LIVE_READ_SERVER_LIMIT_SECONDS,
+    );
+  }
+  /** One credential value for a command that runs on this machine. See `command_runs/home.ts`. */
+  command_run_credential(
+    identity: ExecutorIdentity,
+    read: WireValue<'CommandRunCredentialRead'>,
+    key_path: string,
+  ): Promise<WireValue<'CommandRunCredentialValue'>> {
+    return this.owned_work(
+      async () =>
+        this.database.read((sql) => {
+          require_current_incarnation_in_transaction(
+            sql,
+            identity.executor_incarnation,
+            this.machine_id,
+          );
+          return read_command_run_credential(
+            sql,
+            this.machine_id,
+            read,
+            (scope) =>
+              new DatabaseCredentialResolver(scope, new FileCredentialCipher(key_path, true)),
+          );
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,
     );

@@ -156,9 +156,11 @@ test('a refused read keeps its own message', async () => {
   expect(read).toHaveBeenCalledTimes(1);
 });
 // Risk: a running command holds a capability for this gateway. Without its own check it reaches
-// authentication as if it were an agent. No other case gives the gateway a command identity.
-test('a command run is refused before it can act as an agent', async () => {
-  const authenticate = vi.fn(),
+// authentication as if it were an agent, and an agent could ask for a credential value. No other
+// case gives the gateway a command identity. The command's own key read is proven with a real
+// process in `command_runs/machine.test.ts`.
+test('a command run can only read credentials, and an agent cannot read one', async () => {
+  const authenticate = vi.fn(() => ({ reference: {} })),
     read = vi.fn();
   const gateway = new AgentGateway({
     runner: {
@@ -169,6 +171,7 @@ test('a command run is refused before it can act as an agent', async () => {
           child_id === 'command-run-a_one' && capability === 'run-secret'
             ? { ticket_id: 't_one', attempt_id: 'a_one' }
             : null,
+        remember: vi.fn(),
       },
     } as unknown as GatewayOptions['runner'],
     outbox: {} as unknown as GatewayOutbox,
@@ -180,16 +183,27 @@ test('a command run is refused before it can act as an agent', async () => {
       throw error;
     },
   });
-  const response = await gateway.handle({
+  const command = await gateway.handle({
     request_id: 'command',
     operation: 'read',
     child_id: 'command-run-a_one',
     capability: 'run-secret',
     payload: { path: '/api/tickets' },
   });
-  expect(response.error).toMatchObject({
-    code: 'agent_forbidden',
-    message: 'A command run cannot use this request (Ticket t_one, attempt a_one).',
+  expect(command.error).toMatchObject({
+    code: 'validation',
+    message: 'A command run can only read its declared credentials (Ticket t_one, attempt a_one).',
+  });
+  const agent = await gateway.handle({
+    request_id: 'agent',
+    operation: 'read',
+    child_id: 'agent-child',
+    capability: 'agent-secret',
+    payload: { path: '/api/command-runs/credential', params: { name: 'reviewer_api' } },
+  });
+  expect(agent.error).toMatchObject({
+    code: 'validation',
+    message: 'Only a running command can read a credential value. Agents use credential names.',
   });
   expect(authenticate).not.toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();

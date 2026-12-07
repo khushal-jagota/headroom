@@ -5,17 +5,30 @@
  */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type {
+  CommandRunCredentialRead,
+  CommandRunCredentialValue,
   CommandRunEnded,
   CommandRunRequest,
   CommandRunStopRequest,
 } from '../executor/wire.generated.ts';
 
-export type { CommandRunEnded, CommandRunRequest, CommandRunStopRequest };
+export type {
+  CommandRunCredentialRead,
+  CommandRunCredentialValue,
+  CommandRunEnded,
+  CommandRunRequest,
+  CommandRunStopRequest,
+};
 
 /** Each run leaves one folder here, under the Ticket's `artifacts/`. */
 export const COMMAND_RUNS_DIRECTORY = 'command-runs';
 /** The command finds its context file through this variable. */
 export const COMMAND_CONTEXT_ENVIRONMENT = 'PANELS_COMMAND_CONTEXT';
+/**
+ * The read that `panels credential read` sends to its machine's gateway. Only a running command's
+ * read of this path goes on to the home, and nothing else from a command does.
+ */
+export const COMMAND_RUN_CREDENTIAL_READ_PATH = '/api/command-runs/credential';
 /** The result carries standard output up to this many bytes of JSON text. */
 export const MAX_COMMAND_OUTPUT_BYTES = 256 * 1024;
 /** The run record keeps standard output up to this size on disk. */

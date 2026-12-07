@@ -238,3 +238,30 @@ test('a run that no machine process will report ends at the home as interrupted'
     ['a_lost', 'interrupted'],
   ]);
 });
+
+// Risk: a saved key leaves the home. Today only a command on the home's own machine may read
+// one, so a run on any other machine is refused at the home with the reason, whatever it asks.
+test('a run on another machine cannot read a key, because keys stay on the home', async () => {
+  const { database, registry, machine, ticket } = await home(true);
+  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_run'));
+  const read = { attempt_id: 'a_run', ticket_id: ticket.id, name: 'reviewer_api', field: null };
+  const name = database.read(
+    (sql) =>
+      sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
+        ORIGINAL_MAC_MACHINE_ID,
+      ])!.name,
+  );
+  await expect(
+    machine.command_run_credential(identity, read, `${fixture_path(database)}.key`),
+  ).rejects.toMatchObject({
+    code: 'agent_forbidden',
+    message: `Credentials stay on the home. This Ticket runs on "${name}", so its commands cannot read "reviewer_api".`,
+  });
+  await expect(
+    machine.command_run_credential(
+      identity,
+      { ...read, attempt_id: 'a_stranger' },
+      `${fixture_path(database)}.key`,
+    ),
+  ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
+});

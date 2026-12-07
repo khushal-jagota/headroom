@@ -190,6 +190,13 @@ export type CommandResult = {
   preview_result?: PreviewResult | null;
   work_move_result?: WorkMoveSourceResult | null;
 };
+export type CommandRunCredentialRead = {
+  attempt_id: string;
+  field: string | null;
+  name: string;
+  ticket_id: string;
+};
+export type CommandRunCredentialValue = { value: string };
 export type CommandRunEnded = {
   attempt_id: string;
   checkout_changed: boolean;
@@ -727,5 +734,7 @@ export interface WireTypes {
   CommandRunEnded: CommandRunEnded;
   CommandRunRequest: CommandRunRequest;
   CommandRunStopRequest: CommandRunStopRequest;
+  CommandRunCredentialRead: CommandRunCredentialRead;
+  CommandRunCredentialValue: CommandRunCredentialValue;
 }
 export type WireRootName = keyof WireTypes;

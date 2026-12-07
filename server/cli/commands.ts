@@ -140,12 +140,26 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('credential', 'List and request credentials by name, never by secret value.', 'data');
+  group(
+    'credential',
+    'List and request credentials by name. Only a running command reads a value.',
+    'data',
+  );
   command('credential list', 'List credential names and metadata without secret values.', [
     option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
+  command(
+    'credential read',
+    'Print one credential value for a running command stage that declares its name. Agents cannot read values.',
+    [
+      argument('name', '<NAME>', text, {}),
+      option('field', '--field <NAME>', text, {
+        description: 'The value to print from a fields or basic credential.',
+      }),
+    ],
+  );
   command('credential rename', 'Rename a credential without exposing its value.', [
     argument('credential_id', '<CREDENTIAL_ID>', text, {}),
     option('name', '--name <TEXT>', text, { required: true }),
