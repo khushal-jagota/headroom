@@ -862,14 +862,7 @@ async function deliver_and_record(
       return new PromptDeliveryUncertain();
     }
     const recovery_messages = batch.filter((message) => message.recovery_references.length > 0);
-    if (recovery_messages.length === 0) {
-      await host.persist(state, () =>
-        host.options.store.fail_recovery_attempts(
-          state.record.conversation_id,
-          reservation.token.turn_number,
-        ),
-      );
-    } else {
+    if (recovery_messages.length > 0) {
       await state.lock.run(async () => {
         for (const [index, message] of recovery_messages.entries()) {
           const rows = await host.persist(state, () =>

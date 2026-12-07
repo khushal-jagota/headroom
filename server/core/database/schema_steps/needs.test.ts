@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { afterEach, it } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import { applySchemaSteps, createDatabaseFromSeed } from '../index.ts';
-import { application_schema_seed } from '../admission.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
 import { needs_step } from './ts_20261208_needs.ts';
 import { BASELINE_SEED } from './testing/steps.ts';
@@ -69,9 +68,10 @@ it('keeps sent notices done, opens unsent ones, and withholds an alert that neve
   db.prepare('INSERT INTO manager_wake_batch_members VALUES (1,1),(1,3),(1,5),(2,2)').run();
   db.close();
 
-  applySchemaSteps(path, SCHEMA_STEPS, {
-    head_revision: SCHEMA_STEPS.at(-1)!.revision,
-    expected_statements: application_schema_seed.statements,
+  // Stop at this step: a later step drops the withheld flag.
+  applySchemaSteps(path, SCHEMA_STEPS.slice(0, index + 1), {
+    head_revision: needs_step.revision,
+    expected_statements: null,
     refuse_pending: false,
     baseline: BASELINE_SEED,
   });

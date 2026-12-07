@@ -15,7 +15,7 @@ The rule set derives:
 
 - a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a user-owned stage's opener ran;
 - a **review notice**, when a Manager or the Chief holds a parked proposal;
-- an **error alert**, when a supervised Ticket's attempt errors, unless recovery withheld it while it tries to resume the step.
+- an **error alert**, when a supervised Ticket's attempt errors.
 
 One source outside Ticket state writes its own notices, in the same write as the event: a [measure source](measures.md) failure. A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
 

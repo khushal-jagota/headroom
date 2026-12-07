@@ -50,7 +50,6 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_id: number | null;
     attempt_state: string | null;
     error_reason: string | null;
-    error_alert_withheld: number | null;
     opener_message_id: string | null;
     last_closed_attempt_id: number | null;
   }>(
@@ -58,7 +57,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
       't.ceiling_holder,t.manager_kind,t.manager_id,' +
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
-      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.error_alert_withheld,a.opener_message_id,' +
+      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
     [ticket_id],
@@ -87,7 +86,6 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             attempt_id: Number(row.attempt_id),
             state: row.attempt_state!,
             error_reason: row.error_reason,
-            error_alert_withheld: !!row.error_alert_withheld,
             opener_message_id: row.opener_message_id,
           },
     last_closed_attempt_id:

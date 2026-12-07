@@ -119,16 +119,12 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  attempt_interrupted: intent(
+    step_attempts.attempt_interrupted,
+    ([attempt_id, , , now], _, sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
+  ),
   // Delivery proved that the old Worker stopped.
   worker_restarted: intent(data.restart_worker_step, ticket_and_options),
-  recovery_resumed_paired: intent(
-    step_attempts.recovery_resumed_paired_stage,
-    ([attempt_id, now], _, sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
-  ),
-  recovery_restored: intent(step_attempts.restore_after_recovery, ([ticket_id, , , now]) => ({
-    ticket_ids: [ticket_id],
-    now,
-  })),
 } as const;
 
 type Intents = typeof INTENTS;

@@ -163,13 +163,7 @@ export function executor_remote_recovery(
       ),
     close_rewritten: (conversation_id, turn_number, note) =>
       database.write((tx) =>
-        close_machine_interruption_of_turn(
-          tx,
-          conversation_id,
-          turn_number,
-          Math.floor(now_ms() / 1000),
-          note,
-        ),
+        close_machine_interruption_of_turn(tx, conversation_id, turn_number, note),
       ),
     recover: (conversation_id) =>
       recover_conversations(system(), database, {

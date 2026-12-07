@@ -9,6 +9,10 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, and any later turn, follow it.
  *
+ * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the attempt waiting,
+ * as a turn that ended without a proposal does. A turn cut off any other way, or proven stopped
+ * when the server starts (`unavailable`), is an interruption: the core's recovery rule decides.
+ *
  * The record knows turns, not Tickets: the server injects this function when it composes the
  * record, so conversation code never imports Ticket code.
  */
@@ -35,6 +39,14 @@ function opener_reached(
       "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND json_extract(payload,'$.sender_message_id')=?",
       [conversation_id, attempt.opener_message_id],
     ) !== undefined
+  );
+}
+
+/** Someone asked the turn to stop: a cancel of that turn is on record. */
+function stop_was_asked(transition: LifecycleTransition, turn_number: number): boolean {
+  return transition.facts.some(
+    (fact) =>
+      fact.kind === 'attempt' && fact.operation === 'cancel' && fact.turn_number === turn_number,
   );
 }
 
@@ -81,6 +93,27 @@ export function report_ticket_turns(
           attempt_id,
           turn.turn_number,
           failure_reason(tx, transition.conversation_id),
+          now,
+        );
+      return;
+    case 'interrupted':
+      if (!follows) return;
+      if (stop_was_asked(transition, turn.turn_number))
+        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
+      else
+        apply(tx, 'attempt_interrupted', attempt_id, turn.turn_number, 'the turn was cut off', now);
+      return;
+    case 'unavailable':
+      if (!follows) return;
+      if (stop_was_asked(transition, turn.turn_number))
+        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
+      else
+        apply(
+          tx,
+          'attempt_interrupted',
+          attempt_id,
+          turn.turn_number,
+          'Panels restarted while the turn ran',
           now,
         );
       return;

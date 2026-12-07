@@ -110,7 +110,9 @@ test.fails('#30: a Manager message to a blocked Worker brings no duplicate propo
   expect(world.take().filter((delivery) => delivery.to === `manager:${manager}`)).toEqual([]);
 });
 
-test('#36: a deploy recovery the backend refuses errors the Ticket and tells its Manager', async () => {
+test('#36: a resume opener the backend refuses errors the Ticket and tells its Manager', async () => {
+  // The deploy's resume now comes from the core's recovery rule as a step opener, so the refusal
+  // reaches the attempt through the opener's outcome, and the alert names the resume opener.
   const world = await open_world();
   const manager = await world.create_manager();
   const ticket = await world.create({
@@ -127,5 +129,5 @@ test('#36: a deploy recovery the backend refuses errors the Ticket and tells its
   const [notice, ...rest] = world.take();
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
-  expect(notice!.text).toContain('recovery was refused');
+  expect(notice!.text).toContain('the resume opener was refused');
 });

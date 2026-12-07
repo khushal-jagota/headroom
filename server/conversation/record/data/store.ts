@@ -793,20 +793,6 @@ export class ConversationStore
     });
   }
 
-  fail_recovery_attempts(conversation_id: string, turn_number: number): void {
-    this.#write((tx) => {
-      const revisions = this.#attempt_states(tx, conversation_id);
-      const fail = this.#participants.fail_recovery_attempts;
-      if (fail !== undefined)
-        synchronously(() => fail(tx, conversation_id, turn_number, this.integer_now()));
-      return {
-        value: undefined,
-        payloads: [],
-        always_announce: revisions !== this.#attempt_states(tx, conversation_id),
-      };
-    });
-  }
-
   #write<T>(operation: (tx: TransactionSql) => WriteResult<T>): T {
     const options: WriteOptions = { changeSignal: 'silent' };
     return this.database.write((tx) => {
@@ -872,13 +858,6 @@ export class ConversationStore
       receipt_sequences: written.map((event) => event.sequence),
       contract_version: LIFECYCLE_CONTRACT_VERSION,
     });
-  }
-
-  #attempt_states(sql: ReadSql, conversation_id: string): string {
-    const read = this.#participants.recovery_attempt_states;
-    return JSON.stringify(
-      read === undefined ? [] : synchronously(() => read(sql, conversation_id)),
-    );
   }
 
   #settle_delivery(
@@ -1127,15 +1106,10 @@ export class ConversationStore
 
   transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void {
     this.#write((tx) => {
-      const revisions = this.#attempt_states(tx, conversation_id);
       apply_facts(tx, conversation_id, facts);
       this.#settle_delivery(tx, conversation_id, facts);
       this.#participate(tx, conversation_id, []);
-      return {
-        value: undefined,
-        payloads: [],
-        always_announce: revisions !== this.#attempt_states(tx, conversation_id),
-      };
+      return { value: undefined, payloads: [] };
     });
   }
 
@@ -1256,7 +1230,6 @@ export class ConversationStore
   ): PromptAdmission {
     return this.#write((tx) => {
       const prepared = this.#prepare_attention(tx, conversation_id);
-      const revisions = this.#attempt_states(tx, conversation_id);
       const discarded: PromptDiscardedEventPayload[] = [];
       const decisions = messages.map((message) => {
         const admit = this.#participants.admit_notice;
@@ -1382,7 +1355,6 @@ export class ConversationStore
       return {
         value: { decisions, interruption_notice },
         payloads: discarded,
-        always_announce: revisions !== this.#attempt_states(tx, conversation_id),
       };
     });
   }

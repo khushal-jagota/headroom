@@ -214,6 +214,7 @@ async function _admitted_start_ready_worker_step(
           const current_ticket = tickets_data.read_ticket(sql, ticket_id);
           return compose_worker_step_prompt(current_ticket, {
             worker_type_definition: claimed.workflow,
+            resume_reason: step_attempts.resume_reason(sql, attempt_id),
           });
         });
         database.write((sql) => {
