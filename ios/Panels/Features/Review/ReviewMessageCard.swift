@@ -11,7 +11,7 @@ struct ReviewMessageCard: View {
     let refusal: String?
     let motion: ReviewCardMotion
     let onSkip: (CGFloat?) -> Void
-    let onResolve: (_ afterExit: (() -> Void)?) -> Void
+    let onResolve: (_ replyThrough: Int?, _ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     @State private var actions = ReviewMessageActions()
     private var live: ReviewItem { store.reviewMessageFacts(item) }
@@ -49,16 +49,19 @@ struct ReviewMessageCard: View {
         } dock: {
             ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: { onSkip(nil) }, onResolve: onResolve)
         }
-        // Read again as the card is shown: a message arriving while it is on screen stays
-        // outside the displayed run and returns to Review after a reply. Only the card reads:
-        // Mark read acknowledges what the card displayed.
+        .onChange(of: isActive && decision.loaded ? decision.through : nil, initial: true) { _, through in
+            if let through { decision.present(through: through) }
+        }
+        // Read again as the card is shown. A reply can only cover the run that was
+        // on screen when the owner tapped Send.
         .task(id: "\(isActive):\(store.connectionSession)") {
             guard isActive else { return }
-            if decision.attempt?.state == .failed { actions.sendingPresentation = false }
             await decision.load(item: live, api: store.client, shownAt: .now)
             guard !Task.isCancelled else { return }
-            if decision.accepted { actions.finishReply(onResolve: onResolve) { decision.clearAcceptedDraft() } }
-            else if decision.loaded, decision.events.isEmpty, decision.composer.draft.isEmpty, decision.composer.attachments.isEmpty, decision.attempt == nil {
+            if let through = decision.acceptedReplyThrough {
+                actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
+            } else if decision.loaded, decision.events.isEmpty, decision.composer.draft.isEmpty,
+                      decision.composer.attachments.isEmpty, decision.attempt?.state != .failed {
                 actions.finish(onResolve: onResolve)
             }
         }
@@ -83,40 +86,33 @@ extension AppStore {
 /// finishes for the screen on top.
 @MainActor @Observable final class ReviewMessageActions {
     var capturing = false
-    var sendingPresentation = false
-    private var outgoingAttempt: PendingWork?
     private(set) var finished = false
-    func displayedAttempt(_ decision: ReviewMessageDecision) -> PendingWork? { sendingPresentation ? outgoingAttempt : decision.attempt }
-    func locks(_ decision: ReviewMessageDecision) -> Bool { decision.busy || capturing || sendingPresentation || finished }
+    func locks(_ decision: ReviewMessageDecision) -> Bool { decision.busy || capturing || finished }
 
-    func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping (_ afterExit: (() -> Void)?) -> Void) {
+    func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping (Int?, (() -> Void)?) -> Void) {
         Haptics.light()
         Task {
             if await decision.markRead() { Haptics.success(); finish(onResolve: onResolve) } else { ReviewStyle.error() }
         }
     }
-    func send(_ decision: ReviewMessageDecision, live: ReviewItem, onResolve: @escaping (_ afterExit: (() -> Void)?) -> Void) async -> Bool {
-        guard !sendingPresentation, live.addressCurrent else { return false }
-        decision.updateAddressCurrent(live.addressCurrent)
-        outgoingAttempt = decision.attempt
-        sendingPresentation = true
-        let accepted = await decision.send()
-        if !decision.accepted { sendingPresentation = false }
-        // Leave in the same turn as the save, before the saved work hides the card.
-        else { finishReply(onResolve: onResolve) { decision.clearAcceptedDraft() } }
-        return accepted
+    func send(_ decision: ReviewMessageDecision, destinationIsCurrent: @escaping () -> Bool,
+              onResolve: @escaping (Int?, (() -> Void)?) -> Void) {
+        guard !finished else { return }
+        decision.send(destinationIsCurrent: destinationIsCurrent) { through in
+            self.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
+        }
     }
     /// A reply is saved. `clearDraft` runs once the exit completes, so the composer keeps
     /// its geometry until then.
-    func finishReply(onResolve: (_ afterExit: (() -> Void)?) -> Void, clearDraft: @escaping () -> Void) {
+    func finishReply(through: Int, onResolve: (Int?, (() -> Void)?) -> Void, clearDraft: @escaping () -> Void) {
         guard !finished else { return }
         Haptics.success()
-        finish(onResolve: onResolve, afterExit: clearDraft)
+        finish(onResolve: onResolve, replyThrough: through, afterExit: clearDraft)
     }
-    func finish(onResolve: (_ afterExit: (() -> Void)?) -> Void, afterExit: (() -> Void)? = nil) {
+    func finish(onResolve: (Int?, (() -> Void)?) -> Void, replyThrough: Int? = nil, afterExit: (() -> Void)? = nil) {
         guard !finished else { return }
         finished = true
-        onResolve(afterExit)
+        onResolve(replyThrough, afterExit)
     }
 }
 
@@ -131,20 +127,24 @@ struct ReviewMessageDock: View {
     /// Off where the run on screen is one that no screen showed.
     var markReadAllowed = true
     let onSkip: () -> Void
-    let onResolve: (_ afterExit: (() -> Void)?) -> Void
+    let onResolve: (Int?, (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
         ReviewDock {
             if live.addressCurrent, let owner = item.owner {
-                let attempt = actions.displayedAttempt(decision)
+                let attempt = decision.attempt
+                let server = store.baseURL
                 ConversationComposer(model: decision.composer, owner: owner, reviewReply: true, placeholder: "Reply…",
-                                     sendReply: { await actions.send(decision, live: live, onResolve: onResolve) },
-                                     statusNote: attempt?.state == .failed ? attempt?.note : nil,
+                                     sendReply: {
+                                         actions.send(decision, destinationIsCurrent: {
+                                             store.baseURL == server && store.reviewMessageFacts(item).addressCurrent
+                                         }, onResolve: onResolve)
+                                     }, replySendError: decision.sendError, statusNote: attempt?.state == .failed ? attempt?.note : nil,
                                      retryReply: attempt?.state == .failed, onCaptureChanged: { actions.capturing = $0 })
                     .disabled(!decision.loaded || decision.events.isEmpty || decision.busy || actions.finished
-                              || (decision.attempt != nil && decision.attempt?.state != .failed))
+                              || decision.accepted)
                 ReviewButtonRow {
                     skipButton
                     Button("Mark read") { actions.markRead(decision, onResolve: onResolve) }
@@ -158,10 +158,10 @@ struct ReviewMessageDock: View {
         .onChange(of: live.addressCurrent, initial: true) { _, current in decision.updateAddressCurrent(current) }
         .onChange(of: decision.attempt?.state) { _, state in
             guard isActive else { return }
-            if state == .failed { ReviewStyle.error(); actions.sendingPresentation = false }
+            if state == .failed { ReviewStyle.error() }
         }
-        .onChange(of: decision.accepted) { _, accepted in
-            if isActive, accepted { actions.finishReply(onResolve: onResolve) { decision.clearAcceptedDraft() } }
+        .onChange(of: decision.acceptedReplyThrough) { _, through in
+            if isActive, let through { actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() } }
         }
     }
 

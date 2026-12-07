@@ -435,6 +435,10 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
 
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
+    func unreadRunIsCovered(through: Int) -> Bool {
+        guard let latestOwnerMessageSequence else { return false }
+        return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
+    }
     var isAsk: Bool { reviewItemType == "ask" }
     /// An ask whose record holds no time waits last, under this time. Every such ask in a
     /// conversation shares one identity, so a new one cannot be told from an answered one.

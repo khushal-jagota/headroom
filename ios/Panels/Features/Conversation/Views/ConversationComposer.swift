@@ -7,7 +7,8 @@ struct ConversationComposer: View {
     let owner: ConversationOwner
     var reviewReply = false
     var placeholder: String? = nil
-    var sendReply: (() async -> Bool)? = nil
+    var sendReply: (() -> Void)? = nil
+    var replySendError: String?
     var statusNote: String?
     var retryReply = false
     var onCaptureChanged: ((Bool) -> Void)? = nil
@@ -29,6 +30,7 @@ struct ConversationComposer: View {
     private var stopsTurn: Bool { !reviewReply && model.status?.turnRunning == true && model.draft.isEmpty && model.attachments.isEmpty && !speech.recording }
     private var card: Bool { (!model.draft.isEmpty || !model.attachments.isEmpty) && !speech.recording && !speech.transcribing }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
+    private var replySending: Bool { reviewReply && model.sending }
 
     var body: some View {
         composer
@@ -43,6 +45,11 @@ struct ConversationComposer: View {
     }
 
     @ViewBuilder private var feedback: some View {
+        if let replySendError {
+            Text(replySendError)
+                .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let error = speech.error ?? model.error ?? refreshError {
             HStack(alignment: .center) {
                 Text(error).frame(maxWidth: .infinity, alignment: .leading)
@@ -69,7 +76,7 @@ struct ConversationComposer: View {
             HStack {
                 Text(statusNote).frame(maxWidth: .infinity, alignment: .leading)
                 if retryReply {
-                    Button("Retry reply") { Haptics.light(); Task { _ = await sendReply?() } }
+                    Button("Retry reply") { Haptics.light(); sendReply?() }
                         .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
                 }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -154,12 +161,17 @@ struct ConversationComposer: View {
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }.accessibilityLabel("Record voice input")
                 }
                 Button { primaryAction() } label: {
-                    Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
-                        .font(.system(size: min(iconSize, 28), weight: .medium)).foregroundStyle(PanelsTheme.ink)
+                    Group {
+                        if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
+                        else {
+                            Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
+                                .font(.system(size: min(iconSize, 28), weight: .medium))
+                        }
+                    }.foregroundStyle(PanelsTheme.ink)
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
                         .frame(width: 44, height: 44)
                 }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto || model.failedAttachment != nil)
-                    .accessibilityLabel(speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? "Send message" : "Record voice input")
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? "Send message" : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
@@ -186,10 +198,9 @@ struct ConversationComposer: View {
         if speech.recording { speech.stop() }
         else if card || !model.attachments.isEmpty {
             Haptics.light()
+            if let sendReply { sendReply(); return }
             Task {
-                let accepted: Bool
-                if let sendReply { _ = await sendReply(); return }
-                else { accepted = await model.send(to: owner, using: store.client) }
+                let accepted = await model.send(to: owner, using: store.client)
                 if accepted { Haptics.success() } else { Haptics.error() }
             }
         } else if stopsTurn, let id = model.conversationID {
