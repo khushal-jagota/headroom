@@ -206,3 +206,58 @@ test('an agent message that a backlogged Ticket would drop is refused with its r
   await world.settle();
   expect(world.take()).toEqual([]);
 });
+
+test('an accepted message that a backlog drops before delivery tells its sender once', async () => {
+  // The message waits behind the Worker's running turn. The Ticket goes to the backlog
+  // meanwhile, so delivery drops the message when the turn ends. The sender heard `accepted`,
+  // so it hears of the drop through a notice.
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+  world.stop_steering();
+  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(true);
+  world.take();
+  expect((await world.manager(manager).send_message({ ticket }, 'Status?')).body).toMatchObject({
+    fate: 'accepted',
+  });
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
+  await world.end_turn(ticket);
+  await world.settle();
+  const [notice, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
+  expect(notice!.text).toContain(
+    `Your message to Ticket \`${ticket}\` (Behavior Ticket) was not delivered: the Ticket is in the backlog. It began: "Status?"`,
+  );
+  await world.settle();
+  expect(world.take()).toEqual([]);
+});
+
+test("a Worker's message that the backend refuses tells that Worker", async () => {
+  // The sender is a Ticket, so the notice goes to its Worker's conversation.
+  const world = await open_world();
+  const sender = await world.create({ title: 'Sender', ceiling: 'needs_what_changes' });
+  const recipient = await world.create({ title: 'Recipient', ceiling: 'needs_what_changes' });
+  await world.settle();
+  await world.end_turn(sender);
+  await world.end_turn(recipient);
+  await world.settle();
+  world.take();
+  await world.refuse_next_prompt(recipient);
+  expect(
+    (await world.worker(sender).send_message({ ticket: recipient }, 'Can you share the file?'))
+      .body,
+  ).toMatchObject({ fate: 'accepted' });
+  await world.settle();
+  const [notice, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(notice).toMatchObject({ to: `ticket:${sender}`, how: 'turn', kind: 'notice' });
+  expect(notice!.text).toContain(
+    `Your message to Ticket \`${recipient}\` (Recipient) was not delivered:`,
+  );
+  expect(notice!.text).toContain('It began: "Can you share the file?"');
+  await world.end_turn(sender);
+  await world.settle();
+  expect(world.take()).toEqual([]);
+});

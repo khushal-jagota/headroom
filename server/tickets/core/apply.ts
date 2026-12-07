@@ -19,6 +19,7 @@
  * Reads do not need the door. Read a Ticket with the read functions of `tickets/data/`.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Principal } from '../../core/contracts.ts';
 import { announce_change_after_commit } from '../../core/database/index.ts';
 import { capture_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
@@ -28,7 +29,7 @@ import * as worker_setups from '../data/worker_setups.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import { read_ticket_image, type TicketImage } from '../data/images.ts';
 import * as decide from './decide.ts';
-import { reconcile_ticket_needs } from '../../needs/data.ts';
+import { reconcile_ticket_needs, write_assignment_notice } from '../../needs/data.ts';
 import { observe_ticket_workspace } from '../../ticket_workspaces/data.ts';
 import { observe_ticket_history } from '../../conversation/history/ticket_catalog.ts';
 import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
@@ -40,7 +41,7 @@ import type { DecisionOperationResponse } from '../contracts.ts';
 
 type Writer = (tx: TransactionSql, ...rest: never[]) => unknown;
 type Rest<F> = F extends (tx: TransactionSql, ...rest: infer R) => unknown ? R : never;
-type Named = { ticket_ids: readonly string[]; now: number };
+type Named = { ticket_ids: readonly string[]; now: number; actor?: Principal };
 
 /**
  * One intent: its writer, and the Tickets and time it names, read before the write. A writer
@@ -58,6 +59,12 @@ const ticket_and_options = ([id, o]: readonly [string, { now: number }, ...unkno
   ticket_ids: [id],
   now: o.now,
 });
+/** The same, with the principal who asked for the change. */
+const ticket_options_and_actor = ([id, o]: readonly [
+  string,
+  { now: number; principal: Principal },
+  ...unknown[],
+]): Named => ({ ticket_ids: [id], now: o.now, actor: o.principal });
 function attempt_ticket(sql: ReadSql, attempt_id: number): string[] {
   const row = sql.get<{ ticket_id: string }>(
     'SELECT ticket_id FROM ticket_step_attempts WHERE attempt_id=?',
@@ -74,10 +81,10 @@ const INTENTS = {
   ),
   propose: intent(data.file_proposal_with_stage, ticket_and_options),
   decide: intent(decide.apply, ([id, , , , now]) => ({ ticket_ids: [id], now })),
-  edit: intent(data.edit_ticket, ticket_and_options),
+  edit: intent(data.edit_ticket, ticket_options_and_actor),
   backlog: intent(data.set_ticket_backlog, ticket_and_options),
-  classify: intent(data.classify_ticket, ticket_and_options),
-  unclassify: intent(data.unclassify_ticket, ticket_and_options),
+  classify: intent(data.classify_ticket, ticket_options_and_actor),
+  unclassify: intent(data.unclassify_ticket, ticket_options_and_actor),
   block: intent(blocks.add_ticket_block, ([blocking, blocked, now]) => ({
     ticket_ids: [blocking, blocked],
     now,
@@ -175,6 +182,8 @@ export interface TicketChange {
   /** The same Tickets, in the same order, with their images. */
   readonly tickets: readonly ChangedTicket[];
   readonly now: number;
+  /** Who asked for the change, when its intent names them. */
+  readonly actor: Principal | null;
   /** The change stops a turn that is running in the Ticket's conversation (`turns.ts`). */
   readonly stops_live_turn: boolean;
 }
@@ -188,13 +197,35 @@ function loads(ticket: ChangedTicket): boolean {
   return !ticket.after?.integrity_error_reason;
 }
 
-/** The needs the rule set derives, for each Ticket the change touched. */
+/** The Manager or the Chief that a Ticket image belongs to. */
+function assignee(image: TicketImage): Principal {
+  return image.manager_kind === 'chief'
+    ? { kind: 'chief', id: 'chief' }
+    : { kind: 'manager', id: image.manager_id! };
+}
+
+/**
+ * The needs the rule set derives, for each Ticket the change touched. A Ticket that moved to
+ * another Manager or the Chief also writes the notice that tells the new one.
+ */
 const observe_ticket_needs: TicketObserver = (tx, change) => {
-  for (const ticket of change.tickets)
-    if (loads(ticket))
-      reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
-        stops_live_turn: change.stops_live_turn,
+  for (const ticket of change.tickets) {
+    if (!loads(ticket)) continue;
+    reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
+      stops_live_turn: change.stops_live_turn,
+    });
+    if (ticket.before === null || ticket.after === null) continue;
+    const from = assignee(ticket.before);
+    const to = assignee(ticket.after);
+    if (from.kind !== to.kind || from.id !== to.id)
+      write_assignment_notice(tx, {
+        ticket_id: ticket.ticket_id,
+        from,
+        to,
+        actor: change.actor,
+        now: change.now,
       });
+  }
 };
 
 /** The attention flags of each Ticket the change touched. */
@@ -277,6 +308,7 @@ export function apply<K extends TicketIntent>(
       after: read_ticket_image(tx, ticket_id),
     })),
     now: named.now,
+    actor: named.actor ?? null,
     stops_live_turn: ((turn) => turn !== null && stops_live_turn(turn))(
       turn_change(intent, result),
     ),

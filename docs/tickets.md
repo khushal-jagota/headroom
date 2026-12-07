@@ -81,7 +81,7 @@ If cleanup cannot establish that the old Worker ended, restart retains the conve
 
 ## Backlog and delete
 
-Backlog pauses the next automatic Worker step. The stage, any parked proposal, the conversation, and the artifacts stay. Messages and approvals still work, and a turn already running keeps running. Resume clears the pause and restores eligibility under the ordinary checks. A Manager's counts by need put deferred children in their own backlog count. Their direct records retain the proposal and conversation facts.
+Backlog pauses the next automatic Worker step. The stage, any parked proposal, the conversation, and the artifacts stay. Approvals still work, and a turn already running keeps running. Only the owner's messages reach a backlogged Ticket. A message from anyone else is refused with its reason, and a sender whose message was already accepted hears that it did not arrive. Resume clears the pause and restores eligibility under the ordinary checks. A Manager's counts by need put deferred children in their own backlog count. Their direct records retain the proposal and conversation facts.
 
 Tickets come from the owner, Chief, or Managers. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate.
 

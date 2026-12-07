@@ -89,6 +89,16 @@ function owned_database(database: Database, assert_owned: () => void): Database 
 
 const recipient_key = (recipient: Principal) => `${recipient.kind}:${recipient.id}`;
 
+/** Where one notice submission goes: a Ticket's Worker, a Manager or the Chief. */
+interface NoticeRoute {
+  /** The conversation link lock that every send to this recipient takes. */
+  readonly lock: string;
+  readonly machine_id: string;
+  readonly work_class: 'supervisor' | 'worker';
+  readonly current: () => string | null;
+  readonly send: (current: string | null) => Promise<conversation_start.DeliveredMessage>;
+}
+
 /**
  * Send one notice submission. Fates that delivery settles in its ledger reach the needs from
  * there. The mover settles only what never reached the ledger: a refused start, and a recipient
@@ -116,16 +126,69 @@ async function deliver_notices(
       conversation_start.configured_ticket_execution_refusal(database, sql, ticket),
   });
   const recipient = submission.recipient;
-  let agent_key: string;
-  let resolved: ReturnType<typeof conversation_start.agent_resolve>;
+  const content = text_message_content(submission.message);
+  const common = {
+    sender_label: NOTICE_SENDER_LABEL,
+    mode: 'steer' as const,
+    signal,
+    sender_message_id: submission.submission_id,
+  };
+  let route: NoticeRoute;
   try {
-    if (recipient.kind === 'manager') {
-      const item = database.read((sql) => read_manager(sql, recipient.id).item);
-      agent_key = item.manager_agent_key;
-      resolved = conversation_start.manager_resolve(database, item);
+    if (recipient.kind === 'ticket') {
+      const ticket = database.read((sql) => tickets_data.read_ticket(sql, recipient.id));
+      route = {
+        lock: `ticket:${recipient.id}`,
+        machine_id: ticket.machine_id,
+        work_class: 'worker',
+        current: () =>
+          database.read((sql) => tickets_data.read_ticket(sql, recipient.id)).conversation_id,
+        send: (current) =>
+          conversation_start.send_to_ticket_conversation(
+            conversation_system,
+            database,
+            recipient.id,
+            content,
+            {
+              ...common,
+              conversation_id: current,
+              created_conversation_id: conversation_start.new_conversation_id(),
+              now: now(),
+            },
+          ),
+      };
     } else {
-      agent_key = CHIEF_SETTINGS_KEY;
-      resolved = conversation_start.agent_resolve(database);
+      let agent_key: string;
+      let resolved: ReturnType<typeof conversation_start.agent_resolve>;
+      if (recipient.kind === 'manager') {
+        const item = database.read((sql) => read_manager(sql, recipient.id).item);
+        agent_key = item.manager_agent_key;
+        resolved = conversation_start.manager_resolve(database, item);
+      } else {
+        agent_key = CHIEF_SETTINGS_KEY;
+        resolved = conversation_start.agent_resolve(database);
+      }
+      const required_manager_id = recipient.kind === 'manager' ? recipient.id : null;
+      route = {
+        lock: `agent:${agent_key}`,
+        machine_id: resolved.machine_id,
+        work_class: 'supervisor',
+        current: () => conversation_start.read_agent_conversation(database, agent_key),
+        send: (current) =>
+          conversation_start.send_to_agent_conversation(
+            conversation_system,
+            database,
+            agent_key,
+            content,
+            resolved,
+            {
+              ...common,
+              conversation_id: current,
+              created_conversation_id: conversation_start.new_conversation_id(),
+              required_manager_id,
+            },
+          ),
+      };
     }
   } catch (error) {
     // A recipient that is gone cannot hear the notice. Its notices finish.
@@ -143,24 +206,22 @@ async function deliver_notices(
     give_back();
     throw error;
   }
-  const required_manager_id = recipient.kind === 'manager' ? recipient.id : null;
   const starts = conversation_system.start_admission;
   let admitted_start = false;
   let offered = false;
   return observe_conversation_operation(
     () =>
-      conversation_start.conversation_link_lock(`agent:${agent_key}`).run(async () => {
+      conversation_start.conversation_link_lock(route.lock).run(async () => {
         check();
-        const current = conversation_start.read_agent_conversation(database, agent_key);
+        const current = route.current();
         if (starts !== undefined) {
           const destination =
             current === null
-              ? resolved.machine_id
-              : (database.read((sql) => conversation_machine_id(sql, current)) ??
-                resolved.machine_id);
+              ? route.machine_id
+              : (database.read((sql) => conversation_machine_id(sql, current)) ?? route.machine_id);
           const request = {
             identity: submission.submission_id,
-            work_class: 'supervisor' as const,
+            work_class: route.work_class,
             destination,
           };
           const running =
@@ -179,22 +240,7 @@ async function deliver_notices(
         }
         let delivered: conversation_start.DeliveredMessage;
         try {
-          delivered = await conversation_start.send_to_agent_conversation(
-            conversation_system,
-            database,
-            agent_key,
-            text_message_content(submission.message),
-            resolved,
-            {
-              conversation_id: current,
-              created_conversation_id: conversation_start.new_conversation_id(),
-              sender_label: NOTICE_SENDER_LABEL,
-              mode: 'steer',
-              signal,
-              sender_message_id: submission.submission_id,
-              required_manager_id,
-            },
-          );
+          delivered = await route.send(current);
         } catch (error) {
           if (signal.aborted || error instanceof ConversationStartAborted) throw error;
           // The notices may have arrived. They are not sent again.

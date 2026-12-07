@@ -13,6 +13,13 @@ export interface TurnFacts {
 }
 export type TurnRefusal = 'ticket_is_done' | 'ticket_is_backlogged' | 'ticket_is_blocked';
 
+/** What a refusal says after "the Ticket", for the sender that it refused. */
+export const TURN_REFUSAL_TEXT: Readonly<Record<TurnRefusal, string>> = {
+  ticket_is_done: 'is Done',
+  ticket_is_backlogged: 'is in the backlog',
+  ticket_is_blocked: 'is blocked',
+};
+
 /**
  * The owner always gets through. The Chief, Managers, other Tickets and Panels itself (no sender,
  * such as an idle compaction) are refused, with the reason, while the Ticket is Done or

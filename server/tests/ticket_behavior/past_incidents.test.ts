@@ -83,10 +83,11 @@ test('#28: a step queued behind a running turn opens the stage the Ticket is at'
   ]);
 });
 
-test('#30: a Manager message to a blocked Worker reaches it', async () => {
+test('#30: a Manager message to a blocked Worker reaches it, and a refile does not notify twice', async () => {
   // A block stops new work, not a message sent on purpose. The Manager sends as an agent does,
   // through the CLI, and hears `accepted` before delivery, so the message must reach the Worker.
-  // A turn that files nothing leaves the parked proposal alone, and the Manager hears nothing.
+  // The Worker files its proposal again over the parked one. The Manager already heard of that
+  // review, so it hears nothing more.
   const world = await open_world();
   const manager = await world.create_manager();
   const blocker = await world.create();
@@ -112,11 +113,12 @@ test('#30: a Manager message to a blocked Worker reaches it', async () => {
       text: expect.stringContaining('Status?'),
     },
   ]);
+  expect((await world.worker(ticket).propose(ticket, 'What changes, again.')).status).toBe(200);
   await world.end_turn(ticket);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
     needs: 'blocked',
-    pending_proposal: { proposal_id: 1 },
+    pending_proposal: { proposal_id: 2, body: 'What changes, again.' },
   });
   expect(world.take()).toEqual([]);
 });

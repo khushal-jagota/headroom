@@ -42,7 +42,6 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
   const row = sql.get<{
     title: string;
     parked_field: string | null;
-    proposal_id: number;
     ceiling_holder: string;
     manager_kind: string;
     manager_id: string | null;
@@ -55,7 +54,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     compacted_through_sequence: number | null;
     last_closed_attempt_id: number | null;
   }>(
-    "SELECT t.title,json_extract(t.pending_proposal,'$.field') AS parked_field,t.proposal_id," +
+    "SELECT t.title,json_extract(t.pending_proposal,'$.field') AS parked_field," +
       't.ceiling_holder,t.manager_kind,t.manager_id,' +
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
@@ -76,7 +75,6 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     ticket_id,
     title: row.title,
     parked_field: row.parked_field,
-    proposal_id: Number(row.proposal_id),
     holder,
     supervisor,
     holder_can_receive:
@@ -304,10 +302,92 @@ function source_notice_is_current(sql: ReadSql, row: NeedRow): boolean {
   );
 }
 
-/** Open notices the mover may offer now: past their retry wait, and not paused by a backlog. */
+/**
+ * An agent's message did not arrive: its sender hears once. A notice to a Ticket's Worker waits
+ * while that Ticket is backlogged or blocked, and a Done Ticket's goes unsent.
+ */
+export function write_delivery_failure_notice(
+  tx: TransactionSql,
+  notice: { submission_id: string; sender: Principal; summary: string; now: number },
+): void {
+  insert(
+    tx,
+    {
+      need_key: `delivery_failure_notice:${notice.submission_id}`,
+      kind: 'delivery_failure_notice',
+      ticket_id: notice.sender.kind === 'ticket' ? notice.sender.id : null,
+      recipient: notice.sender,
+      summary: notice.summary,
+    },
+    notice.now,
+  );
+}
+
+/** How a notice names a principal. */
+function principal_name(sql: ReadSql, principal: Principal): string {
+  if (principal.kind === 'owner') return 'The owner';
+  if (principal.kind === 'chief') return 'The Chief';
+  const table = principal.kind === 'manager' ? 'managers' : 'tickets';
+  const title = sql.get<{ title: string }>(`SELECT title FROM ${table} WHERE id=?`, [
+    principal.id,
+  ])?.title;
+  return `${principal.kind === 'manager' ? 'Manager' : 'Ticket'} ${title ?? principal.id}`;
+}
+
+/**
+ * A Ticket moved to another Manager or the Chief. The new one hears once, unless it made the move
+ * itself. The old one is not told.
+ */
+export function write_assignment_notice(
+  tx: TransactionSql,
+  move: {
+    ticket_id: string;
+    from: Principal;
+    to: Principal;
+    actor: Principal | null;
+    now: number;
+  },
+): void {
+  if (move.actor?.kind === move.to.kind && move.actor.id === move.to.id) return;
+  const title = tx.get<{ title: string }>('SELECT title FROM tickets WHERE id=?', [
+    move.ticket_id,
+  ])?.title;
+  const by = move.actor === null ? 'Panels' : principal_name(tx, move.actor);
+  insert(
+    tx,
+    {
+      need_key: `assignment_notice:${move.ticket_id}:${move.to.kind}:${move.to.id}:${move.now}`,
+      kind: 'assignment_notice',
+      ticket_id: move.ticket_id,
+      recipient: move.to,
+      summary: `${by} moved Ticket \`${move.ticket_id}\` (${title}) to you from ${principal_name(tx, move.from).replace(/^The /, 'the ')}.`,
+    },
+    move.now,
+  );
+}
+
+/** A recipient Ticket that a Panels message must not reach now. */
+const TICKET_PAUSED =
+  "EXISTS (SELECT 1 FROM tickets r WHERE r.id=n.recipient_id AND (r.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=r.id AND blocker.stage!='done')))";
+
+/**
+ * Open notices the mover may offer now: past their retry wait, and not paused by a backlog. A
+ * Ticket hears only a delivery failure notice, and not while it is backlogged or blocked.
+ */
 const OFFERABLE =
-  "n.state='open' AND n.recipient_kind IN ('chief','manager') AND (n.not_before IS NULL OR n.not_before<=?) " +
+  "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
+  "AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT " +
+  TICKET_PAUSED +
+  ')) ' +
   "AND NOT (n.kind='review_notice' AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))";
+
+/** A Done Ticket's Worker no longer hears of its undelivered messages. */
+function drop_notices_to_done_tickets(tx: TransactionSql): void {
+  tx.run(
+    "DELETE FROM needs WHERE kind='delivery_failure_notice' AND state='open' AND recipient_kind='ticket' " +
+      "AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=needs.recipient_id AND t.stage='done')",
+  );
+}
 
 function cutoff_filter(cutoff: number | undefined): string {
   return cutoff === undefined
@@ -354,6 +434,7 @@ export function claim_notice_submission(
   recipient: Principal,
   options: { now: number; automatic_tickets_created_after?: number },
 ): NoticeSubmission | null {
+  if (recipient.kind === 'ticket') drop_notices_to_done_tickets(tx);
   const cutoff = options.automatic_tickets_created_after;
   const rows = tx.all<NeedRow>(
     `SELECT n.* FROM needs n WHERE ${OFFERABLE}${cutoff_filter(cutoff)} AND n.recipient_kind=? AND n.recipient_id=? ` +
