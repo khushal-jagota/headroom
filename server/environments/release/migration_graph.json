@@ -216,6 +216,9 @@
     "ts_20261212_memory_notices": [
       "ts_20261211_attempt_resumes"
     ],
+    "ts_20261213_retire_ticket_triggers": [
+      "ts_20261212_memory_notices"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

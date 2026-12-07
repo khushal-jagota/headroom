@@ -197,8 +197,24 @@ function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   return receipt.transition?.stage === 'done' ? 'done' : 'accept';
 }
 
-/** The observers, in the order they run. Attention runs first. */
-const OBSERVERS: readonly TicketObserver[] = [observe_ticket_attention, observe_ticket_needs];
+/** A Ticket belongs to the Chief, with no manager, or to exactly one Manager. */
+const check_ticket_assignment: TicketObserver = (_, change) => {
+  for (const { after } of change.tickets)
+    if (
+      after !== null &&
+      !(after.manager_kind === 'chief'
+        ? after.manager_id === null
+        : after.manager_kind === 'manager' && after.manager_id !== null)
+    )
+      throw new Error('invalid manager assignment');
+};
+
+/** The observers, in the order they run. The assignment check runs first, then attention. */
+const OBSERVERS: readonly TicketObserver[] = [
+  check_ticket_assignment,
+  observe_ticket_attention,
+  observe_ticket_needs,
+];
 
 export function apply<K extends TicketIntent>(
   tx: TransactionSql,
