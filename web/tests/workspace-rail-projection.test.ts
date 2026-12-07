@@ -259,7 +259,7 @@ const sourceTicket:(TicketRecord & {value:import('../src/lib/navigation/contract
   updated_at:11,worker_step_claim_out:false,deadline:null,project_id:'project',manager_kind:'manager',
   manager_id:'item',conversation_id:'conversation',is_backlogged:false,ceiling:'needs_implementation',
   ceiling_holder:{kind:'owner',id:'owner'},gating_field:'implementation',proposal_field:null,proposal_id:0,
-  proposal_created_at:null,stage_ownership:'worker',terminal:false,machine_id:'75a49e78-97de-4e28-8dc5-79646761c46f',locale:'en'}};
+  proposal_created_at:null,stage_ownership:'agent',terminal:false,machine_id:'75a49e78-97de-4e28-8dc5-79646761c46f',locale:'en'}};
 const sourceRecords:NavigationRecord[]=[sourceTicket,conversation('conversation'),
   {kind:'manager',id:'item',value:{sidebar_position:0,title:'Parent',recap:'Full parent recap.\n'+'Body continues. '.repeat(20),recap_preview:'Parent recap',recap_updated_at:null,created_at:1,updated_at:11,project_id:'project',settled:false,conversation_id:null}},
   {kind:'project',id:'project',value:{name:'Project'}},
@@ -318,7 +318,7 @@ describe('canonical navigation workspace presentation',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
       const source={...sourceTicket,value:{...sourceTicket.value,ticket_status:'awaiting_approval',blocked:true,
-        stage_ownership:'user',ceiling_holder:{kind:'owner',id:'owner'}}};
+        stage_ownership:'paired',ceiling_holder:{kind:'owner',id:'owner'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[source,...sourceRecords.slice(1)]}),'source');
       const view=knowledge.accept(adapter.getPublication()!);
       const first=navigationWorkspacePresentation(view);
@@ -345,7 +345,7 @@ describe('canonical navigation workspace presentation',()=>{
       adapter.publishSnapshot(currentSnapshot({...continuity,revision:'1',records:[done,...sourceRecords.slice(1)]}),'done');
       knowledge.accept(adapter.getPublication()!);knowledge.loseRuntime();
       expect(navigationWorkspacePresentation(knowledge.getView()!).tickets[0]).toMatchObject({group:'done',agent_state:'working'});
-      const agentApproval={...source,value:{...source.value,ticket_status:'awaiting_approval',blocked:false,stage_ownership:'worker',ceiling_holder:{kind:'owner',id:'another'}}};
+      const agentApproval={...source,value:{...source.value,ticket_status:'awaiting_approval',blocked:false,stage_ownership:'agent',ceiling_holder:{kind:'owner',id:'another'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,revision:'2',records:[agentApproval]}),'agent-approval');
       const last=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
       expect(last.awaiting_approval).toBe(false);expect(last.awaiting_agent_approval).toBe(true);
@@ -372,7 +372,7 @@ describe('canonical navigation workspace presentation',()=>{
   });
   it('keeps a ready Consequences Stage with its Worker while the label manifest stays stale',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    const staleLabels=buildLifecycle({worker_type:'coding',label:'Coding',stages:[{id:'needs_implementation',label:'Implementation',gating_field:'implementation',is_terminal:false,ownership_mode:'worker'}],advance:{},fields:[{id:'implementation',label:'Implementation'}],ceiling_range:[],default_ceiling:'needs_implementation',worker_profile_id:'worker',default_backend:'codex',default_model:null,default_reasoning_effort:null});
+    const staleLabels=buildLifecycle({worker_type:'coding',label:'Coding',stages:[{id:'needs_implementation',label:'Implementation',gating_field:'implementation',is_terminal:false,ownership_mode:'agent'}],advance:{},fields:[{id:'implementation',label:'Implementation'}],ceiling_range:[],default_ceiling:'needs_implementation',worker_profile_id:'worker',default_backend:'codex',default_model:null,default_reasoning_effort:null});
     const records=[{...sourceTicket,value:{...sourceTicket.value,conversation_id:null}},...sourceRecords.slice(2)];
     const seen:string[]=[];
     adapter.subscribe(publication=>{

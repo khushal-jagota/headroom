@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildLifecycle, ceilingOptionsFor } from "../src/lib/lifecycle";
 import { ceilingLabelFor } from "../src/lib/ceilingPresentation";
 const lifecycle = buildLifecycle({worker_type:"coding",label:"Coding",stages:[
-  {id:"needs_success_condition",label:"Success Condition",gating_field:"success_condition",is_terminal:false,ownership_mode:"worker"},
-  {id:"needs_plan",label:"Plan",gating_field:"plan",is_terminal:false,ownership_mode:"worker"},
+  {id:"needs_success_condition",label:"Success Condition",gating_field:"success_condition",is_terminal:false,ownership_mode:"agent"},
+  {id:"needs_plan",label:"Plan",gating_field:"plan",is_terminal:false,ownership_mode:"agent"},
   {id:"done",label:"Done",gating_field:null,is_terminal:true,ownership_mode:null}
 ],fields:[],advance:{needs_success_condition:"needs_plan",needs_plan:"done"},ceiling_range:["needs_success_condition","needs_plan","done"],default_ceiling:"needs_plan",worker_profile_id:"coding",default_backend:"codex",default_model:null,default_reasoning_effort:null});
 describe("saved ceiling presentation", () => {

@@ -222,6 +222,9 @@
     "ts_20261214_notice_keys": [
       "ts_20261213_retire_ticket_triggers"
     ],
+    "ts_20261215_stage_ownership_names": [
+      "ts_20261214_notice_keys"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

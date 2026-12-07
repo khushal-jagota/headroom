@@ -27,7 +27,7 @@ const workers = {
 function manifest(workerType: string, stageIds: string[]): WorkerTypeManifest {
   return {
     worker_type: workerType, label: workerType,
-    stages: stageIds.map((id) => ({ id, label: id, gating_field: null, is_terminal: id === "done", ownership_mode: id === "done" ? null : "worker" })),
+    stages: stageIds.map((id) => ({ id, label: id, gating_field: null, is_terminal: id === "done", ownership_mode: id === "done" ? null : "agent" })),
     fields: [], advance: {}, ceiling_range: stageIds, default_ceiling: stageIds[0],
     worker_profile_id: `panels-worker-${workerType}`, default_backend: "codex", default_model: null, default_reasoning_effort: null
   };

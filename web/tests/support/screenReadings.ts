@@ -16,7 +16,7 @@ import type { FieldStageVisualState } from "../../src/lib/ui";
 export type TicketFacts = {
   stage: string;
   ticket_status: string;
-  stage_ownership: "worker" | "user";
+  stage_ownership: "agent" | "paired";
   ceiling_holder: { kind: string; id: string };
   is_backlogged: boolean;
   blocked: boolean;
@@ -29,7 +29,7 @@ export function ticketFacts(overrides: Partial<TicketFacts> = {}): TicketFacts {
   return {
     stage: "needs_brief",
     ticket_status: "empty",
-    stage_ownership: "worker",
+    stage_ownership: "agent",
     ceiling_holder: { kind: "owner", id: "owner" },
     is_backlogged: false,
     blocked: false,
@@ -45,8 +45,8 @@ const MANIFEST: WorkflowManifest = {
   worker_type: "coding",
   label: "Coding",
   stages: [
-    { id: "needs_brief", label: "Brief", gating_field: "brief", is_terminal: false, ownership_mode: "worker" },
-    { id: "needs_plan", label: "Plan", gating_field: "plan", is_terminal: false, ownership_mode: "worker" },
+    { id: "needs_brief", label: "Brief", gating_field: "brief", is_terminal: false, ownership_mode: "agent" },
+    { id: "needs_plan", label: "Plan", gating_field: "plan", is_terminal: false, ownership_mode: "agent" },
     { id: "done", label: "Done", gating_field: null, is_terminal: true, ownership_mode: null }
   ],
   advance: { needs_brief: "needs_plan", needs_plan: "done" },

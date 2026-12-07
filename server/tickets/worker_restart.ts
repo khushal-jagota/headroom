@@ -39,10 +39,10 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
       worker_setup: setup,
     });
   if (
-    stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'worker' &&
+    stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'agent' &&
     !step_attempts.has_undelivered_notes(sql, ticket_id)
   ) {
-    throw new PlannerError('validation', 'only a Worker-owned Stage has a worker step to restart', {
+    throw new PlannerError('validation', 'only an agent Stage has a worker step to restart', {
       ticket_id,
       stage: ticket.stage,
     });

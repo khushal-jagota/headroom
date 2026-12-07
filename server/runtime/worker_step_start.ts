@@ -189,7 +189,7 @@ async function _admitted_start_ready_worker_step(
       const attempt_id = started.attempt_id;
       const paired_opener =
         stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
-        'user';
+        'paired';
       const sender_message_id = started.opener_message_id;
       let dispatch_admitted = true;
       if (starts && automatic_identity !== null) {

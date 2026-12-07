@@ -17,8 +17,8 @@ final class TicketTests: XCTestCase {
 
     func testManifestControlsCompletionAndApprovalFloor() throws {
         let manifest = TicketWorkerType(workerType: "product_design", label: "Product design", stages: [
-            .init(id: "needs_brief", label: "Kickoff", gatingField: "brief", isTerminal: false, ownershipMode: "worker"),
-            .init(id: "needs_wireframe", label: "Draw it", gatingField: "wireframe", isTerminal: false, ownershipMode: "worker"),
+            .init(id: "needs_brief", label: "Kickoff", gatingField: "brief", isTerminal: false, ownershipMode: "agent"),
+            .init(id: "needs_wireframe", label: "Draw it", gatingField: "wireframe", isTerminal: false, ownershipMode: "agent"),
             .init(id: "done", label: "Finished", gatingField: nil, isTerminal: true, ownershipMode: nil)
         ], fields: [.init(id: "brief", label: "Kickoff"), .init(id: "wireframe", label: "Drawing")],
             ceilingRange: ["needs_brief", "needs_wireframe", "done"])
@@ -47,8 +47,8 @@ final class TicketTests: XCTestCase {
 
     func testConsequencesRemainsAReviewBoundary() throws {
         let manifest = TicketWorkerType(workerType: nil, label: "Custom workflow", stages: [
-            .init(id: "needs_wireframe", label: "Review design", gatingField: "design", isTerminal: false, ownershipMode: "worker"),
-            .init(id: "land", label: "Land it", gatingField: "consequences", isTerminal: false, ownershipMode: "worker"),
+            .init(id: "needs_wireframe", label: "Review design", gatingField: "design", isTerminal: false, ownershipMode: "agent"),
+            .init(id: "land", label: "Land it", gatingField: "consequences", isTerminal: false, ownershipMode: "agent"),
             .init(id: "done", label: "Done", gatingField: nil, isTerminal: true, ownershipMode: nil)
         ], fields: [.init(id: "design", label: "Design"), .init(id: "consequences", label: "Consequences")],
             ceilingRange: ["needs_wireframe", "land", "done"], advance: ["needs_wireframe": "land", "land": "done"])

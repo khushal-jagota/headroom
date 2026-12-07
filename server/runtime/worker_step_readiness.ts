@@ -29,7 +29,7 @@ export function worker_step_blocker(
   }
   if (turn_is_stopping(sql, ticket.id)) return 'the last turn is still being stopped';
   if (ticket.step_attempt?.state === 'waiting')
-    return 'the user-owned Stage opener already ran for this Stage entry';
+    return 'the paired Stage opener already ran for this Stage entry';
   if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;

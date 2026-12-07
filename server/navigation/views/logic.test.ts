@@ -20,7 +20,7 @@ const live = {
   terminal: false,
   is_backlogged: false,
   ceiling_holder: owner,
-  stage_ownership: 'worker',
+  stage_ownership: 'agent',
   gating_field: 'plan',
   blocked: false,
 };
@@ -77,8 +77,8 @@ test.each([
     'owner_answer',
   ],
   [
-    'user-owned Stage',
-    { ...live, ticket_status: 'empty', stage_ownership: 'user' },
+    'paired Stage',
+    { ...live, ticket_status: 'empty', stage_ownership: 'paired' },
     quiet,
     'assigned',
     'owner_stage',
@@ -106,8 +106,8 @@ test.each([
     'agent_approval',
   ],
   [
-    'was split: agent proposal at a user-owned Stage',
-    { ...parkedForAgent, stage_ownership: 'user' },
+    'was split: agent proposal at a paired Stage',
+    { ...parkedForAgent, stage_ownership: 'paired' },
     quiet,
     'status_awaiting_approval',
     'agent_approval',
@@ -161,13 +161,15 @@ test.each([
   expect([decided.group, decided.needs]).toEqual([group, needs]);
 });
 
-test("a user-owned Stage is the owner's unless an agent holds its proposal, as its group says", () => {
-  const userStage = { ...live, stage_ownership: 'user', ticket_status: 'empty' };
+test("a paired Stage is the owner's unless an agent holds its proposal, as its group says", () => {
+  const userStage = { ...live, stage_ownership: 'paired', ticket_status: 'empty' };
   expect(ticket_presentation(userStage, null)).toMatchObject({ group: 'assigned', assigned: true });
-  expect(ticket_presentation({ ...parkedForAgent, stage_ownership: 'user' }, null)).toMatchObject({
-    group: 'status_awaiting_approval',
-    assigned: false,
-  });
+  expect(ticket_presentation({ ...parkedForAgent, stage_ownership: 'paired' }, null)).toMatchObject(
+    {
+      group: 'status_awaiting_approval',
+      assigned: false,
+    },
+  );
 });
 
 test('the approval flags name who holds a parked proposal, and only while it waits', () => {

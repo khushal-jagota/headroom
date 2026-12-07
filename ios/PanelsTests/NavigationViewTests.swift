@@ -101,7 +101,7 @@ final class NavigationViewTests: XCTestCase {
 
     /// The server decides each Ticket's group and flags; the phone copies them as sent.
     func testTicketCarriesTheServersDecision() throws {
-        let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "user",
+        let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "paired",
                                    "group": "awaiting_approval", "awaiting_approval": true, "awaiting_agent_approval": false, "assigned": true, "agent_state": "working"])
         let records = [source, conversation("conversation"), sourceManager, project("project", "Project"), chiefRecord(nil), sourceAddress]
         let presentation = NavigationPresentation(try snapshot(records).content.records)
@@ -357,7 +357,7 @@ final class NavigationViewTests: XCTestCase {
             "ticket_status": "empty", "blocked": false, "created_at": 1, "updated_at": 1, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "p",
             "manager_kind": "manager", "manager_id": "parent", "conversation_id": "a-conversation", "is_backlogged": false, "ceiling": "needs_plan",
             "ceiling_holder": ["kind": "owner", "id": "owner"], "gating_field": "plan", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(),
-            "stage_ownership": "worker", "terminal": false, "locale": "macos", "recap_reference": NSNull()]
+            "stage_ownership": "agent", "terminal": false, "locale": "macos", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": "a", "value": value.merging(changes) { $1 }]
     }
     private func parentManager(settled: Bool = false) -> [String: Any] {
@@ -369,7 +369,7 @@ final class NavigationViewTests: XCTestCase {
             "worker_type": "coding", "stage_label": "Implementation", "workflow_label": "Coding", "stage": "needs_implementation", "ticket_status": "empty", "blocked": false,
             "created_at": 1, "updated_at": 11, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "project", "manager_kind": "manager", "manager_id": "item",
             "conversation_id": "conversation", "is_backlogged": false, "ceiling": "needs_implementation", "ceiling_holder": ["kind": "owner", "id": "owner"],
-            "gating_field": "implementation", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(), "stage_ownership": "worker",
+            "gating_field": "implementation", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(), "stage_ownership": "agent",
             "terminal": false, "locale": "en", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": id, "value": value.merging(changes) { $1 }]
     }

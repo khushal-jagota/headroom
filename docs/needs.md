@@ -13,7 +13,7 @@ Every change to a Ticket goes through the core door, `apply()`, in one SQLite tr
 
 The rule set derives:
 
-- a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a user-owned stage's opener ran;
+- a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a paired stage's opener ran;
 - a **review notice**, when a Manager or the Chief holds a parked proposal;
 - an **error alert**, when a supervised Ticket's attempt errors;
 - a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.

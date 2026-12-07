@@ -23,7 +23,7 @@ export function derive_ticket_status(facts: {
   has_pending_proposal: boolean;
   /** The state of the open Step Attempt, or null. */
   step_attempt_state: string | null;
-  /** The current stage's ownership mode. A user-owned stage's waiting attempt is the user's. */
+  /** The current stage's ownership mode. A paired stage's waiting attempt is the person's. */
   stage_ownership_mode: string | null | undefined;
   has_live_blocker: boolean;
 }): TicketStatus {
@@ -31,7 +31,7 @@ export function derive_ticket_status(facts: {
   if (facts.step_attempt_state === 'errored') return 'errored';
   if (facts.step_attempt_state === 'active') return 'agent_owned';
   // A Worker whose turn ended without a proposal still owns its stage's work.
-  if (facts.step_attempt_state === 'waiting' && facts.stage_ownership_mode !== 'user')
+  if (facts.step_attempt_state === 'waiting' && facts.stage_ownership_mode !== 'paired')
     return 'agent_owned';
   if (facts.has_live_blocker) return 'blocked';
   return 'empty';
@@ -93,7 +93,7 @@ export function ticket_group(
   const parked = value.ticket_status === 'awaiting_approval';
   if (parked && ownerHolds(value)) return 'awaiting_approval';
   if (attention?.awaiting_answer) return 'awaiting_answer';
-  if (!parked && value.stage_ownership === 'user') return 'assigned';
+  if (!parked && value.stage_ownership === 'paired') return 'assigned';
   if (!lists && attention?.signal?.message_for_owner) return 'awaiting_reply';
   if (parked) return 'status_awaiting_approval';
   if (value.blocked) return 'blocked';
@@ -131,7 +131,7 @@ export function decide_ticket_presentation(
     awaiting_approval: parked && ownerHolds(value),
     awaiting_agent_approval: parked && !ownerHolds(value),
     // The Stage is the owner's, unless an agent holds its proposal: then the group says so too.
-    assigned: waiting && value.stage_ownership === 'user' && !(parked && !ownerHolds(value)),
+    assigned: waiting && value.stage_ownership === 'paired' && !(parked && !ownerHolds(value)),
     agent_state: agentState(value, attention),
   };
 }
