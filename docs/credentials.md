@@ -43,7 +43,7 @@ The call goes to the command's machine code, which sends it to the home as "the 
 - the run has not ended, and its attempt is still the Ticket's open attempt;
 - the stage declares the name.
 
-Otherwise the command gets the reason, for example "This command stage does not declare the credential". An agent that runs the command gets a refusal: agents use names only. Machine code writes `[redacted:NAME]` in place of each value that the command read, in its output and log, so a printed key never reaches the proposal body or the run record. The machine check is where sending declared keys to another machine for one run would go, if the owner chooses it.
+Otherwise the command gets the reason, for example "This command stage does not declare the credential". An agent that runs the command gets a refusal: agents use names only. Machine code writes `[redacted:NAME]` in place of each value that the command read, in its output and log, so a printed key never reaches the proposal body or the run record. It matches the exact value only: a key that the command encodes first, for example in base64, is not found. The machine check is where sending declared keys to another machine for one run would go, if the owner chooses it.
 
 ## Decisions that shape it
 
