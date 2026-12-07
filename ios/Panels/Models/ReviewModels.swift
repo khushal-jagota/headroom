@@ -134,7 +134,7 @@ struct ReviewQueueCounts: Codable, Equatable, Sendable {
     }
 }
 
-struct ReviewQueueProposal: Codable, Equatable, Sendable {
+struct ReviewQueueProposal: Decodable, Equatable, Sendable {
     let ticketId: String
     let field: String
     let title: String
@@ -151,8 +151,23 @@ struct ReviewQueueProposal: Codable, Equatable, Sendable {
         case waitingSince = "waiting_since"
         case proposalField = "proposal_field"
         case proposalID = "proposal_id"
+        case proposalRevision = "proposal_revision"
         case identity, skipped
         case skipMark = "skip_mark"
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ticketId = try values.decode(String.self, forKey: .ticketId)
+        field = try values.decode(String.self, forKey: .field)
+        title = try values.decode(String.self, forKey: .title)
+        waitingSince = try values.decode(Double.self, forKey: .waitingSince)
+        proposalField = try values.decode(String.self, forKey: .proposalField)
+        proposalID = try values.decodeIfPresent(Int.self, forKey: .proposalID)
+            ?? values.decode(Int.self, forKey: .proposalRevision)
+        identity = try values.decode(String.self, forKey: .identity)
+        skipped = try values.decode(Bool.self, forKey: .skipped)
+        skipMark = try values.decode(ReviewSkipWireMarks.self, forKey: .skipMark)
     }
 }
 

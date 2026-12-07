@@ -66,12 +66,13 @@ import Observation
             if work.kind == .approval, let approval = work.approval {
                 guard approval.proposalID == proposal.proposalID else { throw OutgoingStore.StoreError.invalidTransition }
                 command = DecisionCommand(decision: "approve", field: proposal.field, proposalID: proposal.proposalID,
+                    usesProposalRevision: proposal.usesProposalRevision,
                     nextCeiling: approval.nextCeiling,
                     nextHolder: approval.nextHolder.map { DecisionHolder(kind: $0.kind, id: $0.id) }, message: work.guidance,
                     attachments: work.decisionAttachments)
             } else if work.kind == .sendBack {
                 command = DecisionCommand(decision: "send_back", field: proposal.field, proposalID: proposal.proposalID,
-                    message: work.guidance, attachments: work.decisionAttachments)
+                    usesProposalRevision: proposal.usesProposalRevision, message: work.guidance, attachments: work.decisionAttachments)
             } else { throw OutgoingStore.StoreError.invalidTransition }
             if command.attachments?.contains(where: { $0.localVideo != nil }) == true {
                 frozen.decisionIntent = command
@@ -84,6 +85,7 @@ import Observation
                 frozen.decisionDraftUpdatedAt = captured.updated
             }
             frozen.protectedProposalCreatedAt = proposal.createdAt
+            frozen.usesProposalRevision = proposal.usesProposalRevision ? true : nil
             frozen.proposal = nil; frozen.approval = nil; frozen.guidance = nil; frozen.decisionAttachments = nil
         }
         try store.outgoing.enqueue(frozen, server: LocalStore.server(api.baseURL))
@@ -570,13 +572,14 @@ import Observation
 
     private func processDecision(_ fact: OutgoingStore.Summary, work: PendingWork, api: APIClient, server: String) async {
         guard let ticketID = fact.ticketID, let field = fact.proposalField, let proposalID = fact.proposalID,
-              let captured = work.decisionIntent ?? work.protectedDecisionBody.flatMap({ try? APIClient.decoder().decode(DecisionCommand.self, from: $0) }) else {
+              let captured = work.decisionIntent ?? work.protectedDecisionBody.flatMap({ try? APIClient.decoder().decode(DecisionCommand.self, from: $0) }),
+              captured.usesProposalRevision == (work.usesProposalRevision == true) else {
             try? store.outgoing.settle(server: server, id: fact.id, state: .failed, note: "This saved decision could not be read. Review again.")
             return
         }
         // The receipt comes first, every time. Only an explicit absence permits a submit.
         let identity = DecisionCommand(decision: fact.kind == "approval" ? "approve" : "send_back",
-            field: field, proposalID: proposalID)
+            field: field, proposalID: proposalID, usesProposalRevision: captured.usesProposalRevision)
         do {
             let receipt: DecisionReceipt
             if let existing = try await api.lookupReviewDecision(ticketID: ticketID, operationID: fact.id, command: identity) {
@@ -600,7 +603,7 @@ import Observation
                     let attachments = try await resolveVideos(captured.attachments ?? [], workID: fact.id,
                         owner: .ticket(ticketID), conversationID: work.decisionConversationID, delivery: &delivery, api: api, server: server)
                     command = DecisionCommand(decision: captured.decision, field: captured.field,
-                        proposalID: captured.proposalID,
+                        proposalID: captured.proposalID, usesProposalRevision: captured.usesProposalRevision,
                         nextCeiling: captured.nextCeiling, nextHolder: captured.nextHolder,
                         message: captured.message, attachments: attachments)
                     body = try APIClient.encodeReviewDecision(command)

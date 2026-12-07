@@ -398,6 +398,21 @@ import UniformTypeIdentifiers
         XCTAssertTrue(ReviewStub.state.writes.isEmpty)
     }
 
+    func testOlderSavedRevisionDecisionStillFailsWithoutSending() async throws {
+        let api = protectedAPI()
+        let server = LocalStore.server(api.baseURL)
+        let body = Data(#"{"decision":"approve","field":"wireframe","expected_proposal_revision":15}"#.utf8)
+        let work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
+            ticketID: "protected-ticket", protectedDecisionBody: body, protectedProposalCreatedAt: 100)
+        try Outbox.shared.save(work, server: server)
+        await Outbox.shared.drain(api: api)
+        let failed = try XCTUnwrap(Outbox.shared.work(server, id: work.id))
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertEqual(failed.note, "This saved decision could not be read. Review again.")
+        XCTAssertEqual(failed.protectedDecisionBody, body)
+        XCTAssertTrue(ReviewStub.state.protectedRequests.isEmpty)
+    }
+
     func testProtectedReceiptIdentityAndUnknownResponsesCannotSettleOrFallBack() async throws {
         let api = protectedAPI()
         let command = DecisionCommand(decision: "approve", field: "wireframe", proposalID: 15)

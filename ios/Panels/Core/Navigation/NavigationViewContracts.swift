@@ -117,6 +117,7 @@ struct ViewTicketValue: Codable, Sendable {
     let ceilingHolder: ViewPrincipal?
     let proposalField: String?
     let proposalId: Int?
+    var proposalRevision: Int? = nil
     let proposalCreatedAt: Double?
     let stageOwnership: String?
     let gatingField: String?
