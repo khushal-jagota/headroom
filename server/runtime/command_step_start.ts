@@ -56,7 +56,8 @@ export function is_command_stage(ticket: Ticket): boolean {
 
 /**
  * The context the home gives a command: the Ticket and stage, the accepted field values, the
- * attempt, its deadline and the notes of the decision that opened it. Machine code adds its own
+ * attempt, its deadline and the notes of the decision that opened it. The Ticket part names the
+ * branch its checkout started from and its Worker's backend. Machine code adds its own
  * paths. It never holds a secret value: only the names the stage declares.
  */
 export function command_run_context(
@@ -67,8 +68,16 @@ export function command_run_context(
 ): JsonObject {
   const stage = stage_definition(ticket.workflow, ticket.stage);
   const command = stage.command!;
+  const repository = read_ticket_workspace_repository(sql, ticket.id);
   return {
-    ticket: { id: ticket.id, title: ticket.title, starting_branch: ticket.starting_branch },
+    ticket: {
+      id: ticket.id,
+      title: ticket.title,
+      starting_branch: ticket.starting_branch,
+      // The branch the checkout started from: the starting branch, else the project's default.
+      base_branch: repository.starting_branch ?? repository.default_branch ?? null,
+      worker_backend: ticket.employee_backend,
+    },
     stage: { id: stage.id, label: stage.label, field: stage.gating_field },
     accepted_fields: Object.fromEntries(
       Object.entries(ticket.field_values).filter(([field]) => ticket.field_approvals[field]),

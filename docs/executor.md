@@ -119,6 +119,8 @@ Each run keeps a record in the Ticket's `artifacts/command-runs/<attempt>/`. The
 
 The result goes through the ordered outbox on its own stream, keyed by the attempt. The home accepts it once and gives it to the Ticket core in the same transaction, which decides what the run means for its stage (see [Worker steps](worker-steps.md#command-stages)). Until the core's receiver is bound at startup, the machine keeps the result. The journal owes every run one result. If machine code restarts during a run, its next start reports the run as interrupted, or sends again the result that the run record already holds. If a new machine process never received a run, the home ends the run as interrupted. A machine code update waits for running commands, as it waits for agent turns. A stop goes through the mailbox. A run that no machine process took yet ends at once as stopped.
 
+The command's `PATH` holds the release's `panels` and the machine's agent CLIs, so a stage can call a [ready command](worker-steps.md#ready-commands) by name. A ready command needs no other delivery.
+
 A `panels` call from a running command has its own identity, the Ticket and the attempt. The machine refuses every request with that identity for now.
 
 ## Restarts and recovery
