@@ -36,7 +36,8 @@ import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
-import { close_home_worker_setups } from './ticket_workspaces/worker_setup.ts';
+import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
+import { record_ticket_integrity } from './tickets/core/integrity.ts';
 import {
   conversation_attention_snapshot,
   advance_conversation_attention,
@@ -48,7 +49,7 @@ import { conversation_routes } from './tickets/conversation_routes.ts';
 import { routes as membership } from './membership/routes.ts';
 import { configure_conversation_start } from './runtime/conversation_start.ts';
 import { configure_chief_resources } from './worker_settings/resource_versions.ts';
-import { audit_ticket_registry_integrity, may_start_turn } from './tickets/data/index.ts';
+import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
@@ -155,8 +156,8 @@ export function createAreasRuntime(
     bindRuntimeFacts(facts: ConversationViewRuntime['runtime_facts']): void {
       conversation.bind_runtime_facts(facts);
     },
-    prepare(database: Database) {
-      return database.write((tx) => audit_ticket_registry_integrity(tx, { startup: true }));
+    prepare(database: Database, clock: Clock) {
+      return database.write((tx) => record_ticket_integrity(tx, clock.nowUnix()));
     },
     prepareRecord(
       database: Database,
@@ -176,7 +177,7 @@ export function createAreasRuntime(
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
       // A Home setup ran inside the previous server process, which is gone.
-      database.write(close_home_worker_setups);
+      database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
       configure_conversation_start(database, config);
       configure_chief_resources(config);

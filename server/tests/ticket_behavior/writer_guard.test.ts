@@ -19,7 +19,6 @@ const CORE = /^tickets\/(core|data)\//;
 const NAMED_EXCEPTIONS: Record<string, string[]> = {
   'files/catalog/links.ts': ['ticket_artifact_link_dirty', 'ticket_artifact_links'],
   'ticket_workspaces/data.ts': ['ticket_workspace_conversations', 'ticket_workspace_lifecycle'],
-  'ticket_workspaces/worker_setup.ts': ['ticket_worker_setups'],
 };
 /** What production code outside the core may import from `tickets/data/`. */
 const DATA_READS = new Set([

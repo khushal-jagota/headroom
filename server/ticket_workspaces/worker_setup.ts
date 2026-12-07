@@ -1,10 +1,10 @@
 /**
  * A Ticket's Worker setup: the phase between a start and a running Worker, while a machine
  * prepares the Ticket workspace and launches the agent. The machine that does the work
- * declares it. An open setup is exactly a present `ticket_worker_setups` row.
+ * declares it. An open setup is exactly a present `ticket_worker_setups` row. Its writers are in
+ * `tickets/data/worker_setups.ts`, behind `apply()`.
  */
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
 
 export const WORKER_SETUP_STEPS = ['preparing_workspace', 'starting_worker'] as const;
 export type WorkerSetupStep = (typeof WORKER_SETUP_STEPS)[number];
@@ -20,35 +20,6 @@ export interface WorkerSetup {
  * setup no longer proves a live Worker. A slow first clone took 2 min 19 s.
  */
 export const WORKER_SETUP_RESTART_REFUSAL_SECONDS = 15 * 60;
-
-/** Open the setup for this start, or move it to a later step. A new start replaces an older one. */
-export function declare_worker_setup(
-  tx: TransactionSql,
-  setup: {
-    ticket_id: string;
-    conversation_id: string;
-    machine_id: string;
-    step: WorkerSetupStep;
-    now: number;
-  },
-): void {
-  tx.run(
-    'INSERT INTO ticket_worker_setups (ticket_id,conversation_id,machine_id,step,began_at) VALUES(?,?,?,?,?) ' +
-      'ON CONFLICT(ticket_id) DO UPDATE SET step=excluded.step,machine_id=excluded.machine_id,' +
-      'began_at=CASE WHEN conversation_id=excluded.conversation_id THEN began_at ELSE excluded.began_at END,' +
-      'conversation_id=excluded.conversation_id',
-    [setup.ticket_id, setup.conversation_id, setup.machine_id, setup.step, setup.now],
-  );
-}
-
-/** The direct path set up inside the server process, so its setup never survives a restart.
- * Machine code reports its own setups, and its start command settling closes them. */
-export function close_home_worker_setups(tx: TransactionSql): void {
-  tx.run(
-    "DELETE FROM ticket_worker_setups WHERE machine_id=? AND NOT EXISTS (SELECT 1 FROM executor_commands c WHERE c.conversation_id=ticket_worker_setups.conversation_id AND c.operation='start' AND c.state IN ('waiting','delivered'))",
-    [HOME_MACHINE_ID],
-  );
-}
 
 export function read_worker_setup(sql: ReadSql, ticket_id: string): WorkerSetup | null {
   return (

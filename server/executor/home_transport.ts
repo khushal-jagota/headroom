@@ -1,6 +1,6 @@
 import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
-import { declare_worker_setup } from '../ticket_workspaces/worker_setup.ts';
+import { apply } from '../tickets/core/apply.ts';
 import type { FastifyInstance } from 'fastify';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { Clock } from '../core/clock.ts';
@@ -366,8 +366,7 @@ export class HomeExecutor {
             this.clock.now().getTime(),
           );
           if (assignment[0] === 'ticket')
-            declare_worker_setup(tx, {
-              ticket_id: assignment[1],
+            apply(tx, 'worker_setup_declared', assignment[1], {
               conversation_id: report.child.conversation_id,
               machine_id: this.machine_id,
               step: report.step,
