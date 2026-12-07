@@ -26,6 +26,8 @@ import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
+import { stage_ownership_mode } from '../logic/rules/stages.ts';
+import { write_approval_note_notice } from '../../needs/data.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from './blocks.ts';
 import * as admission from '../logic/admission.ts';
@@ -619,6 +621,19 @@ export interface AcceptOptions {
   /** The decide operation, which names the decision note. */
   decision_id: string;
 }
+/** Where an approval's note went, said back to the approver when it is not only the opener. */
+export const NOTE_TO_COMMAND_AND_WORKER =
+  'The next Stage is a command. The note went to the command, and to the Worker as a message.';
+/**
+ * An approval's note rides on the next attempt's opener. Before a command stage the opener is the
+ * command, so the Worker would never see the note: it hears it as a message too.
+ */
+export function approval_note_reaches_command(ticket: Ticket, message: string | null): boolean {
+  return (
+    !!message?.trim() &&
+    stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) === 'command'
+  );
+}
 export function accept_proposal(
   tx: TransactionSql,
   id: string,
@@ -659,6 +674,16 @@ export function accept_proposal(
   });
   _apply_decision(tx, t, d, o.now);
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
+  const next = load_ticket_for_write(tx, id);
+  if (approval_note_reaches_command(next, o.message ?? null)) {
+    const stage = next.workflow.stages.find((value) => value.id === next.stage)!;
+    write_approval_note_notice(tx, {
+      ticket_id: id,
+      operation_id: o.decision_id,
+      summary: `${note} The next Stage, '${stage.label}', is a command that Panels runs, and the note went to it too.`,
+      now: o.now,
+    });
+  }
   record_approval(tx, {
     ticket_id: id,
     field,
@@ -1035,6 +1060,13 @@ export function restart_worker_step(
       expected_conversation_id: o.killed_conversation_id,
       now: o.now,
     });
+}
+/**
+ * A delete that goes ahead while a command runs ends the step first: the attempt closes and no
+ * new one opens. Its turn is the run, so the mover stops the run as it does for a send back.
+ */
+export function close_step_for_delete(tx: TransactionSql, id: string, o: { now: number }): void {
+  step_attempts.close_open_attempt(tx, id, o.now);
 }
 /**
  * The `may_start_turn` hook that the server gives the conversation record: may this sender start

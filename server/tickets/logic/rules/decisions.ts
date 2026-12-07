@@ -98,7 +98,8 @@ export function decide_file_proposal(
     pending_proposal: {
       field,
       body: o.body,
-      proposed_by: legacyActor(o.principal),
+      // A command's output is filed under the Ticket's identity, but the command proposed it.
+      proposed_by: o.command_run ? 'command' : legacyActor(o.principal),
       created_at: o.now,
       ...(o.command_run ? { command_run: o.command_run } : {}),
     },

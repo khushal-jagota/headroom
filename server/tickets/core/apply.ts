@@ -165,6 +165,8 @@ const INTENTS = {
   // A restart of a command stage runs the command again. It leaves the Worker's conversation be
   // and stops a run that is still going.
   command_restarted: intent(data.restart_worker_step, ticket_and_options),
+  // A delete during a command run ends the step, and the mover stops the run.
+  step_closed_for_delete: intent(data.close_step_for_delete, ticket_and_options),
   // The Worker setup that a machine declares, and its end.
   worker_setup_declared: intent(worker_setups.declare_worker_setup, ticket_and_options),
   worker_setup_closed: intent(worker_setups.close_worker_setup, ticket_and_options),
@@ -248,10 +250,11 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
  * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
  * conversation through their own paths, so the mover has nothing to carry for them. A command
  * stage's restart has no such path: the mover stops its run. Move and an unforced delete refuse
- * while a command runs.
+ * while a command runs, and a delete that goes ahead stops the run first through the mover.
  */
 function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   if (intent === 'command_restarted') return 'restart_worker';
+  if (intent === 'step_closed_for_delete') return 'delete';
   if (intent !== 'decide') return null;
   const response = result as DecisionOperationResponse;
   const receipt = response.receipt;

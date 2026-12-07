@@ -201,6 +201,10 @@ function transition(
     ceiling_holder: result.ceiling_holder as DecisionHolder,
     ticket_status: result.ticket_status,
     proposal_id: result.proposal_id,
+    ...(command.decision === 'approve' &&
+    data.approval_note_reaches_command(result, command.message ?? null)
+      ? { note_delivery: data.NOTE_TO_COMMAND_AND_WORKER }
+      : {}),
   };
 }
 /** Responses of decisions that this call made, as opposed to a replay of a saved receipt. */
