@@ -85,6 +85,12 @@ The home's one receiver judges each result. Exit 0 with output is a pass: the ou
 
 A send back opens a new attempt, which runs the command again with the note in its context. Restart after a fail runs it again with no note, and leaves the Worker's conversation alone. A send back, Done or a restart that comes while the command still runs stops the run through the mover, and the next run waits until the stopped run reports. Panels refuses a move, and a delete that is not forced, while a command runs. The opener of an agent stage that follows a command stage names that stage and its run record, because a row is not the Worker's context.
 
+### Ready commands
+
+A ready command is a command that Panels ships, so a stage can call it by name: `panels ready-command <name>`. It is an ordinary `panels` command in the release, so machine code at the same revision brings it, and the runner treats it like any other command. The context file names the branch the checkout started from and the Worker's backend, as well as the fields above.
+
+There is one so far. `panels ready-command external-review --agent codex|claude` reviews the Ticket's commits against the merge base with that branch. It runs the named agent's CLI once, without a conversation, with the machine's normal login. The agent's own flags make it read-only: Codex runs in its `read-only` sandbox without user configuration or rules, and Claude runs restricted, with only its Read, Grep and Glob tools. The prompt gives the agent the accepted fields and the patch. A send back's note goes first, as what the human asked the reviewer to focus on. The review is the output, so findings go in the proposal and the ceiling holder decides. The command fails only when the review cannot run: the agent is the Worker's own backend, the agent fails, or it returns nothing.
+
 ## Where it shows up
 
 The working mark comes from the conversation's one activity value, not the attempt. See [Conversations](conversations.md#what-comes-back-out). A waiting attempt on an agent stage still shows as agent owned while the Ticket waits for a proposal. A Worker can have good reasons to stop, so Panels does not prompt or error it. An errored attempt shows as an error. It also sends one notice to the Ticket's assigned supervisor: the Chief for a Chief ticket, its Manager otherwise. The notice names the reason, for example "could not start (backend_did_not_start)", "delivery uncertain" or a failed turn's summary. A sender whose message is refused sees the reason too, as in `message refused: backend_did_not_start`. Restarting the Worker is the explicit repair. The loop never does it by itself. A restart proves that the old Worker stopped, then reports it through `apply()`: the old attempt closes whatever its state, and a fresh one queues. Only the mover starts it, so the restart's reply says the step is queued, or names what holds it. A turn that someone asked to stop leaves the attempt waiting.
@@ -108,6 +114,7 @@ Database work runs on worker threads, so a database wait does not stop the serve
 - `server/runtime/worker_step_start.ts`: one step's start.
 - `server/runtime/command_step_start.ts`: a command stage's start, and the receiver of its result.
 - `server/tickets/data/command_results.ts`: what a run's result does to its attempt.
+- `server/ready_commands/`: the ready commands, such as the external reviewer.
 - `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note's text and message id.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.

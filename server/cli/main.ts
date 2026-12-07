@@ -63,6 +63,8 @@ export async function run(
         ).run_connection_command(invocation);
       case 'preview':
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
+      case 'ready-command':
+        return await (await import('../ready_commands/cli.ts')).run_ready_command(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }
