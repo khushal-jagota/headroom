@@ -30,6 +30,7 @@ const DATA_READS = new Set([
   'StepOpenerOutcome',
   'TicketIntegrityAuditFailure',
   'TICKET_STORED_COLUMNS',
+  'TicketImage',
   'audit_ticket_registry_integrity',
   'blocked_ticket_ids',
   'blocker_summary',

@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { create, fixture } from './ticket_fixture.ts';
+import { create, fixture, now } from './ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { OWNER } from '../core/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -27,7 +29,13 @@ test('a restart keeps the rail list, takes in what changed, and rebuilds for new
   });
   const ticket = create(database);
   database.write((tx) =>
-    tx.run("UPDATE tickets SET conversation_id='ticket_conversation' WHERE id=?", [ticket.id]),
+    apply(tx, 'conversation_started', ticket.id, {
+      conversation_id: 'ticket_conversation',
+      backend: 'codex',
+      model: 'fixture',
+      reasoning_effort: null,
+      now,
+    }),
   );
   const working = { turn: true };
   const start = () => {
@@ -55,7 +63,14 @@ test('a restart keeps the rail list, takes in what changed, and rebuilds for new
   // The old server stops with the turn running. A write lands while navigation is detached.
   navigation!.close();
   navigation = undefined;
-  database.write((tx) => tx.run("UPDATE tickets SET title='Renamed' WHERE id=?", [ticket.id]));
+  database.write((tx) =>
+    apply(tx, 'edit', ticket.id, {
+      edit: { title: 'Renamed' },
+      title_max_chars: 200,
+      principal: OWNER,
+      now,
+    }),
+  );
   working.turn = false;
   start();
   expect(epoch()).toBe(first);

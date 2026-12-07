@@ -32,6 +32,21 @@ export const retire_ticket_triggers_step: SchemaStepBody = {
       'artifact_links_deleted_fields',
       'artifact_links_insert',
       'artifact_links_update',
+      // Navigation: the Ticket, its parent's totals, its blockers, setup and conversations.
+      'navigation_ticket_blocks_delete',
+      'navigation_ticket_blocks_insert',
+      'navigation_ticket_blocks_update',
+      'navigation_ticket_conversations_delete',
+      'navigation_ticket_conversations_insert',
+      'navigation_ticket_conversations_update',
+      'navigation_ticket_worker_setups_delete',
+      'navigation_ticket_worker_setups_insert',
+      'navigation_ticket_worker_setups_update',
+      'navigation_tickets_delete',
+      'navigation_tickets_insert',
+      'navigation_tickets_update',
+      // A settled start command's Worker setup closes through apply().
+      'ticket_worker_setups_start_settled',
     ])
       tx.run(`DROP TRIGGER ${name}`);
   },

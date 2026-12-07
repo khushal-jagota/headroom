@@ -4,6 +4,7 @@ import type { TestCompositionContext } from '../../core/start.ts';
 import { OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { apply } from '../../tickets/core/apply.ts';
+import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { ConversationRoleMaterials, ConversationStartRequest } from '../contracts.ts';
 import { text_message_content } from '../message_content.ts';
 import type { ScriptedBackendRegistry } from './scripted_registry.ts';
@@ -102,20 +103,18 @@ export function browserConversationControls(
           const { kind, id, conversation_id = '' } = request.body;
           context.database.write((tx) => {
             if (kind === 'ticket') {
-              tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, id]);
-              tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES (?,?)', [
-                conversation_id,
-                id,
-              ]);
+              link_ticket_conversation(tx, id, conversation_id, context.clock.nowUnix());
             } else if (kind === 'agent') {
               tx.run(
                 'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
                 [id, conversation_id],
               );
             } else {
+              // No intent jumps a stage, so this test host marks the rail itself.
               tx.run("UPDATE tickets SET stage='needs_feedback',pending_proposal=NULL WHERE id=?", [
                 id,
               ]);
+              tx.run("INSERT OR IGNORE INTO navigation_dirty(kind,id) VALUES('tickets',?)", [id]);
             }
           });
           return { ok: true };
