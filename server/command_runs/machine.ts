@@ -96,6 +96,31 @@ interface RunRecord {
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+/** A time from a run record, which a command in the Ticket folder can damage. */
+function recorded_time(text: string | null | undefined): number | null {
+  const time = text == null ? NaN : Date.parse(text);
+  return Number.isFinite(time) ? time : null;
+}
+function interrupted(
+  request: CommandRunRequest,
+  detail: string,
+  started_at_ms: number | null,
+  ended_at_ms: number,
+): CommandRunEnded {
+  return {
+    attempt_id: request.attempt_id,
+    ticket_id: request.ticket_id,
+    ending: 'interrupted',
+    exit_status: null,
+    output: null,
+    output_too_large: false,
+    checkout_changed: false,
+    run_record: command_run_record_path(safe_component(request.attempt_id)),
+    detail,
+    started_at_ms,
+    ended_at_ms,
+  };
+}
 async function write_atomically(path: string, text: string): Promise<void> {
   const temporary = `${path}.${randomBytes(6).toString('hex')}.tmp`;
   await writeFile(temporary, text, { mode: 0o644 });
@@ -237,41 +262,43 @@ export class MachineCommandRuns {
     run.halt.resolve();
   }
   /** Reports a run that the journal owes and this process does not hold. */
-  async replay(command_id: string, request: CommandRunRequest): Promise<void> {
+  async replay(
+    command_id: string,
+    request: CommandRunRequest,
+    not_started = 'Machine code restarted before the command started.',
+  ): Promise<void> {
     if (this.live.has(request.attempt_id)) return;
-    const { record_folder, record_path } = this.locate(request);
+    const { record_folder } = this.locate(request);
     const record_file = join(record_folder, 'run.json');
-    const record = await read_record(record_file);
     let ended: CommandRunEnded;
-    if (record?.ending != null) ended = await this.recorded_result(request, record, record_folder);
-    else {
-      const now = this.options.now_ms();
-      const detail =
-        record === null
-          ? 'Machine code restarted before the command started.'
-          : 'Machine code restarted while the command ran.';
-      ended = {
-        attempt_id: request.attempt_id,
-        ticket_id: request.ticket_id,
-        ending: 'interrupted',
-        exit_status: null,
-        output: null,
-        output_too_large: false,
-        checkout_changed: false,
-        run_record: record_path,
-        detail,
-        started_at_ms: record === null ? null : Date.parse(record.started_at),
-        ended_at_ms: now,
-      };
-      if (record !== null)
-        await write_atomically(
-          record_file,
-          JSON.stringify(
-            { ...record, ended_at: new Date(now).toISOString(), ending: 'interrupted', detail },
-            null,
-            2,
-          ) + '\n',
-        );
+    try {
+      const record = await read_record(record_file);
+      if (record?.ending != null)
+        ended = await this.recorded_result(request, record, record_folder);
+      else {
+        const now = this.options.now_ms();
+        const detail =
+          record === null ? not_started : 'Machine code restarted while the command ran.';
+        ended = interrupted(request, detail, recorded_time(record?.started_at), now);
+        if (record !== null)
+          await write_atomically(
+            record_file,
+            JSON.stringify(
+              { ...record, ended_at: new Date(now).toISOString(), ending: 'interrupted', detail },
+              null,
+              2,
+            ) + '\n',
+          );
+      }
+      as_object(ended, 'CommandRunEnded');
+    } catch (error) {
+      // A damaged record must not hold back this machine's other owed results.
+      ended = interrupted(
+        request,
+        `The run record could not be read: ${message(error)}`,
+        null,
+        this.options.now_ms(),
+      );
     }
     await this.publish(command_id, ended);
   }
@@ -286,6 +313,10 @@ export class MachineCommandRuns {
       return { ticket_id: run.request.ticket_id, attempt_id: run.request.attempt_id };
     }
     return null;
+  }
+  /** Runs that this process holds. */
+  running(): number {
+    return this.live.size;
   }
   /** Stops every command. Their results stay owed, so the next start reports them. */
   seal(): void {
@@ -336,30 +367,27 @@ export class MachineCommandRuns {
       output_too_large: false,
     };
     let ended: CommandRunEnded;
+    let sealed: boolean;
     try {
       await mkdir(record_folder, { recursive: true });
       if ((await read_record(record_file)) !== null)
         throw new Error('A run record for this attempt already exists.');
       await write_atomically(record_file, JSON.stringify(record, null, 2) + '\n');
-      ended = await this.run_process(run, folder, record_folder, record_path, record);
+      let halted_by: LiveRun['halted'];
+      [ended, halted_by] = await this.run_process(run, folder, record_folder, record_path, record);
+      sealed = halted_by === 'sealed';
     } catch (error) {
-      ended = {
-        attempt_id: request.attempt_id,
-        ticket_id: request.ticket_id,
-        ending: 'interrupted',
-        exit_status: null,
-        output: null,
-        output_too_large: false,
-        checkout_changed: false,
-        run_record: record_path,
-        detail: `The command could not run: ${message(error)}`,
+      ended = interrupted(
+        request,
+        `The command could not run: ${message(error)}`,
         started_at_ms,
-        ended_at_ms: this.options.now_ms(),
-      };
-      record.detail = ended.detail;
+        this.options.now_ms(),
+      );
+      sealed = run.halted === 'sealed';
     }
-    // Machine code is stopping. The journal still owes this result, and the next start sends it.
-    if (run.halted === 'sealed') return;
+    // Machine code stopped the command because it is stopping. The journal still owes this
+    // result, and the next start sends it. A command that ended first reports its own ending.
+    if (sealed) return;
     record.ended_at = new Date(ended.ended_at_ms).toISOString();
     record.ending = ended.ending;
     record.exit_status = ended.exit_status;
@@ -379,7 +407,7 @@ export class MachineCommandRuns {
     record_folder: string,
     record_path: string,
     record: RunRecord,
-  ): Promise<CommandRunEnded> {
+  ): Promise<[CommandRunEnded, LiveRun['halted']]> {
     const { request } = run;
     // The same preparation as before a Worker starts, under the same workspace lock.
     const worktree = await this.options.workspace_lock.run(() =>
@@ -416,10 +444,12 @@ export class MachineCommandRuns {
     const log = await LogTail.open(join(record_folder, 'log.txt'));
     let exit_status: number | null = null,
       signal: string | null = null,
-      cleanup: string | null = null;
+      cleanup: string | null = null,
+      // What ended the command, read when it ended. A later halt changes nothing.
+      halted_by = run.halted;
     try {
-      if (run.halted === null) {
-        [exit_status, signal, cleanup] = await this.supervise(
+      if (halted_by === null) {
+        [exit_status, signal, cleanup, halted_by] = await this.supervise(
           run,
           worktree,
           this.environment(run, context_file),
@@ -443,9 +473,9 @@ export class MachineCommandRuns {
       }
     }
     const ending: CommandRunEnded['ending'] =
-      run.halted === 'stopped' ? 'stopped' : run.halted === 'timed_out' ? 'timed_out' : 'exited';
+      halted_by === 'stopped' ? 'stopped' : halted_by === 'timed_out' ? 'timed_out' : 'exited';
     const details = [
-      run.halted === 'timed_out'
+      halted_by === 'timed_out'
         ? `The command ran past its time limit of ${request.time_limit_seconds} seconds.`
         : null,
       ending === 'exited' && exit_status === null && signal !== null
@@ -454,7 +484,7 @@ export class MachineCommandRuns {
       too_large ? 'The output is too large to carry; the run record keeps it.' : null,
       cleanup,
     ].filter((line): line is string => line !== null);
-    return {
+    const ended: CommandRunEnded = {
       attempt_id: request.attempt_id,
       ticket_id: request.ticket_id,
       ending,
@@ -467,6 +497,7 @@ export class MachineCommandRuns {
       started_at_ms: Date.parse(record.started_at),
       ended_at_ms: this.options.now_ms(),
     };
+    return [ended, halted_by];
   }
   /** Runs the process under its own custody record, keyed by the run and not by the Ticket. */
   private async supervise(
@@ -475,7 +506,7 @@ export class MachineCommandRuns {
     environment: Record<string, string>,
     output: OutputFile,
     log: LogTail,
-  ): Promise<[number | null, string | null, string | null]> {
+  ): Promise<[number | null, string | null, string | null, LiveRun['halted']]> {
     // A Worker's record belongs to its Ticket, and a new record for the same Ticket stops the
     // old Worker. So the run's record names no Ticket and leaves the Worker alone.
     const supervisor = await WorkerSupervisor.create(environment, worktree, {
@@ -524,16 +555,18 @@ export class MachineCommandRuns {
       },
       Math.min(run.request.time_limit_seconds * 1000, MAX_TIMER_MS),
     );
+    let halted_by: LiveRun['halted'];
     try {
       await Promise.race([command.exited, run.halt.promise]);
     } finally {
       clearTimeout(timer);
+      halted_by = run.halted;
     }
-    if (run.halted === null)
+    if (halted_by === null)
       await observe_promise(child_lifetime(command.child).closed, OUTPUT_DRAIN_SECONDS * 1000);
     // Stops the command after a halt, and any process it left behind after an exit.
     const cleanup = await stop();
-    return [command.child.exitCode, command.child.signalCode, cleanup];
+    return [command.child.exitCode, command.child.signalCode, cleanup, halted_by];
   }
   private environment(run: LiveRun, context_file: string): Record<string, string> {
     const environment = copy_environment(this.options.workspace_git.environment);
@@ -586,8 +619,8 @@ export class MachineCommandRuns {
       checkout_changed: record.checkout_changed,
       run_record: command_run_record_path(safe_component(request.attempt_id)),
       detail: record.detail,
-      started_at_ms: Date.parse(record.started_at),
-      ended_at_ms: record.ended_at === null ? this.options.now_ms() : Date.parse(record.ended_at),
+      started_at_ms: recorded_time(record.started_at),
+      ended_at_ms: recorded_time(record.ended_at) ?? this.options.now_ms(),
     };
   }
   private async publish(command_id: string, ended: CommandRunEnded): Promise<void> {

@@ -278,6 +278,7 @@ export class MachinePresenceService {
                 replaced: accepted.replaced_incarnation,
                 current: request.identity.executor_incarnation,
                 now_ms: now,
+                command_runs: request.command_runs === true,
               });
         const previous_lease = accepted.previous?.lease;
         const cleanup_changed =

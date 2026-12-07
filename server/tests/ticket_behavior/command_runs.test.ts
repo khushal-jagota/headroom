@@ -43,8 +43,19 @@ async function home(command_runs: boolean) {
   );
   database.read((sql) => registry.load(sql));
   const machine = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
+  await lease(machine, identity, command_runs);
+  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const received: CommandRunEnded[] = [];
+  return { database, registry, machine, ticket, received };
+}
+/** A lease from one machine process. Previous machine code sends no `command_runs` field. */
+async function lease(
+  machine: NonNullable<ReturnType<HomeExecutorRegistry['get']>>,
+  current: typeof identity,
+  command_runs: boolean,
+) {
   await machine.presence.accept_lease({
-    identity,
+    identity: current,
     process_id: 123,
     mac_wall_clock_ms: Date.now(),
     queue_depth: 0,
@@ -55,12 +66,8 @@ async function home(command_runs: boolean) {
     admission_stopped: false,
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
-    // Previous machine code sends no such field.
     ...(command_runs ? { command_runs: true } : {}),
   });
-  const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
-  const received: CommandRunEnded[] = [];
-  return { database, registry, machine, ticket, received };
 }
 function run_request(ticket_id: string, attempt_id: string): CommandRunRequest {
   return {
@@ -205,4 +212,29 @@ test('a machine on previous code refuses only command runs and still gets agent 
   expect(commands).toHaveLength(1);
   expect(commands[0]!.child_command?.operation).toBe('start');
   expect(commands[0]!.command_run_request ?? null).toBeNull();
+});
+
+// Risk: a new machine process that never journaled a run, or whose code cannot read one, would
+// leave the run with no result for good. The home ends such runs itself.
+test('a run that no machine process will report ends at the home as interrupted', async () => {
+  const { registry, machine, ticket, received } = await home(true);
+  registry.bind_command_run_receiver((_tx, ended) => received.push(ended));
+  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_lost'));
+  expect((await take(machine)).map((command) => command.command_run_request?.attempt_id)).toEqual([
+    'a_lost',
+  ]);
+  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_waiting'));
+
+  // The process that took "a_lost" died before its journal held it. Its successor runs code from
+  // before command runs, so it cannot take "a_waiting" either.
+  // A replacement drains the agent runs of the old process. This case has none to drain.
+  machine!.runs.conversations = {} as never;
+  const successor = { ...identity, executor_incarnation: '33333333-3333-4333-8333-333333333333' };
+  await lease(machine!, successor, false);
+  const { commands } = await machine!.mailbox.poll(successor, 0, 0);
+  expect(commands.filter((command) => command.command_run_request != null)).toEqual([]);
+  expect(received.map((ended) => [ended.attempt_id, ended.ending])).toEqual([
+    ['a_waiting', 'interrupted'],
+    ['a_lost', 'interrupted'],
+  ]);
 });

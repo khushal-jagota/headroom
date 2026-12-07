@@ -2,7 +2,15 @@
  * Real processes on this host: a run prepares the Ticket workspace, runs under the Worker
  * supervisor, keeps a run record, and reports one result. A run never stops the Ticket's Worker.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -276,4 +284,13 @@ test('a replay reports a lost run as interrupted, and a finished run with its re
   await after_restart.replay('cmd-done', request('a_done', 'echo kept'));
   expect(await ended('a_done')).toEqual(first);
   expect(first.output).toBe('kept\n');
+  // A command can damage its own record. The replay still reports, so other results are not held.
+  const damaged = join(root, 'tickets', ticket, 'artifacts', 'command-runs', 'a_damaged');
+  mkdirSync(damaged, { recursive: true });
+  writeFileSync(join(damaged, 'run.json'), '{"ending":');
+  await after_restart.replay('cmd-damaged', request('a_damaged', 'true'));
+  expect(await ended('a_damaged')).toMatchObject({
+    ending: 'interrupted',
+    detail: expect.stringMatching(/^The run record could not be read: /),
+  });
 });

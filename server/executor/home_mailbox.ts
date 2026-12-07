@@ -22,12 +22,14 @@ import * as data from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { PlannerError } from '../core/contracts.ts';
 import {
+  CommandRunReceiverSlot,
   end_command_run,
+  ended_before_start,
   read_command_run,
   record_command_run,
-  stopped_before_delivery,
 } from '../command_runs/home.ts';
-import type { CommandRunReceiverSlot } from '../command_runs/home.ts';
+import { CommandRunRefused } from '../command_runs/contracts.ts';
+import { read_presence } from './home_presence_store.ts';
 interface Deferred<T> {
   promise: Promise<T>;
   resolve(value: T | PromiseLike<T>): void;
@@ -127,6 +129,8 @@ export function observe_executor_wait<T>(
 export class SqliteCommandMailbox {
   start_admission: AutomaticStartAdmission | null = null;
   settled_listener: MailboxSettledListener | null = null;
+  /** The registry shares one receiver slot with every machine's mailbox and inbox. */
+  command_runs: CommandRunReceiverSlot = new CommandRunReceiverSlot();
   private readonly waiters = new Map<string, Set<Deferred<WireValue<'CommandResult'>>>>();
   private readonly operations = new Set<Promise<unknown>>();
   private readonly cleanup_failures = new Set<unknown>();
@@ -290,6 +294,12 @@ export class SqliteCommandMailbox {
   ): Promise<WireValue<'MailboxCommand'>> {
     return this.put(
       (tx, now) => {
+        // The lease can change after the registry's check. Previous code cannot read a run.
+        if (read_presence(tx, this.machine_id)?.lease?.command_runs !== true)
+          throw new CommandRunRefused(
+            'update_machine_code',
+            "Update the Ticket's machine code before a command run.",
+          );
         const placed = data.insert_command_run_request(tx, request, now, this.machine_id);
         record_command_run(tx, request, this.machine_id, placed.command_id, now);
         return placed;
@@ -304,7 +314,6 @@ export class SqliteCommandMailbox {
    */
   async put_command_run_stop(
     request: WireValue<'CommandRunStopRequest'>,
-    slot: CommandRunReceiverSlot,
     options: { signal?: AbortSignal } = {},
   ): Promise<void> {
     this.admit(options.signal);
@@ -324,7 +333,14 @@ export class SqliteCommandMailbox {
         if (row.ended_at_ms !== null) return { placed: null, settled: [] as MailboxSettlements };
         if (data.is_waiting(tx, row.command_id)) {
           const settled = data.withdraw(tx, row.command_id, 'delivery_withdrawn', now);
-          end_command_run(tx, this.machine_id, stopped_before_delivery(row, now), slot);
+          const detail =
+            'The run stopped before it reached its machine, so the command never started.';
+          end_command_run(
+            tx,
+            this.machine_id,
+            ended_before_start(row, 'stopped', detail, now),
+            this.command_runs,
+          );
           return { placed: null, settled };
         }
         return {
@@ -374,17 +390,21 @@ export class SqliteCommandMailbox {
           try {
             const ready = prepared;
             result = this.database.write(
-              (tx) =>
-                data.fetch(
+              (tx) => {
+                const now = this.clock();
+                const fetched = data.fetch(
                   tx,
                   identity.executor_incarnation,
                   cursor,
-                  this.clock(),
+                  now,
                   arrived,
                   ready,
                   this.machine_id,
                   this.start_admission,
-                ),
+                );
+                if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
+                return fetched;
+              },
               { changeSignal: 'silent' },
             );
           } catch (error) {
@@ -521,15 +541,42 @@ export class SqliteCommandMailbox {
    */
   replace_incarnation_in_transaction(
     tx: TransactionSql,
-    options: { replaced: string; current: string; now_ms: number },
+    options: { replaced: string; current: string; now_ms: number; command_runs?: boolean },
   ): MailboxSettlements {
-    return data.replace_incarnation_in_transaction(
+    const settled = data.replace_incarnation_in_transaction(
       tx,
       options.replaced,
       options.current,
       options.now_ms,
       this.machine_id,
+      options.command_runs === true,
     );
+    this.end_withdrawn_runs(tx, settled, options.now_ms);
+    return settled;
+  }
+  /**
+   * A withdrawn run command never reached a journal, so no machine will report its run. The run
+   * ends here. Before the core binds its receiver, no run exists to end.
+   */
+  private end_withdrawn_runs(tx: TransactionSql, settled: MailboxSettlements, now: number): void {
+    for (const [command] of settled) {
+      const request = command.command_run_request;
+      if (request == null || this.command_runs.receiver === null) continue;
+      const state = tx.get<{ state: string }>(
+        'SELECT state FROM executor_commands WHERE command_id=?',
+        [command.command_id],
+      )?.state;
+      const row = read_command_run(tx, request.attempt_id);
+      if (state !== 'withdrawn' || row === null || row.ended_at_ms !== null) continue;
+      const detail =
+        'Machine code was replaced before it took the run, so the command never started.';
+      end_command_run(
+        tx,
+        this.machine_id,
+        ended_before_start(row, 'interrupted', detail, now),
+        this.command_runs,
+      );
+    }
   }
   /** Admitted lease settlement can still read this cursor after mailbox seal. */
   high_sequence(): MailboxCounter {

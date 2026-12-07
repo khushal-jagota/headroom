@@ -1194,6 +1194,8 @@ export function replace_incarnation_in_transaction(
   current: string,
   now: number,
   machine_id = ORIGINAL_MAC_MACHINE_ID,
+  /** Whether the new process's code takes command runs. */
+  retarget_runs = false,
 ): MailboxSettlements {
   const settled: MailboxSettlement[] = [];
   for (const row of tx.all<{ command_json: string }>(
@@ -1201,8 +1203,12 @@ export function replace_incarnation_in_transaction(
     [machine_id, replaced],
   )) {
     const command = decode_json(row.command_json, 'MailboxCommand');
-    // No process took this run or stop, so the new process takes it. Nothing ran twice.
-    if (command.command_run_request != null || command.command_run_stop_request != null) {
+    // No process took this run or stop, so the new process takes it. Nothing ran twice. Previous
+    // code cannot read a run, so its process gets none.
+    if (
+      retarget_runs &&
+      (command.command_run_request != null || command.command_run_stop_request != null)
+    ) {
       tx.run('UPDATE executor_commands SET executor_incarnation=? WHERE command_id=?', [
         current,
         command.command_id,

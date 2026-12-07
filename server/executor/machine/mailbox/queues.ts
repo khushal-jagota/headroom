@@ -202,8 +202,19 @@ export class MachineCommandQueues {
     }
     if (run !== null) runs!.begin(run);
     else if (command.command_run_stop_request != null) runs?.stop(command.command_run_stop_request);
-    // A run that this process could not take is owed, and the replay reports it.
-    else if (request != null && !runner.admission_stopped) void this.republish();
+    else if (request != null && runs) {
+      // Machine code is stopping or updating and takes no new work. The run ends now. If this
+      // fails, the result stays owed and the next replay reports it.
+      await runs
+        .replay(
+          command.command_id,
+          request,
+          'Machine code was stopping or updating, so it did not start the command.',
+        )
+        .catch((error: unknown) =>
+          console.warn('Command run result was not published:', failure_name(error)),
+        );
+    }
     this.dependencies.result_finished();
   }
   private async model_list(command: MailboxCommand): Promise<void> {

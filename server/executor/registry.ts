@@ -94,6 +94,7 @@ export class HomeExecutorRegistry {
   private new_owner(machine_id: string): HomeExecutor {
     const owner = new HomeExecutor(this.database, this.clock, { ...this.options, machine_id });
     owner.inbox.command_runs = this.command_runs;
+    owner.mailbox.command_runs = this.command_runs;
     this.owned.add(owner);
     const configuration = this.configuration;
     if (configuration)
@@ -227,7 +228,7 @@ export class HomeExecutorRegistry {
     const endpoint = this.get(machine_id);
     if (!endpoint)
       throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
-    await endpoint.mailbox.put_command_run_stop(request, this.command_runs);
+    await endpoint.mailbox.put_command_run_stop(request);
   }
 
   configure(

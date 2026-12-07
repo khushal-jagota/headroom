@@ -46,7 +46,7 @@ The slow lease maintenance task refreshes that evidence without delaying a lease
 It reads local Ticket states in pages of 64 and uses the earliest returned home clock for cleanup.
 Shutdown retains this task until its filesystem work settles.
 
-`../../command_runs/machine.ts` runs command runs. The mailbox queue admits a run before the journal finishes its command with an owed output, then starts it. The journal replay hands owed run outputs back to it: a run that this process does not hold reports "interrupted", or sends the result that its run record holds. A run uses the Worker supervisor with a record keyed by the run, not by the Ticket. Its process gets a child ID and capability for the gateway, and the gateway refuses every request from it. The lease says `command_runs: true`.
+`../../command_runs/machine.ts` runs command runs. The mailbox queue admits a run before the journal finishes its command with an owed output, then starts it. The journal replay hands owed run outputs back to it: a run that this process does not hold reports "interrupted", or sends the result that its run record holds. A run uses the Worker supervisor with a record keyed by the run, not by the Ticket. Its process gets a child ID and capability for the gateway, and the gateway refuses every request from it. The lease says `command_runs: true`. Quiescence for an update counts running commands. A run that arrives while admission is sealed reports "interrupted" at once.
 On macOS, the launchd proxy's exit status and the run's output pipes are not proven by a test yet.
 
 Managed starts use the shared Ticket workspace preparation and repository selector.

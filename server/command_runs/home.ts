@@ -6,6 +6,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { CommandRunEnded, CommandRunReceiver, CommandRunRequest } from './contracts.ts';
 import { command_run_record_path } from './contracts.ts';
+import { safe_component } from '../executor/files.ts';
 
 /** The home binds one receiver for every machine. */
 export class CommandRunReceiverSlot {
@@ -40,6 +41,9 @@ export function record_command_run(
   command_id: string,
   now_ms: number,
 ): void {
+  // Machine code names folders and streams after both, so it must never refuse them.
+  safe_component(request.attempt_id);
+  safe_component(request.ticket_id);
   if (read_command_run(tx, request.attempt_id) !== null)
     throw new PlannerError('already_running', 'This attempt already has a command run.', {
       attempt_id: request.attempt_id,
@@ -73,18 +77,23 @@ export function end_command_run(
   slot.receive(tx, result);
   return { recorded: true };
 }
-/** The result of a run that the home stopped before its machine took it. */
-export function stopped_before_delivery(row: CommandRunRow, now_ms: number): CommandRunEnded {
+/** The result of a run that no machine process took, so the command never started. */
+export function ended_before_start(
+  row: CommandRunRow,
+  ending: 'stopped' | 'interrupted',
+  detail: string,
+  now_ms: number,
+): CommandRunEnded {
   return {
     attempt_id: row.attempt_id,
     ticket_id: row.ticket_id,
-    ending: 'stopped',
+    ending,
     exit_status: null,
     output: null,
     output_too_large: false,
     checkout_changed: false,
     run_record: command_run_record_path(row.attempt_id),
-    detail: 'The run stopped before it reached its machine, so the command never started.',
+    detail,
     started_at_ms: null,
     ended_at_ms: now_ms,
   };

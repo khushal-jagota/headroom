@@ -139,6 +139,7 @@ export class MachineRunner implements MachineRunnerContract {
       commands: () => commands,
       retirement,
       outbox: options.outbox,
+      command_runs,
       permanently_stopped: () => lifetime.permanently_stopped,
     });
     lifetime = new MachineRunnerLifetime({
