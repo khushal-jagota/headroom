@@ -8,12 +8,12 @@ import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionHeadi
 import { currentSnapshot, continuity, conversation } from './support/navigation/fixtures';
 
 const record:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'ticket',value:{title:'Ticket',recap:'',recap_preview:'',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Plan',workflow_label:'Coding',stage:'needs_plan',
-  gating_field:'plan',stage_ownership:'worker',terminal:false,ticket_status:'awaiting_approval',blocked:false,created_at:1,updated_at:2,
+  gating_field:'plan',stage_ownership:'agent',terminal:false,ticket_status:'awaiting_approval',blocked:false,created_at:1,updated_at:2,
   worker_step_claim_out:false,deadline:null,project_id:null,manager_kind:'chief',manager_id:null,
   conversation_id:'conversation',is_backlogged:false,ceiling:'needs_plan',ceiling_holder:{kind:'chief',id:'chief'},
   proposal_field:'plan',proposal_created_at:1,proposal_id:2,machine_id:'75a49e78-97de-4e28-8dc5-79646761c46f',locale:'en'}};
 const configuration:WorkerTypeManifest={worker_type:'coding',label:'Coding',stages:[
-  {id:'needs_plan',label:'Plan',gating_field:'plan',ownership_mode:'worker',is_terminal:false},
+  {id:'needs_plan',label:'Plan',gating_field:'plan',ownership_mode:'agent',is_terminal:false},
   {id:'done',label:'Done',gating_field:null,ownership_mode:null,is_terminal:true}],
   fields:[{id:'plan',label:'Plan'}],advance:{needs_plan:'done'},ceiling_range:['needs_plan','done'],default_ceiling:'needs_plan',
   worker_profile_id:'coding',default_backend:'codex',default_model:null,default_reasoning_effort:null};

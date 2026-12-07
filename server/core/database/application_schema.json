@@ -337,5 +337,5 @@
     "CREATE TRIGGER ticket_workspace_background_ended AFTER DELETE ON conversation_background_tasks BEGIN UPDATE ticket_workspace_lifecycle SET ended_at=unixepoch() WHERE ended_at IS NOT NULL AND deleted=0 AND ticket_id IN (SELECT json_extract(owner.value,'$[1]') FROM conversations c JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=OLD.conversation_id); END",
     "CREATE TRIGGER ticket_workspace_turn_ended AFTER UPDATE OF status ON conversation_lifecycle_facts WHEN NEW.kind='turn' AND NEW.status IN ('completed','failed','interrupted') AND NEW.status<>OLD.status BEGIN UPDATE ticket_workspace_lifecycle SET ended_at=unixepoch() WHERE ended_at IS NOT NULL AND deleted=0 AND ticket_id IN (SELECT json_extract(owner.value,'$[1]') FROM conversations c JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=NEW.conversation_id); END"
   ],
-  "alembicRevision": "ts_20261214_notice_keys"
+  "alembicRevision": "ts_20261215_stage_ownership_names"
 }

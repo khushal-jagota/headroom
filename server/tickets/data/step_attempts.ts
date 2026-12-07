@@ -328,7 +328,7 @@ export function opener_dispatched(
 }
 
 function is_paired_stage(tx: ReadSql, row: AttemptRow): boolean {
-  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'user';
+  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'paired';
 }
 
 /** The open attempt, when it is still the one named. */
@@ -435,7 +435,7 @@ export function release_for_move(
 }
 
 /**
- * A turn started in the Ticket's conversation while this attempt is open on a Worker-owned stage:
+ * A turn started in the Ticket's conversation while this attempt is open on an agent stage:
  * the opener's own turn, or a later one, such as a person's message to a Worker that waits. The
  * attempt is active and follows that turn. A queued or errored attempt is not the turn's.
  */
@@ -448,7 +448,7 @@ export function attempt_started(
   const row = attempt_row(tx, attempt_id);
   if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
   if (row.state === 'active' && row.turn_number === turn_number) return;
-  // A user-owned stage's attempt waits once its opener ran. Its turns are the conversation's.
+  // A paired stage's attempt waits once its opener ran. Its turns are the conversation's.
   if (is_paired_stage(tx, row)) return;
   tx.run(
     "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",

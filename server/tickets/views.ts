@@ -124,8 +124,8 @@ export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number):
     cap = ticket.workflow.stages.findIndex((s) => s.id === ticket.ceiling);
   const remaining = stages.filter((s) => ticket.workflow.stages.indexOf(s) >= current);
   const automatic = remaining.filter((s) => ticket.workflow.stages.indexOf(s) < cap),
-    autonomous = automatic.filter((s) => s.ownership_mode === 'worker'),
-    user = automatic.filter((s) => s.ownership_mode === 'user');
+    autonomous = automatic.filter((s) => s.ownership_mode === 'agent'),
+    paired = automatic.filter((s) => s.ownership_mode === 'paired');
   const review = remaining.find((s) => !automatic.includes(s));
   const parts: string[] = [];
   if (!review) parts.push('Nothing in this grant ever parks for review.');
@@ -134,16 +134,16 @@ export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number):
       ? 'Runs unsupervised: ' + autonomous.map((s) => s.label).join(', ') + '.'
       : 'Nothing runs unsupervised.',
   );
-  if (user.length)
+  if (paired.length)
     parts.push(
-      'User involvement is required at ' +
-        user.map((s) => s.label).join(', ') +
+      'Paired with you at ' +
+        paired.map((s) => s.label).join(', ') +
         ', even though its proposals auto-accept.',
     );
   if (review) {
     parts.push(`First parks for review at ${review.label}, with ${recipient}.`);
-    if (review.ownership_mode === 'user')
-      parts.push(`${review.label} requires user involvement before its proposal review.`);
+    if (review.ownership_mode === 'paired')
+      parts.push(`${review.label} is paired with you before its proposal review.`);
   }
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }

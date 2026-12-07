@@ -42,13 +42,8 @@ function stage(raw: unknown): StageDefinition {
   if (typeof payload.is_terminal !== 'boolean')
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
   const ownership = payload.ownership_mode;
-  if (
-    ownership !== null &&
-    ownership !== 'worker' &&
-    ownership !== 'user' &&
-    ownership !== 'paired'
-  )
-    return fail('stage ownership_mode must be worker, user, paired, or null', {
+  if (ownership !== null && ownership !== 'agent' && ownership !== 'paired')
+    return fail('stage ownership_mode must be agent, paired, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {

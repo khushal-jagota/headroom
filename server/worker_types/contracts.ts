@@ -1,5 +1,6 @@
 /** Immutable, validated workflow declarations. Runtime helpers do not modify these records. */
-export type StageOwnershipMode = 'worker' | 'user' | 'paired';
+/** An agent stage runs on its own. A paired stage is a discussion with a person that files after agreement. */
+export type StageOwnershipMode = 'agent' | 'paired';
 export const BRIEF_FIELD_ID = 'brief';
 export const CONSEQUENCES_FIELD_ID = 'consequences';
 export const NEEDS_BRIEF_STAGE_ID = 'needs_brief';

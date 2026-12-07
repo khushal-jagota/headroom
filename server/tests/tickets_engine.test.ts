@@ -480,11 +480,13 @@ test('Consequences remains a reviewed report and preserves final approval replay
     ...ticket.workflow,
     specialist_skill: null,
     stages: ticket.workflow.stages.map((stage) =>
-      stage.gating_field === 'consequences' ? { ...stage, ownership_mode: 'user' as const } : stage,
+      stage.gating_field === 'consequences'
+        ? { ...stage, ownership_mode: 'paired' as const }
+        : stage,
     ),
   };
   expect(() => create(db, { worker_type: null, workflow: historical })).toThrow(
-    'Consequences must be the final worker-owned stage before Done',
+    'Consequences must be the final agent stage before Done',
   );
   db.write((tx) =>
     tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [

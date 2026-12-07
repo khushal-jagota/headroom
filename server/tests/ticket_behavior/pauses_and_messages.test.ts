@@ -124,7 +124,7 @@ test('the final approval reaches Done and starts no further turn (#23)', async (
   expect(world.take()).toEqual([]);
 });
 
-test('a user-owned stage opens once per entry, and again after a send back', async () => {
+test('a paired stage opens once per entry, and again after a send back', async () => {
   const world = await open_world();
   const ticket = await world.create({ worker_type: 'exploration' });
   await world.settle();

@@ -171,7 +171,7 @@ export function manager(db: Database, title: string): string {
   );
   return id;
 }
-/** Start the queued Step Attempt of a Worker-owned stage, as a test setup step. */
+/** Start the queued Step Attempt of an agent stage, as a test setup step. */
 export function start_step(db: Database, id: string, time = now): Ticket | null {
   return db.write(
     (tx) =>
@@ -181,7 +181,7 @@ export function start_step(db: Database, id: string, time = now): Ticket | null 
           !t.is_backlogged &&
           t.ticket_status === 'empty' &&
           !t.workflow.stages.find((s) => s.id === t.stage)!.is_terminal &&
-          t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
+          t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'agent',
       })?.ticket ?? null,
   );
 }

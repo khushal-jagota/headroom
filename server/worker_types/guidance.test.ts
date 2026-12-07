@@ -17,7 +17,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Brief',
       gating_field: 'brief',
       is_terminal: false,
-      ownership_mode: 'worker',
+      ownership_mode: 'agent',
       instructions: '',
     },
     {
@@ -25,7 +25,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Alpha',
       gating_field: 'alpha',
       is_terminal: false,
-      ownership_mode: 'worker',
+      ownership_mode: 'agent',
       instructions: '',
     },
     {
@@ -33,7 +33,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Beta',
       gating_field: 'beta',
       is_terminal: false,
-      ownership_mode: 'user',
+      ownership_mode: 'paired',
       instructions: '',
     },
     {
@@ -41,7 +41,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Landing',
       gating_field: 'consequences',
       is_terminal: false,
-      ownership_mode: 'worker',
+      ownership_mode: 'agent',
       instructions: '',
     },
     {

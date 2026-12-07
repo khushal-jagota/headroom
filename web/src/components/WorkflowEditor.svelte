@@ -26,7 +26,7 @@
     const index = next.stages.findIndex(stage => stage.gating_field === 'consequences' || stage.is_terminal);
     next.stages.splice(index < 0 ? next.stages.length : index, 0, {
       id: `needs_${result}`, label: 'New stage', gating_field: result,
-      is_terminal: false, ownership_mode: 'worker', instructions: ''
+      is_terminal: false, ownership_mode: 'agent', instructions: ''
     });
     next.fields = next.stages.flatMap(stage => stage.gating_field ? [next.fields.find(field => field.id === stage.gating_field) ?? { id: stage.gating_field, label: 'Result' }] : []);
     onChange(next);
@@ -58,7 +58,7 @@
           <span class="workflow-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
           <label class="workflow-stage-name">Stage name<input value={stage.label} oninput={event => updateStage(index, { label: event.currentTarget.value })} {disabled} required /></label>
           {#if !stage.is_terminal}
-            <label class="workflow-stage-owner">Who does it<select value={stage.ownership_mode ?? 'worker'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="worker">Worker</option><option value="user">You</option></select></label>
+            <label class="workflow-stage-owner">Who does it<select value={stage.ownership_mode ?? 'agent'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="agent">Agent</option><option value="paired">Paired</option></select></label>
           {:else}<span class="workflow-finish">Complete</span>{/if}
         </div>
         {#if !stage.is_terminal}
