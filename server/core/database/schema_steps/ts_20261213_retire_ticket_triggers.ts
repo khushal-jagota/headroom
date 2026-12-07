@@ -45,9 +45,18 @@ export const retire_ticket_triggers_step: SchemaStepBody = {
       'navigation_tickets_delete',
       'navigation_tickets_insert',
       'navigation_tickets_update',
+      // Resource versions: the revision an open Ticket workspace reads. A blocker change moves
+      // the blocked Ticket's own revision now, so the separate blockers revision goes.
+      'resource_workspace_blockers_delete',
+      'resource_workspace_blockers_insert',
+      'resource_workspace_blockers_update',
+      'resource_workspace_ticket_delete',
+      'resource_workspace_ticket_insert',
+      'resource_workspace_ticket_update',
       // A settled start command's Worker setup closes through apply().
       'ticket_worker_setups_start_settled',
     ])
       tx.run(`DROP TRIGGER ${name}`);
+    tx.run("DELETE FROM resource_source_versions WHERE source_kind='workspace-blockers'");
   },
 };

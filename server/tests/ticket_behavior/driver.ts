@@ -143,6 +143,8 @@ export interface World {
   settle(options?: { busy_supervisors?: boolean }): Promise<void>;
   advance(seconds: number): void;
   ticket(id: string): Promise<any>;
+  /** The revision an open browser reads for the Ticket's workspace. */
+  workspace_revision(ticket: string): Promise<string>;
   review(): Promise<any>;
   /** What asks for the owner's attention about the Ticket: the flags that are on, and how many
    * times each flag rose. A rise is what the owner's devices hear. */
@@ -638,6 +640,12 @@ export async function open_world(): Promise<World> {
       clock.set(now);
     },
     ticket: read_ticket,
+    async workspace_revision(ticket) {
+      const key = `/api/tickets/${ticket}/workspace`;
+      const keys = encodeURIComponent(JSON.stringify([key]));
+      const body = ok(await call('GET', `/resource-versions?keys=${keys}`, undefined, null));
+      return body.resources[0].revision;
+    },
     review: async () => ok(await call('GET', '/review', undefined, null)),
     attention: (ticket) =>
       current.context.database.read((sql) => ({

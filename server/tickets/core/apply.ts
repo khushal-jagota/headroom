@@ -20,7 +20,7 @@
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { announce_change_after_commit } from '../../core/database/index.ts';
-import { observe_ticket_attention } from '../../notifications/attention.ts';
+import { capture_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as step_attempts from '../data/step_attempts.ts';
@@ -34,6 +34,7 @@ import { observe_ticket_history } from '../../conversation/history/ticket_catalo
 import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
 import { observe_ticket_artifact_links } from '../../files/catalog/links.ts';
 import { observe_ticket_navigation } from '../../navigation/data/ticket_changes.ts';
+import { observe_ticket_resource_versions } from '../resource_versions.ts';
 import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
 import type { DecisionOperationResponse } from '../contracts.ts';
 
@@ -179,12 +180,27 @@ export interface TicketChange {
 }
 export type TicketObserver = (tx: TransactionSql, change: TicketChange) => void;
 
+/**
+ * A saved Ticket that no longer loads keeps the needs and attention it had: its stored values
+ * may not parse, so no rule reads them until the startup audit finds that it loads again.
+ */
+function loads(ticket: ChangedTicket): boolean {
+  return !ticket.after?.integrity_error_reason;
+}
+
 /** The needs the rule set derives, for each Ticket the change touched. */
 const observe_ticket_needs: TicketObserver = (tx, change) => {
-  for (const ticket_id of change.ticket_ids)
-    reconcile_ticket_needs(tx, ticket_id, change.now, {
-      stops_live_turn: change.stops_live_turn,
-    });
+  for (const ticket of change.tickets)
+    if (loads(ticket))
+      reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
+        stops_live_turn: change.stops_live_turn,
+      });
+};
+
+/** The attention flags of each Ticket the change touched. */
+const observe_ticket_attention: TicketObserver = (tx, change) => {
+  for (const ticket of change.tickets)
+    if (loads(ticket)) capture_ticket_attention(tx, ticket.ticket_id, change.now);
 };
 
 /**
@@ -224,6 +240,7 @@ const OBSERVERS: readonly TicketObserver[] = [
   observe_ticket_signal_sources,
   observe_ticket_artifact_links,
   observe_ticket_navigation,
+  observe_ticket_resource_versions,
 ];
 
 export function apply<K extends TicketIntent>(

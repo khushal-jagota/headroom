@@ -16,12 +16,14 @@ export interface TicketImage {
   readonly stage: string;
   readonly workflow_json: string;
   readonly updated_at: number;
+  /** Set when the startup audit found that the saved Ticket no longer loads. */
+  readonly integrity_error_reason: string | null;
 }
 
 /** The Ticket as stored now, or null when it does not exist. */
 export function read_ticket_image(sql: ReadSql, ticket_id: string): TicketImage | null {
   const row = sql.get<Omit<TicketImage, 'linked_conversation_ids'>>(
-    'SELECT manager_kind,manager_id,conversation_id,field_values,pending_proposal,stage,workflow_json,updated_at FROM tickets WHERE id=?',
+    'SELECT manager_kind,manager_id,conversation_id,field_values,pending_proposal,stage,workflow_json,updated_at,integrity_error_reason FROM tickets WHERE id=?',
     [ticket_id],
   );
   if (row === undefined) return null;

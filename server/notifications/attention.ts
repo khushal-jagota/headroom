@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
-import type { TicketChange } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
@@ -534,10 +533,6 @@ export function capture_ticket_attention(
     NOTHING_WAITING;
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
     record_attention(sql, 'ticket', id, kind, active, now);
-}
-/** The attention observer of the Ticket core: it updates each Ticket that `apply()` changed. */
-export function observe_ticket_attention(tx: TransactionSql, change: TicketChange): void {
-  for (const id of change.ticket_ids) capture_ticket_attention(tx, id, change.now);
 }
 export function capture_conversation_attention(
   sql: TransactionSql,

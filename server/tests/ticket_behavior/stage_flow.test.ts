@@ -259,3 +259,21 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   expect(world.take()).toEqual([]);
   expect(JSON.stringify((await world.review()).cards)).toContain(ticket);
 });
+
+// Only `apply()` moves these revisions now. A missed move leaves an open workspace showing the
+// Ticket as it was until the browser reloads.
+test('an open workspace sees a Ticket edit and a blocker change at once', async () => {
+  const world = await open_world();
+  const ticket = await world.create({ title: 'Blocked' });
+  const blocker = await world.create({ title: 'Blocker' });
+  await world.settle();
+  const moves = async (change: () => Promise<{ status: number }>) => {
+    const before = await world.workspace_revision(ticket);
+    expect((await change()).status).toBe(200);
+    expect(await world.workspace_revision(ticket)).not.toBe(before);
+  };
+  await moves(() => world.owner.edit(ticket, { title: 'Blocked, renamed' }));
+  await moves(() => world.owner.block(ticket, blocker));
+  await moves(() => world.owner.edit(blocker, { title: 'Blocker, renamed' }));
+  await moves(() => world.owner.unblock(ticket, blocker));
+});
