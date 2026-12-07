@@ -37,7 +37,7 @@ export interface WorkflowControlStage {
   label: string;
   gating_field: string | null;
   is_terminal: boolean;
-  ownership_mode: "agent" | "paired" | null;
+  ownership_mode: "agent" | "paired" | "command" | null;
 }
 
 export interface WorkflowControlsManifest {

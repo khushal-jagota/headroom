@@ -42,6 +42,7 @@ import type {
   TicketEdit,
   TicketFieldApproval,
   PendingTicketProposal,
+  ProposalCommandRun,
   EmployeeLaunchConfiguration,
   ResolvedTicketCreationContext,
   TicketDeletion,
@@ -525,6 +526,8 @@ export function file_current_proposal(
     now: number;
     /** Refuse the proposal when the Ticket is not at this Stage. */
     expected_stage?: string | null;
+    /** The command run whose output this is. Only a command stage's run files its proposal. */
+    command_run?: ProposalCommandRun & { attempt_id: number };
   },
 ): Ticket {
   if (o.principal.kind !== 'ticket' || o.principal.id !== id)
@@ -540,6 +543,15 @@ export function file_current_proposal(
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
       { stage: t.stage, expected_stage: o.expected_stage },
     );
+  const command_stage = t.workflow.stages[index(t.workflow, t.stage)]!.ownership_mode === 'command';
+  if (command_stage !== (o.command_run !== undefined))
+    throw new PlannerError(
+      'validation',
+      command_stage
+        ? `Stage ${t.stage} is a command stage: Panels files its proposal from the command output. The proposal was not filed.`
+        : `Stage ${t.stage} is not a command stage.`,
+      { ticket_id: id, stage: t.stage },
+    );
   const parked = review.proposal_reviewer({
     stage: t.stage,
     ceiling: t.ceiling,
@@ -552,6 +564,13 @@ export function file_current_proposal(
     now: o.now,
     parked_destination: parked,
     worker_type_definition: t.workflow,
+    command_run:
+      o.command_run === undefined
+        ? undefined
+        : {
+            run_record: o.command_run.run_record,
+            checkout_changed: o.command_run.checkout_changed,
+          },
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
   // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.

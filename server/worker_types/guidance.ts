@@ -13,6 +13,10 @@ export function render_workflow_guide(definition: WorkflowDefinition): string {
     sections.push(
       `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage.ownership_mode || 'terminal'}. Result: \`${stage.gating_field || 'none'}\`.`,
     );
+    if (stage.command)
+      sections.push(
+        `Panels runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
+      );
     if (stage.instructions) sections.push(stage.instructions);
   }
   return sections.join('\n\n') + '\n';

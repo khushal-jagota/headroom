@@ -20,6 +20,7 @@ import {
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { live_command_run } from '../command_runs/home.ts';
 import { read_manager } from '../managers/data.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
@@ -64,6 +65,12 @@ export async function move_work(
           title = work.title;
           read_machine(sql, machine_id);
           if (work.machine_id === machine_id) return work;
+          // A run changes the checkout until it ends, so the move's Git proof cannot read it.
+          if (owner.kind === 'ticket' && live_command_run(sql, owner.id) !== null)
+            throw new PlannerError(
+              'already_running',
+              'A command runs on this Ticket. Wait for its run to end before a move.',
+            );
           for (const selected of [machine_id, work.machine_id])
             if (
               !can_execute_machine(selected, sql) ||

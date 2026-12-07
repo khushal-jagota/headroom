@@ -32,6 +32,8 @@ export function compose_worker_step_prompt(
     worker_type_definition: WorkflowDefinition;
     /** The attempt resumes a step whose last turn was cut off, for this reason. */
     resume_reason?: string | null;
+    /** The stage before this one was a command stage, and this is its last run. */
+    previous_command_run?: { run_record: string; checkout_changed: boolean } | null;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
@@ -72,6 +74,19 @@ export function compose_worker_step_prompt(
     instruction =
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
+      instruction;
+  const before =
+    options.worker_type_definition.stages[
+      options.worker_type_definition.stages.findIndex((stage) => stage.id === ticket.stage) - 1
+    ];
+  if (before?.ownership_mode === 'command' && options.previous_command_run)
+    instruction =
+      `The Stage before this one, '${before.label}', was a command that Panels ran. ` +
+      `Its run record is in your Ticket folder at artifacts/${options.previous_command_run.run_record}/ ` +
+      `and its accepted output is the '${before.gating_field}' field. ` +
+      (options.previous_command_run.checkout_changed
+        ? 'The checkout changed during that run. '
+        : '') +
       instruction;
   instruction += ` Read your Ticket first: ${READ_YOUR_TICKET_COMMAND}. ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   if (ticket.starting_branch)

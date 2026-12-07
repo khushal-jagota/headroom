@@ -287,10 +287,13 @@ export class SqliteCommandMailbox {
       options,
     );
   }
-  /** The run and its mailbox command commit together, once for each attempt. */
+  /**
+   * The run and its mailbox command commit together, once for each attempt. `in_transaction`
+   * commits with them: the core marks its attempt sent there.
+   */
   async put_command_run(
     request: WireValue<'CommandRunRequest'>,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; in_transaction?: (tx: TransactionSql) => void } = {},
   ): Promise<WireValue<'MailboxCommand'>> {
     return this.put(
       (tx, now) => {
@@ -302,6 +305,7 @@ export class SqliteCommandMailbox {
           );
         const placed = data.insert_command_run_request(tx, request, now, this.machine_id);
         record_command_run(tx, request, this.machine_id, placed.command_id, now);
+        options.in_transaction?.(tx);
         return placed;
       },
       true,

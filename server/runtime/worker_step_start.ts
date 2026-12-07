@@ -42,6 +42,7 @@ import * as worker_memory from './worker_memory.ts';
 import * as needs from '../needs/data.ts';
 import { can_execute_machine } from '../tickets/locale_configuration.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
+import { latest_ended_stage_run } from '../command_runs/home.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
@@ -214,9 +215,15 @@ async function _admitted_start_ready_worker_step(
       try {
         const prompt = database.read((sql) => {
           const current_ticket = tickets_data.read_ticket(sql, ticket_id);
+          const stages = claimed.workflow.stages;
+          const before = stages[stages.findIndex((stage) => stage.id === current_ticket.stage) - 1];
           return compose_worker_step_prompt(current_ticket, {
             worker_type_definition: claimed.workflow,
             resume_reason: step_attempts.resume_reason(sql, attempt_id),
+            previous_command_run:
+              before?.ownership_mode === 'command'
+                ? latest_ended_stage_run(sql, ticket_id, before.id)
+                : null,
           });
         });
         database.write((sql) => {

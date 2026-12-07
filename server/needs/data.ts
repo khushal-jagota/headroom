@@ -234,12 +234,21 @@ export function open_step_tickets(sql: ReadSql): string[] {
 }
 
 /** Running turns that a change asked to stop, with the conversation each runs in. */
-export function stopping_turns(
-  sql: ReadSql,
-): { need_key: string; ticket_id: string; conversation_id: string | null }[] {
-  return sql.all(
-    "SELECT n.need_key,n.ticket_id,t.conversation_id FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
-  );
+export function stopping_turns(sql: ReadSql): {
+  need_key: string;
+  ticket_id: string;
+  attempt_id: number;
+  conversation_id: string | null;
+}[] {
+  return sql
+    .all<{ need_key: string; ticket_id: string; conversation_id: string | null }>(
+      "SELECT n.need_key,n.ticket_id,t.conversation_id FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
+    )
+    .map((row) => ({
+      ...row,
+      // The key names the attempt whose turn stops (`step_opener_key`).
+      attempt_id: Number(row.need_key.slice(row.need_key.lastIndexOf(':') + 1)),
+    }));
 }
 
 /** A Ticket's turn is still being stopped, so its next opener waits. */

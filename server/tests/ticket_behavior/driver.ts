@@ -43,6 +43,20 @@ import { manager_agent_key } from '../../managers/data.ts';
 import { createReadAccess, type ReadAccess } from '../../core/database/index.ts';
 import type { TestClock } from '../../core/clock.ts';
 import { fixture, fixture_path } from '../ticket_fixture.ts';
+import type {
+  CommandRunEnded,
+  CommandRunRequest,
+  CommandRunStopRequest,
+} from '../../command_runs/contracts.ts';
+import {
+  CommandRunReceiverSlot,
+  end_command_run,
+  record_command_run,
+} from '../../command_runs/home.ts';
+import {
+  command_run_receiver,
+  type CommandRunTransport,
+} from '../../runtime/command_step_start.ts';
 
 /** The fake clock starts here and moves only when a case moves it. */
 export const START = '2026-12-01T09:00:00+00:00';
@@ -118,6 +132,8 @@ export interface CreateOptions {
   worker_type?: string;
   blocked_by?: string[];
   title?: string;
+  /** A custom workflow, as `panels ticket create` takes it. */
+  workflow?: Body;
 }
 
 export interface Attention {
@@ -132,6 +148,12 @@ export interface World {
   refused_notice_starts(): number;
   /** The prompts delivered since the last call. */
   take(): Delivery[];
+  /** Every command run the home sent to the Ticket's machine, in order. */
+  readonly command_runs: readonly CommandRunRequest[];
+  /** Every stop the home sent to a running command. */
+  readonly command_stops: readonly CommandRunStopRequest[];
+  /** The machine reports how the Ticket's newest run ended. By default: exit 0 with output. */
+  end_command(ticket: string, ended?: Partial<CommandRunEnded>): void;
   readonly owner: Actor;
   chief(): Actor;
   manager(id: string): Actor;
@@ -220,6 +242,7 @@ async function compose(
   now: string,
   monotonic: () => number,
   steering: boolean,
+  command_runs: CommandRunTransport,
 ): Promise<Composition> {
   vi.stubEnv('PLAN_FAKE_NOW', now);
   const recovery: Promise<void>[] = [];
@@ -308,6 +331,7 @@ async function compose(
       now: () => context.clock.nowUnix(),
       message_files: new ConversationMessageFiles(context.config.db_path),
       upload_service: new VideoUploadService(context.database, context.config.db_path),
+      command_runs,
     },
   });
   return { server, context, registry, conversations: conversations!, mover, recovery };
@@ -359,7 +383,23 @@ export async function open_world(): Promise<World> {
   let monotonic_seconds = 1000;
   let now = START;
   let steering = true;
-  let current = await compose(path, now, () => monotonic_seconds, steering);
+  // The home's own command run records and receiver, with the Ticket's machine played by the
+  // case: `end_command` reports a run's ending as machine code's outbox would.
+  const command_runs: CommandRunRequest[] = [];
+  const command_stops: CommandRunStopRequest[] = [];
+  const transport: CommandRunTransport = {
+    async send_command_run(machine_id, request, options = {}) {
+      current.context.database.write((tx) => {
+        record_command_run(tx, request, machine_id, randomUUID(), Date.now());
+        options.in_transaction?.(tx);
+      });
+      command_runs.push(request);
+    },
+    async stop_command_run(_machine_id, request) {
+      command_stops.push(request);
+    },
+  };
+  let current = await compose(path, now, () => monotonic_seconds, steering, transport);
   // A delivery can land while one composition closes and before the next opens, so the
   // recorder reads through its own connection.
   const reader = createReadAccess(path);
@@ -601,6 +641,35 @@ export async function open_world(): Promise<World> {
 
   const world: World = {
     deliveries,
+    command_runs,
+    command_stops,
+    end_command(ticket, ended = {}) {
+      const request = command_runs.filter((run) => run.ticket_id === ticket).at(-1);
+      if (!request) throw new Error(`${ticket} has no command run`);
+      const slot = new CommandRunReceiverSlot();
+      slot.receiver = command_run_receiver(() => current.context.clock.nowUnix());
+      current.context.database.write((tx) =>
+        end_command_run(
+          tx,
+          HOME_MACHINE_ID,
+          {
+            attempt_id: request.attempt_id,
+            ticket_id: ticket,
+            ending: 'exited',
+            exit_status: 0,
+            output: 'All checks pass.\n',
+            output_too_large: false,
+            checkout_changed: false,
+            run_record: `command-runs/${request.attempt_id}`,
+            detail: null,
+            started_at_ms: 1,
+            ended_at_ms: 2,
+            ...ended,
+          },
+          slot,
+        ),
+      );
+    },
     refused_notice_starts: () => refused_notice_starts,
     take() {
       const fresh = deliveries.slice(taken);
@@ -632,6 +701,7 @@ export async function open_world(): Promise<World> {
             title: options.title ?? 'Behavior Ticket',
             brief: 'Agreed brief.',
             worker_type: options.worker_type ?? 'coding',
+            ...(options.workflow ? { workflow: options.workflow } : {}),
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),
@@ -684,7 +754,7 @@ export async function open_world(): Promise<World> {
       await stop(current);
       if (options.deploy)
         capture_stopped_database(path, 'behavior-deploy', `capture-${monotonic_seconds}`);
-      current = await compose(path, now, () => monotonic_seconds, steering);
+      current = await compose(path, now, () => monotonic_seconds, steering, transport);
     },
     machine_offline() {
       current.context.database.write((tx) =>
