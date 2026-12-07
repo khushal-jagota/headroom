@@ -186,7 +186,8 @@ test('a step cut off three times in a row errors once and tells its Manager', as
   await world.restart();
   await world.settle();
   expect(world.take()).toEqual([]);
-});
+  // Four server starts take about 3 s here and more on a loaded CI runner.
+}, 20_000);
 
 test('no step starts while the machine is away, and one starts when it returns', async () => {
   const world = await open_world();
