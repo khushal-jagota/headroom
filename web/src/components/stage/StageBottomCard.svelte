@@ -189,6 +189,15 @@
   .stage-place :global(svg) { width:18px; height:18px; }
   .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .stage-place:is([aria-expanded="true"]) { background:var(--wash-selected); color:var(--tone-strong); }
+  /* A deep tile on hover, one colour per place, the glyph in its partner colour (DESIGN.md,
+     "Character in the frame"). After the rules above, so it shows on the page you are on too. */
+  .stage-review:hover { color:var(--place-tile-review-ink); }
+  .stage-review:hover::before { background-color:var(--place-tile-review); }
+  .stage-review:hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+  .stage-review:hover :global(svg) { color:var(--place-tile-review-glyph); }
+  .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
+  .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
+  .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review :global(svg), .stage-place, .stage-card::before, .stage-card > * { transition:none; } }
   /* A phone reaches Review, Usage and Settings from its bottom bar: the bar keeps Settled. */

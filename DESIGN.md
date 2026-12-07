@@ -44,6 +44,8 @@ bubble-less assistant, recessed composer).
 4. **One accent, one meaning.** `--accent-bright` means *needs the human* — a pending
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
+   The deep colours of "Character in the frame" below are not accents: they live only in the frame
+   and in short moments, never on a working surface.
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
    contained pill; the agent's is bare prose. The gate is the accent; settled state is quiet. Don't
@@ -79,13 +81,36 @@ bubble-less assistant, recessed composer).
    the system face on a Mac, and the self-hosted Inter (`assets/fonts/`) everywhere
    else. Hierarchy comes from size, weight, spacing, and emphasis. Code, diffs, tool output,
    and `code`, `pre`, `kbd`, and `samp` retain monospace because alignment carries meaning. Italics are for
-   input placeholders and the quiet line on a Manager page.
+   input placeholders and the quiet line on a Manager page. One numeral stands outside the sans
+   voice: Review's count of cards left, in heavy condensed Archivo, which is decoration, not text.
 
 10. **Depth is rationed to the ask.** The one raised approval surface earns a top highlight
     and a long soft shadow, with the accent Approve glowing beneath.
     Nothing else on any page is elevated. Hairlines survive only where a real list needs a seam
     (the ticket stage spine, manager rows) and at the conversation rail edge; blocks are
     otherwise separated by space, not lines.
+
+## Character in the frame
+
+Working surfaces stay quiet: cards, rows, type and the conversation are as above. The owner's
+character lives in the frame (the seams, the dark ground between the panels) and in short moments.
+
+- **Deep colours, never dusty.** Every character colour is a token in `tokens.css`, deep and
+  intense: pink, red, orange, green, cyan, cobalt, violet, the Chief's yellow and gold.
+- **Seam colour is the place's project.** A Manager's page takes its project's colour, a Ticket its
+  Manager's project, the Chief of Staff its own yellow, and Review the needs-you accent. Projects
+  take the seven `--seam-project-*` colours in the order they were made; the eighth starts again.
+- **One pulse.** Every colour moment comes in over `--pulse-in` (120ms), holds `--pulse-hold`
+  (140ms) and goes over `--pulse-out` (740ms). Nothing writes its own timing.
+- **Hover never pulses; a move does.** Hover is a faded glow round the hovered sidebar card. A
+  move pulses every seam in full colour, then settles to a tint (`--seam-tint`) that stays.
+- **Reward on action.** In Review each move flashes the seams full blue and the count of cards
+  left, which then rests grey. The final page holds full blue seams and a cut-out square in one of
+  five designed spots, the next each visit.
+- **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
+  Focus switch pulses its colour and goes back; links in text are pink, and a cobalt block with
+  white words on hover.
+- **Reduced motion** keeps the colours and drops the pulses.
 
 ## Applied so far
 

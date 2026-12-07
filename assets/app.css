@@ -242,6 +242,20 @@ strong {
 .focus-switch:not([data-setting="0"]) .focus-switch-knob { background:var(--accent-bright); }
 .focus-switch:not([data-setting="0"]) .focus-switch-stop::before { background:color-mix(in srgb, var(--accent-bright) 55%, transparent); }
 .focus-switch .focus-switch-stop[data-aimed]::before { inset:0; background:rgb(255 255 255 / 16%); }
+/* Each new position pulses its deep colour, then goes back to the look above (RailFocusSwitch
+   holds data-fresh for the pulse's in and hold). In over --pulse-in, back over --pulse-out. */
+.focus-switch-track { transition:background var(--pulse-out) ease-in-out, box-shadow var(--pulse-out) ease-in-out; }
+.focus-switch-knob { transition:transform var(--motion-base) var(--motion-ease), background var(--pulse-out) ease-in-out; }
+.focus-switch-stop::before { transition:inset var(--motion-fast) var(--motion-ease), background var(--pulse-out) ease-in-out; }
+.focus-switch[data-fresh] .focus-switch-track { transition-duration:var(--pulse-in); }
+.focus-switch[data-fresh] .focus-switch-knob { transition:transform var(--motion-base) var(--motion-ease), background var(--pulse-in) ease-out; }
+.focus-switch[data-fresh] .focus-switch-stop::before { transition:inset var(--motion-fast) var(--motion-ease), background var(--pulse-in) ease-out; }
+.focus-switch[data-fresh][data-setting="1"] .focus-switch-track { background:var(--focus-pulse-1-track); box-shadow:inset 0 0 0 1px rgb(0 0 0 / 18%); }
+.focus-switch[data-fresh][data-setting="1"] .focus-switch-knob { background:var(--focus-pulse-1-knob); }
+.focus-switch[data-fresh][data-setting="1"] .focus-switch-stop::before { background:var(--focus-pulse-1-stop); }
+.focus-switch[data-fresh][data-setting="2"] .focus-switch-track { background:var(--focus-pulse-2-track); box-shadow:inset 0 0 0 1px rgb(0 0 0 / 18%); }
+.focus-switch[data-fresh][data-setting="2"] .focus-switch-knob { background:var(--focus-pulse-2-knob); }
+.focus-switch[data-fresh][data-setting="2"] .focus-switch-stop::before { background:var(--focus-pulse-2-stop); }
 @media (prefers-reduced-motion:reduce) {
   .focus-switch :is(.focus-switch-knob, .focus-switch-track), .focus-switch-stop::before { transition:none; }
 }
@@ -465,19 +479,28 @@ strong {
   vertical-align: middle;
 }
 
-/* A link is text in the strong tone with a quiet underline. The accent is kept for needs-you
- * marks, so a link never borrows it. */
-.markdown a {
-  color: var(--tone-strong);
+/* A link in text is pink with a soft pink underline; on hover it becomes a cobalt block with
+ * white words (DESIGN.md, "Character in the frame"). The needs-you accent stays out of links. */
+.markdown a:not(.pv-act, .pv-name) {
+  color: var(--link-ink);
   text-decoration: underline;
-  text-decoration-color: var(--tone-faint);
+  text-decoration-color: var(--link-underline);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
-  transition: text-decoration-color var(--motion-fast) var(--motion-ease);
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background-color: transparent;
+  box-shadow: 0 0 0 2px transparent;
+  transition: color var(--motion-fast) var(--motion-ease), text-decoration-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 
-.markdown a:hover {
-  text-decoration-color: var(--tone-secondary);
+.markdown a:not(.pv-act, .pv-name):hover {
+  color: var(--link-hover-ink);
+  text-decoration-color: transparent;
+  background-color: var(--link-hover-block);
+  box-shadow: 0 0 0 2px var(--link-hover-block);
 }
 
 .file-preview {
@@ -549,7 +572,10 @@ strong {
   text-underline-offset: var(--link-artifact-underline-offset);
   overflow-wrap: anywhere;
 }
-.file-preview-artifact-link:hover, .markdown a.file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
+.file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
+/* In text, an artifact's link is an ordinary link: pink, and the cobalt block on hover. */
+.markdown a.file-preview-artifact-link { color: var(--link-ink); text-decoration-color: var(--link-underline); }
+.markdown a.file-preview-artifact-link:hover { color: var(--link-hover-ink); text-decoration-color: transparent; }
 .file-preview-artifact-link:focus { outline: 0; }
 .file-preview-artifact-link:focus-visible {
   outline: var(--focus-width) solid var(--focus-ring);
@@ -4017,16 +4043,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-narration-code-ink);
 }
 
-/* A link is the agent's ink with a soft underline; the accent stays "needs you". */
+/* A link in the conversation is the same pink link, its underline a little lower. */
 .chat-thread .markdown a { overflow-wrap: anywhere; }
 .chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act) {
-  color: var(--cv-ink);
-  text-decoration-color: var(--cv-answer-link-underline);
   text-underline-offset: 3px;
-}
-.chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act):hover {
-  color: var(--cv-hover-ink);
-  text-decoration-color: var(--cv-ink);
 }
 .chat-thread .markdown a:focus-visible {
   outline: var(--cv-focus-width) solid var(--cv-accent);
