@@ -17,6 +17,8 @@ import {
   type NeedState,
 } from './contracts.ts';
 import { derive_ticket_needs, step_opener_key, type TicketNeedFacts } from './logic/derive.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
 
 /** A refused or dropped notice waits this long before the mover offers it again. */
 const RETRY_AFTER_SECONDS = 5;
@@ -252,34 +254,6 @@ export function turn_stopped(tx: TransactionSql, need_key: string): void {
   tx.run("DELETE FROM needs WHERE need_key=? AND state='stopping'", [need_key]);
 }
 
-/**
- * A Ticket's turn failed: its review holder hears of it, unless the owner holds the review. The
- * conversation record calls this in the write that records the failure.
- */
-export function write_turn_failure_notice(
-  tx: TransactionSql,
-  notice: { conversation_id: string; event_sequence: number; error_summary: string; now: number },
-): void {
-  const row = tx.get<{ id: string; title: string; ceiling_holder: string }>(
-    'SELECT id,title,ceiling_holder FROM tickets WHERE conversation_id=?',
-    [notice.conversation_id],
-  );
-  if (row === undefined) return;
-  const holder = JSON.parse(row.ceiling_holder) as Principal;
-  if (holder.kind !== 'manager' && holder.kind !== 'chief') return;
-  insert(
-    tx,
-    {
-      need_key: `turn_failure_notice:${notice.conversation_id}:${notice.event_sequence}`,
-      kind: 'turn_failure_notice',
-      ticket_id: row.id,
-      recipient: holder,
-      summary: `Ticket \`${row.id}\` (${row.title}) failed: ${notice.error_summary}`,
-    },
-    notice.now,
-  );
-}
-
 /** A measure source failed. Its responsible Manager or the Chief hears of each episode once. */
 export function write_source_failure_notice(
   tx: TransactionSql,
@@ -428,20 +402,42 @@ export function return_submission(
 }
 
 /**
- * The recipient ledger settled a prompt. If it carried notices, settle them: delivered and
- * uncertain finish them (an uncertain notice may have arrived, so it is not sent again), a refusal
- * or a drop returns them after the retry wait. Called in the same write as the ledger's settle.
+ * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
+ * through `apply()`. Notices settle here: delivered and uncertain finish them (an uncertain notice
+ * may have arrived, so it is not sent again), a refusal or a drop returns them after the retry
+ * wait. Called in the same write as the ledger's settle.
  */
 export function settle_submission(
   tx: TransactionSql,
   sender_message_id: string,
   state: string,
   now: number,
+  reason: string | null = null,
 ): void {
-  if (!sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX)) return;
+  if (!sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX)) {
+    settle_step_opener(tx, sender_message_id, state, reason, now);
+    return;
+  }
   if (state === 'delivered' || state === 'uncertain') finish(tx, sender_message_id, now);
   else if (state === 'refused' || state === 'discarded')
     return_submission(tx, sender_message_id, now, { retry_after: true });
+}
+
+/** A step opener in flight under this submission: its attempt hears the ledger's outcome. */
+function settle_step_opener(
+  tx: TransactionSql,
+  submission_id: string,
+  state: string,
+  reason: string | null,
+  now: number,
+): void {
+  const step = tx.get<{ attempt_id: number }>(
+    "SELECT a.attempt_id FROM needs n JOIN ticket_step_attempts a ON a.opener_message_id=n.submission_id WHERE n.kind='step_opener' AND n.submission_id=?",
+    [submission_id],
+  );
+  if (step === undefined) return;
+  const outcome = opener_outcome_from_ledger(state, reason);
+  if (outcome !== null) apply(tx, 'opener_outcome', Number(step.attempt_id), outcome, now);
 }
 
 /** Delivery recognises a notice by its submission id. */

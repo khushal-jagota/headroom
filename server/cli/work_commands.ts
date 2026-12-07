@@ -1007,17 +1007,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       });
       const configuration = data.employee_configuration;
       const launch = `${scalar(configuration.employee_backend)} ${scalar(configuration.employee_launch_model)}`;
-      let human = data.started
-        ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}`
-        : data.delivery_fate === 'uncertain'
-          ? `${scalar(v.ticket_id)} start delivery is uncertain. The Worker claim remains held.`
-          : data.delivery_fate === 'refused'
-            ? `${scalar(v.ticket_id)} start delivery was refused`
-            : data.start_under_way
-              ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. The new Worker is still starting.`
-              : data.not_started_because === null
-                ? `${scalar(v.ticket_id)} has not started yet. Nothing on the Ticket blocks it, and the automatic loop tries again.`
-                : `${scalar(v.ticket_id)} did not start: ${scalar(data.not_started_because)}`;
+      let human = data.step_queued
+        ? data.step_waits_for === null
+          ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`
+          : `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step waits: ${scalar(data.step_waits_for)}`
+        : `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. No step is due at its current Stage.`;
       if (data.revision_restarted_in_fresh_conversation)
         human +=
           '\nThe revision continues in a fresh conversation. The old working context is gone, and only the revision feedback carries over.';

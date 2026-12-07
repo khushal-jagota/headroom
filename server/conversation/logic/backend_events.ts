@@ -46,7 +46,6 @@ export interface InterpretedBackendEvent {
   readonly predicted: RunningTurn | null;
   readonly compacted: boolean;
   readonly compaction_result: AutomaticCompactionResult | null;
-  readonly failure_notice: boolean;
 }
 /** The longest failed-turn summary and recorded backend failure detail. */
 const FAILURE_SUMMARY_MAXIMUM_CHARACTERS = 240;
@@ -131,7 +130,6 @@ export function interpret_backend_event(
   let lifecycle: readonly LifecycleFact[] = [];
   const compacted = event instanceof ContextCompacted;
   let compaction_result: AutomaticCompactionResult | null = null;
-  let failure_notice = false;
   const predicted =
     running !== null &&
     (compacted ||
@@ -223,7 +221,6 @@ export function interpret_backend_event(
         )
         .map((fact) => ({ ...fact, status: S.unavailable })),
     ];
-    failure_notice = event.ending === 'failed' && !running.automatic_notice;
     if (predicted) {
       predicted.ended = true;
       predicted.pending_permission_ask_ids.clear();
@@ -232,5 +229,5 @@ export function interpret_backend_event(
       predicted.user_input_provider_ids.clear();
     }
   }
-  return { payloads, lifecycle, predicted, compacted, compaction_result, failure_notice };
+  return { payloads, lifecycle, predicted, compacted, compaction_result };
 }

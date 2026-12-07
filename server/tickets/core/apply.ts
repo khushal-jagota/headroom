@@ -10,9 +10,13 @@
  * blocker that reaches Done, adds that Ticket itself. Observers follow from the change list:
  * no writer calls them.
  *
+ * A Ticket change always emits the change signal, even inside a silent write of the conversation
+ * record, so the mover and the screens see it.
+ *
  * Reads do not need the door. Read a Ticket with the read functions of `tickets/data/`.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { announce_change_after_commit } from '../../core/database/index.ts';
 import { observe_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
@@ -46,14 +50,6 @@ function attempt_ticket(sql: ReadSql, attempt_id: number): string[] {
   );
   return row ? [row.ticket_id] : [];
 }
-function opener_ticket(sql: ReadSql, sender_message_id: string): string[] {
-  const row = sql.get<{ ticket_id: string }>(
-    'SELECT ticket_id FROM ticket_step_attempts WHERE opener_message_id=?',
-    [sender_message_id],
-  );
-  return row ? [row.ticket_id] : [];
-}
-
 const INTENTS = {
   // A Ticket's life.
   create: intent(data.create_ticket, ([o], ticket) => ({ ticket_ids: [ticket.id], now: o.now })),
@@ -88,7 +84,7 @@ const INTENTS = {
     data.write_ticket_last_chosen_configuration,
     ticket_and_options,
   ),
-  // Step Attempts: the loop's starts, opener outcomes, restart and deploy recovery.
+  // Step Attempts: the mover's starts, opener outcomes, runner reports, restart and recovery.
   start_step: intent(data.start_queued_step, ticket_and_options),
   opener_dispatched: intent(step_attempts.opener_dispatched, ([attempt_id, now], _, sql) => ({
     ticket_ids: attempt_ticket(sql, attempt_id),
@@ -102,13 +98,6 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
-  opener_settled_by_ledger: intent(
-    step_attempts.settle_step_opener,
-    ([sender_message_id, , , now], _, sql) => ({
-      ticket_ids: opener_ticket(sql, sender_message_id),
-      now,
-    }),
-  ),
   unsent_openers_released: intent(step_attempts.release_unsent_openers, ([now], ticket_ids) => ({
     ticket_ids,
     now,
@@ -117,10 +106,21 @@ const INTENTS = {
     ticket_ids: [ticket_id],
     now,
   })),
-  step_requeued: intent(step_attempts.open_next_attempt, ([ticket_id, now]) => ({
-    ticket_ids: [ticket_id],
+  // The agent runner's reports on the turn an attempt follows, each stamped with the attempt.
+  attempt_started: intent(step_attempts.attempt_started, ([attempt_id, , now], _, sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  attempt_waiting: intent(step_attempts.attempt_waiting, ([attempt_id, , now], _, sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
+  attempt_failed: intent(step_attempts.attempt_failed, ([attempt_id, , , now], _, sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
+  // Delivery proved that the old Worker stopped.
+  worker_restarted: intent(data.restart_worker_step, ticket_and_options),
   recovery_resumed_paired: intent(
     step_attempts.recovery_resumed_paired_stage,
     ([attempt_id, now], _, sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
@@ -190,5 +190,6 @@ export function apply<K extends TicketIntent>(
     ),
   };
   for (const observe of OBSERVERS) observe(tx, change);
+  if (change.ticket_ids.length > 0) announce_change_after_commit(tx);
   return result;
 }

@@ -14,13 +14,10 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { video_send_admission } from '../conversation/video_send_admission.ts';
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
-import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
-import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
@@ -138,15 +135,6 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
                   now,
                 });
               },
-        start_worker_step: () =>
-          start_ready_worker_step(request.params.ticket_id, {
-            connect_database: () => services.database,
-            conversation_system: conversations(services),
-            worker_type_registry: configured_worker_type_registry(),
-            now: () => services.clock.nowUnix(),
-            message_files: files,
-            upload_service: new VideoUploadService(services.database, services.config.db_path),
-          }),
       },
     );
   });

@@ -17,7 +17,7 @@ The rule set derives:
 - a **review notice**, when a Manager or the Chief holds a parked proposal;
 - an **error alert**, when a supervised Ticket's attempt errors, unless recovery withheld it while it tries to resume the step.
 
-Two sources outside Ticket state write their own notices, in the same write as the event: a Ticket turn that fails while an agent holds its review, and a [measure source](measures.md) failure.
+One source outside Ticket state writes its own notices, in the same write as the event: a [measure source](measures.md) failure. A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
 
 An owner review is not a need. The owner has no conversation, so a proposal parked with the owner is [attention](attention.md), not work for a runner.
 
@@ -31,7 +31,7 @@ The mover wakes on the [change signal](live-updates.md) and on a slow timer. Out
 
 For steps, it starts each ready Ticket's queued attempt and sends its opener, with the decision notes stored on that attempt. See [Worker steps](worker-steps.md). Before that, it interrupts every turn that a change asked to stop.
 
-For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. The [recipient ledger](conversations.md) records that message like any other, and its settle point settles every need in it, in the same write:
+For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. The [recipient ledger](conversations.md) records that message like any other, and its settle point settles every need in it, in the same write. A step opener settles the same way: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
 
 - delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
 - refused or dropped: the notices open again after a short wait;

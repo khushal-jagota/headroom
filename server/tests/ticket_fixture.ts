@@ -194,7 +194,7 @@ export function requeue_step(db: Database, id: string, expected: Ticket, time = 
       current.step_attempt?.state !== expected.step_attempt?.state
     )
       return false;
-    apply(tx, 'step_requeued', id, time);
+    apply(tx, 'worker_restarted', id, { killed_conversation_id: null, now: time });
     return true;
   });
 }

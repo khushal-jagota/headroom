@@ -165,6 +165,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
   const status = derive_ticket_status({
     has_pending_proposal: pending !== null,
     step_attempt_state: step_attempt?.state ?? null,
+    stage_ownership_mode: workflow.stages.find((stage) => stage.id === r.stage)?.ownership_mode,
     has_live_blocker: !!r.has_live_blocker,
   });
   return {
@@ -997,6 +998,23 @@ export function clear_ticket_conversation_link(
     [o.now, id, o.expected_conversation_id],
   ).changes;
   return changed;
+}
+/**
+ * Delivery proved that the old Worker stopped. The open attempt closes whatever its state, the
+ * old conversation link goes, and a queued attempt opens for the mover to start. It carries the
+ * notes whose opener never reached the agent.
+ */
+export function restart_worker_step(
+  tx: TransactionSql,
+  id: string,
+  o: { killed_conversation_id: string | null; now: number },
+): void {
+  step_attempts.open_next_attempt(tx, id, o.now);
+  if (o.killed_conversation_id !== null)
+    clear_ticket_conversation_link(tx, id, {
+      expected_conversation_id: o.killed_conversation_id,
+      now: o.now,
+    });
 }
 /** Automatic maintenance follows the current Ticket's permission to run. */
 export function automated_maintenance_suppression_reason(

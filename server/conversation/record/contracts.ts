@@ -155,7 +155,6 @@ export interface AppendOptions {
   readonly automatic_compaction_confirmed?: boolean;
   readonly working_turn_compaction_confirmed?: boolean;
   readonly automatic_compaction_result?: AutomaticCompactionResult | null;
-  readonly create_failure_notice?: boolean;
   readonly owner_read_through_sequence?: number | null;
   readonly lifecycle?: readonly LifecycleFact[];
   readonly recording_receipt?: NativeMessageOperation | null;
@@ -229,15 +228,6 @@ export interface RecordParticipants {
     sql: ReadSql,
     conversation_id: string,
   ) => readonly (readonly [string, string])[];
-  readonly failure_notice?: (
-    tx: TransactionSql,
-    notice: {
-      readonly conversation_id: string;
-      readonly event_sequence: number;
-      readonly error_summary: string;
-      readonly now: number;
-    },
-  ) => void;
   readonly is_memory_notice?: (sender_message_id: string | null) => boolean;
   readonly automated_maintenance_suppression_reason?: (
     sql: ReadSql,

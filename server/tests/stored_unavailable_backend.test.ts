@@ -234,14 +234,13 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
       await call('POST', '/tickets', { title: 'New', worker_type: 'coding', brief: 'Brief.' }),
     ).toEqual({ status: 400, body: REFUSAL });
 
-    // The mover's pass leaves the Ticket alone, and a restart says why it did not start.
+    // The mover's pass leaves the Ticket alone, and a restart says why its fresh step waits.
     expect((await call('POST', '/test/poll/mover')).status).toBe(200);
     expect(await call('POST', `/tickets/${f.ticket.id}/restart-worker`, {})).toMatchObject({
       status: 200,
       body: {
-        started: false,
-        delivery_fate: null,
-        not_started_because: 'the backend hermes is not available in this build',
+        step_queued: true,
+        step_waits_for: 'the backend hermes is not available in this build',
       },
     });
 

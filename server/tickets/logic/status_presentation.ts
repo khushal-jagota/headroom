@@ -23,11 +23,16 @@ export function derive_ticket_status(facts: {
   has_pending_proposal: boolean;
   /** The state of the open Step Attempt, or null. */
   step_attempt_state: string | null;
+  /** The current stage's ownership mode. A user-owned stage's waiting attempt is the user's. */
+  stage_ownership_mode: string | null | undefined;
   has_live_blocker: boolean;
 }): TicketStatus {
   if (facts.has_pending_proposal && !facts.has_live_blocker) return 'awaiting_approval';
   if (facts.step_attempt_state === 'errored') return 'errored';
   if (facts.step_attempt_state === 'active') return 'agent_owned';
+  // A Worker whose turn ended without a proposal still owns its stage's work.
+  if (facts.step_attempt_state === 'waiting' && facts.stage_ownership_mode !== 'user')
+    return 'agent_owned';
   if (facts.has_live_blocker) return 'blocked';
   return 'empty';
 }

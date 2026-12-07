@@ -135,12 +135,8 @@ test('restart keeps a worker completion that lands during kill', async () => {
     propose(db, read(db, ticket.id), 'Completed while restart waited.');
     await kill(id);
   });
-  const result = await restart_worker(system, db, OWNER, ticket.id, {
-    now: options.now,
-    start_worker_step: () => start_ready_worker_step(ticket.id, options),
-  });
-  expect(result.started).toBe(false);
-  expect(result.not_started_because).toContain('awaiting_approval');
+  const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
+  expect(result.step_queued).toBe(false);
   expect(read(db, ticket.id)).toMatchObject({
     step_attempt: null,
     conversation_id: null,
@@ -162,11 +158,10 @@ test('restart releases the current errored claim generation after kill', async (
     fail_step(db, ticket.id, 'delivery uncertain');
     await kill(id);
   });
-  const result = await restart_worker(system, db, OWNER, ticket.id, {
-    now: options.now,
-    start_worker_step: () => start_ready_worker_step(ticket.id, options),
-  });
-  expect(result.started).toBe(true);
+  const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
+  expect(result).toMatchObject({ step_queued: true, step_waits_for: null });
+  // The mover starts the fresh step.
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
   const restarted = read(db, ticket.id);
   expect(restarted.step_attempt?.state).toBe('active');
   expect(restarted.step_attempt!.attempt_id).toBeGreaterThan(admitted.step_attempt!.attempt_id);
@@ -188,12 +183,7 @@ test('failed restart admits messages to its retained source and requires cleanup
       if (!cleanup_complete) throw new PlannerError('retry_later', 'Worker cleanup is not proven');
     });
   });
-  const start = vi.fn(() => start_ready_worker_step(ticket.id, options));
-  const restart = () =>
-    restart_worker(system, db, OWNER, ticket.id, {
-      now: options.now,
-      start_worker_step: start,
-    });
+  const restart = () => restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   const lifecycle = () =>
     db.read((sql) =>
       sql.get<{ retiring: number }>(
@@ -208,7 +198,6 @@ test('failed restart admits messages to its retained source and requires cleanup
     conversation_id: old_id,
     step_attempt: expect.objectContaining({ state: 'errored' }),
   });
-  expect(start).not.toHaveBeenCalled();
   const message = await send_message(
     system,
     db,
@@ -224,17 +213,16 @@ test('failed restart admits messages to its retained source and requires cleanup
 
   await expect(restart()).rejects.toMatchObject({ code: 'retry_later' });
   expect(lifecycle()).toEqual({ retiring: 0 });
-  expect(read(db, ticket.id).conversation_id).toBe(old_id);
-  expect(start).not.toHaveBeenCalled();
+  expect(read(db, ticket.id).step_attempt?.state).toBe('errored');
 
   cleanup_complete = true;
-  await expect(restart()).resolves.toMatchObject({ started: true });
-  expect(start).toHaveBeenCalledTimes(1);
+  await expect(restart()).resolves.toMatchObject({ step_queued: true });
+  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
   expect(read(db, ticket.id).conversation_id).not.toBe(old_id);
   expect(lifecycle()).toEqual({ retiring: 0 });
 });
 
-test('restart defers the next opener and only one starts a fresh conversation', async () => {
+test('restart defers the next opener, and the fresh step starts once in a fresh conversation', async () => {
   const { db, system, options } = setup();
   const ticket = edit(db, create(db), { ceiling: 'needs_implementation' });
   await start_ready_worker_step(ticket.id, options);
@@ -249,10 +237,7 @@ test('restart defers the next opener and only one starts a fresh conversation', 
     await may_kill;
     await kill(id);
   });
-  const restarting = restart_worker(system, db, OWNER, ticket.id, {
-    now: options.now,
-    start_worker_step: () => start_ready_worker_step(ticket.id, options),
-  });
+  const restarting = restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   await kill_started;
   try {
     propose(db, read(db, ticket.id), 'Advance before the next opener.');
@@ -277,7 +262,10 @@ test('restart defers the next opener and only one starts a fresh conversation', 
     expect(system.backend_prompt_writes(old_id)).toHaveLength(1);
     release_kill();
     const [restarted, next] = await Promise.all([restarting, next_step]);
-    expect([restarted.started, next.started].filter(Boolean)).toHaveLength(1);
+    expect(next.started).toBe(false);
+    expect(restarted.step_queued).toBe(true);
+    expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
+    expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
     const current = read(db, ticket.id);
     expect(current.stage).toBe('needs_implementation');
     expect(current.step_attempt?.state).toBe('active');
@@ -289,31 +277,6 @@ test('restart defers the next opener and only one starts a fresh conversation', 
     await restarting;
   }
 });
-
-// Gap: the restart cases above let the restart's own start win. When the readiness loop takes the
-// step first, the restart finds nothing to do and must not report a failed start. The in-memory
-// system and an explicit first start fix the order that the loop wins by chance.
-test.each(['running', 'still starting'] as const)(
-  'restart reports no failure when another start takes the step and its Worker is %s',
-  async (worker) => {
-    const { db, system, options } = setup();
-    const ticket = create(db);
-    await start_ready_worker_step(ticket.id, options);
-    const result = await restart_worker(system, db, OWNER, ticket.id, {
-      now: options.now,
-      start_worker_step: async () => {
-        await start_ready_worker_step(ticket.id, options);
-        if (worker === 'still starting') vi.spyOn(system, 'is_running').mockResolvedValue(false);
-        return start_ready_worker_step(ticket.id, options);
-      },
-    });
-    expect(result).toMatchObject({
-      started: worker === 'running',
-      start_under_way: worker === 'still starting',
-      not_started_because: null,
-    });
-  },
-);
 
 // The HTTP restart list never reaches an absent Mac. Admission must not kill,
 // start, edit launch configuration, or change its already-owned claim/link.
@@ -329,12 +292,10 @@ test('restart refuses a Mac ticket while the Mac is away without changing it', a
   });
   const before = read(db, ticket.id);
   const kill = vi.spyOn(system, 'kill');
-  const start = vi.fn(() => start_ready_worker_step(ticket.id, options));
   const configure = vi.fn();
   await expect(
     restart_worker(system, db, OWNER, ticket.id, {
       now: options.now,
-      start_worker_step: start,
       write_employee_configuration: configure,
     }),
   ).rejects.toMatchObject({
@@ -343,7 +304,6 @@ test('restart refuses a Mac ticket while the Mac is away without changing it', a
     detail: { ticket_id: ticket.id },
   });
   expect(kill).not.toHaveBeenCalled();
-  expect(start).not.toHaveBeenCalled();
   expect(configure).not.toHaveBeenCalled();
   expect(read(db, ticket.id)).toEqual(before);
 });
@@ -487,11 +447,9 @@ test('a decision reaches the next opener after the turn, and restart resends an 
   );
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  const result = await restart_worker(system, db, OWNER, ticket.id, {
-    now: options.now,
-    start_worker_step: () => start_ready_worker_step(ticket.id, options),
-  });
+  const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
+  await start_ready_worker_step(ticket.id, options);
   const fresh = read(db, ticket.id).conversation_id!;
   expect(fresh).not.toBe(id);
   expect(system.backend_prompt_writes(fresh)[0]!.text).toContain(
@@ -969,10 +927,8 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
   upload_now += 48 * 60 * 60;
   uploads.recover_and_cleanup();
   for (const ref of refs) expect(uploads.status(ref.upload_id).state).toBe('admitted');
-  await restart_worker(system, db, OWNER, ticket.id, {
-    now: () => now,
-    start_worker_step: () => start_ready_worker_step(ticket.id, files),
-  });
+  await restart_worker(system, db, OWNER, ticket.id, { now: () => now });
+  await start_ready_worker_step(ticket.id, files);
   const retried_id = read(db, ticket.id).conversation_id!;
   expect(retried_id).not.toBe(id);
   const prompt = system.backend_prompt_writes(retried_id).at(-1)!.content;

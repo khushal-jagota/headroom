@@ -39,6 +39,7 @@ import { step_attempts_step } from './ts_20261206_step_attempts.ts';
 import { proposal_id_step } from './ts_20261207_proposal_id.ts';
 import { needs_step } from './ts_20261208_needs.ts';
 import { step_needs_step } from './ts_20261209_step_needs.ts';
+import { attempt_turns_step } from './ts_20261210_attempt_turns.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -125,6 +126,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   proposal_id_step,
   needs_step,
   step_needs_step,
+  attempt_turns_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

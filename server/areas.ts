@@ -25,11 +25,8 @@ import {
   observe_events as observe_credential_requests,
   reconcile_deliveries as reconcile_credential_requests,
 } from './credentials/requests/data.ts';
-import {
-  admit_notice_submission,
-  is_notice_submission,
-  write_turn_failure_notice,
-} from './needs/data.ts';
+import { admit_notice_submission, is_notice_submission } from './needs/data.ts';
+import { report_ticket_turns } from './tickets/turn_reports.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
@@ -97,7 +94,8 @@ export function createAreasRuntime(
         sender_message_ids.every(is_notice_submission),
       automated_maintenance_suppression_reason,
       is_memory_notice: is_memory_notice_sender_message_id,
-      failure_notice: write_turn_failure_notice,
+      transaction_participant: (tx, transition) =>
+        report_ticket_turns(tx, transition, clock.nowUnix()),
       admit_notice(tx, _conversation_id, sender_message_id, now) {
         const is_manager_notice = is_notice_submission(sender_message_id);
         return new PromptDispatchDecision({

@@ -29,21 +29,12 @@ test('a failed turn errors the Ticket and alerts its Manager', async () => {
   expect(notice!.text).toContain('failed');
 });
 
-test('a failed turn alerts the holder: the Chief, or nobody for the owner (incident #11)', async () => {
+test('a failed turn alerts the Chief that supervises the Ticket (incident #11)', async () => {
+  // A failed turn errors its attempt, and the error alert goes to the supervisor, whoever holds
+  // the review. Before "Move runners and recovery onto attempts", a failed turn alerted the review
+  // holder instead, so an owner-held Ticket alerted nobody.
   const world = await open_world();
-  // The owner sees the error on the Ticket itself. No agent hears of it.
-  const owned = await world.create({ supervisor: 'chief', ceiling: 'needs_what_changes' });
-  await world.settle();
-  world.take();
-  await world.end_turn(owned, 'failed');
-  await world.settle();
-  expect(await world.ticket(owned)).toMatchObject({ needs: 'errored' });
-  expect(world.take()).toEqual([]);
-  const ticket = await world.create({
-    supervisor: 'chief',
-    ceiling: 'needs_what_changes',
-    holder: 'chief',
-  });
+  const ticket = await world.create({ supervisor: 'chief', ceiling: 'needs_what_changes' });
   await world.settle();
   world.take();
   await world.end_turn(ticket, 'failed');
@@ -61,7 +52,8 @@ test('restart Worker after a failed turn starts one fresh step (incidents #14, #
   world.take();
   const restarted = await world.owner.restart_worker(ticket);
   expect(restarted.status).toBe(200);
-  expect(restarted.body).toMatchObject({ ticket_id: ticket, started: true });
+  // The restart queues the fresh step, and the mover starts it.
+  expect(restarted.body).toMatchObject({ ticket_id: ticket, step_queued: true });
   await world.settle();
   const after = await world.ticket(ticket);
   expect(after).toMatchObject({ needs: 'working', agent_state: 'working' });

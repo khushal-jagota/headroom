@@ -88,7 +88,6 @@ export async function end_turn(
         working_turn_compaction_confirmed:
           running.compaction_confirmed && !running.automatic_compaction,
         automatic_compaction_result: interpreted.compaction_result,
-        create_failure_notice: interpreted.failure_notice,
       }),
     [
       field_mutation(running, 'ended', true),
