@@ -85,13 +85,8 @@ export function read_unresolved_turns(
       runtime_epoch,
       original_status: fact.status,
     };
-    const ticket = sql.get<{
-      id: unknown;
-      title: unknown;
-      worker_step_claim_revision: number;
-      worker_step_claim: unknown;
-    }>(
-      'SELECT id,title,worker_step_claim_revision,worker_step_claim FROM tickets WHERE conversation_id=?',
+    const ticket = sql.get<{ id: unknown; title: unknown }>(
+      'SELECT id,title FROM tickets WHERE conversation_id=?',
       [conversation_id],
     );
     if (ticket !== undefined) {
@@ -100,8 +95,6 @@ export function read_unresolved_turns(
         display_name: String(ticket.title),
         owner_kind: 'ticket',
         owner_id: String(ticket.id),
-        claim_revision: Math.trunc(ticket.worker_step_claim_revision),
-        claim: String(ticket.worker_step_claim),
       });
       continue;
     }
@@ -115,8 +108,6 @@ export function read_unresolved_turns(
         display_name: String(historical.title),
         owner_kind: 'ticket',
         owner_id: String(historical.owner_id),
-        claim_revision: null,
-        claim: null,
       });
       continue;
     }
@@ -138,8 +129,6 @@ export function read_unresolved_turns(
             : 'Agent conversation',
       owner_kind: owner !== undefined ? 'manager' : chief !== undefined ? 'chief' : 'unknown',
       owner_id: owner !== undefined ? String(owner.owner_id) : chief !== undefined ? 'chief' : null,
-      claim_revision: null,
-      claim: null,
     });
   }
   return captured;

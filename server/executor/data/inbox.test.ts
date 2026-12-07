@@ -49,7 +49,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
       ticket_id: ticket.id,
       body: {
         message: 'Exact guidance café',
-        expected_proposal_revision: ticket.pending_proposal_revision,
+        expected_proposal_revision: ticket.proposal_id,
         decision_id: 'send-back-once',
       },
     },
@@ -100,13 +100,13 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
   expect(
     database
       .read((sql) =>
-        sql.all<{ message: string }>(
-          'SELECT message FROM ticket_decision_messages WHERE ticket_id=? AND decision_id=?',
+        sql.all<{ text: string }>(
+          "SELECT json_extract(n.value,'$.text') AS text FROM ticket_step_attempts a, json_each(a.decision_notes) n WHERE a.ticket_id=? AND json_extract(n.value,'$.operation_id')=?",
           [ticket.id, 'send-back-once'],
         ),
       )
-      .map((row) => row.message),
-  ).toEqual(['Exact guidance café']);
+      .map((row) => row.text),
+  ).toEqual([expect.stringContaining('Exact guidance café')]);
   expect(
     inbox.accept(
       envelope,

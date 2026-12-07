@@ -4,7 +4,7 @@ import type { ConversationRecordStore } from '../../conversation/record/contract
 import { MessageToOwnerEventPayload } from '../../conversation/events.ts';
 import { text_message_content } from '../../conversation/message_content.ts';
 import { OWNER } from '../../core/contracts.ts';
-import { file_current_proposal } from '../../tickets/data/index.ts';
+import { apply } from '../../tickets/core/apply.ts';
 import { queue_deliveries, pending_deliveries } from '../data.ts';
 import * as apns from '../apns_data.ts';
 import { message_preview, notification_label } from '../logic/preview.ts';
@@ -52,7 +52,7 @@ export function notification_content_proof(
     throw new Error('message snapshot contract failed');
   database.write((sql) => {
     sql.run('UPDATE tickets SET title=? WHERE id=?', ['📋'.repeat(90), ticket]);
-    file_current_proposal(sql, ticket, { body: 'A new proposal', principal: sender, now });
+    apply(sql, 'propose', ticket, { body: 'A new proposal', principal: sender, now });
     const row = sql.get<{ workflow_json: string }>('SELECT workflow_json FROM tickets WHERE id=?', [
       ticket,
     ])!;

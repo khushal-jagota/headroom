@@ -81,7 +81,7 @@ extension ViewRecord {
         case .ticket(_, let t):
             let holder = t.ceilingHolder.map { $0.kind + ":" + $0.id } ?? ""
             let parts: [String] = [String(t.updatedAt), t.title, t.recapPreview, t.stage, t.ticketStatus, String(t.isBacklogged),
-                                   String(t.blocked ?? false), t.proposalField ?? "", String(t.proposalRevision ?? -1),
+                                   String(t.blocked ?? false), t.proposalField ?? "", String(t.proposalId ?? t.proposalRevision ?? -1),
                                    String(t.proposalCreatedAt ?? 0), t.gatingField ?? "", t.stageOwnership ?? "", holder,
                                    t.conversationId ?? "", t.managerId ?? "", t.integrityError?.reason ?? ""]
             return parts.joined(separator: "\u{1f}")
@@ -181,7 +181,8 @@ extension NavigationPresentation {
         guard item.isProposal else { return nil }
         for case .ticket(let id, let row) in snapshot.content.records where id == item.ticketId {
             return row.integrityError == nil && !row.isBacklogged && row.ticketStatus == "awaiting_approval"
-                && row.proposalCreatedAt == item.waitingSince && (item.proposalRevision.map { $0 == row.proposalRevision } ?? true)
+                && row.proposalCreatedAt == item.waitingSince
+                && (item.proposalID.map { $0 == (row.proposalId ?? row.proposalRevision) } ?? true)
         }
         return nil
     }

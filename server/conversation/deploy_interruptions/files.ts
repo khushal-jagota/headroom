@@ -79,10 +79,6 @@ export function manifest_from_dict(value: unknown): CaptureManifest {
     const runtime_epoch = string(turn.runtime_epoch, true);
     if (occurrence_id === null && runtime_epoch === null)
       throw new CaptureValidationError('captured turn lacks exact identity');
-    const claim = turn.claim ?? null;
-    if (claim !== null && claim !== 'none' && claim !== 'out' && claim !== 'errored') {
-      throw new CaptureValidationError('invalid captured claim');
-    }
     return {
       conversation_id,
       display_name,
@@ -90,10 +86,8 @@ export function manifest_from_dict(value: unknown): CaptureManifest {
       runtime_epoch,
       owner_kind,
       original_status: status,
-      claim,
       turn_number: integer(turn.turn_number, 1),
       owner_id: string(turn.owner_id, true),
-      claim_revision: turn.claim_revision == null ? null : integer(turn.claim_revision),
     };
   });
   return {

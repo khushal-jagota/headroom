@@ -322,17 +322,16 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
     closed_at: null,
   });
   const notice = db.read((sql) =>
-    sql.get<Record<string, unknown>>('SELECT * FROM manager_wakes WHERE measure_source_id=?', [
-      source.id,
-    ]),
+    sql.get<Record<string, unknown>>('SELECT * FROM needs WHERE measure_source_id=?', [source.id]),
   );
   expect(notice).toMatchObject({
-    source_kind: 'source_failure',
+    kind: 'source_failure_notice',
     measure_source_id: source.id,
     source_episode: 1,
     source_responsibility_revision: 1,
-    target_kind: 'chief',
-    target_id: 'chief',
+    recipient_kind: 'chief',
+    recipient_id: 'chief',
+    state: 'open',
   });
   expect(
     db.read((sql) =>

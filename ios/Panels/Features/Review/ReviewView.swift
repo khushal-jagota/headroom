@@ -154,14 +154,16 @@ private struct ReviewCardScreen: View {
         switch item.reviewItemType {
         case "message":
             ReviewMessageCard(item: item, isActive: isActive, decision: session.messageDecisions.decision(for: item, savedWork: savedWork),
-                              refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: resolve)
+                              refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip,
+                              onResolve: { through, afterExit in resolve(afterExit, replyThrough: through) })
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
-                          motion: motion, onSkip: skip, onResolve: resolve)
+                          motion: motion, onSkip: skip, onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
                                refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,
-                               cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } }, onResolve: resolve)
+                               cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
+                               onResolve: { resolve($0) })
         }
     }
 
@@ -175,10 +177,10 @@ private struct ReviewCardScreen: View {
     }
 
     /// Handled here: the card leaves at once, and the next one follows its exit.
-    private func resolve(_ afterExit: (() -> Void)?) {
+    private func resolve(_ afterExit: (() -> Void)?, replyThrough: Int? = nil) {
         // A card already leaving by Skip finishes that exit instead.
         guard session.presents(item, at: presentation), !motion.leaving else { afterExit?(); return }
-        session.resolve(item)
+        session.resolve(item, replyThrough: replyThrough)
         motion.leave(swipeWidth: nil) {
             afterExit?()
             guard session.presents(item, at: presentation) else { return }

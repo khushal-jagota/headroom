@@ -5,7 +5,7 @@ import type { SentMessagePiece } from "../conversation/wire";
 export type DecisionCommand = {
   decision: "approve" | "send_back";
   field: string;
-  expected_proposal_revision: number;
+  proposal_id: number;
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: Principal | null;
@@ -17,14 +17,14 @@ export type DecisionReceipt = {
   ticket_id: string;
   decision: DecisionCommand["decision"];
   field: string;
-  expected_proposal_revision: number;
+  proposal_id: number;
   outcome: "applied" | "refused";
   transition: {
     stage: string;
     ceiling: string;
     ceiling_holder: Principal;
     ticket_status: string;
-    pending_proposal_revision: number;
+    proposal_id: number;
   } | null;
   error: { code: string; message: string; detail: unknown } | null;
   created_at: number;

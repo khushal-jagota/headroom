@@ -6,7 +6,7 @@ import XCTest
 /// Accepted skips are evaluated on the server (`GET /api/review/queue`); the phone only persists
 /// unsent skips until `POST /api/review-skips` accepts or permanently refuses them.
 final class ReviewSkipsTests: XCTestCase {
-    private let proposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 1)
+    private let proposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 1)
     private func message(_ conversation: String, owner: String = "a", since: Double = 2, latest: Int?, skipped: Bool = false) -> ReviewItem {
         var item = ReviewItem(reviewItemType: "message", title: "A", waitingSince: since, conversationId: conversation, ownerKind: "ticket", ownerId: owner, serverSkipped: skipped)
         item.latestOwnerMessageSequence = latest
@@ -24,7 +24,7 @@ final class ReviewSkipsTests: XCTestCase {
         var list = ReviewSkipList().skipping(proposal, at: 1, whole: false).skipping(read, at: 2, whole: true)
         XCTAssertTrue(list.isSkipped(proposal))
         XCTAssertTrue(list.isSkipped(read))
-        let revised = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 2)
+        let revised = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 2)
         XCTAssertFalse(list.isSkipped(revised))
         XCTAssertFalse(list.isSkipped(message("a-c", latest: 6)))
         XCTAssertFalse(list.isSkipped(message("a-other", latest: 1)))
@@ -113,7 +113,7 @@ final class ReviewSkipsTests: XCTestCase {
     /// Recovery from an unavailable queue must update the summary without starting a pass.
     @MainActor func testReviewSummaryStaysUntilAnExplicitPassStarts() {
         let saved = Saved()
-        let skippedProposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalRevision: 1, serverSkipped: true)
+        let skippedProposal = ReviewItem(reviewItemType: "proposal", ticketId: "a", field: "plan", title: "A", waitingSince: 1, proposalID: 1, serverSkipped: true)
         let chief = message("chief", owner: "x", since: 3, latest: 1, skipped: false)
         let session = makeSession(saved)
         let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)

@@ -681,7 +681,6 @@ export class MachineRuns {
             tx,
             child.conversation_id,
             turn_number,
-            Math.floor(now_ms() / 1000),
             'Its message was written again to a fresh agent.',
           ),
         );

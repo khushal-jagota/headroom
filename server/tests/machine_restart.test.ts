@@ -292,7 +292,7 @@ test.each(['socket', 'https'] as const)(
         server!.context.database.read(
           (sql) =>
             sql.get<{ revision: number }>(
-              'SELECT pending_proposal_revision AS revision FROM tickets WHERE id=?',
+              'SELECT proposal_id AS revision FROM tickets WHERE id=?',
               [turn.ticket_id],
             )!.revision,
         );

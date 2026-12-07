@@ -35,6 +35,15 @@ import { agent_reset_ownership_step } from './ts_20261202_agent_reset_ownership.
 import { retire_goals_step } from './ts_20261203_retire_goals.ts';
 
 import { review_activity_lifecycle_step } from './ts_20261203_review_activity_lifecycle.ts';
+import { step_attempts_step } from './ts_20261206_step_attempts.ts';
+import { proposal_id_step } from './ts_20261207_proposal_id.ts';
+import { needs_step } from './ts_20261208_needs.ts';
+import { step_needs_step } from './ts_20261209_step_needs.ts';
+import { attempt_turns_step } from './ts_20261210_attempt_turns.ts';
+import { attempt_resumes_step } from './ts_20261211_attempt_resumes.ts';
+import { memory_notices_step } from './ts_20261212_memory_notices.ts';
+import { retire_ticket_triggers_step } from './ts_20261213_retire_ticket_triggers.ts';
+import { notice_keys_step } from './ts_20261214_notice_keys.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
@@ -117,6 +126,15 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   retire_goals_step,
   remove_workspace_grants_step,
   recap_requests_step,
+  step_attempts_step,
+  proposal_id_step,
+  needs_step,
+  step_needs_step,
+  attempt_turns_step,
+  attempt_resumes_step,
+  memory_notices_step,
+  retire_ticket_triggers_step,
+  notice_keys_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -1,6 +1,6 @@
 {
   "approve": {
-    "expected_proposal_revision": 15,
+    "proposal_id": 15,
     "next_ceiling": "needs_implementation",
     "next_holder": {
       "kind": "owner",
@@ -9,10 +9,10 @@
   },
   "send_back": {
     "message": "  Clarify the transition.\n ",
-    "expected_proposal_revision": 15
+    "proposal_id": 15
   },
   "ticket_approve": {
-    "expected_proposal_revision": 15,
+    "proposal_id": 15,
     "next_ceiling": "needs_implementation",
     "next_holder": {
       "kind": "owner",
@@ -21,6 +21,6 @@
   },
   "ticket_send_back": {
     "message": "Workspace guidance",
-    "expected_proposal_revision": 15
+    "proposal_id": 15
   }
 }

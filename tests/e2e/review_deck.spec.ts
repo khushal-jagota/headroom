@@ -8,6 +8,7 @@
  */
 import {
   api,
+  decide,
   bindConversation,
   connectedMessage,
   expect,
@@ -34,7 +35,8 @@ async function waitingTicket(server: ServerHandle, projectId: string, title: str
     manager: { kind: 'chief', id: 'chief' },
   });
   const id = String(ticket.id);
-  await api.post(server, `/api/tickets/${id}/accept/brief`, {
+  await decide(server, id, `approve-brief-${id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
@@ -263,7 +265,8 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     manager: { kind: 'chief', id: 'chief' },
   });
   const ticket = String(created.id);
-  await api.post(railServer, `/api/tickets/${ticket}/accept/brief`, {
+  await decide(railServer, ticket, `approve-brief-${ticket}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
   });
   const { mkdirSync, writeFileSync } = await import('node:fs');

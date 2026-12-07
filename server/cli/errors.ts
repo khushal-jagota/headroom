@@ -22,7 +22,6 @@ const recovery: Record<string, string> = {
   'ticket propose': 'panels ticket propose < PROPOSAL_FILE',
   'ticket approve': 'panels ticket approve TICKET_ID --ceiling STAGE',
   'ticket send-back': 'panels ticket send-back TICKET_ID < GUIDANCE_FILE',
-  'ticket complete': 'panels ticket complete TICKET_ID FIELD < VALUE_FILE',
   'ticket create': 'panels ticket create < TICKET_FILE',
   'ticket edit': 'panels ticket edit TICKET_ID < EDIT_FILE',
   'ticket assign': 'panels ticket assign TICKET_ID --manager MANAGER_ID|--chief',

@@ -20,9 +20,6 @@ export interface CapturedTurn {
   readonly display_name: string;
   readonly owner_kind: OwnerKind;
   readonly owner_id: string | null;
-  readonly claim_revision: number | null;
-  /** Raw persisted evidence. Manifest publication validates its allowed values. */
-  readonly claim: string | null;
 }
 export interface CaptureManifest {
   readonly deployment_id: string;

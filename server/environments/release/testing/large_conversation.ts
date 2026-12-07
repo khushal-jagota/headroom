@@ -219,11 +219,14 @@ function seed_history(
 }
 function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHistory) {
   if (principal.kind === 'ticket') {
-    tx.run("UPDATE tickets SET conversation_id=? WHERE id=? AND stage!='done'", [
+    // The predecessor still owns this schema. Keep its earlier conversation in Ticket history.
+    const linked = tx.run('UPDATE tickets SET conversation_id=?,updated_at=? WHERE id=?', [
       conversation,
+      Math.floor(Date.now() / 1000),
       principal.id,
     ]);
-    tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES (?,?)', [
+    assert.equal(linked.changes, 1);
+    tx.run('INSERT INTO ticket_conversations (conversation_id,ticket_id) VALUES (?,?)', [
       conversation,
       principal.id,
     ]);

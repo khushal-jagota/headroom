@@ -108,7 +108,9 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
       context.database.write((sql) =>
         reconcile_live_activity_attempts(sql, context.clock.nowUnix()),
       );
-      unsubscribe = context.changes.subscribe(() => loop.wake());
+      // Only a commit that changed attention, a Review skip or a phone's Live Activity can make a
+      // push due. The timer retries the rest.
+      unsubscribe = context.changes.attention.subscribe(() => loop.wake());
       loop.start(context.config.tick_seconds);
     },
     close(options) {
@@ -243,20 +245,30 @@ export function compose_background_services(
     // The start reconciled attention from the kept state only when dispatch is admitted.
     own(() => kept_attention_check(context));
     own(() => {
+      const conversation_system = context.conversationSystem;
       const worker = prepare_background_loops({
         enable_worker_readiness: options.enable_worker_readiness ?? false,
-        test_mode: context.config.test_mode,
-        dispatch_enabled: context.config.dispatch_enabled,
-        automatic_tickets_created_after: context.config.automatic_tickets_created_after,
-        dispatcher_owned: options.dispatcher_owned,
-        before_poll: options.before_poll,
-        worker: context.conversationSystem
+        mover: conversation_system
+          ? {
+              database: context.database,
+              clock: context.clock,
+              conversation_system,
+              assert_database_owned: context.assert_database_owned,
+              workspace_context: {
+                db_path: context.config.db_path,
+                workspace_root: context.config.workspace_root,
+                automatic_tickets_created_after: context.config.automatic_tickets_created_after,
+              },
+              before_poll: options.before_poll,
+            }
+          : null,
+        steps: conversation_system
           ? {
               connect_database: () => {
                 context.assert_database_owned();
                 return context.database;
               },
-              conversation_system: context.conversationSystem,
+              conversation_system,
               worker_type_registry: configured_worker_type_registry(),
               now: () => context.clock.nowUnix(),
               message_files: new ConversationMessageFiles(context.config.db_path),

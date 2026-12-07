@@ -14,7 +14,7 @@ import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } f
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
-import { REPO_ROOT, WAIT_MS, api, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
+import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
 import { launchDesktopApp, waitForScreens } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
@@ -541,7 +541,8 @@ type RecordedNotification = { title: string; body: string; emit(event: 'click'):
 test('the native side shows a notification from the server, and a click opens its place', async ({ railServer }) => {
   const server = railServer;
   const ticketId = String((await api.post(server, '/api/tickets', newTicket('Ticket that waits on Khushal'))).id);
-  await api.post(server, `/api/tickets/${ticketId}/accept/brief`, {
+  await decide(server, ticketId, `approve-brief-${ticketId}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });

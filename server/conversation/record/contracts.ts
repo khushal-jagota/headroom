@@ -7,6 +7,7 @@ import type {
 import type { CapturedTurn } from '../deploy_interruptions/contracts.ts';
 /** The durable record boundary used by the conversation core. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Principal } from '../../core/contracts.ts';
 import { ConversationRoleMaterials, ResolvedConversationStart } from '../contracts.ts';
 import type {
   ComposerCatalogEntry,
@@ -155,7 +156,6 @@ export interface AppendOptions {
   readonly automatic_compaction_confirmed?: boolean;
   readonly working_turn_compaction_confirmed?: boolean;
   readonly automatic_compaction_result?: AutomaticCompactionResult | null;
-  readonly create_failure_notice?: boolean;
   readonly owner_read_through_sequence?: number | null;
   readonly lifecycle?: readonly LifecycleFact[];
   readonly recording_receipt?: NativeMessageOperation | null;
@@ -208,12 +208,6 @@ export interface RecordParticipants {
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
     now: number,
   ) => string | null;
-  readonly fail_recovery_claims?: (
-    tx: TransactionSql,
-    conversation_id: string,
-    turn_number: number,
-    now: number,
-  ) => void;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
   readonly prepare_attention?: (
@@ -225,27 +219,24 @@ export interface RecordParticipants {
     conversation_id: string,
     settlement: DeliverySettlement,
   ) => void;
-  readonly recovery_claim_revisions?: (
-    sql: ReadSql,
-    conversation_id: string,
-  ) => readonly (readonly [string, number])[];
-  readonly failure_notice?: (
-    tx: TransactionSql,
-    notice: {
-      readonly conversation_id: string;
-      readonly event_sequence: number;
-      readonly error_summary: string;
-      readonly now: number;
-    },
-  ) => void;
   readonly is_memory_notice?: (sender_message_id: string | null) => boolean;
-  readonly automated_maintenance_suppression_reason?: (
+  /**
+   * Whether this sender may start a turn in the conversation, or the reason it may not. Panels
+   * itself has no sender. The server injects the Ticket core's rule, so conversation code never
+   * imports Ticket code. Read-only.
+   */
+  readonly may_start_turn?: (
     sql: ReadSql,
     conversation_id: string,
+    sender: Principal | null,
+    reason: 'message' | 'idle_compaction',
   ) => string | null;
-  readonly admit_notice?: (
+  /**
+   * Asked just before a held message leaves the queue: a message that carries a need goes only
+   * while the need still wants it. A dropped need's own record settles in the same write.
+   */
+  readonly pre_dispatch_validate?: (
     tx: TransactionSql,
-    conversation_id: string,
     sender_message_id: string | null,
     now: number,
   ) => PromptDispatchDecision;
@@ -343,7 +334,6 @@ export interface ConversationRecordStore {
     references?: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids?: ReadonlyMap<string, string> | null,
   ): void;
-  fail_recovery_claims(conversation_id: string, turn_number: number): void;
   settle_recording<T>(
     conversation_id: string,
     operation: () => T | Promise<T>,
@@ -425,7 +415,8 @@ export interface ConversationRecordStore {
     conversation_id: string,
     through_sequence: number,
   ): ConversationRecord | null;
-  automated_maintenance_suppression_reason(conversation_id: string): string | null;
+  /** Why Panels may not compact this idle conversation now, or null. */
+  idle_compaction_refusal(conversation_id: string): string | null;
   open_turn_holds_only_memory_notices(conversation_id: string): boolean;
   conversations_due_for_automatic_compaction(options: {
     due_at_or_before: number;

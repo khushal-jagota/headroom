@@ -39,7 +39,7 @@ struct ReviewWorkerManifest: Decodable, Sendable {
 }
 
 struct ReviewApproval: Codable, Sendable {
-    let expectedProposalRevision: Int
+    let proposalID: Int
     let nextCeiling: String?
     let nextHolder: Principal?
 }
@@ -57,15 +57,6 @@ extension APIClient {
             throw APIError(status: 0, message: "This worker type is unavailable.")
         }
         return manifest
-    }
-
-    func approveReview(_ ticketID: String, field: String, approval: ReviewApproval) async throws {
-        _ = try await reviewWrite("/api/tickets/\(ticketID)/accept/\(field)", body: approval)
-    }
-
-    func returnReview(_ ticketID: String, message: String, expectedProposalRevision: Int) async throws {
-        struct Body: Encodable { let message: String; let expectedProposalRevision: Int }
-        _ = try await reviewWrite("/api/tickets/\(ticketID)/reject", body: Body(message: message, expectedProposalRevision: expectedProposalRevision))
     }
 
     /// Encode once when the decision is saved. Recovery sends these exact bytes.
@@ -124,11 +115,11 @@ extension APIClient {
         }
         guard receipt.operationId == operationID, receipt.ticketId == ticketID,
               receipt.decision == command.decision, receipt.field == command.field,
-              receipt.expectedProposalRevision == command.expectedProposalRevision else {
+              receipt.proposalID == command.proposalID, receipt.usesProposalRevision == command.usesProposalRevision else {
             throw DecisionResponseError.invalid
         }
         switch receipt.outcome {
-        case "applied" where receipt.transition != nil && receipt.error == nil:
+        case "applied" where receipt.transition?.usesProposalRevision == command.usesProposalRevision && receipt.error == nil:
             return receipt
         case "refused" where receipt.transition == nil && receipt.error != nil:
             return receipt

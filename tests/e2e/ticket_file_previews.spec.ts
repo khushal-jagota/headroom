@@ -9,6 +9,7 @@ import {
   REPO_ROOT,
   WAIT_MS,
   api,
+  decide,
   bindConversation,
   cli,
   connectedMessage,
@@ -177,10 +178,11 @@ function writeTicketFiles(server: ServerHandle, ticketId: string): void {
   writeFileSync(join(root, 'archive.bin'), Buffer.from('download me'));
 }
 
-/** Seed saved Markdown through the same proposal/accept writers as ordinary work. */
+/** Seed saved Markdown through the same proposal and decision writers as ordinary work. */
 async function settleWhatChanges(server: ServerHandle, ticketId: string, body: string): Promise<void> {
   await proposeAsWorker(server, ticketId, body);
-  const ticket = await api.post(server, `/api/tickets/${ticketId}/accept/what_changes`, {
+  const ticket = await decide(server, ticketId, `approve-what_changes-${ticketId}`, {
+    decision: 'approve', field: 'what_changes',
     next_ceiling: 'none',
     next_holder: { kind: 'owner', id: 'owner' },
   });
@@ -550,7 +552,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   // Proves the live server PATCH -> SSE change stream -> TicketRoute refetch ->
   // WorkerProposalCard + ArtifactPreview bar boundary in real Chromium. Lower layers
   // cannot prove that a background holder transfer leaves the open artifact DOM node
-  // and bar draft untouched and submits the bumped proposal revision on approval.
+  // and bar draft untouched and submits the bumped proposal id on approval.
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Proposal retention proof' });
   const ticket = await api.post(server, '/api/tickets', {
@@ -561,7 +563,8 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     manager: { kind: 'chief', id: 'chief' },
   });
   const ticketId = String(ticket.id);
-  await api.post(server, `/api/tickets/${ticketId}/accept/brief`, {
+  await decide(server, ticketId, `approve-brief-${ticketId}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: CHIEF,
   });
@@ -578,7 +581,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     `Review [the proposal artifact](/files/tickets/${ticketId}/artifacts/proposal-note.md).`,
   );
   const before = await api.get(server, `/api/tickets?id=${ticketId}&detail=full`);
-  const initialRevision = Number(before.pending_proposal.revision);
+  const initialProposalId = Number(before.pending_proposal.proposal_id);
 
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/${ticketId}`, '[data-approval-block]');
@@ -612,7 +615,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   });
 
   const liveCard = page.locator('[data-worker-live-card]');
-  await expect(liveCard).toHaveAttribute('data-proposal-revision', String(initialRevision + 1), {
+  await expect(liveCard).toHaveAttribute('data-proposal-id', String(initialProposalId + 1), {
     timeout: WAIT_MS,
   });
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('User');
@@ -631,7 +634,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     await page.screenshot({ path: join(evidence, 'proposal-artifact-after-transfer.png'), fullPage: true });
   }
 
-  // Approve from the bar and confirm the bumped revision and preserved note reach the server.
+  // Approve from the bar and confirm the bumped proposal id and preserved note reach the server.
   const decisionUrl = `${server.base}/api/tickets/${ticketId}/decision-operations/`;
   const approvedResponse = page.waitForResponse(
     (response) => response.request().method() === 'POST' && response.url().startsWith(decisionUrl),
@@ -646,7 +649,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   expect(payload.decision).toBe('approve');
   expect(payload.field).toBe('what_changes');
   expect(payload.message).toBe(draftNote);
-  expect(payload.expected_proposal_revision).toBe(initialRevision + 1);
+  expect(payload.proposal_id).toBe(initialProposalId + 1);
 
   const result = await approved.json();
   expect(result.receipt.outcome).toBe('applied');

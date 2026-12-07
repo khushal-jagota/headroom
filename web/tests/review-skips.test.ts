@@ -294,7 +294,7 @@ describe('projectWebReviewQueue', () => {
             title: 'Ticket 1',
             waiting_since: 100,
             proposal_field: 'brief',
-            proposal_revision: 1,
+            proposal_id: 1,
             identity: proposalIdentity,
             skipped: false,
             skip_mark: emptyMarks({ proposal: { identity: proposalIdentity, order: [100, 1] } }),

@@ -258,7 +258,7 @@ const sourceTicket:(TicketRecord & {value:import('../src/lib/navigation/contract
   title:'Source Ticket',recap:'Full source recap.\n'+'Body continues. '.repeat(20),recap_preview:'Source recap',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Implementation',workflow_label:'Coding',stage:'needs_implementation',ticket_status:'empty',blocked:false,created_at:1,
   updated_at:11,worker_step_claim_out:false,deadline:null,project_id:'project',manager_kind:'manager',
   manager_id:'item',conversation_id:'conversation',is_backlogged:false,ceiling:'needs_implementation',
-  ceiling_holder:{kind:'owner',id:'owner'},gating_field:'implementation',proposal_field:null,proposal_revision:0,
+  ceiling_holder:{kind:'owner',id:'owner'},gating_field:'implementation',proposal_field:null,proposal_id:0,
   proposal_created_at:null,stage_ownership:'worker',terminal:false,machine_id:'75a49e78-97de-4e28-8dc5-79646761c46f',locale:'en'}};
 const sourceRecords:NavigationRecord[]=[sourceTicket,conversation('conversation'),
   {kind:'manager',id:'item',value:{sidebar_position:0,title:'Parent',recap:'Full parent recap.\n'+'Body continues. '.repeat(20),recap_preview:'Parent recap',recap_updated_at:null,created_at:1,updated_at:11,project_id:'project',settled:false,conversation_id:null}},
@@ -418,7 +418,7 @@ describe('shared runtime counts and proposal identity',()=>{
   it('keeps working counts exact through atomic loss and replacement, and rejects stale proposal bodies',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     const ask=(id:string,stamp:number,changes:Partial<import('../src/lib/navigation/contracts').TicketValue>={}):(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})=>({kind:'ticket',id,value:{...sourceTicket.value,
-      ticket_status:'awaiting_approval',proposal_field:'plan',gating_field:'implementation',proposal_created_at:stamp,proposal_revision:1,...changes}});
+      ticket_status:'awaiting_approval',proposal_field:'plan',gating_field:'implementation',proposal_created_at:stamp,proposal_id:1,...changes}});
     const records:NavigationRecord[]=[ask('b',2,{is_backlogged:true,blocked:true,terminal:true,worker_step_claim_out:true}),
       ask('c',2),ask('a',2),ask('earliest',1),ask('manager',0,{ceiling_holder:{kind:'chief',id:'chief'}}),
       ask('claim-only',0,{ticket_status:'empty',worker_step_claim_out:true,conversation_id:null}),
@@ -452,8 +452,8 @@ describe('shared runtime counts and proposal identity',()=>{
       const empty={...view,publication:{...view.publication,records:[]}};
       expect(navigationWorkingAgentCount(empty)).toBe(0);
       // Identity is stricter than same-field membership; a newer body cannot wear an older stamp.
-      const item={review_item_type:'proposal' as const,ticket_id:'earliest',field:'implementation',title:'Earliest',waiting_since:1,proposal_field:'plan',proposal_revision:1};
-      const detail={id:'earliest',pending_proposal:{field:'plan',created_at:1,revision:2,body:'replacement',proposed_by:'agent'}};
+      const item={review_item_type:'proposal' as const,ticket_id:'earliest',field:'implementation',title:'Earliest',waiting_since:1,proposal_field:'plan',proposal_id:1};
+      const detail={id:'earliest',pending_proposal:{field:'plan',created_at:1,proposal_id:2,body:'replacement',proposed_by:'agent'}};
       expect(reviewProposalDetailMatches(item,detail)).toBe(false);
     } finally {adapter.destroy();}
   });
