@@ -59,10 +59,8 @@ extension APIClient {
         if let savedWork { return savedWork(server) }
         guard let id = item?.conversationId else { return [] }
         let summaries = (try? LocalStore.shared.outgoing.replySummaries(server: server, conversationID: id)) ?? []
-        let relevant = summaries.last { $0.state != "sent" || ($0.ownerReadThroughSequence ?? 0) >= through }
-        let accepted = summaries.last { $0.state == "sent" }
-        let ids = Set([relevant?.id, accepted?.id].compactMap { $0 })
-        return summaries.filter { ids.contains($0.id) }.compactMap { Outbox.shared.work(server, id: $0.id) }
+        guard let latest = summaries.last else { return [] }
+        return [Outbox.shared.work(server, id: latest.id)].compactMap { $0 }
     }
     var events: [ReviewMessageEvent] = []
     var loaded = false
@@ -71,10 +69,12 @@ extension APIClient {
     /// Address authority changes independently of the frozen displayed unread run.
     /// A message read that started earlier must not replace this current authority.
     func updateAddressCurrent(_ current: Bool) { addressCurrent = current }
-    var busy = false
+    var busy: Bool { (loading && !loaded) || composer.sending }
     private var loading = false
     var error: String?
+    private(set) var sendError: String?
     var attemptID: String?
+    private var locallySavedReplyID: String?
     private var api: APIClient?
     private var item: ReviewItem?
     /// The view facts the loaded run was read for. The view carries no sequence that
@@ -86,6 +86,10 @@ extension APIClient {
     static func freshness(_ item: ReviewItem) -> String { "\(item.ownerReadThroughSequence)" }
     func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedFreshness == Self.freshness(item) }
     var through: Int { events.last?.sequence ?? 0 }
+    /// Only the visible card records a presentation. Read-ahead and artifacts can load
+    /// messages that the owner has never seen.
+    private(set) var presentedThrough: Int?
+    func present(through: Int) { presentedThrough = through }
     /// Offline, for a run this phone never read: the newest message to the owner when the
     /// saved view was built. The card shows only its title and recap, and Mark read reads
     /// through this bound, so a later message stays unread. A read run always wins.
@@ -97,15 +101,29 @@ extension APIClient {
     func refreshAttempt() {
         guard let api, let attemptID else { attempt = nil; return }
         let server = LocalStore.server(api.baseURL)
-        if let savedWork { attempt = savedWork(server).first { $0.id == attemptID }; return }
-        let fact = try? LocalStore.shared.outgoing.summary(server: server, id: attemptID)
-        guard fact != attemptFact else { return }
-        attemptFact = fact
-        attempt = Outbox.shared.work(server, id: attemptID)
+        if let savedWork {
+            attempt = savedWork(server).first { $0.id == attemptID }
+        } else {
+            let fact = try? LocalStore.shared.outgoing.summary(server: server, id: attemptID)
+            guard fact != attemptFact else { return }
+            attemptFact = fact
+            attempt = Outbox.shared.work(server, id: attemptID)
+        }
+        if let attempt, attempt.state == .failed, let message = attempt.message,
+           composer.draft.isEmpty, composer.attachments.isEmpty {
+            restoreDraft(from: message)
+        }
     }
 
-    /// A saved reply counts at once. Only a refusal brings it back to the card.
-    var accepted: Bool { attempt.map { $0.state != .failed } ?? false }
+    /// This presentation can leave on its own save. A restored reply can only close
+    /// a card if it covers the entire unread run, including the latest queue facts.
+    var acceptedReplyThrough: Int? {
+        guard let attempt, attempt.state != .failed, let bound = attempt.message?.ownerReadThroughSequence else { return nil }
+        if attempt.id == locallySavedReplyID { return bound }
+        let latest = max(through, item?.latestOwnerMessageSequence ?? 0)
+        return latest > 0 && bound >= latest ? bound : nil
+    }
+    var accepted: Bool { acceptedReplyThrough != nil }
 
     /// The view supplies the read boundary and whether the address is still the
     /// owner's current conversation, so the unread run is the only read. A read
@@ -113,15 +131,16 @@ extension APIClient {
     ///
     /// `shownAt` is when the card came on screen. A run read before then reads again,
     /// because messages can join it after a read-ahead. The earlier run stays on screen
-    /// meanwhile, and Mark read and a reply wait for the new read.
+    /// meanwhile. Mark read waits for the new read, and a reply uses the presentation
+    /// that was on screen at the tap.
     func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
         await settled()
         guard !Task.isCancelled else { return }
         if isCurrent(for: item), let readStarted, shownAt.map({ readStarted >= $0 }) ?? true { return }
-        guard !busy, let id = item.conversationId, let owner = item.owner else { return }
+        guard let id = item.conversationId, let owner = item.owner else { return }
         let first = !loaded
-        loading = true; if first { busy = true }
-        defer { loading = false; if first { busy = false } }
+        loading = true
+        defer { loading = false }
         self.api = api; self.item = item
         let started = ContinuousClock.now
         refreshSavedWork(LocalStore.server(api.baseURL))
@@ -147,86 +166,96 @@ extension APIClient {
         }
         guard !Task.isCancelled else { return }
         events = messages
-        refreshSavedWork(LocalStore.server(api.baseURL))
-        let saved = self.saved(LocalStore.server(api.baseURL)).last {
-            $0.message?.conversationId == id && $0.message?.ownerReadThroughSequence != nil &&
-            ($0.state != .sent || ($0.message?.ownerReadThroughSequence ?? 0) >= (messages.last?.sequence ?? Int.max))
-        }
-        attemptID = saved?.id; refreshAttempt()
-        if saved == nil, let delivered = self.saved(LocalStore.server(api.baseURL)).last(where: {
-            $0.message?.conversationId == id && $0.message?.ownerReadThroughSequence != nil && $0.state == .sent
-        }), let message = delivered.message,
-           composer.draft == message.content.compactMap(\.text).joined(separator: "\n"),
-           (try? JSONEncoder().encode(composer.attachments)) == (try? JSONEncoder().encode(message.content.filter { $0.piece != "text" })) {
-            clearAcceptedDraft()
-        }
-        // Outbox content remains the authority if the app closed during a send, and a
-        // refused reply brings its words back to an empty composer.
-        if let saved, let message = saved.message,
-           saved.state != .failed || (composer.draft.isEmpty && composer.attachments.isEmpty) {
-            composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
-            composer.attachments = message.content.filter { $0.piece != "text" }
+        if first {
+            let server = LocalStore.server(api.baseURL)
+            refreshSavedWork(server)
+            attemptID = saved(server).last {
+                $0.message?.conversationId == id && $0.message?.ownerReadThroughSequence != nil
+            }?.id
+            refreshAttempt()
+            if let attempt, attempt.state != .failed, let message = attempt.message {
+                if accepted { restoreDraft(from: message) }
+                else if composer.draft == message.content.compactMap(\.text).joined(separator: "\n"),
+                        composer.attachments == message.content.filter({ $0.piece != "text" }) {
+                    clearAcceptedDraft()
+                }
+            }
         }
         loaded = true; loadedFreshness = fromSavedCopy ? nil : Self.freshness(item); readStarted = started; error = nil
     }
-    /// Waits for a read in flight, so a reply or Mark read uses the newest run.
+    /// Waits for a read in flight for subsequent reads and Mark read.
     private func settled() async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
         }
     }
-    func send() async -> Bool {
-        await settled()
+    /// Reserve the shared action and capture its destination and boundary in the tap.
+    @discardableResult
+    func send(destinationIsCurrent: @escaping () -> Bool = { true },
+              onSave: @escaping (Int) -> Void = { _ in }) -> Task<Bool, Never>? {
         guard let api, let item, let owner = item.owner, let id = item.conversationId,
-              loaded, through > 0, !historical, !busy, !accepted else { return false }
-        guard !composer.preparingPhoto else { return false }
-        busy = true; defer { busy = false }
-        // A reply that gave up may already be on the server, so Try Again sends it as it
-        // was, under its own ID, as the conversation's Try Again does.
-        if let attempt, attempt.state == .failed,
-           (try? LocalStore.shared.outgoing.summary(server: LocalStore.server(api.baseURL), id: attempt.id))??.gaveUp == true {
-            guard await Outbox.shared.retry(attempt.id, api: api) == attempt.id else {
-                error = Outbox.shared.store.saveError
-                return false
-            }
-            refreshSavedWork(LocalStore.server(api.baseURL)); refreshAttempt()
-            return accepted
-        }
+              loaded, !events.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
+              !composer.preparingPhoto else { return nil }
+        let refused = attempt.flatMap { $0.state == .failed ? $0 : nil }
+        let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
+        let server = LocalStore.server(api.baseURL)
+        let retryOriginal = refused.map {
+            (try? LocalStore.shared.outgoing.summary(server: server, id: $0.id))??.gaveUp == true
+        } ?? false
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !composer.attachments.isEmpty else { return false }
-        let content: [ConversationSend.Piece]
-        do { content = try await composer.preparedContent() }
-        catch is CancellationError { return false }
-        catch { self.error = error.localizedDescription; return false }
-        // A resend names the refused row, so the view folds it away.
-        let refusedID = attempt?.state == .failed ? attempt?.id : nil
-        var refusedRow: Int?
-        if let refusedID {
-            refusedRow = (try? await api.conversationReceipts(id, messageIDs: [refusedID]))?
-                .first { $0.senderMessageId == refusedID && $0.fate == "prompt_refused" }?.sourceSequence
-        }
-        guard !historical, self.item?.conversationId == id, self.item?.owner == owner else { return false }
-        if let attempt, attempt.state == .failed {
-            // Replace a refusal with the current draft under a new ID, retaining its read boundary.
-            guard let replacement = await Outbox.shared.retry(attempt.id, api: api, content: content, reconcilesSequence: attempt.id == refusedID ? refusedRow : nil) else {
-                error = Outbox.shared.store.saveError
-                return false
+        guard retryOriginal || !text.isEmpty || !composer.attachments.isEmpty else { return nil }
+        composer.sending = true
+        sendError = nil
+        return Task {
+            defer { composer.sending = false }
+            // A reply that gave up may already be on the server, so Try Again sends it as it
+            // was, under its own ID, as the conversation's Try Again does.
+            var content: [ConversationSend.Piece]?
+            if !retryOriginal {
+                do { content = try await composer.preparedContent() }
+                catch is CancellationError { return false }
+                catch { sendError = error.localizedDescription; return false }
             }
-            attemptID = replacement
-            refreshSavedWork(LocalStore.server(api.baseURL)); refreshAttempt()
-            return accepted
+            // A resend names the refused row, so the view folds it away.
+            var refusedRow: Int?
+            if let refused, !retryOriginal {
+                refusedRow = (try? await api.conversationReceipts(id, messageIDs: [refused.id]))?
+                    .first { $0.senderMessageId == refused.id && $0.fate == "prompt_refused" }?.sourceSequence
+            }
+            guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
+                  destinationIsCurrent() else { return false }
+            if let refused {
+                // Replace a refusal with the current draft under a new ID, retaining its read boundary.
+                guard let replacement = await Outbox.shared.retry(refused.id, api: api, content: content, reconcilesSequence: refusedRow) else {
+                    sendError = Outbox.shared.store.saveError ?? "The reply could not be saved."
+                    return false
+                }
+                didSaveReply(replacement, server: server, through: through, onSave: onSave)
+                return true
+            }
+            guard let content else { return false }
+            let messageID = UUID().uuidString
+            var message = ConversationSend(conversationId: id, content: content,
+                senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: through)
+            message.mode = "steer"
+            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message)
+            do {
+                try Outbox.shared.enqueue(work, api: api)
+                didSaveReply(messageID, server: server, through: through, onSave: onSave)
+                return true
+            } catch { sendError = error.localizedDescription; return false }
         }
-        let messageID = UUID().uuidString
-        var message = ConversationSend(conversationId: id, content: content,
-            senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: through)
-        message.mode = "steer"
-        let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message)
-        do {
-            try Outbox.shared.enqueue(work, api: api)
-            attemptID = messageID
-            refreshSavedWork(LocalStore.server(api.baseURL)); refreshAttempt()
-            return accepted
-        } catch { self.error = error.localizedDescription; return false }
+    }
+    private func didSaveReply(_ id: String, server: String, through: Int, onSave: (Int) -> Void) {
+        attemptID = id
+        locallySavedReplyID = id
+        refreshSavedWork(server)
+        refreshAttempt()
+        onSave(through)
+    }
+    private func restoreDraft(from message: ConversationSend) {
+        composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
+        composer.attachments = message.content.filter { $0.piece != "text" }
     }
     /// Saved in the outbox; the card moves on at once.
     func markRead() async -> Bool {

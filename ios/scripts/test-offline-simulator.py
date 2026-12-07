@@ -436,6 +436,9 @@ def main() -> int:
         asks={},
         ask_answers=[],
     )
+    review_read_armed = threading.Event()
+    review_read_held = threading.Event()
+    review_read_release = threading.Event()
     if UPDATES_SMOKE:
         state.update(slow=False, update_phase="offer", update_retry_count=0, update_reads=0)
 
@@ -1622,7 +1625,16 @@ def main() -> int:
                             state["refuse_recap"] = True
                     self.respond({})
                     return
-                if name.startswith("review-owner/"):
+                if REVIEW_MESSAGES and name == "arm-review-read":
+                    # Let the next reply land normally while the unread fetch waits.
+                    state["refused"] = True
+                    review_read_armed.set()
+                elif REVIEW_MESSAGES and name == "review-read-status":
+                    self.respond({"held": review_read_held.is_set() and not review_read_release.is_set()})
+                    return
+                elif REVIEW_MESSAGES and name == "release-review-read":
+                    review_read_release.set()
+                elif name.startswith("review-owner/"):
                     state["review_owner"] = name.split("/")[-1]
                 elif name == "review-final":
                     # A local fixture transition clears the queue after Revisit.
@@ -2100,6 +2112,14 @@ def main() -> int:
                 return
             elif path.endswith("/events") and REVIEW_MESSAGES:
                 history = "/conversations/history/" in path
+                with lock:
+                    hold = not history and review_read_armed.is_set()
+                    if hold:
+                        review_read_armed.clear()
+                        review_read_held.set()
+                if hold:
+                    review_read_release.wait(timeout=60)
+                    review_read_held.clear()
                 entries = (
                     [(8, "Historical message")]
                     if history

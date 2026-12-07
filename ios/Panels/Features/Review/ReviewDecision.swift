@@ -281,10 +281,8 @@ struct ReviewCardExit: Equatable {
         guard ["markRead", "message"].contains(saved.kind),
               saved.conversationID != nil,
               saved.conversationID == item.conversationId,
-              let bound = saved.ownerReadThroughSequence,
-              bound > item.ownerReadThroughSequence,
-              let latest = item.latestOwnerMessageSequence else { return false }
-        return bound >= latest
+              let bound = saved.ownerReadThroughSequence else { return false }
+        return item.unreadRunIsCovered(through: bound)
     }
     /// Decided proposals, handled messages and answered asks leave Review at once. A
     /// refusal brings them back. An ask stays hidden while its saved answer waits to be
@@ -321,7 +319,8 @@ struct ReviewCardExit: Equatable {
         }
         let replies = live.compactMap { item -> ReviewRefusal? in
             guard item.isMessage, let conversation = item.conversationId, let saved = lastAction[conversation], saved.refused,
-                  (saved.ownerReadThroughSequence ?? 0) > item.ownerReadThroughSequence else { return nil }
+                  let bound = saved.ownerReadThroughSequence,
+                  bound > item.ownerReadThroughSequence || (saved.kind == "message" && bound == 0) else { return nil }
             return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt)
         }
         return replies + order.compactMap { key in

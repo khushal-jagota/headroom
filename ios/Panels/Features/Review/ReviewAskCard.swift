@@ -61,7 +61,7 @@ struct ReviewAskCard: View {
                 if item.keyRequest == nil, let question = decision.wordsQuestion, let owner = item.owner {
                     ConversationComposer(model: decision.composer, owner: owner, reviewReply: true,
                                          placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
-                                         sendReply: { sendAnswer() }, attaches: false)
+                                         sendReply: { _ = sendAnswer() }, attaches: false)
                         .disabled(finished || !decision.available)
                 }
                 ReviewButtonRow {
