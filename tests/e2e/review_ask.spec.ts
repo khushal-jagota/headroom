@@ -9,6 +9,7 @@
  */
 import {
   api,
+  decide,
   bindConversation,
   expect,
   openReviewPass,
@@ -29,7 +30,8 @@ async function ticketWithConversation(server: ServerHandle, projectId: string, t
     manager: { kind: 'chief', id: 'chief' },
   });
   const id = String(ticket.id);
-  await api.post(server, `/api/tickets/${id}/accept/brief`, {
+  await decide(server, id, `approve-brief-${id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });

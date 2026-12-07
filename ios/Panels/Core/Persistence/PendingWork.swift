@@ -24,6 +24,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     /// Mutable upload facts are overlaid from OutgoingMetadata, never written into this payload.
     var videoDelivery: VideoDeliveryState?
     var protectedDecisionBody: Data?
+    /// Build 21 can create revision commands before Update. Older saved commands still require a new review.
+    var usesProposalRevision: Bool?
     var protectedProposalCreatedAt: Double?
     var audioFile: String?
     var draftID: String?

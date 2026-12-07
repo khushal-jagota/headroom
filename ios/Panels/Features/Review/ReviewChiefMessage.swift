@@ -8,7 +8,7 @@ struct ReviewChiefMessage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             ConversationComposer(model: message.composer, owner: .chief, reviewReply: true,
-                placeholder: "Message Chief…", sendReply: { await message.send() }, statusNote: message.note)
+                placeholder: "Message Chief…", sendReply: { Task { await message.send() } }, statusNote: message.note)
                 .disabled(message.blocked)
             if let error = message.storageError ?? message.error {
                 Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)

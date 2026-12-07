@@ -1,6 +1,7 @@
 // Drive private live and candidate servers with iPhone requests on fresh databases.
 // BELOW_FLOOR_BUILD defaults to INSTALLED_BUILD - 1. Set it explicitly for a supported build above the floor.
 // Set PROBE_NAVIGATION_PROJECTION=8 for the server-owned Review queue and live-socket checks.
+// Set PROBE_COMPATIBILITY_BUILDS and PROBE_EXPECTED_FLOOR to assert a build matrix on that server.
 // Usage: [INSTALLED_BUILD=16 NEXT_BUILD=17] node ios_probe.mjs <base_url> <out.json>
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -10,9 +11,17 @@ const [base, out] = process.argv.slice(2);
 const INSTALLED = Number(process.env.INSTALLED_BUILD ?? 16);
 const NEXT = Number(process.env.NEXT_BUILD ?? 17);
 const BELOW = Number(process.env.BELOW_FLOOR_BUILD ?? INSTALLED - 1);
+const PROPOSAL_ID_BUILD = 21;
 assert.ok(Number.isInteger(BELOW) && BELOW < INSTALLED);
 const projection = Number(process.env.PROBE_NAVIGATION_PROJECTION ?? 7);
 assert.ok(projection === 7 || projection === 8);
+const compatibilityBuilds = process.env.PROBE_COMPATIBILITY_BUILDS?.split(',').map(Number) ?? [];
+const expectedFloor = Number(process.env.PROBE_EXPECTED_FLOOR);
+if (compatibilityBuilds.length) {
+  assert.equal(projection, 8);
+  assert.ok(Number.isInteger(expectedFloor) && expectedFloor > 0);
+  assert.ok(compatibilityBuilds.every((build) => Number.isInteger(build) && build > 0));
+}
 const utcDay = (timestamp) => new Date(timestamp).toISOString().slice(0, 10);
 const now = Date.now();
 const device = randomUUID();
@@ -152,6 +161,11 @@ const reads = {
 for (const [name, [path, query]] of Object.entries(reads)) {
   const r = await call('GET', path, { build: INSTALLED, query });
   record(`read:${name}`, { status: r.status, shape: shape(r.json) });
+  if (name === 'meta' && compatibilityBuilds.length) {
+    const minimumBuild = r.json?.compatibility?.ios?.minimum_build;
+    assert.equal(minimumBuild, expectedFloor);
+    record('compatibility:floor', { minimum_build: minimumBuild });
+  }
   if (name === 'usage_accounts') {
     const account = r.json?.accounts?.find((entry) => entry.account_label === 'Probe allowance');
     const allowance = account?.windows?.[0];
@@ -212,19 +226,25 @@ for (const [owner, { id, sender_message_id }] of Object.entries(conversations)) 
   });
 }
 
-// Review decision (the installed build ReviewApproval, sorted snake_case keys, nils omitted).
-const decision = {
-  decision: 'approve',
-  expected_proposal_revision: 1,
-  field: 'brief',
-  next_ceiling: 'needs_what_changes',
-  next_holder: { id: 'owner', kind: 'owner' },
-};
+// Build 21 selects the decision contract from the server's pending proposal.
+function approveBrief(proposal, useServerContract) {
+  const proposalID = proposal.proposal_id ?? proposal.revision;
+  assert.ok(Number.isInteger(proposalID) && proposalID > 0);
+  return {
+    decision: 'approve',
+    [useServerContract && proposal.proposal_id !== undefined ? 'proposal_id' : 'expected_proposal_revision']: proposalID,
+    field: 'brief',
+    next_ceiling: 'needs_what_changes',
+    next_holder: { id: 'owner', kind: 'owner' },
+  };
+}
+const originalWorkspace = (await call('GET', `/api/tickets/${ticket.id}/workspace`)).json;
+const decision = approveBrief(originalWorkspace.pending_proposal, INSTALLED >= PROPOSAL_ID_BUILD);
 const op12 = randomUUID().toLowerCase();
 const d12 = await call('POST', `/api/tickets/${ticket.id}/decision-operations/${op12}`, { build: BELOW, body: decision });
 record('below_floor:decision', { status: d12.status, code: d12.json?.error?.code ?? null });
 const pending12 = (await call('GET', `/api/tickets/${ticket.id}/workspace`, { build: INSTALLED })).json;
-record('below_floor:decision_did_not_execute', { stage: pending12?.stage, pending_revision: pending12?.pending_proposal?.revision ?? null });
+record('below_floor:decision_did_not_execute', { stage: pending12?.stage, pending_revision: pending12?.pending_proposal?.proposal_id ?? pending12?.pending_proposal?.revision ?? null });
 const op13 = randomUUID().toLowerCase();
 const d13 = await call('POST', `/api/tickets/${ticket.id}/decision-operations/${op13}`, { build: INSTALLED, body: decision });
 record('decision:approve', { status: d13.status, receipt_contract: d13.json?.receipt_contract ?? null, outcome: d13.json?.receipt?.outcome ?? null, shape: shape(d13.json) });
@@ -334,6 +354,72 @@ if (projection === 8) {
   record('below_floor:live', await probeSocket(BELOW));
   record('live:first_connection', await probeSocket(INSTALLED));
   record('live:reconnect', await probeSocket(INSTALLED));
+
+  for (const build of compatibilityBuilds) {
+    const supported = build >= expectedFloor;
+    const expectedStatus = supported ? 200 : 426;
+    const fixture = (await call('POST', '/api/tickets', {
+      body: {
+        title: `Compatibility build ${build}`,
+        brief: 'Check the native decision contract.',
+        worker_type: 'coding',
+        project_id: project.id,
+        manager: { kind: 'chief', id: 'chief' },
+      },
+    })).json;
+    const workspacePath = `/api/tickets/${fixture.id}/workspace`;
+    const beforeDecision = (await call('GET', workspacePath)).json;
+    const decisionPath = `/api/tickets/${fixture.id}/decision-operations/${randomUUID()}`;
+    const decisionBody = approveBrief(beforeDecision.pending_proposal, build >= PROPOSAL_ID_BUILD);
+    const message = send(`Compatibility send from build ${build}`, conversations.chief.id);
+    const review = await call('GET', '/api/review/queue', { build });
+    const workspace = await call('GET', workspacePath, { build });
+    const approval = await call('POST', decisionPath, { build, body: decisionBody });
+    const ownerSend = await call('POST', sends.chief, { build, body: message });
+    const afterDecision = (await call('GET', workspacePath)).json;
+    const receipt = (await call('GET', decisionPath)).json?.receipt ?? null;
+    const outcome = (await call('GET', `/api/conversation/owner-sends/${message.sender_message_id}`, {
+      query: { owner_kind: 'chief', owner_id: 'chief' },
+    })).json?.outcome ?? null;
+    const socket = await probeSocket(build);
+    const reconnect = supported ? await probeSocket(build) : null;
+    const resultsByCall = { review, workspace, approval, ownerSend };
+    record(`compatibility:build_${build}`, {
+      supported,
+      requests: Object.fromEntries(Object.entries(resultsByCall).map(([name, result]) => [
+        name, { status: result.status, code: result.json?.error?.code ?? null },
+      ])),
+      decision_key: 'proposal_id' in decisionBody ? 'proposal_id' : 'expected_proposal_revision',
+      receipt_outcome: receipt?.outcome ?? null,
+      stage_before: beforeDecision.stage,
+      stage_after: afterDecision.stage,
+      owner_send_fate: ownerSend.json?.fate ?? null,
+      recorded_send_outcome: outcome?.outcome ?? null,
+      socket,
+      reconnect,
+    });
+    for (const [name, result] of Object.entries(resultsByCall)) {
+      assert.equal(result.status, expectedStatus, `build ${build} ${name}: ${result.text}`);
+      if (!supported) assert.equal(result.json?.error?.code, 'ios_update_required');
+    }
+    if (supported) {
+      assert.equal(receipt?.outcome, 'applied', `build ${build} decision receipt`);
+      assert.equal(afterDecision.stage, 'needs_what_changes');
+      assert.ok(outcome, `build ${build} writes an owner-send outcome`);
+      for (const connection of [socket, reconnect]) {
+        assert.ok(connection.frames.includes('nav:snapshot'));
+        assert.ok(connection.frames.includes('chief:snapshot'));
+        assert.equal(connection.close.code, 1000);
+      }
+    } else {
+      assert.deepEqual(afterDecision.pending_proposal, beforeDecision.pending_proposal);
+      assert.equal(afterDecision.stage, beforeDecision.stage);
+      assert.equal(receipt, null);
+      assert.equal(outcome, null);
+      assert.equal(socket.close.code, 4001);
+      assert.deepEqual(socket.frames, []);
+    }
+  }
 }
 writeFileSync(out, JSON.stringify(results, null, 2));
 for (const r of results)

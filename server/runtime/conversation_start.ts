@@ -1,4 +1,5 @@
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { release_admission_leases } from './admission_locks.ts';
 import {
   begin_recipient_lifecycle,
@@ -151,7 +152,7 @@ export function remember_ticket_choice(
   );
   if (ticket === undefined) return;
   database.write((tx) =>
-    tickets.write_ticket_last_chosen_configuration(tx, ticket.id, {
+    apply(tx, 'last_chosen_configuration', ticket.id, {
       expected_conversation_id: conversation_id,
       employee_backend: choice.backend_key ?? null,
       model: choice.model,
@@ -331,7 +332,7 @@ export async function start_ticket_conversation(
         'SELECT model,reasoning_effort FROM conversations WHERE conversation_id=?',
         [request.conversation_id],
       );
-      const linked = tickets.write_ticket_conversation_start(tx, ticket.id, {
+      const linked = apply(tx, 'conversation_started', ticket.id, {
         conversation_id: request.conversation_id,
         backend: values.backend_key,
         model: actual ? actual.model : values.model,
@@ -428,9 +429,7 @@ async function let_go_ticket(
   now: number,
 ): Promise<void> {
   await system.kill(conversation_id);
-  database.write((tx) =>
-    tickets.remove_ticket_conversation_start(tx, id, { conversation_id, now }),
-  );
+  database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
 }
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
@@ -861,7 +860,7 @@ export async function reset_ticket_conversation(
     revoke_launch_tokens(database, id);
     database.write((tx) => {
       finish_recipient_lifecycle(tx, target, generation);
-      return tickets.clear_ticket_conversation_link(tx, ticket_id, {
+      return apply(tx, 'conversation_link_cleared', ticket_id, {
         expected_conversation_id: id,
         now: options.now,
       });

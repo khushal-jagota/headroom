@@ -72,7 +72,7 @@ import Observation
         guard let server else { return }
         let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: server, ticketID: presentation.ticket.id)) ?? []
         savedDecision = facts.last {
-            $0.proposalField == proposal.field && $0.proposalRevision == proposal.revision && $0.proposalCreatedAt == proposal.createdAt
+            $0.proposalField == proposal.field && $0.proposalID == proposal.proposalID && $0.proposalCreatedAt == proposal.createdAt
         }
         if !pending && !preparing { busyAction = nil }
         if savedDecision?.refused == true { error = savedDecision?.note }
@@ -91,7 +91,7 @@ import Observation
     }
 
     func approve(_ snapshot: Snapshot, ceiling: String? = nil, holder: Principal? = nil) async throws {
-        let approval = ReviewApproval(expectedProposalRevision: snapshot.proposal.revision,
+        let approval = ReviewApproval(proposalID: snapshot.proposal.proposalID,
             nextCeiling: snapshot.presentation.finalApproval ? nil : ceiling,
             nextHolder: snapshot.presentation.finalApproval ? nil : holder)
         let attachments = try await preparedAttachments(snapshot, action: "approve")
@@ -147,7 +147,7 @@ import Observation
         do {
             let facts = try LocalStore.shared.outgoing.decisionSummaries(server: snapshot.server, ticketID: snapshot.presentation.ticket.id)
             guard !facts.contains(where: {
-                $0.proposalField == snapshot.proposal.field && $0.proposalRevision == snapshot.proposal.revision
+                $0.proposalField == snapshot.proposal.field && $0.proposalID == snapshot.proposal.proposalID
                     && $0.proposalCreatedAt == snapshot.proposal.createdAt
                     && !$0.refused
             }) else { throw APIError(status: 0, message: "This proposal already has a saved decision.") }

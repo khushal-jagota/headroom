@@ -3,13 +3,13 @@
    *  card is the link to Review and reads as the Review page's own sentence: how many wait, "to
    *  review", and its icon, or "All clear". Settled, Usage and Settings are icons in the card
    *  beside it. Each opens upward in one card above both, to the height of its own content, with
-   *  one motion; one is open at a time, and the same icon closes it. Settings also shows the
-   *  Settings page, and its icon closes the list and returns to the page the owner came from. */
+   *  one motion; one is open at a time, and the same icon closes it. The Settings section links
+   *  open their pages. From a Settings page, closing the list returns to the previous page. */
   import type { Snippet } from "svelte";
   import DestinationIcon from "../DestinationIcon.svelte";
   import UsageCard from "../usage/UsageCard.svelte";
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
-  import { settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import type { SettingsSection } from "../../lib/settings/address";
   import { returnPlace } from "../../lib/settings/returnPlace";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
@@ -99,11 +99,13 @@
     return () => sizes.disconnect();
   });
 
-  function settingsPressed(event: MouseEvent): void {
-    // On a Settings page with another drawer open, the icon brings the list back.
-    if (settingsSection !== null && drawer !== "settings") {
-      event.preventDefault();
+  function settingsPressed(): void {
+    if (drawer !== "settings") {
       drawer = "settings";
+    } else if (settingsSection !== null) {
+      window.location.hash = returnPlace();
+    } else {
+      drawer = null;
     }
   }
 </script>
@@ -138,9 +140,8 @@
         onclick={() => toggle("settled")}><DestinationIcon name="settled" /></button>
       <button type="button" class="stage-place" aria-label="Usage" {...shortcutAttributes("usage")} aria-expanded={drawer === "usage"} data-stage-place="usage"
         onclick={() => toggle("usage")}><DestinationIcon name="usage" /></button>
-      <a class="stage-place" href={drawer === "settings" ? returnPlace() : settingsHref(null)} aria-label="Settings" {...shortcutAttributes("settings")} aria-expanded={drawer === "settings"}
-        aria-current={settingsSection !== null ? "page" : undefined} data-screen="settings" data-stage-place="settings"
-        onclick={settingsPressed}><DestinationIcon name="settings" /></a>
+      <button type="button" class="stage-place" aria-label="Settings" title="Settings" aria-expanded={drawer === "settings"} data-stage-place="settings"
+        onclick={settingsPressed}><DestinationIcon name="settings" /></button>
     </div>
   </div>
 </div>

@@ -308,7 +308,10 @@ if (spec.mode === 'machines') {
       (await first.retire_workspace(current, state, physical)).authorized,
     ];
     db.write((tx) =>
-      tx.run("UPDATE tickets SET worker_step_claim='none' WHERE id=?", [spec.ticket]),
+      tx.run(
+        "UPDATE ticket_step_attempts SET state='queued' WHERE ticket_id=? AND state='active'",
+        [spec.ticket],
+      ),
     );
     retirement.push((await first.retire_workspace(current, state, physical)).authorized);
     db.write((tx) =>
@@ -696,7 +699,9 @@ function snapshot() {
     ),
     stalls: database.read((sql) => runs.stall_source().tracked_waits(sql, now)),
     claims: database.read((sql) =>
-      sql.all('SELECT id,worker_step_claim,worker_step_claim_revision FROM tickets ORDER BY id'),
+      sql.all(
+        "SELECT ticket_id,state,attempt_id FROM ticket_step_attempts WHERE state!='closed' ORDER BY ticket_id",
+      ),
     ),
     commands: database.read((sql) =>
       sql

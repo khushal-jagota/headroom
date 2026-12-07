@@ -319,19 +319,21 @@ test('recap writes the caller record for each role and refuses without an identi
 
 // Risk: an approval with no --holder names someone other than the caller, the old word
 // "me" (which meant the owner) changes meaning without notice, and the final approval sends
-// onward scope. Send-back uses the shared text rule and pins the revision.
+// onward scope. Both decide the proposal they read, under a named operation.
+const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
 test('approve defaults the holder to the caller, refuses me, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
   const detail = (stage: string, field: string, target: string) => ({
     id: 't_cli',
     stage,
-    pending_proposal: { field, revision: 2 },
+    pending_proposal: { field, proposal_id: 2 },
     workflow: { stages: [{ id: stage, gating_field: field }], advance: { [stage]: target } },
   });
   const manager = { ...SERVER, PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' };
   try {
     request
       .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
+      .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const refused = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--holder', 'me'],
@@ -342,15 +344,15 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
     request.mockReset();
     request
       .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
+      .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
       manager,
     );
     expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
-    expect(
-      (request.mock.lastCall?.[3]?.json_body as { next_holder?: unknown })?.next_holder,
-    ).toEqual({
+    const post = () => request.mock.calls.findLast((call) => call[1] === 'POST')!;
+    expect((post()[3]?.json_body as { next_holder?: unknown })?.next_holder).toEqual({
       kind: 'manager',
       id: 'si_me',
     });
@@ -359,29 +361,36 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
     expect((await run(['ticket', 'approve', 't_cli', '--ceiling', 'x'], worker)).exit_code).toBe(1);
     request
       .mockResolvedValueOnce(detail('needs_consequences', 'consequences', 'done'))
+      .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     expect((await run(['ticket', 'approve', 't_cli'], SERVER)).exit_code).toBe(0);
-    expect(request.mock.lastCall?.[3]).toEqual({
-      json_body: { expected_proposal_revision: 2, decision_id: 't_cli:2:accept' },
+    const approval = post();
+    expect(approval[2]).toMatch(
+      /^\/api\/tickets\/t_cli\/decision-operations\/cli%3A[0-9a-f-]{36}$/,
+    );
+    expect(approval[3]).toEqual({
+      json_body: { decision: 'approve', field: 'consequences', proposal_id: 2 },
     });
-    request.mockResolvedValueOnce({ id: 't_cli' });
+    request
+      .mockResolvedValueOnce(detail('needs_consequences', 'consequences', 'done'))
+      .mockResolvedValueOnce(APPLIED)
+      .mockResolvedValueOnce({ id: 't_cli' });
     const sent_back = await run(
-      ['ticket', 'send-back', 't_cli', '--expected-proposal-revision', '2'],
+      ['ticket', 'send-back', 't_cli', '--proposal-id', '2'],
       SERVER,
       async () => Buffer.from('Exact stdin guidance.'),
     );
     expect(sent_back).toMatchObject({ exit_code: 0, stdout: 't_cli proposal sent back\n' });
-    expect(request.mock.lastCall?.slice(1)).toEqual([
-      'POST',
-      '/api/tickets/t_cli/reject',
-      {
-        json_body: {
-          message: 'Exact stdin guidance.',
-          expected_proposal_revision: 2,
-          decision_id: 't_cli:2:reject',
-        },
+    // Each run is its own operation, so a refused decision can be corrected and sent again.
+    expect(post()[2]).not.toBe(approval[2]);
+    expect(post()[3]).toEqual({
+      json_body: {
+        decision: 'send_back',
+        field: 'consequences',
+        proposal_id: 2,
+        message: 'Exact stdin guidance.',
       },
-    ]);
+    });
   } finally {
     request.mockRestore();
   }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { apply } from '../tickets/core/apply.ts';
 import { answer_at_acceptance } from './acceptance.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { MessageAcceptedForDelivery } from './contracts.ts';
@@ -10,7 +11,6 @@ import { PlannerError } from '../core/contracts.ts';
 import { requireOwner } from '../core/authority/identity.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
-import { edit_ticket } from '../tickets/data/index.ts';
 import { read_manager, update_manager } from '../managers/data.ts';
 import { update_chief_recap_in_transaction } from '../worker_settings/service.ts';
 import type { MessageDeliveryResult } from './contracts.ts';
@@ -43,7 +43,7 @@ export async function request_recap(
         id: recipient.id,
       });
     if (recipient.kind === 'ticket') {
-      edit_ticket(tx, recipient.id, {
+      apply(tx, 'edit', recipient.id, {
         edit: { recap: '' },
         title_max_chars: 10_000,
         principal: context.principal,

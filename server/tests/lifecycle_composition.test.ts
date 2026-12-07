@@ -15,7 +15,7 @@ import {
   propose,
 } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
-import { set_ticket_backlog } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { SCHEMA_VERSION } from '../navigation/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
@@ -38,7 +38,7 @@ import {
   production_notification_delivery,
 } from '../lifecycle/background.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
-import { ManagerWakeLoop } from '../manager_wakes/runtime.ts';
+import { Mover } from '../needs/mover.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import type { APNsResult, WebPushResult } from '../notifications/contracts.ts';
 import * as notificationData from '../notifications/data.ts';
@@ -52,11 +52,9 @@ import {
 } from '../tickets/execution_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
-import { WorkerStepReadinessLoop } from '../runtime/worker_step_readiness_loop.ts';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
-import * as wakeData from '../manager_wakes/data.ts';
 import { SourceScheduleLoop } from '../measure_sources/schedule_loop.ts';
 import { PreviewService } from '../previews/service.ts';
 import { ScopedDelivery } from '../navigation/delivery/runtime.ts';
@@ -146,9 +144,7 @@ afterEach(() => vi.restoreAllMocks());
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
-    sql.run("UPDATE ticket_decision_messages SET travel_state='sent' WHERE ticket_id=?", [
-      ticket.id,
-    ]),
+    sql.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]),
   );
   return ticket;
 }
@@ -351,7 +347,7 @@ test.each(['web', 'apns'] as const)(
     });
     const table = transport === 'web' ? 'notification_deliveries' : 'notification_apns_deliveries';
     database.write((sql) =>
-      set_ticket_backlog(sql, second.id, { principal: OWNER, now: time, is_backlogged: true }),
+      apply(sql, 'backlog', second.id, { principal: OWNER, now: time, is_backlogged: true }),
     );
     database.write((sql) => notificationData.queue_deliveries(sql, time));
     expect(
@@ -371,14 +367,14 @@ test.each(['web', 'apns'] as const)(
       ),
     ).toEqual([]);
     database.write((sql) =>
-      set_ticket_backlog(sql, second.id, { principal: OWNER, now: time, is_backlogged: false }),
+      apply(sql, 'backlog', second.id, { principal: OWNER, now: time, is_backlogged: false }),
     );
     const attempted: string[] = [];
     const send = (route: string) => {
       attempted.push(route);
       const deferred = route.includes(first.id) ? second : first;
       database.write((sql) =>
-        set_ticket_backlog(sql, deferred.id, { principal: OWNER, now: time, is_backlogged: true }),
+        apply(sql, 'backlog', deferred.id, { principal: OWNER, now: time, is_backlogged: true }),
       );
       return { delivered: true };
     };
@@ -406,7 +402,7 @@ test.each(['web', 'apns'] as const)(
       ),
     )!.generation;
     database.write((sql) =>
-      set_ticket_backlog(sql, deferred.id, {
+      apply(sql, 'backlog', deferred.id, {
         principal: OWNER,
         now: time + 1,
         is_backlogged: false,
@@ -499,7 +495,7 @@ test('explicit notifications run with automatic work disabled', async () => {
     PLAN_NOTIFICATIONS_ENABLED: 'true',
   });
   const start = vi.fn(),
-    workers = vi.spyOn(WorkerStepReadinessLoop.prototype, 'start');
+    workers = vi.spyOn(Mover.prototype, 'start');
   const service = compose_background_services(context, {
     dispatcher_owned: true,
     enable_worker_readiness: true,
@@ -528,7 +524,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
       settled: async () => {},
     };
   };
-  const wakes = vi.spyOn(ManagerWakeLoop.prototype, 'start');
+  const wakes = vi.spyOn(Mover.prototype, 'start');
   const sources = vi.spyOn(SourceScheduleLoop.prototype, 'start');
   const checker = vi.fn(factory);
   try {
@@ -546,7 +542,7 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
         {
           dispatcher_owned: owned,
           enable_worker_readiness: true,
-          areaLoops: { managerWakes: true, measureSources: true },
+          areaLoops: { measureSources: true },
           notificationDelivery: factory,
           stallChecker: config.test_mode ? undefined : checker,
         },
@@ -563,25 +559,30 @@ test('one dispatcher owner admits dispatch loops while the explicit checker is i
     const admitted = compose_background_services(context, {
       dispatcher_owned: true,
       enable_worker_readiness: true,
-      areaLoops: { managerWakes: true, measureSources: true },
+      areaLoops: { measureSources: true },
       notificationDelivery: factory,
       stallChecker: factory,
     });
     await admitted.start();
-    await next_turn();
+    // The mover's first pass runs on its own timer turn.
+    await vi.waitFor(() =>
+      expect(database.read((sql) => sql.get('SELECT state FROM ticket_step_attempts'))).toEqual({
+        state: 'active',
+      }),
+    );
     await admitted.close({ deadline: performance.now() / 1000 + 1 });
     expect(calls).toEqual(['construct', 'start', 'construct', 'start', 'close', 'close']);
     expect(wakes).toHaveBeenCalledTimes(1);
     expect(sources).toHaveBeenCalledTimes(1);
-    expect(database.read((sql) => sql.get('SELECT worker_step_claim FROM tickets'))).toEqual({
-      worker_step_claim: 'out',
+    expect(database.read((sql) => sql.get('SELECT state FROM ticket_step_attempts'))).toEqual({
+      state: 'active',
     });
   } finally {
     owner?.close();
   }
 });
 
-test('notification wakes subscribe to commits and stop before the shared drain waits', async () => {
+test('notification wakes follow attention commits and stop before the shared drain waits', async () => {
   const { context } = setup();
   const start = vi.spyOn(NotificationLoop.prototype, 'start').mockImplementation(() => {});
   const wake = vi.spyOn(NotificationLoop.prototype, 'wake').mockImplementation(() => {});
@@ -605,14 +606,17 @@ test('notification wakes subscribe to commits and stop before the shared drain w
   });
   await services.start();
   expect(start).toHaveBeenCalledWith(context.config.tick_seconds);
+  // A commit that changed no attention cannot make a push due, so it does not wake the loop.
   context.changes.emit();
+  expect(wake).not.toHaveBeenCalled();
+  context.changes.attention.emit();
   expect(wake).toHaveBeenCalledTimes(1);
   const deadline = performance.now() / 1000 + 1;
   const closing = services.close({ deadline });
   expect(stop).toHaveBeenCalledWith({ deadline });
   expect(order).toEqual(['held fenced']);
   expect(deadlines).toEqual([deadline]);
-  context.changes.emit();
+  context.changes.attention.emit();
   expect(wake).toHaveBeenCalledTimes(1);
   first.resolve();
   await closing;
@@ -629,11 +633,11 @@ test('update suppression and commit wakes share the composed Worker owner', asyn
     before_poll: before,
   });
   await services.start();
-  expect(read(database, ticket.id).worker_step_claim).toBe('none');
+  expect(read(database, ticket.id).step_attempt?.state).toBe('queued');
   held = false;
   context.changes.emit();
-  await next_turn();
-  expect(read(database, ticket.id).worker_step_claim).toBe('out');
+  // The mover's pass runs on its own timer turn after the commit's signal.
+  await vi.waitFor(() => expect(read(database, ticket.id).step_attempt?.state).toBe('active'));
   const calls = before.mock.calls.length;
   await services.close({ deadline: performance.now() / 1000 + 1 });
   context.changes.emit();
@@ -1020,14 +1024,10 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
   const { context, database, path } = setup();
   const ticket = create(database);
   database.write((sql) =>
-    wakeData.create_worker_error_wake(sql, {
-      target: { kind: 'chief', id: 'chief' },
-      ticket_id: ticket.id,
-      ticket_title: ticket.title,
-      claim_revision: 1,
-      error_reason: 'held',
-      now,
-    }),
+    sql.run(
+      "INSERT INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,created_at,updated_at) VALUES ('turn_failure_notice:held:1',?,?,'chief','chief','held','open',?,?)",
+      ['turn_failure_notice', ticket.id, now, now],
+    ),
   );
   let owned = true;
   let accesses = 0;
@@ -1059,13 +1059,12 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     if (sends === 2) entered.resolve();
     return provider.promise;
   });
-  const workerStop = vi.spyOn(WorkerStepReadinessLoop.prototype, 'stop');
-  const managerStop = vi.spyOn(ManagerWakeLoop.prototype, 'stop');
+  // One mover owns both sends.
+  const managerStop = vi.spyOn(Mover.prototype, 'stop');
   const dispatcher = acquireLock(path + '.held-dispatcher')!;
   const services = compose_background_services(context, {
     dispatcher_owned: true,
     enable_worker_readiness: true,
-    areaLoops: { managerWakes: true },
   });
   try {
     await services.start();
@@ -1073,7 +1072,6 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     const departure = read(database, ticket.id);
     const deadline = performance.now() / 1000 + 0.01;
     const closing = services.close({ deadline });
-    expect(workerStop).toHaveBeenCalledWith({ deadline });
     expect(managerStop).toHaveBeenCalledWith({ deadline });
     expect(acquireLock(path + '.held-dispatcher')).toBeNull();
     await expect(closing).rejects.toBeInstanceOf(ShutdownDeadlineExceeded);
@@ -1083,11 +1081,12 @@ test('composed Worker and Manager sends share a deadline and leave no late datab
     );
     expect(read(database, ticket.id)).toMatchObject({
       conversation_id: departure.conversation_id,
-      worker_step_claim: 'out',
-      worker_step_claim_revision: departure.worker_step_claim_revision,
+      step_attempt: { attempt_id: departure.step_attempt!.attempt_id, state: 'active' },
     });
-    expect(database.read((sql) => sql.get('SELECT status FROM manager_wake_batches'))).toEqual({
-      status: 'uncertain',
+    // The cut-off notice stays in flight. It never reached the recipient ledger, so the next
+    // mover offers it again.
+    expect(database.read((sql) => sql.get('SELECT state FROM needs'))).toEqual({
+      state: 'in_flight',
     });
     const before = accesses;
     expect(acquireLock(path + '.held-dispatcher')).toBeNull();

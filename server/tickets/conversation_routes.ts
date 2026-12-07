@@ -1,5 +1,6 @@
 import { require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
+import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
@@ -13,13 +14,10 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
 import { video_send_admission } from '../conversation/video_send_admission.ts';
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
-import { start_ready_worker_step } from '../runtime/worker_step_readiness_loop.ts';
-import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
@@ -98,7 +96,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     );
     const now = services.clock.nowUnix();
     const ticket = services.database.write((tx) =>
-      data.write_employee_configuration(tx, request.params.ticket_id, { ...resolved, now }),
+      apply(tx, 'employee_configuration', request.params.ticket_id, { ...resolved, now }),
     );
     return services.database.read((sql) => ticket_detail(sql, ticket.id, now));
   });
@@ -132,20 +130,11 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
           resolved === null
             ? null
             : (tx, now) => {
-                data.write_employee_configuration(tx, request.params.ticket_id, {
+                apply(tx, 'employee_configuration', request.params.ticket_id, {
                   ...resolved,
                   now,
                 });
               },
-        start_worker_step: () =>
-          start_ready_worker_step(request.params.ticket_id, {
-            connect_database: () => services.database,
-            conversation_system: conversations(services),
-            worker_type_registry: configured_worker_type_registry(),
-            now: () => services.clock.nowUnix(),
-            message_files: files,
-            upload_service: new VideoUploadService(services.database, services.config.db_path),
-          }),
       },
     );
   });
@@ -185,7 +174,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       }
     }
     const deleted = services.database.write((tx) =>
-      data.delete_ticket(tx, ticket.id, {
+      apply(tx, 'delete', ticket.id, {
         principal,
         now: services.clock.nowUnix(),
         even_while_running,

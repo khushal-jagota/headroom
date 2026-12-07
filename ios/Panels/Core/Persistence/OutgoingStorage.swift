@@ -33,7 +33,8 @@ import SwiftData
     /// not count. Kept on disk, so a phone opened briefly still reaches the bound.
     var unsettledAttempts: Int = 0
     var proposalField: String?
-    var proposalRevision: Int?
+    /// Stores written before the rename hold the same number as `proposalRevision`.
+    @Attribute(originalName: "proposalRevision") var proposalID: Int?
     var proposalCreatedAt: Double?
     var videoDelivery: Data? = nil
 
@@ -59,7 +60,7 @@ import SwiftData
         ticketID = work.ticketID; draftID = work.draftID; audioFile = work.audioFile
         lane = Self.lane(kind: work.kind, conversationID: destination, ownerKey: owner, ticketID: work.ticketID, draftID: work.draftID, identity: work.id)
         proposalField = command?.field ?? work.proposal?.field
-        proposalRevision = command?.expectedProposalRevision ?? work.proposal?.revision
+        proposalID = command?.proposalID ?? work.proposal?.proposalID
         proposalCreatedAt = work.protectedProposalCreatedAt ?? work.proposal?.createdAt
     }
 
@@ -113,7 +114,7 @@ import SwiftData
         let attempted: Bool
         let unsettledAttempts: Int
         let proposalField: String?
-        let proposalRevision: Int?
+        let proposalID: Int?
         let proposalCreatedAt: Double?
         let created: Date
         let completed: Date?
@@ -123,7 +124,7 @@ import SwiftData
             ticketID = value.ticketID; draftID = value.draftID; lane = value.lane
             state = value.state; kind = value.kind; note = value.note; sequence = value.sequence
             attempted = value.attempted; unsettledAttempts = value.unsettledAttempts
-            proposalField = value.proposalField; proposalRevision = value.proposalRevision
+            proposalField = value.proposalField; proposalID = value.proposalID
             proposalCreatedAt = value.proposalCreatedAt
             created = value.created; completed = value.completed; expiresAt = value.expiresAt
         }

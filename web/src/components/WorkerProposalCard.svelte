@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  /** The decisions being sent, by proposal revision, and why the last one failed. A card and the
+  /** The decisions being sent, by proposal id, and why the last one failed. A card and the
    *  bar under its artifact are two copies of one decision, so both show it, whichever of them
    *  sent it, and the card still shows it after the artifact closed. */
   const decisionsInFlight = new SvelteSet<string>();
@@ -69,7 +69,7 @@
   let hasAttachments = $derived(revisionImages.length > 0 || revisionFiles.length > 0 || revisionUploads.length > 0);
   function clearAttachments(): void {
     releasePendingImages(revisionImages);
-    revisionImages = []; revisionFiles = []; revisionUploads = []; clearAttachmentDraft(`proposal:${ticketId}:${proposal.revision}`);
+    revisionImages = []; revisionFiles = []; revisionUploads = []; clearAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`);
   }
   // An unconfirmed decision made with attachments brings them back with its note, so a retry matches it.
   $effect(() => {
@@ -83,7 +83,7 @@
         const restoredImages = restoredPendingImages(pieces, 0);
         revisionImages = restoredImages.images;
         revisionFiles = restoredPendingFiles(pieces, restoredImages.nextId).files;
-        revisionUploads = openAttachmentDraft(`proposal:${ticketId}:${proposal.revision}`, restoredPendingUploads(pieces, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }));
+        revisionUploads = openAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`, restoredPendingUploads(pieces, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }));
       });
     });
   });
@@ -118,7 +118,7 @@
   }
   let resolved = $state(false);
   let error = $state<unknown>(null);
-  // A refusal names the Ticket and field, so it survives replacement of the reviewed revision.
+  // A refusal names the Ticket and field, so it survives replacement of the reviewed proposal.
   let terminalRefusal = $derived($decisionRefusals.filter(entry => entry.saved.ticketId === ticketId && entry.saved.command.field === proposal.field).slice(-1)[0]?.error);
   let lastKey: string | null = null;
   let lastRecalledKey: string | null = null;
@@ -135,7 +135,7 @@
     lifecycle.ceilingRange,
     manager?.id || ""
   ]));
-  let decisionKey = $derived(decisionIdentity(ticketId, proposal.revision));
+  let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey) ?? terminalRefusal);
   $effect(() => {
@@ -169,7 +169,7 @@
   async function completeScope(change: { ceiling?: string; holder: Principal | null; approval?: boolean }): Promise<void> {
     if (!change.holder || disabled || busy || resolved || pendingDecision || (change.approval && (holdDecisions || attachmentReadBusy))) return;
     // Capture the exact proposal displayed for this gesture before awaiting any write.
-    const revision = proposal.revision;
+    const proposalId = proposal.proposal_id;
     const key = decisionKey;
     const text = revisionText;
     const attachments = attachmentPieces;
@@ -178,7 +178,7 @@
     try {
       if (change.approval && (change.ceiling || finalApproval)) {
         await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
-          proposal: { revision },
+          proposal: { proposal_id: proposalId },
           message: text,
           attachments,
           finalApproval,
@@ -204,10 +204,10 @@
     const key = decisionKey;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
-    const revision = proposal.revision;
+    const proposalId = proposal.proposal_id;
     try {
       await submitReviewDecision(ticketId, proposal.field, buildProposalSendBackDecision({
-        proposal: { revision },
+        proposal: { proposal_id: proposalId },
         message,
         attachments
       }));
@@ -264,7 +264,7 @@
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
-      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.revision}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
         placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}

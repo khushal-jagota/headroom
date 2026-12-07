@@ -37,6 +37,7 @@ export const REMOVED_COMMANDS: Record<string, readonly string[] | ((rest: string
       'Use: panels send-message --manager MANAGER_ID',
       'Reset a Manager conversation in the browser.',
     ],
+    'ticket complete': ['Ask the Worker to propose the value.', APPROVE],
     'ticket employee-configuration': [
       'Use: panels ticket restart-worker TICKET_ID --backend BACKEND --model MODEL',
     ],
@@ -52,6 +53,8 @@ export const REMOVED_OPTIONS: Record<string, string> = {
   'ticket list --ticket-status': 'Use --needs NEED.',
   'ticket list --exclude-ticket-status': 'Use --needs NEED.',
   'manager list --active': 'Active Managers are the default.',
+  'ticket approve --expected-proposal-revision': 'Use --proposal-id.',
+  'ticket send-back --expected-proposal-revision': 'Use --proposal-id.',
 };
 
 /** The longest removed path that `words` starts with, and the lines it prints. */

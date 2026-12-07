@@ -6,9 +6,9 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
-import { blocker_summary } from '../../core/ticket_blocks.ts';
+import { blocker_summary } from '../data/blocks.ts';
 import { broken_ticket, blocker_summary_json, ticket_json } from '../views.ts';
-import * as decision_messages from '../decision_messages.ts';
+import * as step_attempts from '../data/step_attempts.ts';
 
 export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTicket {
   const broken = broken_ticket(sql, ticket_id);
@@ -42,7 +42,7 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
-    unresolved_decision_feedback: decision_messages.unresolved_notes(sql, ticket_id),
+    unresolved_decision_feedback: step_attempts.unresolved_notes(sql, ticket_id),
   } as unknown as WorkspaceTicket;
 }
 export function field_revision(sql: ReadSql, ticket_id: string, field: string): string {

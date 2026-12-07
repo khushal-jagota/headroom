@@ -1,42 +1,13 @@
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { RETIRED_WORKER_TYPES, type WorkflowDefinition } from '../../worker_types/contracts.ts';
-import {
-  stage_definition,
-  resolve_ceiling,
-  advance_target,
-  completion_follows,
-  consequences_follows,
-} from './machine.ts';
 export const REVISION_GUIDANCE_MAX_CHARACTERS = 10000;
-export function parse_next_ceiling(
-  raw: string | null,
-  workflow: WorkflowDefinition,
-  current_stage: string | null = null,
-): string | null {
-  if (
-    current_stage !== null &&
-    (consequences_follows(current_stage, workflow) || completion_follows(current_stage, workflow))
-  ) {
-    const target = advance_target(workflow, current_stage)!;
-    if (raw === null || raw === 'none' || raw === target) return target;
-    if (raw === 'done' && completion_follows(current_stage, workflow)) return target;
-    if (completion_follows(current_stage, workflow))
-      throw new PlannerError('scope_invalid', 'final approval authorizes completion through Done');
-  }
-  if (raw === null || raw === 'none') return raw;
-  try {
-    return resolve_ceiling(workflow, raw);
-  } catch (error) {
-    if (!(error instanceof PlannerError)) throw error;
-    throw new PlannerError('scope_invalid', 'unknown next_ceiling', { next_ceiling: raw });
-  }
-}
 export const TICKET_FIELDS_ONLY_FROM_ABOVE = new Set([
   'title',
   'project_id',
   'manager_id',
   'manager',
   'field_values',
+  'replaced_field_values',
   'ceiling',
   'ceiling_holder',
 ]);
@@ -55,27 +26,6 @@ export function validate_creation_ceiling(ceiling: string): void {
       'validation',
       'A new Ticket cannot use Done as its ceiling. Choose an earlier stage.',
     );
-}
-export function check_agent_proposal(
-  stage: string,
-  field: string,
-  {
-    worker_type_definition: d,
-  }: {
-    worker_type_definition: WorkflowDefinition;
-  },
-): void {
-  const s = stage_definition(d, stage);
-  if (s.is_terminal)
-    throw new PlannerError('validation', 'no proposals on a terminal ticket', { stage });
-  if (s.gating_field === null)
-    throw new PlannerError('validation', 'ticket stage has no proposal field', { stage });
-  if (field !== s.gating_field)
-    throw new PlannerError('validation', 'agents may propose only the current gating field', {
-      field,
-      gating_field: s.gating_field,
-      stage,
-    });
 }
 export function validate_title(title: string, max_chars: number): void {
   if (!title) throw new PlannerError('validation', 'title must be non-empty');

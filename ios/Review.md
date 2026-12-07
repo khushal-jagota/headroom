@@ -152,10 +152,15 @@ advanced. Only an explicit receipt absence permits a POST with the same ID and e
 frozen bytes. The server commits the decision and receipt together. A lost response
 is followed by another receipt lookup, so it cannot make a second decision. The
 receipt confirms the decision, not delivery to an agent's prompt. Approval carries
-the exact revision that was read; if the proposal changes, Review keeps the unsent
-note and requires a reload. Proposal identities include the known revision, and saved
-decisions mask only that exact revision. A newer proposal on the same Ticket does not
+the exact proposal id that was read; if the proposal changes, Review keeps the unsent
+note and requires a reload. Proposal identities include the known proposal id, and saved
+decisions mask only that exact proposal id. A newer proposal on the same Ticket does not
 inherit an older refusal.
+
+Build 21 reads proposal revisions on the previous server and proposal IDs on the
+updated server. A decision uses the request and receipt format of the proposal that
+the phone read. A saved revision command without a receipt fails after Update. The
+phone keeps its note and requires a new review.
 
 The microphone records AAC locally after permission, then calls the existing
 conversation voice-transcription endpoint. Words append to the note. The recording
@@ -170,10 +175,17 @@ A message card shows its `Message` header, then the complete unread run as markd
 attached images and files, and linked photos and videos inline. The dock holds the
 `Reply…` composer with its inline send, then Skip and Mark read. Reply uses the same
 composer, attachments and voice controls as Conversation; its draft is separate from
-the conversation's and survives Skip and relaunch. A reply is saved in the outbox with
-its conversation ID, message identity and the last displayed message sequence, and
-counts as handled at once. It acknowledges only that sequence: a later message stays
-unread and returns to Review. A lost connection or response resends it with the same
+the conversation's and survives Skip and relaunch. The first Send tap captures the
+conversation and the last message the card showed. Send shows progress during
+preparation. The card can refresh while the reply prepares.
+
+The outbox saves the reply after the app checks that the conversation is still current.
+A local save moves Review past the covered run. A save error keeps the draft and
+shows the reason. A later message stays in Review even if it shares the same card ID.
+The artifact dock uses the last run the card showed. If the card showed no run,
+the reply uses a zero read boundary and leaves the messages unread.
+
+A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with
 its words and attachments, and Try Again sends the corrected words under a new
 identity with the original read boundary. A refused reply or Mark read brings its
@@ -248,8 +260,10 @@ Simulator.
   refusal, relaunch and retry with attachments, a reply that gave up keeping its
   identity on Try Again, Mark read and an ask answer saved from the phone's saved copy
   offline, the same from the window for a card never read, historical send prevention
-  and recovery sender attribution.
-- `ReviewDecisionTests` covers approval with the visible revision, next gate and
+  and recovery sender attribution. A held read and held delivery check that the first
+  tap saves through sequence 66 and that 67 survives the exit on the same card ID.
+  The artifact cases check the last shown boundary, a boundary of zero, and a refusal.
+- `ReviewDecisionTests` covers approval with the visible proposal id, next gate and
   holder; changed proposals; send-back guidance; a refused decision bringing back its
   note and attachments; voice; and deployment expiry.
 - `OutboxRecoveryTests` (in `OfflineTests.swift`) checks that a decision's
@@ -274,6 +288,11 @@ with `PANELS_REVIEW_QUEUE=1` and `--review`. The stub fails every card's convers
 read, then drops every connection and adds a message. Mark read, a question and a
 permission are each saved from the window and land once on reconnect, and Mark read
 stops before the added message.
+
+The one-off walk `ReviewMessagesTests/testFirstTapReplyWhileUnreadRefreshWaits`
+runs with `PANELS_REVIEW_MESSAGES=1` and `--review`. It returns to the message card
+under a held read, taps Send once, and checks that the card leaves and the fixture
+gets one reply before the read resumes.
 
 The one-off walk `ReviewQueueScreensTests/testCardsAndSummaryStates` runs with
 `PANELS_REVIEW_QUEUE=1` and `--review`. It visits every card kind and the four

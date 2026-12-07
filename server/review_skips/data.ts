@@ -1,5 +1,7 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { notice_after_commit } from '../core/database/index.ts';
+import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { is_record } from '../core/records.ts';
 import { reviewQueueKey } from '../navigation/views/review.ts';
 import { REVIEW_SKIP_LIMIT } from './contracts.ts';
@@ -36,6 +38,8 @@ export function read_review_skips(sql: ReadSql): ReviewSkipEntry[] {
  * skips are removed, and at most `REVIEW_SKIP_LIMIT` newest skips are kept.
  */
 export function write_review_skips(tx: TransactionSql, sent: readonly ReviewSkipEntry[]): void {
+  // The iPhone Live Activity shows skips, so a skip wakes the push loop.
+  notice_after_commit(tx, ATTENTION_CHANGED);
   const held = new Map(read_review_skips(tx).map((item) => [key(item), item]));
   for (const item of sent) {
     if (!reviewQueueKey(tx, item, null)) continue;

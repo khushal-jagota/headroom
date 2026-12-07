@@ -81,7 +81,7 @@ export async function start_production_server(
     },
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),
     enableWorkerReadiness: true,
-    areaLoops: { managerWakes: true, measureSources: true },
+    areaLoops: { measureSources: true },
     notificationDelivery: production_notification_delivery,
     stallChecker(context) {
       if (!backends) throw new Error('Production backend composition is absent');
@@ -163,13 +163,7 @@ export function executor_remote_recovery(
       ),
     close_rewritten: (conversation_id, turn_number, note) =>
       database.write((tx) =>
-        close_machine_interruption_of_turn(
-          tx,
-          conversation_id,
-          turn_number,
-          Math.floor(now_ms() / 1000),
-          note,
-        ),
+        close_machine_interruption_of_turn(tx, conversation_id, turn_number, note),
       ),
     recover: (conversation_id) =>
       recover_conversations(system(), database, {

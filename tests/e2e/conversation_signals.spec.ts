@@ -15,6 +15,7 @@ import {
   WAIT_MS,
   agentHeaders,
   api,
+  decide,
   bindConversation,
   captureSuccess,
   connectedMessage,
@@ -63,7 +64,8 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     brief: 'Agreed brief.',
     manager: { kind: 'manager', id: item.id },
   });
-  await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, {
+  await decide(server, String(ticket.id), `approve-brief-${ticket.id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
@@ -272,7 +274,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     manager: { kind: 'chief', id: 'chief' },
   });
   const identity = String(ticket.id);
-  await api.post(server, `/api/tickets/${identity}/accept/brief`, {
+  await decide(server, identity, `approve-brief-${identity}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
@@ -353,7 +356,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   );
   expect(approvalBody.decision).toBe('approve');
   expect(approvalBody.field).toBe('what_changes');
-  expect(approvalBody.expected_proposal_revision).toBe(proposal.revision);
+  expect(approvalBody.proposal_id).toBe(proposal.proposal_id);
   const approvalResult = await approved.json();
   expect(approvalResult.receipt_contract).toBe(1);
   const receipt = approvalResult.receipt;
@@ -362,10 +365,10 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   expect(receipt.ticket_id).toBe(identity);
   expect(receipt.decision).toBe('approve');
   expect(receipt.field).toBe('what_changes');
-  expect(receipt.expected_proposal_revision).toBe(proposal.revision);
+  expect(receipt.proposal_id).toBe(proposal.proposal_id);
   expect(receipt.outcome).toBe('applied');
   expect(receipt.error).toBeNull();
-  expect(receipt.transition.pending_proposal_revision).toBe(receipt.expected_proposal_revision);
+  expect(receipt.transition.proposal_id).toBe(receipt.proposal_id);
   const canonical = await api.get(server, `/api/tickets?id=${identity}&detail=full`);
   for (const field of ['stage', 'ceiling', 'ceiling_holder', 'ticket_status']) {
     expect(receipt.transition[field]).toEqual(canonical[field]);
@@ -523,7 +526,8 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     project_id: project.id,
     manager: { kind: 'chief', id: 'chief' },
   });
-  await api.post(server, `/api/tickets/${ticket.id}/accept/brief`, {
+  await decide(server, String(ticket.id), `approve-brief-${ticket.id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
@@ -590,7 +594,8 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
     },
     await agentHeaders(server, "chief", undefined, { conversationId: chat }),
   );
-  await api.post(server, `/api/tickets/${created.id}/accept/brief`, {
+  await decide(server, String(created.id), `approve-brief-${created.id}`, {
+    decision: 'approve', field: 'brief',
     next_ceiling: "needs_what_changes",
     next_holder: { kind: "chief", id: "chief" },
   });

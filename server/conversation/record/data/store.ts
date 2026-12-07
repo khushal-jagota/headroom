@@ -1,4 +1,5 @@
 import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
+import { apply } from '../../../tickets/core/apply.ts';
 import { settle_held_prompt } from '../held_prompts.ts';
 import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
@@ -15,15 +16,10 @@ import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configu
 import { read_unresolved_turns } from '../../deploy_interruptions/capture.ts';
 import * as custody from './child_custody.ts';
 import { SUPERVISED_CHILD_GENERATION_PREFIX } from '../../child_custody.ts';
-import {
-  read_ticket,
-  automated_maintenance_suppression_reason,
-} from '../../../tickets/data/index.ts';
-import { apply_worker_step_event } from '../../../tickets/data/worker_step.ts';
+import { read_ticket } from '../../../tickets/data/index.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
-  ticket_needs_memory_notice,
 } from '../../../runtime/worker_memory.ts';
 import { worker_step_memory_loss_prompt } from '../../../runtime/logic/worker_step_prompt.ts';
 /** Durable record primitives. Event append is completed with its projection in PR2. */
@@ -161,8 +157,8 @@ function worker_step_ticket(
 ): string | null {
   return (
     sql.get<{ id: string }>(
-      'SELECT t.id FROM worker_step_dispatch_intents d JOIN tickets t ON t.id=d.ticket_id ' +
-        'WHERE d.sender_message_id=? AND t.conversation_id=?',
+      'SELECT t.id FROM ticket_step_attempts a JOIN tickets t ON t.id=a.ticket_id ' +
+        'WHERE a.opener_message_id=? AND t.conversation_id=?',
       [sender_message_id, conversation_id],
     )?.id ?? null
   );
@@ -793,20 +789,6 @@ export class ConversationStore
     });
   }
 
-  fail_recovery_claims(conversation_id: string, turn_number: number): void {
-    this.#write((tx) => {
-      const revisions = this.#claim_revisions(tx, conversation_id);
-      const fail = this.#participants.fail_recovery_claims;
-      if (fail !== undefined)
-        synchronously(() => fail(tx, conversation_id, turn_number, this.integer_now()));
-      return {
-        value: undefined,
-        payloads: [],
-        always_announce: revisions !== this.#claim_revisions(tx, conversation_id),
-      };
-    });
-  }
-
   #write<T>(operation: (tx: TransactionSql) => WriteResult<T>): T {
     const options: WriteOptions = { changeSignal: 'silent' };
     return this.database.write((tx) => {
@@ -872,13 +854,6 @@ export class ConversationStore
       receipt_sequences: written.map((event) => event.sequence),
       contract_version: LIFECYCLE_CONTRACT_VERSION,
     });
-  }
-
-  #claim_revisions(sql: ReadSql, conversation_id: string): string {
-    const read = this.#participants.recovery_claim_revisions;
-    return JSON.stringify(
-      read === undefined ? [] : synchronously(() => read(sql, conversation_id)),
-    );
   }
 
   #settle_delivery(
@@ -1022,21 +997,6 @@ export class ConversationStore
         [conversation_id],
       );
     }
-    const failure_notice = this.#participants.failure_notice;
-    if (options.create_failure_notice && failure_notice !== undefined) {
-      const error_summary =
-        'error_summary' in last.payload && last.payload.error_summary !== null
-          ? last.payload.error_summary
-          : 'None';
-      synchronously(() =>
-        failure_notice(tx, {
-          conversation_id,
-          event_sequence: last.sequence,
-          error_summary,
-          now: last.created_at,
-        }),
-      );
-    }
     if (options.owner_read_through_sequence != null) {
       tx.run(
         'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,?) WHERE conversation_id=?',
@@ -1142,15 +1102,10 @@ export class ConversationStore
 
   transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void {
     this.#write((tx) => {
-      const revisions = this.#claim_revisions(tx, conversation_id);
       apply_facts(tx, conversation_id, facts);
       this.#settle_delivery(tx, conversation_id, facts);
       this.#participate(tx, conversation_id, []);
-      return {
-        value: undefined,
-        payloads: [],
-        always_announce: revisions !== this.#claim_revisions(tx, conversation_id),
-      };
+      return { value: undefined, payloads: [] };
     });
   }
 
@@ -1200,7 +1155,8 @@ export class ConversationStore
   ): WorkerStepMemoryNote | null {
     return this.database.read((sql) => {
       if (
-        automated_maintenance_suppression_reason(sql, conversation_id) !== null ||
+        (this.#participants.may_start_turn?.(sql, conversation_id, null, 'idle_compaction') ??
+          null) !== null ||
         !conversation_holds_an_unanswered_memory_loss(sql, conversation_id)
       )
         return null;
@@ -1217,10 +1173,10 @@ export class ConversationStore
     });
   }
 
-  automated_maintenance_suppression_reason(conversation_id: string): string | null {
+  idle_compaction_refusal(conversation_id: string): string | null {
     return this.database.read(
       (sql) =>
-        this.#participants.automated_maintenance_suppression_reason?.(sql, conversation_id) ?? null,
+        this.#participants.may_start_turn?.(sql, conversation_id, null, 'idle_compaction') ?? null,
     );
   }
 
@@ -1237,7 +1193,6 @@ export class ConversationStore
             'AND (? IS NULL OR conversation_id=?) ' +
             'AND latest_agent_activity_at<=? AND latest_agent_activity_at>? ' +
             'AND latest_agent_activity_sequence>automatic_compaction_attempted_through_sequence ' +
-            "AND NOT EXISTS (SELECT 1 FROM tickets WHERE tickets.conversation_id=conversations.conversation_id AND tickets.stage='done') " +
             "AND (SELECT json_extract(payload,'$.context_input_tokens') FROM conversation_events " +
             "WHERE conversation_id=conversations.conversation_id AND kind='token_usage' AND sequence > COALESCE((SELECT sequence FROM conversation_events WHERE conversation_id=conversations.conversation_id AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1 OFFSET 1),0) ORDER BY sequence DESC LIMIT 1)>=? " +
             'ORDER BY latest_agent_activity_at,conversation_id',
@@ -1251,9 +1206,11 @@ export class ConversationStore
         )
         .filter(
           (row) =>
-            (this.#participants.automated_maintenance_suppression_reason?.(
+            (this.#participants.may_start_turn?.(
               sql,
               row.conversation_id,
+              null,
+              'idle_compaction',
             ) ?? null) === null,
         )
         .map((row) => row.conversation_id),
@@ -1271,44 +1228,25 @@ export class ConversationStore
   ): PromptAdmission {
     return this.#write((tx) => {
       const prepared = this.#prepare_attention(tx, conversation_id);
-      const revisions = this.#claim_revisions(tx, conversation_id);
       const discarded: PromptDiscardedEventPayload[] = [];
       const decisions = messages.map((message) => {
-        const admit = this.#participants.admit_notice;
+        // A held message that carries a need goes only while the need still wants it.
+        const validate = this.#participants.pre_dispatch_validate;
         const decision =
-          admit === undefined
+          validate === undefined
             ? new PromptDispatchDecision({ sender_message_id: message.sender_message_id })
-            : synchronously(() =>
-                admit(tx, conversation_id, message.sender_message_id, this.integer_now()),
-              );
+            : synchronously(() => validate(tx, message.sender_message_id, this.integer_now()));
         let reason = decision.suppression_reason;
-        // A queued automatic Ticket prompt can outlive the stage that created it.
-        if (reason === null && message.sender_message_id !== null) {
-          const terminal = tx.get(
-            `SELECT 1 FROM tickets t, json_each(t.workflow_json, '$.stages') stage
-             WHERE t.conversation_id=? AND json_extract(stage.value, '$.id')=t.stage
-               AND json_extract(stage.value, '$.is_terminal')
-               AND (EXISTS (SELECT 1 FROM worker_step_dispatch_intents d WHERE d.ticket_id=t.id AND d.sender_message_id=?)
-                    OR EXISTS (SELECT 1 FROM ticket_decision_messages m WHERE m.ticket_id=t.id AND m.sender_message_id=?))`,
-            [conversation_id, message.sender_message_id, message.sender_message_id],
-          );
-          if (terminal !== undefined) reason = 'ticket_stage_is_terminal';
-        }
         const memory_notice =
           this.#participants.is_memory_notice?.(message.sender_message_id) ?? false;
-        if (reason === null && (options.automatic_compaction || memory_notice)) {
-          reason =
-            this.#participants.automated_maintenance_suppression_reason?.(tx, conversation_id) ??
-            null;
+        // An idle compaction and a direct message start a turn only where the owner's rule allows.
+        const may_start_turn = this.#participants.may_start_turn;
+        if (reason === null && may_start_turn !== undefined) {
+          if (options.automatic_compaction)
+            reason = may_start_turn(tx, conversation_id, null, 'idle_compaction');
+          else if (message.sender != null)
+            reason = may_start_turn(tx, conversation_id, message.sender, 'message');
         }
-        if (
-          reason === null &&
-          options.automatic_compaction &&
-          tx.get("SELECT 1 FROM tickets WHERE conversation_id=? AND stage='done'", [
-            conversation_id,
-          ]) !== undefined
-        )
-          reason = 'worker_ticket_done';
         if (
           reason === null &&
           memory_notice &&
@@ -1319,13 +1257,6 @@ export class ConversationStore
           )
         ) {
           reason = 'worker_memory_notice_included_in_step';
-        }
-        if (reason === null && memory_notice) {
-          const ticket = tx.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [
-            conversation_id,
-          ]);
-          if (ticket === undefined || !ticket_needs_memory_notice(tx, ticket.id))
-            reason = 'worker_memory_notice_no_longer_needed';
         }
         const recover = this.#participants.admit_recovery;
         if (reason === null && message.recovery_references.length > 0 && recover !== undefined) {
@@ -1398,7 +1329,6 @@ export class ConversationStore
       return {
         value: { decisions, interruption_notice },
         payloads: discarded,
-        always_announce: revisions !== this.#claim_revisions(tx, conversation_id),
       };
     });
   }
@@ -1649,16 +1579,7 @@ export class ConversationStore
   reconcile_in_transaction(tx: TransactionSql, open_runs: ReadonlyMap<string, OpenRunTurn>): void {
     if (this.#participants.local_child_custody !== undefined && !this.#reconciliation_prepared)
       throw new Error('Local custody proofs must be prepared before reconciliation');
-    for (const pending of tx.all<{ ticket_id: string; claim_revision: number }>(
-      "SELECT d.ticket_id,d.claim_revision FROM worker_step_dispatch_intents d JOIN tickets t ON t.id=d.ticket_id WHERE d.state='prepared' AND t.worker_step_claim='out' AND t.worker_step_claim_revision=d.claim_revision",
-    )) {
-      apply_worker_step_event(
-        tx,
-        pending.ticket_id,
-        { kind: 'opener_not_sent', claim_revision: pending.claim_revision },
-        this.integer_now(),
-      );
-    }
+    apply(tx, 'unsent_openers_released', this.integer_now());
     const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
       (turn) =>
         !open_runs.has(turn.conversation_id) &&

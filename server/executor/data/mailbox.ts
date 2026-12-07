@@ -8,6 +8,7 @@ import {
  * Row fences do not authenticate an executor. These helpers never own a connection.
  */
 import { randomUUID } from 'node:crypto';
+import { close_settled_worker_setups } from '../../tickets/core/worker_setups.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -822,6 +823,21 @@ export async function prepare_fetch(
  * Caller owns the writer and the poll's ingress/protocol/current-identity admission.
  * Null requests a fresh preparation and guarantees that this call made no effects.
  */
+/** A settled start command ends the Worker setup of its conversation. `now` is in milliseconds. */
+function close_setups_of_settled_starts(
+  tx: TransactionSql,
+  settled: MailboxSettlements,
+  now: number,
+): void {
+  for (const [command] of settled) {
+    const row = tx.get<{ conversation_id: string | null }>(
+      "SELECT conversation_id FROM executor_commands WHERE command_id=? AND operation='start' AND state IN ('finished','withdrawn','expired')",
+      [command.command_id],
+    );
+    if (row?.conversation_id != null)
+      close_settled_worker_setups(tx, row.conversation_id, Math.floor(now / 1000));
+  }
+}
 export function fetch(
   tx: TransactionSql,
   incarnation: string,
@@ -864,7 +880,10 @@ export function fetch(
   if (stale) {
     prepared_value(prepared.presence_parse);
     const last = rows.presence?.last_lease_at_ms;
-    if (last == null || now - last > HELD_POLL_EVIDENCE_MS) return { reply: null, settled };
+    if (last == null || now - last > HELD_POLL_EVIDENCE_MS) {
+      close_setups_of_settled_starts(tx, settled, now);
+      return { reply: null, settled };
+    }
   }
   const facts = new Map<string, ReturnType<typeof read_facts>>();
   const answered: WireValue<'MailboxCommand'>[] = [];
@@ -988,6 +1007,7 @@ export function fetch(
       );
     answered.push(command);
   }
+  close_setups_of_settled_starts(tx, settled, now);
   return { reply: { commands: answered }, settled, withdrawn_turns, high_sequence: moved_high };
 }
 function result_refusal(
@@ -1069,6 +1089,7 @@ export function record(
       record_prompt_outcome_in_transaction(tx, command, outcome);
     settled.push([row!.command, value]);
   }
+  close_setups_of_settled_starts(tx, settled, now);
   return { reply: { recorded, rejected }, settled };
 }
 export function withdraw(
@@ -1084,7 +1105,9 @@ export function withdraw(
     "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_id=? AND state='waiting'",
     [outcome_json(outcome), now, command_id],
   );
-  return [[row.command, outcome]];
+  const settled: MailboxSettlements = [[row.command, outcome]];
+  close_setups_of_settled_starts(tx, settled, now);
+  return settled;
 }
 /** The inbox already authorized this child_stopped proof before this participant runs. */
 export function finish_by_proof(
@@ -1102,7 +1125,9 @@ export function finish_by_proof(
     "UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=? WHERE command_id=?",
     [outcome_json(value), now, command_id],
   );
-  return [[row.command, value]];
+  const settled: MailboxSettlements = [[row.command, value]];
+  close_setups_of_settled_starts(tx, settled, now);
+  return settled;
 }
 /** Stateless participant in an admitted lease transaction. Publish returned pairs after commit. */
 export function replace_incarnation_in_transaction(
@@ -1125,6 +1150,7 @@ export function replace_incarnation_in_transaction(
     );
     settled.push([command, outcome]);
   }
+  close_setups_of_settled_starts(tx, settled, now);
   return settled;
 }
 export function high_sequence(sql: ReadSql, machine_id = ORIGINAL_MAC_MACHINE_ID): number {

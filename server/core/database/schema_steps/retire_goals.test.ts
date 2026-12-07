@@ -254,7 +254,8 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   // No goal table, no goal agent, and the database still checks out.
   assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='goals'").get(), undefined);
   assert.equal(db.prepare("SELECT 1 FROM agents WHERE agent_key LIKE 'goal%'").get(), undefined);
-  assert.equal(db.prepare('SELECT 1 FROM manager_wake_batch_members').get(), undefined);
+  // Goal notices went with the goals. The needs step later replaced the wake tables.
+  assert.equal(db.prepare("SELECT 1 FROM needs WHERE recipient_kind='goal'").get(), undefined);
   // A stored goal principal now names the goal's holder; nothing else in the event changes.
   assert.deepEqual(
     db

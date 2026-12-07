@@ -1,6 +1,10 @@
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
-import { advance, create, fixture, propose } from './ticket_fixture.ts';
+import { advance, create, fixture, now, propose } from './ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { OWNER } from '../core/contracts.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import { registerArea } from '../core/authority/register.ts';
@@ -68,7 +72,7 @@ async function setup(
       tx.run(`INSERT INTO conversations
         (conversation_id,backend_key,model,workspace_folder,access,created_at)
         VALUES('ticket-conversation','codex','fixture','/synthetic','full',0)`);
-      tx.run("UPDATE tickets SET conversation_id='ticket-conversation' WHERE id=?", [ticketId]);
+      start_conversation(tx, ticketId!, 'ticket-conversation');
       for (const [sequence, kind, payload] of ticketEvents)
         tx.run(
           "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('ticket-conversation',?,?,?,0)",
@@ -511,10 +515,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       at,
       whole: false,
     });
-    const placed: [number, number] = [
-      ticket.pending_proposal!.created_at,
-      ticket.pending_proposal_revision,
-    ];
+    const placed: [number, number] = [ticket.pending_proposal!.created_at, ticket.proposal_id];
     const proposalKey = `ticket:${ticket.id}:proposal`;
     // No skips: every card is new.
     expect(state()).toEqual({
@@ -604,8 +605,8 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     createConversation('conv-child-msg', 'Child message 1');
     createConversation('conv-child-prop', 'Child message 2');
     f.database.write((tx) => {
-      tx.run("UPDATE tickets SET conversation_id='conv-child-msg' WHERE id=?", [childMsg.id]);
-      tx.run("UPDATE tickets SET conversation_id='conv-child-prop' WHERE id=?", [childProp.id]);
+      start_conversation(tx, childMsg.id, 'conv-child-msg');
+      start_conversation(tx, childProp.id, 'conv-child-prop');
     });
 
     const ticketEntries = (): ReviewQueueTicketEntry[] => {
@@ -654,18 +655,14 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:`);
 
     // Moving childMsg to a live Manager restores its unread message and ask in Review.
-    f.database.write((tx) =>
-      tx.run("UPDATE tickets SET manager_id='m-live' WHERE id=?", [childMsg.id]),
-    );
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
     expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
       messages: [{ conversation_id: 'conv-child-msg' }],
       ask: { conversation_id: 'conv-child-msg' },
     });
 
     // Moving childMsg back into the settled Manager drops it again, and reopening the Manager restores both.
-    f.database.write((tx) =>
-      tx.run("UPDATE tickets SET manager_id='m-settled' WHERE id=?", [childMsg.id]),
-    );
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
     f.database.write((tx) => tx.run("UPDATE managers SET settled=0 WHERE id='m-settled'"));
     expect(
@@ -724,11 +721,10 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
     });
     // Replace the proposal on the 65th item (past the old 60-card window cap).
     const lastId = ids[64];
-    f.database.write((tx) =>
-      tx.run(
-        'UPDATE tickets SET pending_proposal_revision = pending_proposal_revision + 1 WHERE id = ?',
-        [lastId],
-      ),
+    propose(
+      f.database,
+      f.database.read((sql) => read_ticket(sql, lastId)),
+      'Brief 64 again',
     );
     const after = f.database.read(read_review_queue);
     expect(after.counts).toEqual({
@@ -743,3 +739,21 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
     f.navigation.close();
   }
 });
+
+function start_conversation(tx: TransactionSql, ticket_id: string, conversation_id: string) {
+  apply(tx, 'conversation_started', ticket_id, {
+    conversation_id,
+    backend: 'codex',
+    model: 'fixture',
+    reasoning_effort: null,
+    now,
+  });
+}
+function assign(tx: TransactionSql, ticket_id: string, manager_id: string) {
+  apply(tx, 'edit', ticket_id, {
+    edit: { manager: { kind: 'manager', id: manager_id } },
+    title_max_chars: 200,
+    principal: OWNER,
+    now,
+  });
+}

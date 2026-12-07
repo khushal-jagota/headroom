@@ -75,8 +75,7 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       [id],
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
-  } else if (table === 'ticket_blocks' || table === 'ticket_worker_setups') add('ticket', id);
-  else if (
+  } else if (
     ['ticket_conversations', 'navigation_signal_publications'].includes(table) ||
     table.startsWith('conversation')
   )
@@ -126,7 +125,7 @@ export function derive(
       (integrity ? 't.integrity_error_reason,' : '') +
       (version < 7 ? 't.priority,' : '') +
       (hasColumn(sql, 'tickets', 'machine_id') ? 't.machine_id,' : '') +
-      't.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,t.worker_step_claim,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.pending_proposal_revision,t.updated_at,t.created_at,t.recap' +
+      "t.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.proposal_id,t.updated_at,t.created_at,t.recap" +
       (version >= 11 ? ',t.recap_updated_at,t.recap_stage_changed' : '');
     const t = sql.get<Row>(
       'SELECT ' +
@@ -141,7 +140,6 @@ export function derive(
       'SELECT blocker.id,blocker.stage FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=? ORDER BY blocker.id',
       [id],
     );
-    dep('ticket_blocks', id);
     for (const blocker of blockers) dep('tickets', blocker.id);
     const live = blockers.some((blocker) =>
       version <= 2 ? !['done', 'cancelled'].includes(blocker.stage) : blocker.stage !== 'done',
@@ -184,14 +182,6 @@ export function derive(
       records.push(record(kind, id, value));
       return result();
     }
-    if (!['none', 'out', 'errored'].includes(t.worker_step_claim))
-      throw new Error('invalid worker-step claim');
-    let status: string = derive_ticket_status({
-      has_pending_proposal: t.pending_proposal !== null,
-      worker_step_claim: t.worker_step_claim,
-      has_live_blocker: live,
-    });
-    if (version <= 2 && t.stage === 'cancelled') status = 'empty';
     let workflowRaw = t.workflow_json;
     if (!snapshots) {
       const definition = sql.get<{ definition_json: string }>(
@@ -205,6 +195,13 @@ export function derive(
       stage = workflow.stages.find((stage) => stage.id === t.stage);
     if (!stage)
       throw new PlannerError('validation', 'stage outside the linear order', { stage: t.stage });
+    let status: string = derive_ticket_status({
+      has_pending_proposal: t.pending_proposal !== null,
+      step_attempt_state: t.step_attempt_state,
+      stage_ownership_mode: stage.ownership_mode,
+      has_live_blocker: live,
+    });
+    if (version <= 2 && t.stage === 'cancelled') status = 'empty';
     const rawProposal = t.pending_proposal === null ? null : JSON.parse(t.pending_proposal);
     const value: Row = {};
     for (const key of [
@@ -227,7 +224,7 @@ export function derive(
       is_backlogged: Boolean(t.is_backlogged),
       ceiling_holder: JSON.parse(t.ceiling_holder),
       proposal_field: rawProposal?.field ?? null,
-      proposal_revision: t.pending_proposal_revision,
+      proposal_id: t.proposal_id,
       terminal: stage.is_terminal,
       stage_ownership: stage.ownership_mode,
     });
@@ -244,7 +241,7 @@ export function derive(
       Object.assign(value, {
         updated_at: t.updated_at,
         proposal_created_at: proposal(t.pending_proposal)?.created_at ?? null,
-        worker_step_claim_out: t.worker_step_claim === 'out',
+        worker_step_claim_out: t.step_attempt_state === 'active',
         blocked: live,
       });
     if (version >= 4)
@@ -259,7 +256,6 @@ export function derive(
         recap_updated_at: t.recap_updated_at,
         recap_stage_changed: Boolean(t.recap_stage_changed),
       });
-      dep('ticket_worker_setups', id);
       value.worker_setup = read_worker_setup(sql, id);
     }
     records.push(record(kind, id, value));

@@ -1,5 +1,5 @@
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import * as worker_step from '../tickets/data/worker_step.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { mkdtempSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,8 @@ import { seed_packaged_skills } from '../skills/data.ts';
 import { seed_shipped_worker_types, seed_chief_settings } from '../worker_types/shipped.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import * as data from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { PlannerError } from '../core/contracts.ts';
 import type { Ticket, TicketEdit } from '../tickets/contracts.ts';
 const root = mkdtempSync(join(tmpdir(), 'panels-ticket-rules-'));
 const seed = join(root, 'seed.sqlite');
@@ -71,7 +73,7 @@ export function create(
 ): Ticket {
   const { settle_kickoff = true, ...overrides } = o;
   let t = db.write((tx) =>
-    data.create_ticket(tx, {
+    apply(tx, 'create', {
       title: 'Test ticket',
       worker_type: 'coding',
       brief: 'Agreed brief.',
@@ -93,21 +95,19 @@ export function edit(
   edit: TicketEdit,
   principal: Principal = OWNER,
   time = now,
-  notices?: Parameters<typeof data.edit_ticket>[2]['review_transfer_notices'],
 ): Ticket {
   return db.write((tx) =>
-    data.edit_ticket(tx, t.id, {
+    apply(tx, 'edit', t.id, {
       edit,
       title_max_chars: 200,
       principal,
       now: time,
-      review_transfer_notices: notices,
     }),
   );
 }
 export function propose(db: Database, t: Ticket, body: string, time = now): Ticket {
-  return db.write((tx) =>
-    data.file_current_proposal(tx, t.id, { body, principal: worker(t.id), now: time }),
+  return db.write(
+    (tx) => apply(tx, 'propose', t.id, { body, principal: worker(t.id), now: time }).ticket,
   );
 }
 export function accept(
@@ -118,15 +118,21 @@ export function accept(
   next_holder: Principal = OWNER,
   time = now,
 ): Ticket {
-  return db.write((tx) =>
-    data.accept_proposal(tx, t.id, {
-      field,
-      principal: OWNER,
-      now: time,
-      next_ceiling,
-      next_holder,
-    }),
-  );
+  return db.write((tx) => {
+    const proposal_id = data.read_ticket(tx, t.id).proposal_id;
+    const { receipt } = apply(
+      tx,
+      'decide',
+      t.id,
+      `test:${t.id}:${proposal_id}:approve`,
+      { decision: 'approve', field, proposal_id, next_ceiling, next_holder },
+      OWNER,
+      time,
+    );
+    if (receipt?.error)
+      throw new PlannerError(receipt.error.code, receipt.error.message, receipt.error.detail);
+    return data.read_ticket(tx, t.id);
+  });
 }
 export function advance(db: Database, t: Ticket, new_stage = 'done'): Ticket {
   const review_ceiling = t.workflow.stages.filter((stage) => !stage.is_terminal).at(-1)!.id;
@@ -165,32 +171,36 @@ export function manager(db: Database, title: string): string {
   );
   return id;
 }
-export function claim(db: Database, id: string, time = now): Ticket | null {
-  return db.write((tx) =>
-    data.claim_ticket_for_worker_step(tx, id, {
-      now: time,
-      readiness_check: (_sql: ReadSql, t: Ticket) =>
-        !t.is_backlogged &&
-        t.ticket_status === 'empty' &&
-        !t.workflow.stages.find((s) => s.id === t.stage)!.is_terminal &&
-        t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
-    }),
+/** Start the queued Step Attempt of a Worker-owned stage, as a test setup step. */
+export function start_step(db: Database, id: string, time = now): Ticket | null {
+  return db.write(
+    (tx) =>
+      apply(tx, 'start_step', id, {
+        now: time,
+        readiness_check: (_sql: ReadSql, t: Ticket) =>
+          !t.is_backlogged &&
+          t.ticket_status === 'empty' &&
+          !t.workflow.stages.find((s) => s.id === t.stage)!.is_terminal &&
+          t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
+      })?.ticket ?? null,
   );
 }
-/** Return a held claim to rest, as a test setup step. False when the claim changed. */
-export function release_claim(db: Database, id: string, expected: Ticket, time = now): boolean {
+/** Queue the step again, as a test setup step. False when the open attempt changed. */
+export function requeue_step(db: Database, id: string, expected: Ticket, time = now): boolean {
   return db.write((tx) => {
     const current = data.read_ticket(tx, id);
     if (
-      current.worker_step_claim !== expected.worker_step_claim ||
-      current.worker_step_claim_revision !== expected.worker_step_claim_revision
+      current.step_attempt?.attempt_id !== expected.step_attempt?.attempt_id ||
+      current.step_attempt?.state !== expected.step_attempt?.state
     )
       return false;
-    worker_step.write_claim(tx, id, 'none', time);
+    apply(tx, 'worker_restarted', id, { killed_conversation_id: null, now: time });
     return true;
   });
 }
-/** Put a claim into the error state, as a test setup step. */
-export function error_claim(db: Database, id: string, reason: string, time = now): void {
-  db.write((tx) => worker_step.write_claim(tx, id, 'errored', time, { error_reason: reason }));
+/** Put the open attempt into the error state, as a test setup step. */
+export function fail_step(db: Database, id: string, reason: string, time = now): void {
+  db.write((tx) =>
+    apply(tx, 'step_failed', id, step_attempts.expected_open_attempt(tx, id), reason, time),
+  );
 }

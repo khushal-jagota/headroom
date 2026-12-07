@@ -20,9 +20,13 @@ test('cleanup checks the current end clock and Worker claim', () => {
   db.write((sql) => ensure_workspace_activity(sql, ticket.id, now + 10));
   expect(db.read((sql) => can_clean_workspace(sql, expected))).toBe(false);
   const fresh = db.read(read_workspace_states).get(ticket.id)!;
-  db.write((sql) => sql.run("UPDATE tickets SET worker_step_claim='out' WHERE id=?", [ticket.id]));
+  db.write((sql) =>
+    sql.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=?", [ticket.id]),
+  );
   expect(db.read((sql) => can_clean_workspace(sql, fresh))).toBe(false);
-  db.write((sql) => sql.run("UPDATE tickets SET worker_step_claim='none' WHERE id=?", [ticket.id]));
+  db.write((sql) =>
+    sql.run("UPDATE ticket_step_attempts SET state='queued' WHERE ticket_id=?", [ticket.id]),
+  );
   expect(db.read((sql) => can_clean_workspace(sql, fresh))).toBe(true);
   db.write((sql) =>
     sql.run('UPDATE ticket_workspace_lifecycle SET deleted=1 WHERE ticket_id=?', [ticket.id]),

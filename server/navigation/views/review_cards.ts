@@ -64,7 +64,7 @@ export function canonicalProposalIdentity(ticketId: string, ticket: Fact): strin
     ticket.gating_field,
     ticket.proposal_field,
     ticket.proposal_created_at,
-    ticket.proposal_revision,
+    ticket.proposal_id,
   ]);
 }
 
@@ -101,7 +101,7 @@ function buildEntry(
     const ticketRecap = ownerRecap('ticket', id, value);
     let proposal: ReviewQueueProposal | null = null;
     if (!('integrity_error' in value) && eligibleForOwnerReview(value)) {
-      const revision = typeof value.proposal_revision === 'number' ? value.proposal_revision : 0;
+      const revision = typeof value.proposal_id === 'number' ? value.proposal_id : 0;
       const identity = canonicalProposalIdentity(id, value);
       const skip_mark: ReviewSkipMarks = {
         proposal: { identity, order: [Number(value.proposal_created_at), revision] },
@@ -115,7 +115,7 @@ function buildEntry(
         proposal_field: String(value.proposal_field),
         title,
         waiting_since: Number(value.proposal_created_at),
-        proposal_revision: revision,
+        proposal_id: revision,
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
       };
