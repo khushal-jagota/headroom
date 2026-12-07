@@ -534,7 +534,12 @@ export function attempt_interrupted(
   if (row === null) return;
   const resumes = resume_count(tx, attempt_id);
   if (resumes >= MAX_RESUMES_IN_A_ROW)
-    return fail(tx, row, `${reason}, and it was cut off ${resumes + 1} times in a row`, now);
+    return fail(
+      tx,
+      row,
+      `the step was cut off ${resumes + 1} times in a row, the last time because ${reason}`,
+      now,
+    );
   open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
 }
 

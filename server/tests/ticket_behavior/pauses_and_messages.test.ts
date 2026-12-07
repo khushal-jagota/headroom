@@ -190,3 +190,19 @@ test('a direct message reaches a Done Ticket and leaves it Done', async () => {
   expect(await world.ticket(ticket)).toMatchObject({ stage: 'done', needs: 'done' });
   expect(world.take()).toEqual([]);
 });
+
+test('an agent message that a backlogged Ticket would drop is refused with its reason', async () => {
+  // The sender hears the refusal instead of `accepted`, so the message is not dropped unseen.
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const ticket = await world.create({ supervisor: { manager } });
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
+  await world.settle();
+  world.take();
+  expect(await world.manager(manager).send_message({ ticket }, 'Status?')).toMatchObject({
+    status: 400,
+    body: { error: { detail: { ticket_id: ticket, reason: 'ticket_is_backlogged' } } },
+  });
+  await world.settle();
+  expect(world.take()).toEqual([]);
+});

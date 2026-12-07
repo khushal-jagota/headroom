@@ -122,7 +122,14 @@ export function report_ticket_turns(
       if (stop_was_asked(transition, turn.turn_number))
         apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       else
-        apply(tx, 'attempt_interrupted', attempt_id, turn.turn_number, 'the turn was cut off', now);
+        apply(
+          tx,
+          'attempt_interrupted',
+          attempt_id,
+          turn.turn_number,
+          'the agent stopped before the turn ended',
+          now,
+        );
       return;
     case 'unavailable':
       if (!follows) return;

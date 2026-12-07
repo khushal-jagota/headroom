@@ -46,6 +46,7 @@ const DATA_READS = new Set([
   'read_ticket',
   'read_ticket_by_conversation_id',
   'receipt_sender_message_id',
+  'refuse_message_the_ticket_would_drop',
   'requested_ticket_launch_configuration',
   'resolve_ticket_creation_context',
   'resolve_ticket_draft_context',
