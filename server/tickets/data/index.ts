@@ -1029,12 +1029,7 @@ export function may_start_turn(
   sender: Principal | null,
   reason: 'message' | 'idle_compaction',
 ): string | null {
-  const ticket = sql.get<{
-    id: string;
-    stage: string;
-    is_backlogged: number;
-    workflow_json: string;
-  }>('SELECT id,stage,is_backlogged,workflow_json FROM tickets WHERE conversation_id=?', [
+  const ticket = sql.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [
     conversation_id,
   ]);
   if (ticket === undefined)
@@ -1043,15 +1038,52 @@ export function may_start_turn(
         undefined
       ? 'worker_conversation_replaced'
       : null;
+  return ticket_turn_refusal(sql, ticket.id, sender);
+}
+
+function ticket_turn_refusal(
+  sql: ReadSql,
+  ticket_id: string,
+  sender: Principal | null,
+): turns.TurnRefusal | null {
+  const ticket = sql.get<{ stage: string; is_backlogged: number; workflow_json: string }>(
+    'SELECT stage,is_backlogged,workflow_json FROM tickets WHERE id=?',
+    [ticket_id],
+  );
+  if (ticket === undefined) return null;
   const workflow = JSON.parse(ticket.workflow_json) as TicketWorkflowDefinition;
   return turns.may_start_turn(
     {
       is_terminal: !!workflow.stages?.find((stage) => stage.id === ticket.stage)?.is_terminal,
       is_backlogged: !!ticket.is_backlogged,
-      is_blocked: blocks.is_blocked(sql, ticket.id),
+      is_blocked: blocks.is_blocked(sql, ticket_id),
     },
     sender,
   );
+}
+
+const TURN_REFUSAL_TEXT: Readonly<Record<turns.TurnRefusal, string>> = {
+  ticket_is_done: 'is Done',
+  ticket_is_backlogged: 'is in the backlog',
+  ticket_is_blocked: 'is blocked',
+};
+
+/**
+ * Refuse a message that the turn rule would drop, before home answers that it accepted it, so
+ * the sender hears why. Delivery asks the rule again when the message leaves the queue.
+ */
+export function refuse_message_the_ticket_would_drop(
+  sql: ReadSql,
+  ticket_id: string,
+  sender: Principal,
+): void {
+  const refusal = ticket_turn_refusal(sql, ticket_id, sender);
+  if (refusal !== null)
+    throw new PlannerError(
+      'validation',
+      `The message was not delivered: Ticket ${ticket_id} ${TURN_REFUSAL_TEXT[refusal]}.`,
+      { ticket_id, reason: refusal },
+    );
 }
 
 export function write_ticket_last_chosen_configuration(

@@ -159,7 +159,9 @@ test('a server restart during a step resumes the Worker (incident #31)', async (
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
   expect(opener).toMatchObject({ to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener' });
-  expect(opener!.text).toContain('Panels restarted while the turn ran');
+  expect(opener!.text).toContain(
+    'Your last turn on this step was cut off: Panels restarted while the turn ran. Check',
+  );
   expect(await world.ticket(ticket)).toMatchObject({ needs: 'working', agent_state: 'working' });
 });
 
@@ -181,7 +183,9 @@ test('a step cut off three times in a row errors once and tells its Manager', as
   const [notice, ...rest] = world.take();
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
-  expect(notice!.text).toContain('cut off 3 times in a row');
+  expect(notice!.text).toContain(
+    'the step was cut off 3 times in a row, the last time because Panels restarted while the turn ran',
+  );
   // The alert does not repeat at the next start.
   await world.restart();
   await world.settle();

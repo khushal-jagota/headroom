@@ -10,6 +10,7 @@
  * agent's backend received. When a core part lands, its Ticket changes this file and the cases
  * stay.
  */
+import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { expect, onTestFinished, vi } from 'vitest';
 import { startServer, type StartedServer, type TestCompositionContext } from '../../core/start.ts';
@@ -104,6 +105,9 @@ export interface Actor {
   resume(ticket: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
+  /** The CLI's `send-message`: home answers `accepted` once it holds the message, as it does for
+   * an agent's machine, and delivery goes on after the answer. */
+  send_message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
 }
 
 export interface CreateOptions {
@@ -171,6 +175,12 @@ function holder_body(holder: Holder): Body {
 function supervisor_body(supervisor: Supervisor): Body {
   if (supervisor === 'chief') return { kind: 'chief', id: 'chief' };
   return { kind: 'manager', id: supervisor.manager };
+}
+
+function target_body(to: { ticket: string } | Supervisor): Body {
+  return typeof to === 'object' && 'ticket' in to
+    ? { kind: 'ticket', id: to.ticket }
+    : supervisor_body(to);
 }
 
 /** The environment one server reads. Each world has its own folder. */
@@ -510,12 +520,15 @@ export async function open_world(): Promise<World> {
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
       message(to, text) {
-        const target =
-          typeof to === 'object' && 'ticket' in to
-            ? { kind: 'ticket', id: to.ticket }
-            : supervisor_body(to);
         // Without a message_id the route answers after delivery, with its fate.
-        return as('POST', '/messages/send', { target, message: text });
+        return as('POST', '/messages/send', { target: target_body(to), message: text });
+      },
+      send_message(to, text) {
+        return as('POST', '/messages/send', {
+          target: target_body(to),
+          message: text,
+          message_id: randomUUID(),
+        });
       },
     };
   };

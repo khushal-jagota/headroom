@@ -83,9 +83,10 @@ test('#28: a step queued behind a running turn opens the stage the Ticket is at'
   ]);
 });
 
-test('#30: a Manager message to a blocked Worker brings no duplicate proposal', async () => {
-  // The turn hook now refuses a Manager's message to a blocked Ticket with its reason, so no
-  // turn starts, the Worker files nothing again, and the Manager hears nothing twice.
+test('#30: a Manager message to a blocked Worker reaches it', async () => {
+  // A block stops new work, not a message sent on purpose. The Manager sends as an agent does,
+  // through the CLI, and hears `accepted` before delivery, so the message must reach the Worker.
+  // A turn that files nothing leaves the parked proposal alone, and the Manager hears nothing.
   const world = await open_world();
   const manager = await world.create_manager();
   const blocker = await world.create();
@@ -99,14 +100,25 @@ test('#30: a Manager message to a blocked Worker brings no duplicate proposal', 
   await world.settle();
   expect((await world.owner.block(ticket, blocker)).status).toBe(200);
   world.take();
-  expect((await world.manager(manager).message({ ticket }, 'Status?')).body).toMatchObject({
-    fate: 'suppressed',
-    reason: 'ticket_is_blocked',
+  expect((await world.manager(manager).send_message({ ticket }, 'Status?')).body).toMatchObject({
+    fate: 'accepted',
   });
   await world.settle();
-  expect(await world.turn_running(ticket)).toBe(false);
-  expect(await world.ticket(ticket)).toMatchObject({ pending_proposal: { proposal_id: 1 } });
-  expect(world.take().filter((delivery) => delivery.to === `manager:${manager}`)).toEqual([]);
+  expect(world.take()).toMatchObject([
+    {
+      to: `ticket:${ticket}`,
+      how: 'turn',
+      kind: 'message',
+      text: expect.stringContaining('Status?'),
+    },
+  ]);
+  await world.end_turn(ticket);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    needs: 'blocked',
+    pending_proposal: { proposal_id: 1 },
+  });
+  expect(world.take()).toEqual([]);
 });
 
 test('#36: a resume opener the backend refuses errors the Ticket and tells its Manager', async () => {
