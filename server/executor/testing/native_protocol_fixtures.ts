@@ -209,6 +209,13 @@ export function native_wire_fixtures(): WireTypes {
       workspace_repository: null,
     },
     CommandRunStopRequest: { attempt_id: 'sa_0123456789', ticket_id: 't_01234567' },
+    CommandRunCredentialRead: {
+      attempt_id: 'sa_0123456789',
+      ticket_id: 't_01234567',
+      name: 'reviewer_api',
+      field: null,
+    },
+    CommandRunCredentialValue: { value: 'synthetic-value' },
     CommandRunEnded: {
       attempt_id: 'sa_0123456789',
       ticket_id: 't_01234567',

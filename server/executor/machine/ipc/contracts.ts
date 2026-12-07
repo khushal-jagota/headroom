@@ -13,7 +13,7 @@ export interface GatewayRunner
   readonly admission_stopped: boolean;
   authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
   /** A running command speaks as itself, never as an agent. */
-  readonly command_runs?: Pick<MachineCommandRuns, 'identify'>;
+  readonly command_runs?: Pick<MachineCommandRuns, 'identify' | 'remember'>;
   /** Fence starts before catalogs settle. This is not permanent runner shutdown. */
   seal_admission(): void;
 }
@@ -26,7 +26,7 @@ export interface GatewayOptions {
   };
   readonly client:
     | (Pick<MachineHttpClient, 'read'> &
-        Partial<Pick<MachineHttpClient, 'upload_message_attachment'>>)
+        Partial<Pick<MachineHttpClient, 'upload_message_attachment' | 'command_run_credential'>>)
     | null;
   readonly request_exit: () => void;
   readonly settle_catalogs: (signal: AbortSignal) => Promise<void>;

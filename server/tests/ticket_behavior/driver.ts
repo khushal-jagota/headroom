@@ -44,6 +44,7 @@ import { createReadAccess, type ReadAccess } from '../../core/database/index.ts'
 import type { TestClock } from '../../core/clock.ts';
 import { fixture, fixture_path } from '../ticket_fixture.ts';
 import type {
+  CommandRunCredentialValue,
   CommandRunEnded,
   CommandRunRequest,
   CommandRunStopRequest,
@@ -51,8 +52,13 @@ import type {
 import {
   CommandRunReceiverSlot,
   end_command_run,
+  read_command_run_credential,
   record_command_run,
 } from '../../command_runs/home.ts';
+import { OWNER } from '../../core/contracts.ts';
+import type { CredentialSecret } from '../../credentials/contracts.ts';
+import { create_credential_in_transaction } from '../../credentials/actions.ts';
+import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credentials/store.ts';
 import {
   command_run_receiver,
   type CommandRunTransport,
@@ -154,6 +160,17 @@ export interface World {
   readonly command_stops: readonly CommandRunStopRequest[];
   /** The machine reports how the Ticket's newest run ended. By default: exit 0 with output. */
   end_command(ticket: string, ended?: Partial<CommandRunEnded>): void;
+  /** The owner saves a key in the home's credential store. */
+  save_credential(name: string, secret: CredentialSecret): void;
+  /**
+   * The Ticket's newest run asks the home for a key, as machine code relays it. By default the
+   * request comes from the home's own machine. Throws the home's refusal.
+   */
+  read_command_credential(
+    ticket: string,
+    name: string,
+    options?: { field?: string; machine_id?: string },
+  ): CommandRunCredentialValue;
   readonly owner: Actor;
   chief(): Actor;
   manager(id: string): Actor;
@@ -386,6 +403,7 @@ export async function open_world(): Promise<World> {
   // The home's own command run records and receiver, with the Ticket's machine played by the
   // case: `end_command` reports a run's ending as machine code's outbox would.
   const command_runs: CommandRunRequest[] = [];
+  const credential_key = environment(path).PLAN_CREDENTIAL_KEY_PATH!;
   const command_stops: CommandRunStopRequest[] = [];
   const transport: CommandRunTransport = {
     async send_command_run(machine_id, request, options = {}) {
@@ -667,6 +685,33 @@ export async function open_world(): Promise<World> {
             ...ended,
           },
           slot,
+        ),
+      );
+    },
+    save_credential(name, secret) {
+      current.context.database.write((tx) =>
+        create_credential_in_transaction(
+          tx,
+          { reference: { scheme: 'local', name }, auth_kind: secret.kind, secret },
+          { principal: OWNER, now: current.context.clock.nowUnix(), key_path: credential_key },
+        ),
+      );
+    },
+    read_command_credential(ticket, name, options = {}) {
+      const request = command_runs.filter((run) => run.ticket_id === ticket).at(-1);
+      if (!request) throw new Error(`${ticket} has no command run`);
+      return current.context.database.read((sql) =>
+        read_command_run_credential(
+          sql,
+          options.machine_id ?? HOME_MACHINE_ID,
+          {
+            attempt_id: request.attempt_id,
+            ticket_id: ticket,
+            name,
+            field: options.field ?? null,
+          },
+          (scope) =>
+            new DatabaseCredentialResolver(scope, new FileCredentialCipher(credential_key, true)),
         ),
       );
     },

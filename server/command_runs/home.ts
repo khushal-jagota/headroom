@@ -4,9 +4,21 @@
  */
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { CommandRunEnded, CommandRunReceiver, CommandRunRequest } from './contracts.ts';
+import type {
+  CommandRunCredentialRead,
+  CommandRunCredentialValue,
+  CommandRunEnded,
+  CommandRunReceiver,
+  CommandRunRequest,
+} from './contracts.ts';
 import { command_run_record_path } from './contracts.ts';
 import { safe_component } from '../executor/files.ts';
+import type { CredentialResolver, CredentialSecret } from '../credentials/contracts.ts';
+import * as credential_data from '../credentials/data.ts';
+import { read_machine } from '../machines/data.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { is_running_command_attempt, read_open_attempt } from '../tickets/data/step_attempts.ts';
+import { stage_definition } from '../tickets/logic/rules/stages.ts';
 
 /** The home binds one receiver for every machine. */
 export class CommandRunReceiverSlot {
@@ -119,4 +131,76 @@ export function latest_ended_stage_run(
     [ticket_id, ticket_id, stage],
   );
   return row === undefined ? null : (JSON.parse(row.result_json) as CommandRunEnded);
+}
+/**
+ * One credential value for a running command. The home serves a name only to the machine it sent
+ * the run to, when that machine is the home's own, while the run's attempt is open, and when the
+ * stage declares the name. A saved key never leaves the home: the machine check is where "send
+ * declared keys to another machine for one run" would go.
+ */
+export function read_command_run_credential(
+  sql: ReadSql,
+  machine_id: string,
+  read: CommandRunCredentialRead,
+  resolver: (sql: ReadSql) => CredentialResolver,
+): CommandRunCredentialValue {
+  const forbidden = (message: string) =>
+    new PlannerError('agent_forbidden', message, { attempt_id: read.attempt_id });
+  const run = read_command_run(sql, read.attempt_id);
+  if (run === null || run.machine_id !== machine_id || run.ticket_id !== read.ticket_id)
+    throw forbidden('This machine did not receive that command run.');
+  const machine = read_machine(sql, machine_id);
+  if (!machine.is_home)
+    throw forbidden(
+      `Credentials stay on the home. This Ticket runs on "${machine.name}", so its commands cannot read "${read.name}".`,
+    );
+  const attempt_id = Number(read.attempt_id);
+  const attempt = read_open_attempt(sql, read.ticket_id);
+  if (
+    run.ended_at_ms !== null ||
+    attempt?.attempt_id !== attempt_id ||
+    !is_running_command_attempt(sql, attempt_id)
+  )
+    throw forbidden(
+      `Command run for attempt ${read.attempt_id} has ended, so it cannot read credentials.`,
+    );
+  const stage = stage_definition(read_ticket(sql, read.ticket_id).workflow, attempt.stage);
+  if (!stage.command?.secret_names.includes(read.name))
+    throw forbidden(
+      `This command stage does not declare the credential "${read.name}". Add it to the stage's secret names.`,
+    );
+  const reference = { scheme: 'local', name: read.name } as const;
+  if (credential_data.find_metadata(sql, reference) === null)
+    throw new PlannerError(
+      'validation',
+      `No credential is named "${read.name}". Ask the owner to save it.`,
+    );
+  return {
+    value: credential_value(read.name, resolver(sql).resolve(reference).secret, read.field),
+  };
+}
+/** Each read returns one value. A key with several values needs the field that names one. */
+function credential_value(name: string, secret: CredentialSecret, field: string | null): string {
+  const values: Record<string, string> =
+    secret.kind === 'bearer'
+      ? { token: secret.token }
+      : secret.kind === 'header'
+        ? { value: secret.value }
+        : secret.kind === 'basic'
+          ? { username: secret.username, password: secret.password }
+          : secret.fields;
+  const names = Object.keys(values);
+  if (field === null) {
+    if (names.length === 1) return values[names[0]!]!;
+    throw new PlannerError(
+      'validation',
+      `The credential "${name}" holds several values. Name one with --field: ${names.join(', ')}.`,
+    );
+  }
+  if (!Object.hasOwn(values, field))
+    throw new PlannerError(
+      'validation',
+      `The credential "${name}" has no field "${field}". Its fields are: ${names.join(', ')}.`,
+    );
+  return values[field]!;
 }
