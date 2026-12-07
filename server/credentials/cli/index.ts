@@ -1,6 +1,11 @@
-/** Names-only credential commands never accept or print secret values. */
+/**
+ * Credential commands work with names. The one exception is `read`, which prints a value only to
+ * a running command, through its machine's gateway.
+ */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
-import { send, emit as emit_text, fail_validation } from '../../cli/http.ts';
+import { send, emit as emit_text, executor_request, fail_validation } from '../../cli/http.ts';
+import { executor_client_settings } from '../../core/config.ts';
+import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../command_runs/contracts.ts';
 import { emit } from '../../cli/measure_io.ts';
 import { scalar_text } from '../../cli/text.ts';
 import { response_field } from '../../cli/response_field.ts';
@@ -17,6 +22,17 @@ export async function run_credential_command(inv: Invocation): Promise<CommandRe
       await send(inv, 'GET', '/api/credentials', { params: { limit: v.limit, offset: v.offset } }),
       inv,
     );
+  if (command === 'read') {
+    // Only machine code knows a running command, so a terminal without it is never one.
+    if (!executor_client_settings(inv.environment).root)
+      fail_validation(inv, 'Only a running command can read a credential value.');
+    const result = await executor_request(inv, 'read', {
+      path: COMMAND_RUN_CREDENTIAL_READ_PATH,
+      params: { name: v.name, field: v.field },
+    });
+    // The bare value, with no newline, so `$(panels credential read NAME)` is exact.
+    return { exit_code: 0, stdout: String(result.value), stderr: '' };
+  }
   if (command === 'rename')
     return emit(
       await send(inv, 'PATCH', '/api/credentials/' + quote(v.credential_id), {

@@ -10,7 +10,7 @@ import { open_world, type World } from './driver.ts';
 const CHECKS = {
   text: 'npm test',
   time_limit_seconds: 600,
-  secret_names: [],
+  secret_names: [] as string[],
   safe_to_rerun: false,
 };
 /** Brief, then the Worker's work, then the command's checks, then the Worker's review. */
@@ -280,4 +280,43 @@ test('a Ticket that starts at a command stage needs no Worker, and its send back
   expect(world.command_runs[1]!.context).toMatchObject({
     decision_notes: [expect.stringContaining('Once more.')],
   });
+});
+
+// Risk: a command reads a key that its stage did not declare, or after its run ended. The home is
+// the one place that serves a value, so these are its rules. The machine's relay and redaction
+// have their real-process case in `command_runs/machine.test.ts`.
+test('a running command reads only its declared keys, one value at a time', async () => {
+  const world = await open_world();
+  world.save_credential('reviewer_api', { kind: 'bearer', token: 'synthetic-token' });
+  world.save_credential('store_signing', {
+    kind: 'fields',
+    fields: { key_id: 'synthetic-id', private_key: 'synthetic-pem' },
+  });
+  world.save_credential('undeclared_api', { kind: 'bearer', token: 'other-token' });
+  const { ticket } = await at_checks(world, {
+    secret_names: ['reviewer_api', 'store_signing', 'missing_api'],
+  });
+  expect(world.command_runs).toHaveLength(1);
+
+  expect(world.read_command_credential(ticket, 'reviewer_api')).toEqual({
+    value: 'synthetic-token',
+  });
+  expect(world.read_command_credential(ticket, 'store_signing', { field: 'key_id' })).toEqual({
+    value: 'synthetic-id',
+  });
+  expect(() => world.read_command_credential(ticket, 'store_signing')).toThrow(
+    'The credential "store_signing" holds several values. Name one with --field: key_id, private_key.',
+  );
+  expect(() => world.read_command_credential(ticket, 'undeclared_api')).toThrow(
+    'This command stage does not declare the credential "undeclared_api". Add it to the stage\'s secret names.',
+  );
+  expect(() => world.read_command_credential(ticket, 'missing_api')).toThrow(
+    'No credential is named "missing_api". Ask the owner to save it.',
+  );
+
+  world.end_command(ticket);
+  await world.settle();
+  expect(() => world.read_command_credential(ticket, 'reviewer_api')).toThrow(
+    `Command run for attempt ${world.command_runs[0]!.attempt_id} has ended, so it cannot read credentials.`,
+  );
 });

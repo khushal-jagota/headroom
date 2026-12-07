@@ -28,7 +28,9 @@ import type { WorkerSupervisionRuntime } from '../worker_supervision/index.ts';
 import { WorkerSupervisor } from '../worker_supervision/index.ts';
 import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
 import * as records from '../worker_supervision/records.ts';
-import type { CommandRunEnded, CommandRunRequest } from './contracts.ts';
+import { AgentGateway } from '../executor/machine/ipc/gateway.ts';
+import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
+import type { CommandRunCredentialRead, CommandRunEnded, CommandRunRequest } from './contracts.ts';
 import { MachineCommandRuns } from './machine.ts';
 
 const ticket = 't_cmdrun01';
@@ -315,6 +317,83 @@ test(
       ending: 'interrupted',
       detail: expect.stringMatching(/^The run record could not be read: /),
     });
+  },
+  TIMEOUT_MS,
+);
+
+// Risk: a command prints a key that it read, and its output becomes a proposal body. Only a
+// real command, the real CLI and the real gateway prove that the value reaches the command and
+// nothing that machine code writes or sends. The home is a stand-in: its checks have their own
+// case in `tests/ticket_behavior/command_runs.test.ts`.
+test(
+  'a command reads a declared key through the CLI, and its run record shows it redacted',
+  async () => {
+    const value = 'sk-synthetic-7f3a9c2e';
+    const reads: CommandRunCredentialRead[] = [];
+    const gateway = new AgentGateway({
+      runner: {
+        admission_stopped: false,
+        authenticate: () => {
+          throw new Error('A command run never authenticates as an agent.');
+        },
+        command_runs: runs,
+      } as unknown as GatewayOptions['runner'],
+      outbox: {} as GatewayOptions['outbox'],
+      presence: {} as GatewayOptions['presence'],
+      client: {
+        read: async () => {
+          throw new Error('A command run never reads as an agent.');
+        },
+        command_run_credential: async (read) => {
+          reads.push(read);
+          return value;
+        },
+      },
+      request_exit() {},
+      async settle_catalogs() {},
+      on_failure(error) {
+        throw error;
+      },
+    });
+    await gateway.start(join(root, 'executor', 'run', 'executor.sock'));
+    try {
+      const cli = `"${process.execPath}" "${join(import.meta.dirname, '../cli/main.ts')}"`;
+      // The command compares with a file, so its own text never holds the value.
+      const expected = join(root, 'expected-key');
+      writeFileSync(expected, value);
+      const script = [
+        `KEY="$(${cli} credential read reviewer_api)" || exit 9`,
+        `[ "$KEY" = "$(cat '${expected}')" ] && echo "the key arrived"`,
+        'echo "body: $KEY"',
+        'echo "log: $KEY" >&2',
+        `${cli} ticket list`,
+        'exit 0',
+      ].join('\n');
+      const run = runs.admit('cmd-key', request('a_key', script))!;
+      runs.begin(run);
+      const result = await ended('a_key');
+
+      expect(reads).toEqual([
+        { attempt_id: 'a_key', ticket_id: ticket, name: 'reviewer_api', field: null },
+      ]);
+      expect(result).toMatchObject({
+        ending: 'exited',
+        exit_status: 0,
+        output: 'the key arrived\nbody: [redacted:reviewer_api]\n',
+      });
+      const record_folder = join(root, 'tickets', ticket, 'artifacts', 'command-runs', 'a_key');
+      const log = readFileSync(join(record_folder, 'log.txt'), 'utf8');
+      expect(log).toContain('log: [redacted:reviewer_api]\n');
+      // Any other Panels request from the command is refused by name.
+      expect(log).toContain(
+        `A command run can only read its declared credentials (Ticket ${ticket}, attempt a_key).`,
+      );
+      for (const name of ['output.md', 'log.txt', 'run.json', 'context.json'])
+        expect(readFileSync(join(record_folder, name), 'utf8')).not.toContain(value);
+      expect(JSON.stringify(published)).not.toContain(value);
+    } finally {
+      await gateway.stop({ deadline: performance.now() / 1000 + 5 });
+    }
   },
   TIMEOUT_MS,
 );

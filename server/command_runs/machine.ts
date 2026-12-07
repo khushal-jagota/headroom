@@ -42,6 +42,7 @@ import {
   command_run_stream,
 } from './contracts.ts';
 import type { CommandRunEnded, CommandRunRequest, CommandRunStopRequest } from './contracts.ts';
+import { RedactedStream, RunSecrets } from './redaction.ts';
 
 /** Output still in the pipes after the command exits, for example from a child it left behind. */
 const OUTPUT_DRAIN_SECONDS = 2;
@@ -73,6 +74,8 @@ interface LiveRun {
   readonly request: CommandRunRequest;
   readonly run_id: string;
   readonly capability: string;
+  /** The credential values that the command read, in memory only. */
+  readonly secrets: RunSecrets;
   /** Why this process stopped the command, when it did. */
   halted: 'stopped' | 'timed_out' | 'sealed' | null;
   readonly halt: Deferred<void>;
@@ -232,6 +235,7 @@ export class MachineCommandRuns {
       request,
       run_id: `command-run-${safe_component(request.attempt_id)}`,
       capability: randomBytes(32).toString('base64url'),
+      secrets: new RunSecrets(),
       halted: null,
       halt: new Deferred<void>(),
       task: null,
@@ -313,6 +317,13 @@ export class MachineCommandRuns {
       return { ticket_id: run.request.ticket_id, attempt_id: run.request.attempt_id };
     }
     return null;
+  }
+  /**
+   * Keeps a credential value that a running command read, so the run's output and log show
+   * `[redacted:NAME]` in its place from now on.
+   */
+  remember(attempt_id: string, name: string, value: string): void {
+    this.live.get(attempt_id)?.secrets.add(name, value);
   }
   /** Runs that this process holds. */
   running(): number {
@@ -442,6 +453,9 @@ export class MachineCommandRuns {
     const output_file = join(record_folder, 'output.md');
     const output = await OutputFile.open(output_file);
     const log = await LogTail.open(join(record_folder, 'log.txt'));
+    // A credential value that the command read never reaches either file.
+    const stdout = new RedactedStream(run.secrets, (chunk) => output.write(chunk)),
+      stderr = new RedactedStream(run.secrets, (chunk) => log.write(chunk));
     let exit_status: number | null = null,
       signal: string | null = null,
       cleanup: string | null = null,
@@ -453,11 +467,13 @@ export class MachineCommandRuns {
           run,
           worktree,
           this.environment(run, context_file),
-          output,
-          log,
+          stdout,
+          stderr,
         );
       }
     } finally {
+      stdout.end();
+      stderr.end();
       await Promise.allSettled([output.close(), log.close()]);
     }
     record.head_at_end = repository ? await this.head(worktree) : null;
@@ -504,8 +520,8 @@ export class MachineCommandRuns {
     run: LiveRun,
     worktree: string,
     environment: Record<string, string>,
-    output: OutputFile,
-    log: LogTail,
+    output: RedactedStream,
+    log: RedactedStream,
   ): Promise<[number | null, string | null, string | null, LiveRun['halted']]> {
     // A Worker's record belongs to its Ticket, and a new record for the same Ticket stops the
     // old Worker. So the run's record names no Ticket and leaves the Worker alone.
