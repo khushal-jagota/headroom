@@ -115,7 +115,8 @@ struct ReviewProposalDock: View {
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     @State private var exit = ReviewCardExit()
-    @State private var approvalGuidance: DecisionGuidance?
+    @State private var approval: ReviewDecision.Approval?
+    @State private var sheetPresented = false
     private var api: APIClient { store.client }
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
     private var actionable: Bool { notice == nil && decision.ready }
@@ -139,14 +140,14 @@ struct ReviewProposalDock: View {
         }
         // A move to another reviewer turns the decision off, an open sheet included.
         .onChange(of: notice != nil) { _, moved in if moved { sheet = nil } }
-        .decisionSheets($sheet, ticket: decision.ticket, manifest: decision.manifest, note: approvalGuidance?.text,
-            onDismiss: {
-                if exit.dismissed() { leave() }
-            },
+        .onChange(of: sheet) { _, value in if value != nil { sheetPresented = true } }
+        .decisionSheets($sheet, ticket: sheet == .approve ? approval?.ticket : decision.ticket,
+            manifest: sheet == .approve ? approval?.manifest : decision.manifest, note: approval?.guidance?.text,
+            onDismiss: approvalSheetDismissed,
             approve: { ceiling, holder in
-                guard notice == nil else { throw APIError(status: 0, message: "Someone else reviews this proposal now.") }
+                guard let approval else { throw APIError(status: 0, message: "The proposal changed. Review it again.") }
                 busyAction = "approve"
-                if await decision.approve(api: api, ceiling: ceiling, holder: holder, guidance: approvalGuidance) { complete() }
+                if await saveApproval(approval, ceiling: ceiling, holder: holder) { finishApproval() }
                 else {
                     busyAction = nil
                     throw APIError(status: 0, message: decision.error ?? "The decision could not be saved.")
@@ -173,17 +174,48 @@ struct ReviewProposalDock: View {
             })
     }
 
+    private func approvalSheetDismissed() {
+#if DEBUG && targetEnvironment(simulator)
+        if ApprovalFixture.enabled, approval != nil {
+            Task { await ApprovalFixture.holdDismissal(); finishDismissal() }
+            return
+        }
+#endif
+        finishDismissal()
+    }
+
+    private func finishDismissal() {
+        sheetPresented = false
+        if exit.dismissed() { leave() }
+        approval = nil
+    }
+
     private func openApproval() {
-        guard actionable else { return }
-        approvalGuidance = decision.approvalGuidance(api: api)
+        guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
         Haptics.light()
-        if decision.finalApproval {
+        if captured.final {
             busyAction = "approve"
             Task {
-                if await decision.approve(api: api, guidance: approvalGuidance) { complete() }
+                if await saveApproval(captured) { finishApproval() }
                 else { busyAction = nil; ReviewStyle.error() }
             }
-        } else { sheet = .approve }
+        } else {
+            approval = captured
+            sheetPresented = true
+            sheet = .approve
+        }
+    }
+
+    private func saveApproval(_ approval: ReviewDecision.Approval, ceiling: String? = nil, holder: Principal? = nil) async -> Bool {
+        await decision.approve(approval, api: api, ceiling: ceiling, holder: holder, isCurrent: {
+            store.permitsApproval(server: approval.server, ticket: approval.ticket, proposal: approval.proposal)
+        }, didSave: onHold)
+    }
+
+    private func finishApproval() {
+        Haptics.light()
+        // The shared sheet dismisses itself after a successful confirmation.
+        if exit.saved(sheetOpen: sheetPresented) { leave() }
     }
     private func sendBack() async {
         busyAction = "back"

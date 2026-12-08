@@ -131,7 +131,7 @@ struct ReviewQueue: Equatable, Sendable {
     /// - `freshSession`: the connection session whose first fresh queue this is, if any.
     /// - `window`: the queue's cards before saved work hides any; nil when it is `live`.
     mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> String?, freshSession: Int?,
-                            window: [ReviewItem]? = nil) {
+                            window: [ReviewItem]? = nil, preservingApproval: Bool = false) {
         let liveHandled = Set(live.filter(isHandled).map(\.id))
         let heldAsks = Set((window ?? live).filter { $0.isAsk && $0.waitingSince != ReviewItem.unknownAskTime }.map(\.id))
         handled = handled.filter { liveHandled.contains($0.key) || heldAsks.contains($0.key) }
@@ -146,6 +146,13 @@ struct ReviewQueue: Equatable, Sendable {
         }
         // A refusal that lands during an exit comes forward once the exit ends.
         if leaving != nil { return }
+        if preservingApproval, let current = shown {
+            if let reviewer = moved(current) {
+                notice = ReviewNotice(item: current, reviewer: reviewer)
+                pinned = nil
+            }
+            return
+        }
         let newRefusal = refusals.first { !seenRefusals.contains($0.refusalID) }
         seenRefusals.formUnion(refusals.map(\.refusalID))
         if summary { return }
@@ -324,7 +331,9 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     private func reconcile(freshSession: Int? = nil) {
-        queue.reconcile(live, refusals: refusals, moved: moved, freshSession: freshSession, window: window)
+        let savingApproval = shown.map { decisions.isSavingApproval($0.id) } ?? false
+        queue.reconcile(live, refusals: refusals, moved: moved, freshSession: freshSession,
+            window: window, preservingApproval: savingApproval)
         cards = queue.cards(live, refusals: refusals)
     }
 
@@ -402,6 +411,7 @@ struct ReviewQueue: Equatable, Sendable {
         return decision
     }
     var all: [ReviewDecision] { Array(decisions.values) }
+    func isSavingApproval(_ id: String) -> Bool { decisions[id]?.savingApproval == true }
     func dropResolved(_ id: String) { if decisions[id]?.resolved == true { decisions[id] = nil } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
 }

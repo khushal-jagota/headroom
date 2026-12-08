@@ -175,8 +175,9 @@ after the waiting one, and Then reviews is a segmented control. Done is listed
 when the Worker type's ceiling range includes it, as on the web. When the next
 stage is Done, Approve takes one tap. The approver
 in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
-Review and the Ticket page (`DecisionSheets.swift`) and wait for the server inside
-the sheet. A failure shows inline. A reviewer change uses the existing PATCH route.
+Review and the Ticket page (`DecisionSheets.swift`). Approval shows progress during
+the local save and the Outbox handles delivery. The Reviewer sheet waits for the
+existing PATCH route. Both sheets show failures inline.
 It never enters the Outbox and has no operation receipt. The approval limit of a
 Ticket with no proposal waiting changes in its own sheet. Approve and Return retain protected operations and
 saved-work recovery. Proposal text, approved steps, and Ticket titles have no phone

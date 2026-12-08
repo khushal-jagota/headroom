@@ -10,25 +10,20 @@ struct DecisionGuidance: Sendable, Equatable {
     let proposalID: Int
     let draftID: String
     let text: String
-    let draftUpdatedAt: Date?
+    let capturedAt: Date
 
     static func draftIdentity(ticketID: String, proposal: TicketProposal) -> String {
         "review:\(ticketID):\(proposal.field):\(proposal.createdAt):\(proposal.proposalID)"
     }
 
     static func capture(text: String, server: String, ticketID: String, proposal: TicketProposal,
-                        loadedServer: String?, loadedIdentity: String?, draftUpdatedAt: Date? = nil) -> DecisionGuidance? {
+                        loadedServer: String?, loadedIdentity: String?) -> DecisionGuidance? {
         let identity = draftIdentity(ticketID: ticketID, proposal: proposal)
         guard loadedServer == server, loadedIdentity == identity,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return DecisionGuidance(server: server, ticketID: ticketID, field: proposal.field,
             proposalCreatedAt: proposal.createdAt, proposalID: proposal.proposalID,
-            draftID: identity + ":guidance", text: text, draftUpdatedAt: draftUpdatedAt)
-    }
-
-    func matches(server: String, ticketID: String, proposal: TicketProposal) -> Bool {
-        self.server == server && self.ticketID == ticketID && field == proposal.field
-            && proposalCreatedAt == proposal.createdAt && proposalID == proposal.proposalID
+            draftID: identity + ":guidance", text: text, capturedAt: .now)
     }
 }
 
@@ -124,7 +119,18 @@ struct ReviewCardExit: Equatable {
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
     var approvalStages: [ReviewWorkerManifest.Stage] { manifest?.approvalBoundaries ?? [] }
     var finalApproval: Bool { manifest?.isFinalApproval(at: ticket?.stage ?? "") == true }
-    var ready: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
+    var ready: Bool { eligible && !savingApproval }
+    private var eligible: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
+    private(set) var savingApproval = false
+
+    struct Approval {
+        let server: String
+        let ticket: TicketDetail
+        let proposal: TicketProposal
+        let manifest: ReviewWorkerManifest
+        let final: Bool
+        let guidance: DecisionGuidance?
+    }
 
     static func matches(_ lhs: TicketProposal, _ rhs: TicketProposal) -> Bool {
         lhs.field == rhs.field && lhs.createdAt == rhs.createdAt && lhs.proposalID == rhs.proposalID
@@ -188,35 +194,58 @@ struct ReviewCardExit: Equatable {
         ticket = current
     }
 
-    func approvalGuidance(api: APIClient) -> DecisionGuidance? {
-        guard ready, let ticket, let proposal else { return nil }
+    func captureApproval(api: APIClient, includeNote: Bool = true) -> Approval? {
+        guard ready, let ticket, let proposal, let manifest else { return nil }
         let server = LocalStore.server(api.baseURL)
-        let captured = revisionDraftID.flatMap { try? LocalStore.shared.outgoing.captureDraft(server: server, id: $0).text }
-        let updated = captured?.payload == Data(revisionDraft.utf8) ? captured?.updated : nil
-        return DecisionGuidance.capture(text: revisionDraft, server: server,
-            ticketID: ticket.id, proposal: proposal, loadedServer: draftServer, loadedIdentity: draftIdentity, draftUpdatedAt: updated)
+        let guidance = includeNote ? DecisionGuidance.capture(text: revisionDraft, server: server,
+            ticketID: ticket.id, proposal: proposal, loadedServer: draftServer, loadedIdentity: draftIdentity) : nil
+        return Approval(server: server, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval, guidance: guidance)
     }
 
-    func approve(api: APIClient, ceiling: String? = nil, holder: Principal? = nil, guidance: DecisionGuidance? = nil) async -> Bool {
-        guard ready, let ticket, let proposal else { return false }
-        if !finalApproval {
-            guard let ceiling, let _ = holder, manifest?.ceilingRange.contains(ceiling) == true,
-                  manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: ticket.stage) == true else { return false }
+    func approve(_ captured: Approval, api: APIClient, ceiling: String? = nil, holder: Principal? = nil,
+                 isCurrent: () -> Bool = { true }, didSave: () -> Void = {}) async -> Bool {
+        guard !savingApproval else { return false }
+        func eligibleForApproval() -> Bool {
+            guard eligible, let ticket, let proposal else { return false }
+            return captured.server == LocalStore.server(api.baseURL) && captured.ticket.id == ticket.id
+                && Self.matches(captured.proposal, proposal) && captured.ticket.ceilingHolder == ticket.ceilingHolder
+                && captured.final == finalApproval && isCurrent()
         }
-        guard guidance == nil || guidance?.matches(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal) == true else {
-            error = "The proposal changed. Close approval and review it again."
-            return false
+        let changedMessage = "The proposal or its reviewer changed. Review it again. Your note is kept."
+        guard eligibleForApproval() else { error = changedMessage; return false }
+        if !captured.final {
+            guard let ceiling, let holder, ticket?.holders.contains(holder) == true,
+                  manifest?.ceilingRange.contains(ceiling) == true,
+                  manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: captured.ticket.stage) == true else { return false }
         }
-        let body = ReviewApproval(proposalID: proposal.proposalID,
-                                  nextCeiling: finalApproval ? nil : ceiling, nextHolder: finalApproval ? nil : holder)
-        guard let attachments = await preparedAttachments(), ready else { return false }
+        savingApproval = true
+        defer { savingApproval = false }
+        error = nil
+        guard let attachments = await preparedAttachments() else { return false }
+        guard eligibleForApproval() else { error = changedMessage; return false }
+        let body = ReviewApproval(proposalID: captured.proposal.proposalID,
+                                  nextCeiling: captured.final ? nil : ceiling, nextHolder: captured.final ? nil : holder)
+        let draftID = DecisionGuidance.draftIdentity(ticketID: captured.ticket.id, proposal: captured.proposal) + ":guidance"
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
-            ticketID: ticket.id, proposal: proposal, approval: body, guidance: guidance?.text,
-            draftID: guidance?.draftID ?? (attachments.isEmpty ? nil : revisionDraftID), decisionDraftUpdatedAt: guidance?.draftUpdatedAt,
-            ticketTitle: ticket.title, proposalFieldLabel: manifest?.fields.first { $0.id == proposal.field }?.label ?? proposal.field.capitalized)
-        work.decisionConversationID = ticket.conversationId
+            ticketID: captured.ticket.id, proposal: captured.proposal, approval: body, guidance: captured.guidance?.text,
+            draftID: captured.guidance?.draftID ?? (attachments.isEmpty ? nil : draftID),
+            ticketTitle: captured.ticket.title, proposalFieldLabel: fieldLabel(captured.proposal.field, manifest: captured.manifest))
+        work.decisionConversationID = captured.ticket.conversationId
         work.decisionAttachments = attachments.isEmpty ? nil : attachments
-        return enqueue(work, api: api)
+        do {
+            let frozen = try await Outbox.shared.prepareApproval(work, server: captured.server,
+                noteCapturedAt: captured.guidance?.capturedAt ?? work.created, attachmentsCapturedAt: work.created)
+            guard eligibleForApproval() else { error = changedMessage; return false }
+            try await Outbox.shared.saveApproval(frozen, proposal: captured.proposal, api: api) {
+                resolved = true
+                didSave()
+            }
+            return true
+        } catch { self.error = "Couldn’t save this decision: \(error.localizedDescription)"; return false }
+    }
+
+    private func fieldLabel(_ field: String, manifest: ReviewWorkerManifest) -> String {
+        manifest.fields.first { $0.id == field }?.label ?? field.capitalized
     }
 
     func sendBack(api: APIClient, message: String) async -> Bool {

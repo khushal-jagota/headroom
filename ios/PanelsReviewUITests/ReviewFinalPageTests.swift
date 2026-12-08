@@ -4,6 +4,162 @@ import UIKit
 /// One-off review tools. These methods stay outside the permanent release suite.
 /// The existing loopback host proves real SwiftUI placement, keyboard and live updates.
 final class ReviewFinalPageTests: XCTestCase {
+    /// A model test cannot prove that the real card and sheet redraw while storage waits.
+    /// The existing Review host exposes each checkpoint independently.
+    @MainActor func testFirstTapApprovalFeedback() async throws {
+        continueAfterFailure = false
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
+        let app = XCUIApplication()
+        app.launchArguments = ["--conversation-stub", base, "--approval-fixture"]
+        defer { app.terminate() }
+        let approve = app.buttons["review.approve"]
+        let confirm = app.buttons["sheet-confirm"]
+        let progress = app.descendants(matching: .any)["sheet-progress"].firstMatch
+        let note = app.descendants(matching: .any)["review.revision"].firstMatch
+
+        func command(_ name: String) async throws { try await proof(base, "approval/" + name) }
+        func data(_ name: String) async throws -> Data {
+            let (data, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/" + name)!)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, name)
+            return data
+        }
+        func waitFor(_ description: String, _ condition: () async throws -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(8)
+            while try await !condition() {
+                guard ContinuousClock.now < deadline else {
+                    XCTFail("Timed out: " + description)
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        func held(_ point: String) async throws -> Bool {
+            let answer = try await data("approval/held/" + point)
+            return try JSONDecoder().decode([String: Bool].self, from: answer)["held"] == true
+        }
+        func waitForHold(_ point: String) async throws {
+            try await waitFor(point) { try await held(point) }
+        }
+        func deliveryCount(_ count: Int) async throws {
+            try await waitFor("exactly \(count) operation IDs") {
+                let state = try await data("delivery")
+                let values = try XCTUnwrap(JSONSerialization.jsonObject(with: state) as? [String: Any])
+                let operations = try XCTUnwrap(values["decision_posts"] as? [String: Int])
+                let writes = try XCTUnwrap(values["writes"] as? [String])
+                return operations.count == count && operations.values.allSatisfy { $0 == 1 }
+                    && writes.filter { $0 == "approve" }.count == count
+            }
+        }
+        func openCard(_ kind: String) async throws {
+            if app.state != .notRunning { app.terminate() }
+            try await command("card/" + kind)
+            app.launch()
+            app.openReviewCards()
+            XCTAssertTrue(approve.waitForExistence(timeout: 8))
+            let body = kind == "artifact" ? app.links["dock evidence"] : app.readableText("Displayed proposal \(kind).")
+            XCTAssertTrue(body.waitForExistence(timeout: 8))
+            XCTAssertTrue(approve.isEnabled)
+        }
+
+        try await openCard("final")
+        note.tap()
+        note.typeText("Keep this draft on failure")
+        try await command("arm/draft")
+        try await command("arm/commit")
+        approve.tap()
+        try await waitForHold("draft")
+        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertFalse(approve.isEnabled)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        capture(app, "first-tap-final-draft-held")
+        approve.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        try await command("release/draft")
+        try await waitForHold("commit")
+        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertTrue(app.readableText("Displayed proposal final.").exists)
+        try await deliveryCount(0)
+        try await command("fail/commit")
+        XCTAssertTrue(app.descendants(matching: .any)["review.decisionError"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Keep this draft on failure")
+        XCTAssertTrue(approve.isEnabled)
+        capture(app, "first-tap-save-failed")
+        try await command("arm/receipt")
+        approve.tap()
+        try await waitForHold("receipt")
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 8))
+        let finalReceiptHeld = try await held("receipt")
+        XCTAssertTrue(finalReceiptHeld)
+        try await deliveryCount(0)
+        try await command("release/receipt")
+        try await deliveryCount(1)
+
+        try await openCard("sheet")
+        note.tap()
+        note.typeText("Note shown in the sheet")
+        for point in ["draft", "commit", "dismissal", "receipt"] { try await command("arm/" + point) }
+        approve.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("Note shown in the sheet").exists)
+        let draftHeldBeforeConfirmation = try await held("draft")
+        XCTAssertFalse(draftHeldBeforeConfirmation)
+        let done = app.buttons["decision.stage.done"]
+        XCTAssertTrue(waitForDecisionStage(done))
+        done.tap()
+        capture(app, "first-tap-sheet-open")
+        confirm.tap()
+        try await waitForHold("draft")
+        XCTAssertTrue(progress.exists)
+        XCTAssertFalse(confirm.exists)
+        try await command("release/draft")
+        try await waitForHold("commit")
+        XCTAssertTrue(progress.exists)
+        capture(app, "first-tap-sheet-commit-held")
+        try await deliveryCount(1)
+        try await command("release/commit")
+        try await waitForHold("dismissal")
+        XCTAssertTrue(app.readableText("Displayed proposal sheet.").exists)
+        try await waitForHold("receipt")
+        try await command("release/dismissal")
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 8))
+        let sheetReceiptHeld = try await held("receipt")
+        XCTAssertTrue(sheetReceiptHeld)
+        try await command("release/receipt")
+        try await deliveryCount(2)
+
+        try await openCard("changed")
+        note.tap()
+        note.typeText("Keep this note with the old proposal")
+        try await command("arm/draft")
+        approve.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        try await waitForHold("draft")
+        try await command("replace/proposal")
+        // The fixture sends the latest navigation view once per second.
+        try await Task.sleep(for: .seconds(2))
+        try await command("release/draft")
+        XCTAssertTrue(app.descendants(matching: .any)["sheet-error"].firstMatch.waitForExistence(timeout: 8))
+        try await deliveryCount(2)
+        capture(app, "first-tap-proposal-changed")
+
+        try await openCard("artifact")
+        app.links["dock evidence"].tap()
+        XCTAssertTrue(app.readableText("Dock artifact proof").waitForExistence(timeout: 8))
+        approve.tap()
+        XCTAssertTrue(app.readableText("Dock artifact proof").waitForNonExistence(timeout: 8))
+        try await deliveryCount(3)
+
+        try await openCard("ticket")
+        app.buttons["review.openTicket"].tap()
+        XCTAssertTrue(approve.waitForExistence(timeout: 8))
+        approve.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 8))
+        try await deliveryCount(4)
+    }
+
     /// One-off assembled Consequences boundary review on the existing loopback host.
     /// Foundation coverage cannot prove the real Ticket controls and Review sheet choices.
     @MainActor func testConsequencesReviewBoundary() async throws {

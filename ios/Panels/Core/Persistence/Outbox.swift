@@ -2,6 +2,9 @@ import CryptoKit
 import Foundation
 import Network
 import Observation
+#if DEBUG && targetEnvironment(simulator)
+import os
+#endif
 
 /// One foreground drainer. Every action is saved before it is sent, keeps one identity,
 /// and is sent again by itself until it settles or reaches the retry bound:
@@ -59,37 +62,77 @@ import Observation
 
     func save(_ work: PendingWork, server: String) throws { try store.outgoing.save(work, server: server) }
     func enqueue(_ work: PendingWork, api: APIClient) throws {
-        var frozen = work
-        if work.kind == .approval || work.kind == .sendBack {
-            guard work.protectedDecisionBody == nil, let proposal = work.proposal, work.ticketID != nil else { throw OutgoingStore.StoreError.invalidTransition }
-            let command: DecisionCommand
-            if work.kind == .approval, let approval = work.approval {
-                guard approval.proposalID == proposal.proposalID else { throw OutgoingStore.StoreError.invalidTransition }
-                command = DecisionCommand(decision: "approve", field: proposal.field, proposalID: proposal.proposalID,
-                    usesProposalRevision: proposal.usesProposalRevision,
-                    nextCeiling: approval.nextCeiling,
-                    nextHolder: approval.nextHolder.map { DecisionHolder(kind: $0.kind, id: $0.id) }, message: work.guidance,
-                    attachments: work.decisionAttachments)
-            } else if work.kind == .sendBack {
-                command = DecisionCommand(decision: "send_back", field: proposal.field, proposalID: proposal.proposalID,
-                    usesProposalRevision: proposal.usesProposalRevision, message: work.guidance, attachments: work.decisionAttachments)
-            } else { throw OutgoingStore.StoreError.invalidTransition }
-            if command.attachments?.contains(where: { $0.localVideo != nil }) == true {
-                frozen.decisionIntent = command
-            } else {
-                frozen.protectedDecisionBody = try APIClient.encodeReviewDecision(command)
-            }
-            if work.kind == .sendBack, let draftID = work.draftID, let note = command.message,
-               let captured = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftID).text,
-               captured.payload == Data(note.utf8) {
-                frozen.decisionDraftUpdatedAt = captured.updated
-            }
-            frozen.protectedProposalCreatedAt = proposal.createdAt
-            frozen.usesProposalRevision = proposal.usesProposalRevision ? true : nil
-            frozen.proposal = nil; frozen.approval = nil; frozen.guidance = nil; frozen.decisionAttachments = nil
+        let server = LocalStore.server(api.baseURL)
+        var frozen = try Self.freezeDecision(work)
+        if work.kind == .sendBack, let draftID = work.draftID, let note = work.guidance,
+           let captured = try store.outgoing.captureDraft(server: server, id: draftID).text,
+           captured.payload == Data(note.utf8) {
+            frozen.decisionDraftUpdatedAt = captured.updated
         }
-        try store.outgoing.enqueue(frozen, server: LocalStore.server(api.baseURL))
+        try store.outgoing.enqueue(frozen, server: server)
         Task { await drain(api: api) }
+    }
+
+    /// Capture only versions that already belonged to the visible note or the
+    /// prepared attachments. A later edit can restore the same words or files.
+    func prepareApproval(_ work: PendingWork, server: String, noteCapturedAt: Date,
+                         attachmentsCapturedAt: Date) async throws -> PendingWork {
+        try await store.readOutgoing { outgoing in
+#if DEBUG && targetEnvironment(simulator)
+            try ApprovalFixture.holdStorage("draft")
+#endif
+            var frozen = try Self.freezeDecision(work)
+            guard let id = work.draftID else { return frozen }
+            let captured = try outgoing.captureDraft(server: server, id: id)
+            if let note = work.guidance, let text = captured.text, text.updated <= noteCapturedAt,
+               text.payload == Data(note.utf8) {
+                frozen.decisionDraftUpdatedAt = text.updated
+            }
+            let attachments = captured.attachments.flatMap { saved in
+                saved.updated <= attachmentsCapturedAt &&
+                    (try? JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload)) == work.decisionAttachments
+                    ? saved.updated : nil
+            }
+            frozen.decisionAttachmentVersion = .init(updatedAt: attachments)
+            return frozen
+        }
+    }
+
+    func saveApproval(_ work: PendingWork, proposal: TicketProposal, api: APIClient,
+                      didSave: () -> Void) async throws {
+        let server = LocalStore.server(api.baseURL)
+        try await store.writeOutgoing(server: server, beforePublish: didSave) {
+            try $0.enqueueApproval(work, server: server, proposal: proposal)
+        }
+        Task { await drain(api: api) }
+    }
+
+    private nonisolated static func freezeDecision(_ work: PendingWork) throws -> PendingWork {
+        guard work.kind == .approval || work.kind == .sendBack else { return work }
+        guard work.protectedDecisionBody == nil, let proposal = work.proposal, work.ticketID != nil else {
+            throw OutgoingStore.StoreError.invalidTransition
+        }
+        let command: DecisionCommand
+        if work.kind == .approval, let approval = work.approval {
+            guard approval.proposalID == proposal.proposalID else { throw OutgoingStore.StoreError.invalidTransition }
+            command = DecisionCommand(decision: "approve", field: proposal.field, proposalID: proposal.proposalID,
+                usesProposalRevision: proposal.usesProposalRevision, nextCeiling: approval.nextCeiling,
+                nextHolder: approval.nextHolder.map { DecisionHolder(kind: $0.kind, id: $0.id) }, message: work.guidance,
+                attachments: work.decisionAttachments)
+        } else if work.kind == .sendBack {
+            command = DecisionCommand(decision: "send_back", field: proposal.field, proposalID: proposal.proposalID,
+                usesProposalRevision: proposal.usesProposalRevision, message: work.guidance, attachments: work.decisionAttachments)
+        } else { throw OutgoingStore.StoreError.invalidTransition }
+        var frozen = work
+        if command.attachments?.contains(where: { $0.localVideo != nil }) == true {
+            frozen.decisionIntent = command
+        } else {
+            frozen.protectedDecisionBody = try APIClient.encodeReviewDecision(command)
+        }
+        frozen.protectedProposalCreatedAt = proposal.createdAt
+        frozen.usesProposalRevision = proposal.usesProposalRevision ? true : nil
+        frozen.proposal = nil; frozen.approval = nil; frozen.guidance = nil; frozen.decisionAttachments = nil
+        return frozen
     }
     /// Save through the ordinary outgoing transaction, but let the notification
     /// response own its bounded delivery window. Never modify an open composer.
@@ -100,8 +143,11 @@ import Observation
         catch OutgoingStore.StoreError.duplicateIdentity { /* The original durable intent remains authoritative. */ }
         return work.id
     }
-    func enqueueMarkRead(owner: ConversationOwner?, conversationID: String, through: Int, api: APIClient) throws {
-        try store.outgoing.enqueueMarkRead(server: LocalStore.server(api.baseURL), owner: owner, conversationID: conversationID, through: through)
+    func enqueueMarkRead(owner: ConversationOwner?, conversationID: String, through: Int, api: APIClient) async throws {
+        let server = LocalStore.server(api.baseURL)
+        try await store.writeOutgoing(server: server) {
+            try $0.enqueueMarkRead(server: server, owner: owner, conversationID: conversationID, through: through)
+        }
         Task { await drain(api: api) }
     }
     /// The outbox entry point for an answer to an agent's ask. Returns the answer's operation ID.
@@ -174,7 +220,10 @@ import Observation
     private func expire(_ server: String, now: Date = .now) throws {
         // Videos are reclaimed only by the launch sweep: a live note model may
         // still hold a file after its persisted draft or outgoing row is cleared.
-        let files = try store.outgoing.expire(server: server, now: now)
+        try removeExpiredAudio(store.outgoing.expire(server: server, now: now))
+    }
+
+    private func removeExpiredAudio(_ files: [String]) throws {
         for file in files {
             if try store.outgoing.audioIsUnowned(file) {
                 try? FileManager.default.removeItem(at: LocalStore.directory.appendingPathComponent(file))
@@ -258,13 +307,16 @@ import Observation
         let server = LocalStore.server(api.baseURL)
         if wakeForeground { foregroundWakes[server]?.continuation.yield(()) }
         guard !draining.contains(server) else { drainWakes[server]?.yield(.changed); return }
-        do { try expire(server) } catch { return }
-        // Outside the foreground loop the flag can be stale, so a notification reply just tries.
-        guard !NativeBuildGate.requiresUpdate(api.baseURL), networkAvailable || foregroundWakes.isEmpty else { return }
         draining.insert(server)
         let (wakes, continuation) = AsyncStream<DrainWake>.makeStream()
         drainWakes[server] = continuation
         defer { continuation.finish(); drainWakes[server] = nil; draining.remove(server) }
+        do {
+            let files = try await store.writeOutgoing(server: server) { try $0.expire(server: server) }
+            try removeExpiredAudio(files)
+        } catch { return }
+        // Outside the foreground loop the flag can be stale, so a notification reply just tries.
+        guard !NativeBuildGate.requiresUpdate(api.baseURL), networkAvailable || foregroundWakes.isEmpty else { return }
         var visited: Set<String> = []
         var activeLanes: Set<String> = []
         await withTaskGroup(of: Void.self) { group in
@@ -330,19 +382,19 @@ import Observation
         }
         return classify(error)
     }
-    private func settleFailure(_ failure: Failure, id: String, server: String, restorePhotoDraft: Bool = false) {
+    private func settleFailure(_ failure: Failure, id: String, server: String, restorePhotoDraft: Bool = false) async {
         switch failure {
         case .later: deferAttempt(server: server, id: id)
         case .updateRequired: break
         case .unsettled(let note):
-            if (try? store.outgoing.countUnsettledAttempt(server: server, id: id, bound: Self.unsettledAttemptBound, note: note)) == false {
+            if (try? await store.writeOutgoing(server: server) { try $0.countUnsettledAttempt(server: server, id: id, bound: Self.unsettledAttemptBound, note: note) }) == false {
                 deferAttempt(server: server, id: id)
             }
         case .unreadable:
-            _ = try? store.outgoing.countUnsettledAttempt(server: server, id: id, bound: 1,
-                note: "Not sent · the server's reply could not be read.")
+            _ = try? await store.writeOutgoing(server: server) { try $0.countUnsettledAttempt(server: server, id: id, bound: 1,
+                note: "Not sent · the server's reply could not be read.") }
         case .refused(let note):
-            try? store.outgoing.settle(server: server, id: id, state: .failed, note: note, restoreRejectedPhotoDraft: restorePhotoDraft)
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: id, state: .failed, note: note, restoreRejectedPhotoDraft: restorePhotoDraft) }
         }
     }
 
@@ -352,7 +404,7 @@ import Observation
             guard let saved = try store.outgoing.work(server: server, id: row.id) else { return }
             work = saved
         } catch {
-            try? store.outgoing.settle(server: server, id: row.id, state: .failed, note: "This saved item could not be read.")
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: row.id, state: .failed, note: "This saved item could not be read.") }
             return
         }
         let complete: Bool
@@ -364,7 +416,7 @@ import Observation
         case .approval, .sendBack: complete = true
         }
         guard complete else {
-            try? store.outgoing.settle(server: server, id: row.id, state: .failed, note: "This saved item is incomplete.")
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: row.id, state: .failed, note: "This saved item is incomplete.") }
             return
         }
         switch work.kind {
@@ -383,7 +435,7 @@ import Observation
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
                 if delivery.frozenContent != nil, try await expiredUnadmittedVideos(delivery, api: api) {
                     delivery.frozenContent = nil
-                    try store.outgoing.restartUnadmittedVideos(delivery, server: server, id: work.id)
+                    try await store.writeOutgoing(server: server) { [delivery] in try $0.restartUnadmittedVideos(delivery, server: server, id: work.id) }
                 }
                 let content: [ConversationSend.Piece]
                 if let frozen = delivery.frozenContent { content = frozen }
@@ -391,7 +443,7 @@ import Observation
                     content = try await resolveVideos(message.content, workID: work.id, owner: owner,
                         conversationID: message.conversationId, delivery: &delivery, api: api, server: server)
                     delivery.frozenContent = content
-                    try store.outgoing.saveVideoDelivery(delivery, server: server, id: work.id)
+                    try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: work.id) }
                 }
                 message = ConversationSend(conversationId: message.conversationId, content: content,
                     senderLabel: message.senderLabel, mode: message.mode, backendKey: message.backendKey,
@@ -399,27 +451,28 @@ import Observation
                     senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
                     ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
             }
-            try store.outgoing.beginAttempt(server: server, id: work.id)
+            try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
             // their own start.
+            let conversationID = message.conversationId
             switch result.fate {
             case "refused":
-                try store.outgoing.settle(server: server, id: work.id, state: .failed,
-                    note: "Not delivered · " + ConversationDelivery.refusalText(result.refusalReason), conversationID: message.conversationId)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
+                    note: "Not delivered · " + ConversationDelivery.refusalText(result.refusalReason), conversationID: conversationID) }
             case "suppressed":
-                try store.outgoing.settle(server: server, id: work.id, state: .failed,
-                    note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: message.conversationId)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
+                    note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID) }
             case "accepted", "recorded", "started", "injected", "queued":
                 // Home holds the message. A later refusal arrives with its transcript row and receipt.
-                try store.outgoing.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:
                 // Uncertain, or a fate this build does not know: settled, never resent, never shown as delivered.
-                try store.outgoing.settle(server: server, id: work.id, state: .sent, note: ConversationDelivery.unconfirmedNote,
-                    conversationID: result.conversationId)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, note: ConversationDelivery.unconfirmedNote,
+                    conversationID: result.conversationId) }
             }
         } catch {
-            settleFailure(Self.classifyMessageFailure(error, original: work.message), id: work.id, server: server,
+            await settleFailure(Self.classifyMessageFailure(error, original: work.message), id: work.id, server: server,
                 restorePhotoDraft: (error as? APIError)?.status == 422 && message.content.contains(where: { $0.piece == "image" }))
         }
     }
@@ -472,7 +525,7 @@ import Observation
             if status == nil {
                 status = try await api.reserveVideoUpload(video, destination: destination)
                 delivery.uploads[video.id] = status!.uploadId
-                try store.outgoing.saveVideoDelivery(delivery, server: server, id: workID)
+                try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: workID) }
             }
             if status!.state == "reserved" {
                 status = try await api.uploadVideo(video.fileURL, uploadID: status!.uploadId)
@@ -489,28 +542,28 @@ import Observation
         guard let file = work.audioFile else { return }
         do {
             let audio = try Data(contentsOf: LocalStore.directory.appendingPathComponent(file))
-            try store.outgoing.beginAttempt(server: server, id: work.id)
+            try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             transcriptionsInFlight.insert(work.id)
             defer { transcriptionsInFlight.remove(work.id) }
             let transcript = try await api.transcribeReviewAudio(audio)
             // The local transaction prevents a late duplicate response from appending twice.
             guard self.work(server, id: work.id) != nil else { return }
-            try store.outgoing.finishVoice(server: server, id: work.id, transcript: transcript)
+            try await store.writeOutgoing(server: server) { try $0.finishVoice(server: server, id: work.id, transcript: transcript) }
             if (try? store.outgoing.audioIsUnowned(file)) == true { try? FileManager.default.removeItem(at: LocalStore.directory.appendingPathComponent(file)) }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
-            try? store.outgoing.settle(server: server, id: work.id, state: .failed, note: "The recording could not be read.")
-        } catch { settleFailure(Self.classify(error), id: work.id, server: server) }
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed, note: "The recording could not be read.") }
+        } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
     }
 
     private func processMarkRead(_ work: PendingWork, api: APIClient, server: String) async {
         guard let conversationID = work.readConversationID, let through = work.readThroughSequence else { return }
         do {
-            try store.outgoing.beginAttempt(server: server, id: work.id)
+            try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             _ = try await api.markConversationRead(conversationID, through: through)
-            try store.outgoing.settle(server: server, id: work.id, state: .sent)
+            try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
         } catch is OutgoingStore.StoreError {
             // A higher read point replaced this one while it was in flight.
-        } catch { settleFailure(Self.classify(error), id: work.id, server: server) }
+        } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
     }
 
     /// A receipt means the answer landed. After a refusal (the refused fate or a 4xx) with
@@ -521,19 +574,19 @@ import Observation
         guard let answer = work.askAnswer else { return }
         do {
             if row.attempted, try await api.askAnswerReceipt(conversationID: answer.conversationID, operationID: work.id) != nil {
-                try store.outgoing.settle(server: server, id: work.id, state: .sent)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
             }
-            try store.outgoing.beginAttempt(server: server, id: work.id)
+            try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
             do { fate = try await api.answerAsk(answer, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) { fate = "refused" }
             guard fate == "refused" else {
-                try store.outgoing.settle(server: server, id: work.id, state: .sent)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
             }
             if try await api.askAnswerReceipt(conversationID: answer.conversationID, operationID: work.id) != nil {
-                try store.outgoing.settle(server: server, id: work.id, state: .sent)
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
             }
             // The server also refuses when its write to the agent fails for a moment, and
@@ -541,21 +594,21 @@ import Observation
             let waits: Bool
             do { waits = try await Self.askStillWaits(answer, api: api) }
             catch {
-                settleFailure(ServerReadFailure.isPassing(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
+                await settleFailure(ServerReadFailure.isPassing(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
                 return
             }
             if waits {
-                settleFailure(.unsettled("Not sent · the question still waits for this answer."), id: work.id, server: server)
+                await settleFailure(.unsettled("Not sent · the question still waits for this answer."), id: work.id, server: server)
                 return
             }
             let messageID = Self.lateAnswerMessageID(operationID: work.id)
             let late = PendingWork(id: messageID, created: now(), kind: .message, owner: work.owner,
                 message: ConversationSend(conversationId: answer.conversationID, content: [.init(text: answer.lateMessageText)],
                     senderMessageId: messageID, sentAtUnixMilliseconds: Int64(now().timeIntervalSince1970 * 1000)))
-            try store.outgoing.convertLateAnswer(server: server, id: work.id, message: late)
+            try await store.writeOutgoing(server: server) { try $0.convertLateAnswer(server: server, id: work.id, message: late) }
             drainWakes[server]?.yield(.changed)
         } catch is OutgoingStore.StoreError {
-        } catch { settleFailure(Self.classify(error), id: work.id, server: server) }
+        } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
     }
 
     /// Whether the conversation may still wait for this ask. An unknown reading counts as
@@ -574,7 +627,7 @@ import Observation
         guard let ticketID = fact.ticketID, let field = fact.proposalField, let proposalID = fact.proposalID,
               let captured = work.decisionIntent ?? work.protectedDecisionBody.flatMap({ try? APIClient.decoder().decode(DecisionCommand.self, from: $0) }),
               captured.usesProposalRevision == (work.usesProposalRevision == true) else {
-            try? store.outgoing.settle(server: server, id: fact.id, state: .failed, note: "This saved decision could not be read. Review again.")
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: "This saved decision could not be read. Review again.") }
             return
         }
         // The receipt comes first, every time. Only an explicit absence permits a submit.
@@ -594,7 +647,7 @@ import Observation
                     // original decision did not commit. Its captured intent and ID stay.
                     delivery.frozenDecisionBody = nil
                     frozenBody = nil
-                    try store.outgoing.restartUnadmittedVideos(delivery, server: server, id: fact.id)
+                    try await store.writeOutgoing(server: server) { [delivery] in try $0.restartUnadmittedVideos(delivery, server: server, id: fact.id) }
                 }
                 if let frozen = frozenBody {
                     body = frozen
@@ -608,24 +661,24 @@ import Observation
                         message: captured.message, attachments: attachments)
                     body = try APIClient.encodeReviewDecision(command)
                     delivery.frozenDecisionBody = body
-                    try store.outgoing.saveVideoDelivery(delivery, server: server, id: fact.id)
+                    try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: fact.id) }
                 }
-                try store.outgoing.beginAttempt(server: server, id: fact.id)
+                try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: fact.id) }
                 receipt = try await api.submitReviewDecision(ticketID: ticketID, operationID: fact.id, command: command, frozenBody: body)
             }
-            try settleDecision(receipt, id: fact.id, work: work, server: server)
+            try await settleDecision(receipt, id: fact.id, work: work, server: server)
         } catch is OutgoingStore.StoreError {
         } catch let error as DecisionResponseError where error == .unsupported {
-            try? store.outgoing.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · the server needs an update before the phone can approve or send back. Use the web for now.")
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
+                note: "Not sent · the server needs an update before the phone can approve or send back. Use the web for now.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
-            try? store.outgoing.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · sign in or check your access to this ticket, then review again.")
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
+                note: "Not sent · sign in or check your access to this ticket, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
-            try? store.outgoing.settle(server: server, id: fact.id, state: .failed, note: "Not sent · " + error.message)
-        } catch { settleFailure(Self.classify(error), id: fact.id, server: server) }
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: "Not sent · " + error.message) }
+        } catch { await settleFailure(Self.classify(error), id: fact.id, server: server) }
     }
-    private func settleDecision(_ receipt: DecisionReceipt, id: String, work: PendingWork, server: String) throws {
+    private func settleDecision(_ receipt: DecisionReceipt, id: String, work: PendingWork, server: String) async throws {
         if receipt.outcome == "applied" {
             var draft: (id: String, text: String, updated: Date)?
             let command = try work.decisionIntent ?? work.protectedDecisionBody.map { try APIClient.decoder().decode(DecisionCommand.self, from: $0) }
@@ -633,10 +686,46 @@ import Observation
                 draft = (id: draftID, text: text, updated: updated)
             }
             let attachments = work.draftID.flatMap { id in command?.attachments.map { (id: id, pieces: $0) } }
-            try store.outgoing.settle(server: server, id: id, state: .sent, decisionDraft: draft, decisionAttachments: attachments)
+            try await store.writeOutgoing(server: server) { [draft] in try $0.settle(server: server, id: id, state: .sent, decisionDraft: draft, decisionAttachments: attachments,
+                attachmentVersion: work.decisionAttachmentVersion) }
         } else {
-            try store.outgoing.settle(server: server, id: id, state: .failed,
-                note: "Not sent · " + (receipt.error?.message ?? "This decision was refused. Review again."))
+            try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: id, state: .failed,
+                note: "Not sent · " + (receipt.error?.message ?? "This decision was refused. Review again.")) }
         }
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// The private Review fixture can pause storage before a lookup or commit and
+/// keep dismissal completion separate. This code is absent from phone builds.
+enum ApprovalFixture {
+    static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("--approval-fixture") }
+
+    private static func checkpoint(_ name: String) -> URL? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard enabled, let index = arguments.firstIndex(of: "--conversation-stub"),
+              arguments.indices.contains(index + 1),
+              let server = SettingsServerAddress.fixtureOrigin(arguments[index + 1]) else { return nil }
+        return server.appendingPathComponent("proof/approval/checkpoint/" + name)
+    }
+
+    static func holdStorage(_ name: String) throws {
+        guard let url = checkpoint(name) else { return }
+        precondition(!Thread.isMainThread, "Approval storage ran on the main thread")
+        let ready = DispatchSemaphore(value: 0)
+        let status = OSAllocatedUnfairLock(initialState: 0)
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 45)) { _, response, _ in
+            status.withLock { $0 = (response as? HTTPURLResponse)?.statusCode ?? 0 }
+            ready.signal()
+        }.resume()
+        guard ready.wait(timeout: .now() + 45) == .success, status.withLock({ $0 }) == 200 else {
+            throw APIError(status: 0, message: "Fixture could not save the approval.")
+        }
+    }
+
+    static func holdDismissal() async {
+        guard let url = checkpoint("dismissal") else { return }
+        _ = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 45))
+    }
+}
+#endif
