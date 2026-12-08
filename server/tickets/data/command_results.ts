@@ -36,7 +36,7 @@ export function receive_command_result(
   const ticket = read_ticket(tx, result.ticket_id);
   const command = stage_definition(ticket.workflow, ticket.stage).command!;
   const record = run_record_link(ticket.id, result.run_record);
-  let judged = judge_command_run(result, command);
+  let judged = judge_command_run(result, command, record);
   if (judged.kind === 'passed') {
     const body = judged.body;
     try {

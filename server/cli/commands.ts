@@ -772,7 +772,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('agent', '--agent <DRIVER>', text, {
         required: true,
         description:
-          "The agent that reviews, by driver name. Pick one that is not the Ticket's Worker.",
+          "The agent that reviews, by driver name. Another agent than the Ticket's Worker gives a more independent read.",
       }),
     ],
   );

@@ -528,7 +528,7 @@ export function file_current_proposal(
     now: number;
     /** Refuse the proposal when the Ticket is not at this Stage. */
     expected_stage?: string | null;
-    /** The command run whose output this is. Only a command stage's run files its proposal. */
+    /** The command run whose output this is. A Worker's own proposal has none. */
     command_run?: ProposalCommandRun & { attempt_id: number };
   },
 ): Ticket {
@@ -544,15 +544,6 @@ export function file_current_proposal(
       'validation',
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
       { stage: t.stage, expected_stage: o.expected_stage },
-    );
-  const command_stage = t.workflow.stages[index(t.workflow, t.stage)]!.ownership_mode === 'command';
-  if (command_stage !== (o.command_run !== undefined))
-    throw new PlannerError(
-      'validation',
-      command_stage
-        ? `Stage ${t.stage} is a command stage: Panels files its proposal from the command output. The proposal was not filed.`
-        : `Stage ${t.stage} is not a command stage.`,
-      { ticket_id: id, stage: t.stage },
     );
   const parked = review.proposal_reviewer({
     stage: t.stage,
@@ -1062,7 +1053,7 @@ export function restart_worker_step(
     });
 }
 /**
- * A delete that goes ahead while a command runs ends the step first: the attempt closes and no
+ * A delete while a command runs ends the step first: the attempt closes and no
  * new one opens. Its turn is the run, so the mover stops the run as it does for a send back.
  */
 export function close_step_for_delete(tx: TransactionSql, id: string, o: { now: number }): void {

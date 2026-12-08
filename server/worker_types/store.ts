@@ -10,7 +10,7 @@ import type {
   WorkerTypeDefinition,
   TicketWorkflowDefinition,
 } from './contracts.ts';
-import { MAX_COMMAND_TEXT_LENGTH, MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
+import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
 import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { validate_workflow, validate_completion_stage } from '../tickets/logic/rules/workflow.ts';
@@ -40,11 +40,6 @@ function command_declaration(raw: unknown, stage_id: unknown): CommandStageDecla
     'command stage declaration',
   );
   const command_text = text(p.text, 'command text');
-  if (command_text.length > MAX_COMMAND_TEXT_LENGTH)
-    return fail(
-      `command text must be at most ${MAX_COMMAND_TEXT_LENGTH} characters; put the logic in a repository script`,
-      { stage: stage_id },
-    );
   const limit = p.time_limit_seconds;
   if (
     typeof limit !== 'number' ||
