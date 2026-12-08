@@ -249,8 +249,8 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
  * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
  * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
  * conversation through their own paths, so the mover has nothing to carry for them. A command
- * stage's restart has no such path: the mover stops its run. Move and an unforced delete refuse
- * while a command runs, and a delete that goes ahead stops the run first through the mover.
+ * stage's restart has no such path: the mover stops its run. A move refuses while a command runs.
+ * A delete ends the command's step, and the mover stops the run.
  */
 function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   if (intent === 'command_restarted') return 'restart_worker';

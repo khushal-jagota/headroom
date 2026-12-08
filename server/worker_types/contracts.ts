@@ -15,8 +15,11 @@ export interface CommandStageDeclaration {
   /** An interrupted run starts again on its own. Off for a command that sends or deploys. */
   readonly safe_to_rerun: boolean;
 }
-export const MAX_COMMAND_TEXT_LENGTH = 2000;
-export const MAX_COMMAND_TIME_LIMIT_SECONDS = 86_400;
+/**
+ * The longest time limit that machine code can keep: a Node timer holds at most 2^31 - 1 ms, about
+ * 24 days. A longer limit would end early, and a huge one has no deadline date.
+ */
+export const MAX_COMMAND_TIME_LIMIT_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
 export const BRIEF_FIELD_ID = 'brief';
 export const CONSEQUENCES_FIELD_ID = 'consequences';
 export const NEEDS_BRIEF_STAGE_ID = 'needs_brief';

@@ -137,6 +137,20 @@ async function read_record(path: string): Promise<RunRecord | null> {
     throw error;
   }
 }
+/**
+ * The output that the result carries: all of it, or its first part when its JSON text is larger
+ * than the limit. JSON escapes can make text longer than its bytes, so the part shrinks to fit.
+ */
+export function carried_output(text: string): { text: string; cut: boolean } {
+  const fits = (part: string) =>
+    Buffer.byteLength(JSON.stringify(part)) <= MAX_COMMAND_OUTPUT_BYTES;
+  if (fits(text)) return { text, cut: false };
+  let end = Math.min(text.length, MAX_COMMAND_OUTPUT_BYTES);
+  while (!fits(text.slice(0, end))) end = Math.floor(end * 0.9);
+  // A cut never splits a character that takes two code units.
+  if (end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end -= 1;
+  return { text: text.slice(0, end), cut: true };
+}
 /** Standard output, kept whole up to a size limit. */
 class OutputFile {
   bytes = 0;
@@ -479,15 +493,9 @@ export class MachineCommandRuns {
     record.head_at_end = repository ? await this.head(worktree) : null;
     const checkout_changed =
       record.head_at_start !== null && record.head_at_start !== record.head_at_end;
-    let text: string | null = null,
-      too_large = output.truncated;
-    if (!too_large) {
-      text = (await readFile(output_file)).toString('utf8');
-      if (Buffer.byteLength(JSON.stringify(text)) > MAX_COMMAND_OUTPUT_BYTES) {
-        text = null;
-        too_large = true;
-      }
-    }
+    const carried = carried_output((await readFile(output_file)).toString('utf8'));
+    const text = carried.text,
+      too_large = output.truncated || carried.cut;
     const ending: CommandRunEnded['ending'] =
       halted_by === 'stopped' ? 'stopped' : halted_by === 'timed_out' ? 'timed_out' : 'exited';
     const details = [
@@ -497,7 +505,7 @@ export class MachineCommandRuns {
       ending === 'exited' && exit_status === null && signal !== null
         ? `The command ended on signal ${signal}.`
         : null,
-      too_large ? 'The output is too large to carry; the run record keeps it.' : null,
+      too_large ? 'The output is too large to carry whole; the result holds its first part.' : null,
       cleanup,
     ].filter((line): line is string => line !== null);
     const ended: CommandRunEnded = {
@@ -614,16 +622,16 @@ export class MachineCommandRuns {
   ): Promise<CommandRunEnded> {
     let output: string | null = null;
     let too_large = record.output_too_large;
-    if (!too_large && record.ending === 'exited') {
+    if (record.ending === 'exited') {
       try {
-        output = (await readFile(join(record_folder, 'output.md'))).toString('utf8');
+        const carried = carried_output(
+          (await readFile(join(record_folder, 'output.md'))).toString('utf8'),
+        );
+        output = carried.text;
+        too_large ||= carried.cut;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-    }
-    if (output !== null && Buffer.byteLength(JSON.stringify(output)) > MAX_COMMAND_OUTPUT_BYTES) {
-      output = null;
-      too_large = true;
     }
     return {
       attempt_id: request.attempt_id,

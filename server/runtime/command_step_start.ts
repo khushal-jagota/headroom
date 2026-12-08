@@ -2,9 +2,9 @@
  * The start of a command stage's step, and the home's receiver for its result.
  *
  * The mover calls the start for each ready command stage, in place of a Worker opener. A command
- * never runs while the Worker is in a turn, and a Ticket has one open attempt, so no opener goes
- * out while the command runs. One guarded write makes the queued attempt active, as for an agent
- * stage. The run request then goes into the machine's mailbox, and the attempt is marked sent in
+ * starts when its stage is due, whatever the Worker is doing. A Ticket has one open attempt, so no
+ * opener goes out while the command runs. One guarded write makes the queued attempt active, as
+ * for an agent stage. The run request then goes into the machine's mailbox, and the attempt is marked sent in
  * that same write, so a home restart never sends one attempt's run twice. A run that could not be
  * placed leaves the step due again.
  *
@@ -18,7 +18,6 @@ import type {
   CommandRunStopRequest,
 } from '../command_runs/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
-import * as tickets_data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
 import type { Ticket } from '../tickets/contracts.ts';
@@ -57,8 +56,8 @@ export function is_command_stage(ticket: Ticket): boolean {
 /**
  * The context the home gives a command: the Ticket and stage, the accepted field values, the
  * attempt, its deadline and the notes of the decision that opened it. The Ticket part names the
- * branch its checkout started from and its Worker's backend. Machine code adds its own
- * paths. It never holds a secret value: only the names the stage declares.
+ * branch its checkout started from. Machine code adds its own paths. It never holds a secret
+ * value: only the names the stage declares.
  */
 export function command_run_context(
   sql: ReadSql,
@@ -76,7 +75,6 @@ export function command_run_context(
       starting_branch: ticket.starting_branch,
       // The branch the checkout started from: the starting branch, else the project's default.
       base_branch: repository.starting_branch ?? repository.default_branch ?? null,
-      worker_backend: ticket.employee_backend,
     },
     stage: { id: stage.id, label: stage.label, field: stage.gating_field },
     accepted_fields: Object.fromEntries(
@@ -105,14 +103,6 @@ export async function start_ready_command_step(
     )
       return false;
     return conversation_start.conversation_link_lock(`ticket:${ticket_id}`).run(async () => {
-      const ticket = database.read((sql) => tickets_data.read_ticket(sql, ticket_id));
-      // The command and the Worker never use the checkout at the same time. The turn's end
-      // wakes the mover again.
-      if (
-        ticket.conversation_id !== null &&
-        (await options.conversation_system.is_running(ticket.conversation_id))
-      )
-        return false;
       const now = options.now();
       const started = database.write((tx) =>
         apply(tx, 'start_step', ticket_id, {

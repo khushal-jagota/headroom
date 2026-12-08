@@ -31,7 +31,8 @@ import * as records from '../worker_supervision/records.ts';
 import { AgentGateway } from '../executor/machine/ipc/gateway.ts';
 import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
 import type { CommandRunCredentialRead, CommandRunEnded, CommandRunRequest } from './contracts.ts';
-import { MachineCommandRuns } from './machine.ts';
+import { MAX_COMMAND_OUTPUT_BYTES } from './contracts.ts';
+import { carried_output, MachineCommandRuns } from './machine.ts';
 
 const ticket = 't_cmdrun01';
 let root: string;
@@ -397,3 +398,19 @@ test(
   },
   TIMEOUT_MS,
 );
+
+// Risk: an output too large to carry reaches the home empty, or over the result's limit, so its
+// stage cannot file the first part. JSON escapes make text longer than its bytes, and a cut can
+// fall inside a character that takes two code units.
+test('an output too large to carry keeps its first part, within the limit', () => {
+  expect(carried_output('All checks pass.\n')).toEqual({ text: 'All checks pass.\n', cut: false });
+  const quotes = carried_output('"'.repeat(MAX_COMMAND_OUTPUT_BYTES));
+  expect(quotes.cut).toBe(true);
+  expect(quotes.text.length).toBeGreaterThan(MAX_COMMAND_OUTPUT_BYTES / 4);
+  expect(Buffer.byteLength(JSON.stringify(quotes.text))).toBeLessThanOrEqual(
+    MAX_COMMAND_OUTPUT_BYTES,
+  );
+  const emoji = carried_output('😀'.repeat(MAX_COMMAND_OUTPUT_BYTES));
+  expect(emoji.cut).toBe(true);
+  expect(emoji.text).toBe('😀'.repeat(emoji.text.length / 2));
+});

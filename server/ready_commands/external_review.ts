@@ -1,12 +1,12 @@
 /**
- * The external reviewer: a ready command that a command stage calls by name. It runs another
- * model's agent CLI once, without a conversation, on the Ticket's changes against its starting
+ * The external reviewer: a ready command that a command stage calls by name. It runs the named
+ * agent's CLI once, without a conversation, on the Ticket's changes against its starting
  * branch. The agent runs read-only by its own sandbox or tool flags, with the machine's normal
  * login. Its review is printed, and the core files it as the stage's proposal.
  */
 import { readFile } from 'node:fs/promises';
 import { COMMAND_CONTEXT_ENVIRONMENT } from '../command_runs/contracts.ts';
-import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { child_lifetime, OneShotChildren } from '../lifecycle/owned_processes.ts';
 
 /** The prompt carries the patch up to this size. The agent reads the files for the rest. */
@@ -23,7 +23,6 @@ interface ReviewContext {
     readonly title: string;
     /** The branch the checkout started from. */
     readonly base_branch: string | null;
-    readonly worker_backend: string;
   };
   readonly accepted_fields: Readonly<Record<string, string>>;
   readonly decision_notes: readonly string[];
@@ -53,10 +52,6 @@ export async function run_external_review(
       `${agent} cannot review. Name one of these agents: ${review_agents().join(', ')}.`,
     );
   const context = await read_context(environment);
-  if (built_in_driver_of(context.ticket.worker_backend)?.driver_kind === agent)
-    throw new ReviewCouldNotRun(
-      `The Ticket's Worker runs on ${agent}, so ${agent} cannot be its external reviewer. Name the other agent.`,
-    );
   const children = new OneShotChildren();
   try {
     const git = (...args: string[]) =>

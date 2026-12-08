@@ -92,18 +92,14 @@ async function review(
   run_index: number,
   agent: string,
   folder: string,
-  options: { environment?: Record<string, string>; worker_backend?: string } = {},
+  options: { environment?: Record<string, string> } = {},
 ) {
   const context_file = join(
     mkdtempSync(join(tmpdir(), 'external-review-context-')),
     'context.json',
   );
   const context = world.command_runs[run_index]!.context as Record<string, any>;
-  const ticket = {
-    ...context.ticket,
-    worker_backend: options.worker_backend ?? context.ticket.worker_backend,
-  };
-  writeFileSync(context_file, JSON.stringify({ ...context, ticket, worktree: folder }));
+  writeFileSync(context_file, JSON.stringify({ ...context, worktree: folder }));
   const agents = stand_in_agents();
   const status = () => execFileSync('git', ['status', '--porcelain'], { cwd: folder }).toString();
   const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: folder }).toString();
@@ -190,20 +186,15 @@ test('the review is the proposal, the agent runs read-only, and a send back note
   expect(second.prompt).toContain('> Check the negative numbers.');
 });
 
-test('an agent that cannot review fails the stage, and the Worker cannot review itself', async () => {
+test("an agent that cannot review fails the stage, and the Worker's own agent may review", async () => {
   const world = await open_world();
   const { ticket, manager, worker } = await at_review(world);
   const folder = checkout();
 
-  const own = await review(world, 0, worker, folder);
-  expect(own.exit_code).toBe(1);
-  expect(own.stderr).toContain(`The Ticket's Worker runs on ${worker}`);
-  expect(own.args).toEqual(['']);
-
-  // Codex reviews for a Claude Worker. Its own sandbox refuses writes.
-  const failed = await review(world, 0, 'codex', folder, {
+  // The Worker runs on Codex, and Codex still reviews: a fresh context is a second read. The
+  // reviewer reaches the agent, and its own sandbox refuses writes.
+  const failed = await review(world, 0, worker, folder, {
     environment: { STAND_IN_FAIL: '1' },
-    worker_backend: 'claude',
   });
   expect(failed.args).toEqual(
     expect.arrayContaining([

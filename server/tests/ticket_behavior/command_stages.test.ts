@@ -4,7 +4,7 @@
  * resume, by attempt, and keep the command and the Worker apart. The machine transport has its
  * own cases in `command_runs.test.ts`; here the case plays the machine through the home's real
  * run records and receiver, so the mover, readiness, `apply()` and the needs run for real. */
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { open_world, type World } from './driver.ts';
 
 const CHECKS = {
@@ -85,7 +85,7 @@ async function at_checks(world: World, command: Partial<typeof CHECKS> = {}) {
   return { ticket, manager };
 }
 
-test('a command runs only between Worker turns, and its output is the proposal at the ceiling', async () => {
+test('a command starts while the Worker is in a turn, and its output is the proposal at the ceiling', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
   const ticket = await world.create({
@@ -96,17 +96,11 @@ test('a command runs only between Worker turns, and its output is the proposal a
   });
   await world.settle();
   world.take();
-  // The Worker files its work, and its turn still runs: the command waits for that turn.
+  // The Worker files its work, and its turn still runs. Worker status does not gate a stage, so
+  // the command starts at once.
   expect((await world.worker(ticket).propose(ticket, 'The work.')).status).toBe(200);
   await world.settle();
-  expect(world.command_runs).toEqual([]);
-  // A restart before the command starts has no run to stop, and leaves the Worker's turn alone.
-  expect((await world.owner.restart_worker(ticket)).status).toBe(200);
-  await world.settle();
   expect(await world.turn_running(ticket)).toBe(true);
-  expect(world.command_runs).toEqual([]);
-  await world.end_turn(ticket);
-  await world.settle();
   expect(world.command_runs).toMatchObject([
     {
       ticket_id: ticket,
@@ -122,10 +116,7 @@ test('a command runs only between Worker turns, and its output is the proposal a
   ]);
   expect(world.take()).toEqual([]);
   expect(await world.ticket(ticket)).toMatchObject({ ticket_status: 'agent_owned' });
-  // The command's output is the stage's proposal. The Worker cannot file it.
-  const refused = await world.worker(ticket).propose(ticket, 'My own checks.');
-  expect(refused.status).toBe(400);
-  expect(JSON.stringify(refused.body)).toContain('command stage');
+  await world.end_turn(ticket);
 
   world.end_command(ticket, { output: 'All 12 checks pass.\n', checkout_changed: true });
   await world.settle();
@@ -175,8 +166,7 @@ test('a fail stops the stage, tells the supervisor once, and a restart runs the 
   expect(world.take()).toEqual([]);
   expect(world.command_runs).toHaveLength(1);
 
-  // Restart is the explicit rerun, and its reply says so: no model, no turn to stop. A command
-  // that exits 0 with no output fails too.
+  // Restart is the explicit rerun, and its reply says so: no model, no turn to stop.
   const restarted = await world.owner.restart_worker(ticket);
   expect(restarted).toMatchObject({
     status: 200,
@@ -185,9 +175,52 @@ test('a fail stops the stage, tells the supervisor once, and a restart runs the 
   await world.settle();
   expect(world.command_runs).toHaveLength(2);
   expect(world.command_runs[1]!.context).toMatchObject({ decision_notes: [] });
+});
+
+// Risk: a command that passes quietly, or prints more than a result carries, fails its stage
+// instead of filing what it has. Both bodies must name the run record, which keeps the output.
+test('exit 0 with no output, or with output too large to carry, still files a proposal', async () => {
+  const world = await open_world();
+  const { ticket, manager } = await at_checks(world);
   world.end_command(ticket, { output: '' });
   await world.settle();
-  expect(world.take()[0]!.text).toContain('the command exited with no output');
+  const record = (run: number) =>
+    `/files/tickets/${ticket}/artifacts/command-runs/${world.command_runs[run]!.attempt_id}/run.json`;
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'awaiting_approval',
+    pending_proposal: {
+      body: `The command exited 0 with no output. Run record: ${record(0)}\n`,
+      proposed_by: 'command',
+    },
+  });
+  world.take();
+  expect((await world.manager(manager).send_back(ticket, 'Print the full log.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket, { output: 'Line 1 of many.\n', output_too_large: true });
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'awaiting_approval',
+    pending_proposal: {
+      body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(1)}*\n`,
+    },
+  });
+});
+
+// Risk: the run's result arrives after the Worker filed the stage, and replaces its proposal.
+test("a Worker can file a command stage's proposal, and the run's late result changes nothing", async () => {
+  const world = await open_world();
+  const { ticket } = await at_checks(world);
+  expect(world.command_runs).toHaveLength(1);
+  expect((await world.worker(ticket).propose(ticket, 'My own checks.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket, { output: 'All 12 checks pass.\n' });
+  await world.settle();
+  const filed = await world.ticket(ticket);
+  expect(filed).toMatchObject({
+    ticket_status: 'awaiting_approval',
+    pending_proposal: { field: 'checks', body: 'My own checks.' },
+  });
+  expect(filed.pending_proposal.proposed_by).not.toBe('command');
 });
 
 test('an interruption fails a command that is not safe to rerun', async () => {
@@ -306,23 +339,16 @@ test('an approval note before a command reaches the command, and the Worker as a
   expect(told[0]!.text).toContain("The next Stage, 'Checks', is a command that Panels runs");
 });
 
-test('a forced delete stops a running command first, and deletes once the run ends', async () => {
+test('a delete while a command runs goes ahead at once, and the mover stops the run', async () => {
   const world = await open_world();
   const { ticket } = await at_checks(world);
   const run = world.command_runs[0]!;
-  const plain = await world.owner.delete(ticket);
-  expect(plain.status).not.toBe(200);
-  expect(JSON.stringify(plain.body)).toContain('a command is still running');
-
-  // The delete asks the mover to stop the run, as a send back does, and waits for its end.
-  const deleting = world.owner.delete(ticket, { force: true });
-  await vi.waitFor(async () => {
-    await world.settle();
-    expect(world.command_stops).toEqual([{ attempt_id: run.attempt_id, ticket_id: ticket }]);
-  });
-  expect((await world.ticket(ticket)).id).toBe(ticket);
+  // A running command never holds a delete up, even one that is not forced.
+  expect((await world.owner.delete(ticket)).status).toBe(200);
+  await world.settle();
+  expect(world.command_stops).toEqual([{ attempt_id: run.attempt_id, ticket_id: ticket }]);
+  // The stopped run's result reaches a Ticket that is gone, and changes nothing.
   world.end_command(ticket, { ending: 'stopped', exit_status: null, output: null });
-  expect((await deleting).status).toBe(200);
   await world.settle();
   expect(world.command_runs).toHaveLength(1);
 });

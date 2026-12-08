@@ -2,7 +2,8 @@
  * What a command run's ending means for its stage. Pure. Machine code reports facts: how the run
  * ended, its exit status and its output. This rule turns them into one of three results.
  *
- * - Passed: exit 0 with output. The output becomes the stage's proposal.
+ * - Passed: exit 0. The output becomes the stage's proposal. A command with no output passes too,
+ *   and an output too large to carry passes with its first part. Both bodies name the run record.
  * - Failed: the command ran and said no, or ran past its time limit. The stage stops.
  * - Interrupted: the command could not start or lost its process. A stage that is safe to rerun
  *   resumes under the core's recovery rule. Any other stage fails, so nothing acts twice.
@@ -10,7 +11,10 @@
  * Panels stops a run only after its attempt moved on, so a stop that reaches a running attempt
  * is a fail too.
  */
-import type { CommandRunEnded } from '../../../command_runs/contracts.ts';
+import {
+  MAX_COMMAND_OUTPUT_FILE_BYTES,
+  type CommandRunEnded,
+} from '../../../command_runs/contracts.ts';
 import type { CommandStageDeclaration } from '../../../worker_types/contracts.ts';
 
 export type CommandResult =
@@ -24,6 +28,7 @@ export function judge_command_run(
     'ending' | 'exit_status' | 'output' | 'output_too_large' | 'detail'
   >,
   command: CommandStageDeclaration,
+  record_link: string,
 ): CommandResult {
   switch (result.ending) {
     case 'stopped':
@@ -42,10 +47,18 @@ export function judge_command_run(
     case 'exited':
       if (result.exit_status !== 0)
         return { kind: 'failed', reason: `the command exited with status ${result.exit_status}` };
-      if (result.output_too_large)
-        return { kind: 'failed', reason: 'the command output is larger than the limit' };
+      if (result.output_too_large) {
+        const head = result.output?.trimEnd();
+        return {
+          kind: 'passed',
+          body: `${head ? `${head}\n\n` : ''}*The output was cut here. The run record keeps the rest, up to ${MAX_COMMAND_OUTPUT_FILE_BYTES / 1024 / 1024} MB: ${record_link}*\n`,
+        };
+      }
       if (!result.output?.trim())
-        return { kind: 'failed', reason: 'the command exited with no output' };
+        return {
+          kind: 'passed',
+          body: `The command exited 0 with no output. Run record: ${record_link}\n`,
+        };
       return { kind: 'passed', body: result.output };
   }
 }

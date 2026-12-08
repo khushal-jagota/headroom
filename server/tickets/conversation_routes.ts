@@ -2,7 +2,6 @@ import { require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
-import { setTimeout as sleep } from 'node:timers/promises';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
@@ -24,8 +23,6 @@ import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
 import { live_command_run } from '../command_runs/home.ts';
-import * as locale_configuration from './locale_configuration.ts';
-import { now_ms } from '../executor/clock.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
 import { restart_worker } from './worker_restart.ts';
@@ -61,40 +58,6 @@ function resolve_configuration(
     employee_launch_model: model,
     employee_launch_reasoning_effort: effort,
   };
-}
-/** How long a delete waits for a stopped command to report its end. The CLI waits 30 seconds. */
-const DELETE_STOP_WAIT_MS = 20_000;
-/**
- * A delete that goes ahead during a command run stops the run first, as a send back does, and
- * waits for the run to report its end. Nothing then runs for a Ticket that is gone. A machine
- * that is away cannot take the stop or report the end, so the delete does not wait for it.
- */
-async function stop_command_run_before_delete(
-  services: AreaServices,
-  ticket_id: string,
-  machine_id: string,
-): Promise<void> {
-  const live = () => services.database.read((sql) => live_command_run(sql, ticket_id)) !== null;
-  if (!live()) return;
-  if (
-    !services.database.read((sql) =>
-      locale_configuration.machine_is_present(sql, now_ms(), machine_id),
-    )
-  )
-    return;
-  services.database.write((tx) =>
-    apply(tx, 'step_closed_for_delete', ticket_id, { now: services.clock.nowUnix() }),
-  );
-  const deadline = Date.now() + DELETE_STOP_WAIT_MS;
-  while (live()) {
-    if (Date.now() >= deadline)
-      throw new PlannerError(
-        'already_running',
-        'the command on this Ticket is still stopping. Try the delete again.',
-        { ticket_id },
-      );
-    await sleep(200);
-  }
 }
 export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const files = new FileConversationMessageFiles(services.config.db_path);
@@ -203,8 +166,6 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const principal = services.identity(request).principal;
     const even_while_running = force || principal.kind === 'manager';
     const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
-    if (even_while_running)
-      await stop_command_run_before_delete(services, ticket.id, ticket.machine_id);
     if (ticket.conversation_id !== null) {
       if (even_while_running) await conversations(services).kill(ticket.conversation_id);
       else if (await conversations(services).is_running(ticket.conversation_id)) {
@@ -213,20 +174,14 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         });
       }
     }
-    if (
-      !even_while_running &&
-      services.database.read((sql) => live_command_run(sql, ticket.id)) !== null
-    )
-      throw new PlannerError('already_running', 'a command is still running on this Ticket', {
-        ticket_id: ticket.id,
-      });
-    const deleted = services.database.write((tx) =>
-      apply(tx, 'delete', ticket.id, {
-        principal,
-        now: services.clock.nowUnix(),
-        even_while_running,
-      }),
-    );
+    // A running command never holds a delete up. The delete ends its step, and the mover stops
+    // the run on its machine. A result that comes after the delete changes nothing.
+    const deleted = services.database.write((tx) => {
+      const now = services.clock.nowUnix();
+      if (live_command_run(tx, ticket.id) !== null)
+        apply(tx, 'step_closed_for_delete', ticket.id, { now });
+      return apply(tx, 'delete', ticket.id, { principal, now, even_while_running });
+    });
     return { ok: true, ...deleted };
   });
   app.get('/chief/conversation', async () => ({
