@@ -119,7 +119,7 @@ final class TicketTests: XCTestCase {
         state.load(presentation: presentation, proposal: proposal, api: api)
         let attached = await state.noteAttachments.attach(Data("Notes for the worker".utf8), type: .plainText, fileName: "notes.txt")
         XCTAssertTrue(attached)
-        try await state.approve(state.capture(presentation: presentation, proposal: proposal, api: api))
+        try await state.approve(state.capture(presentation: presentation, proposal: proposal, api: api), isCurrent: { true })
         let work = try XCTUnwrap(Outbox.shared.entries(server).last)
         XCTAssertEqual(work.draftID, draftID, "The note's draft identity goes with its pictures and files")
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(work.protectedDecisionBody))

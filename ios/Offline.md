@@ -41,9 +41,11 @@ and offers no Continue offline action.
 
 Successful reads publish before serial background cache writes. Bounded pending
 work coalesces replacements by server and key. An identical response still refreshes
-its saved date. Cache errors remain separate from saved-work errors. Drafts and
-outgoing work keep their separate main-thread writer. A plain draft save does not
-wake saved-work observers, because each key press saves the draft.
+its saved date. Cache errors remain separate from saved-work errors. Approval
+preparation, the approval commit and background delivery writes run off the main
+actor. Outbox mutations share one serialized transaction path for sequence
+allocation, payload and metadata. Draft writes use the same lock as receipt
+cleanup. A plain draft save does not wake saved-work observers.
 
 Responses are bounded to 96 entries and 16 MiB across servers. A response larger
 than the budget is not cached. Drafts and outgoing work are separate records and

@@ -5,10 +5,24 @@ import SwiftUI
     private(set) var busy = false
     private(set) var error: String?
 
+    func start(_ work: @escaping () async throws -> Void, onSuccess: @escaping () -> Void) {
+        guard begin() else { return }
+        Task { if await finish(work) { onSuccess() } }
+    }
+
     /// Returns true when the work finished. The caller then dismisses the sheet.
     func run(_ work: () async throws -> Void) async -> Bool {
+        guard begin() else { return false }
+        return await finish(work)
+    }
+
+    private func begin() -> Bool {
         guard !busy else { return false }
         busy = true; error = nil; Haptics.light()
+        return true
+    }
+
+    private func finish(_ work: () async throws -> Void) async -> Bool {
         defer { busy = false }
         do { try await work(); Haptics.success(); return true }
         catch { self.error = error.localizedDescription; Haptics.error(); return false }
@@ -28,17 +42,17 @@ struct SheetForm<Content: View>: View {
     var body: some View {
         NavigationStack {
             Form {
-                content
                 if let error = action.error {
                     Section { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
                 }
+                content
             }
             .disabled(action.busy)
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(action.busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    if action.busy { ProgressView() }
+                    if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {
                         Button(confirmTitle, action: confirm).disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
                     }

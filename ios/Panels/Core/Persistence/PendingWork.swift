@@ -30,6 +30,10 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var audioFile: String?
     var draftID: String?
     var decisionDraftUpdatedAt: Date?
+    /// Present for new approvals, even when no saved attachment version matches.
+    /// Older saved decisions use their existing content comparison.
+    struct DecisionAttachmentVersion: Codable, Sendable { let updatedAt: Date? }
+    var decisionAttachmentVersion: DecisionAttachmentVersion?
     /// A decision's pictures and files until the decision is frozen; then they live in its body.
     var decisionAttachments: [ConversationSend.Piece]?
     var completed: Date?

@@ -42,7 +42,7 @@ struct DecisionApproveSheet: View {
 
     var body: some View {
         SheetForm(title: "Approve", confirmTitle: "Approve", action: action, confirm: {
-            Task { if await action.run({ try await confirm(ceiling, holder) }) { dismiss() } }
+            action.start({ [ceiling, holder] in try await confirm(ceiling, holder) }, onSuccess: { dismiss() })
         }) {
             ApprovalSections(ticket: ticket, choices: choices, ceiling: $ceiling, holder: $holder)
             if let note, !note.isEmpty {

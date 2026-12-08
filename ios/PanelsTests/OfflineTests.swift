@@ -44,17 +44,14 @@ import XCTest
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), allFiles,
                        "An unreadable draft may own any file, so cleanup must preserve all files")
 
-        let outgoing = try XCTUnwrap(store.record(server: "b", kind: "outbox", id: "video"))
-        let originalPayload = outgoing.payload
-        outgoing.payload = Data("broken".utf8)
-        // Saving the repaired draft also commits the deliberately corrupted outbox payload.
+        let storeURL = directory.appendingPathComponent("phone.store")
+        let originalPayload = try replaceOutgoingPayload(Data("broken".utf8), storeURL: storeURL, server: "b", id: "video")
         try store.put(server: "a", kind: "attachments", id: "malformed", data: Data("[]".utf8))
         try await store.sweepUnownedVideoFiles(in: directory)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), allFiles,
                        "An unreadable outgoing row must also defer the entire sweep")
 
-        outgoing.payload = originalPayload
-        try store.put(server: "a", kind: "attachments", id: "malformed", data: Data("[]".utf8))
+        try replaceOutgoingPayload(originalPayload, storeURL: storeURL, server: "b", id: "video")
         try await store.sweepUnownedVideoFiles(in: directory)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), ["draft.mov", "outbox.mov"])
 
@@ -254,6 +251,34 @@ import XCTest
         XCTAssertThrowsError(try outgoing.enqueue(work, server: "a", capturedDraft: try outgoing.captureDraft(server: "a", id: "draft")))
         XCTAssertEqual(LocalStore(url: url).draft(server: "a", id: "draft"), "Newer words")
     }
+    func testApprovalWriterSharesSequenceAndPublishesCommittedWork() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("test.store")
+        let store = LocalStore(url: url)
+        let proposal = TicketProposal(field: "brief", body: "Review this", proposedBy: "worker", createdAt: 1, proposalID: 1)
+        let command = DecisionCommand(decision: "approve", field: proposal.field, proposalID: proposal.proposalID)
+        let approval = PendingWork(id: "approval", created: .now, kind: .approval, ticketID: "ticket",
+            protectedDecisionBody: try APIClient.encodeReviewDecision(command), protectedProposalCreatedAt: proposal.createdAt)
+        try store.outgoing.enqueue(pending("before"), server: "a")
+        let save = Task { @MainActor in
+            try await store.writeOutgoing(server: "a", beforePublish: {
+                XCTAssertEqual(try? store.outgoing.work(server: "a", id: "approval")?.protectedDecisionBody, approval.protectedDecisionBody)
+            }) {
+                try $0.enqueueApproval(approval, server: "a", proposal: proposal)
+            }
+        }
+        await Task.yield()
+        try store.outgoing.enqueue(pending("concurrent"), server: "a")
+        try await save.value
+        let reopened = try LocalStore(url: url).outgoing
+        let rows = try reopened.allSummaries(server: "a")
+        XCTAssertEqual(rows.map(\.sequence), [1, 2, 3])
+        XCTAssertEqual(rows.first?.id, "before")
+        XCTAssertEqual(Set(rows.dropFirst().map(\.id)), ["approval", "concurrent"])
+        for row in rows { XCTAssertEqual(try reopened.work(server: "a", id: row.id)?.id, row.id) }
+    }
+
     /// A Review message to Chief has no conversation ID; the Chief screen's has one. They
     /// still go out in the order they were saved.
     func testOwnersMessagesShareOneLaneWhateverTheirDestination() throws {
@@ -903,8 +928,10 @@ import XCTest
     func testMarkReadCoalescesToTheHighestPointAndResendsAfterALostResponse() async throws {
         var outbox = Outbox(store: store)
         OfflineProtocol.state.offline = true
-        for through in [3, 9, 5] { try outbox.enqueueMarkRead(owner: .chief, conversationID: "conversation", through: through, api: api) }
-        try outbox.enqueueMarkRead(owner: .chief, conversationID: "other", through: 2, api: api)
+        for through in [3, 9, 5] {
+            try store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "conversation", through: through)
+        }
+        try store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "other", through: 2)
         await outbox.drain(api: api)
         let saved = outbox.entries(server)
         XCTAssertEqual(saved.map(\.readThroughSequence), [9, 2], "One waiting read per conversation, at the highest point")
@@ -919,7 +946,7 @@ import XCTest
         XCTAssertEqual(Set(reads.filter { $0.0 == "conversation" }.map(\.1)), [9])
         XCTAssertEqual(Set(reads.filter { $0.0 == "other" }.map(\.1)), [2])
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
-        try outbox.enqueueMarkRead(owner: .chief, conversationID: "conversation", through: 9, api: api)
+        try outbox.store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "conversation", through: 9)
         XCTAssertEqual(outbox.entries(server).count, 2, "A point already sent is not saved again")
     }
 
@@ -1294,4 +1321,18 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
     override func stopLoading() {}
+}
+
+/// Corrupt a durable fixture without giving production storage a way to edit frozen work.
+@MainActor @discardableResult
+func replaceOutgoingPayload(_ payload: Data, storeURL: URL, server: String, id: String) throws -> Data {
+    let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+        configurations: [ModelConfiguration(url: storeURL)])
+    let context = ModelContext(container)
+    let key = LocalStore.key(server, "outbox", id)
+    let row = try XCTUnwrap(context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first)
+    let original = row.payload
+    row.payload = payload
+    try context.save()
+    return original
 }

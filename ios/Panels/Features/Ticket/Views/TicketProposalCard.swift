@@ -51,7 +51,7 @@ import Observation
             guidance = LocalStore.shared.draft(server: nextServer, id: nextIdentity + ":guidance") ?? ""
             noteAttachments.restore(owner: .ticket(presentation.ticket.id), api: api, draftID: nextIdentity + ":guidance", recoverConversationID: false)
             restoring = false
-            busyAction = nil; error = nil; snapshot = nil
+            busyAction = nil; error = nil; snapshot = nil; preparing = false
         }
         refresh(presentation: presentation, proposal: proposal)
     }
@@ -81,64 +81,86 @@ import Observation
     func capture(presentation: TicketPresentation, proposal: TicketProposal, api: APIClient) -> Snapshot {
         let server = LocalStore.server(api.baseURL)
         let identity = DecisionGuidance.draftIdentity(ticketID: presentation.ticket.id, proposal: proposal)
-        let captured = try? LocalStore.shared.outgoing.captureDraft(server: server, id: identity + ":guidance").text
-        let updated = captured?.payload == Data(guidance.utf8) ? captured?.updated : nil
         let value = Snapshot(presentation: presentation, proposal: proposal, api: api,
             guidance: DecisionGuidance.capture(text: guidance, server: server, ticketID: presentation.ticket.id,
-                proposal: proposal, loadedServer: self.server, loadedIdentity: self.identity, draftUpdatedAt: updated))
+                proposal: proposal, loadedServer: self.server, loadedIdentity: self.identity))
         snapshot = value
         return value
     }
 
-    func approve(_ snapshot: Snapshot, ceiling: String? = nil, holder: Principal? = nil) async throws {
+    func approve(_ snapshot: Snapshot, ceiling: String? = nil, holder: Principal? = nil,
+                 isCurrent: () -> Bool) async throws {
+        guard isCurrent() else { throw Self.changed }
+        try beginDecision(snapshot, action: "approve")
+        defer { if matches(snapshot) { preparing = false } }
         let approval = ReviewApproval(proposalID: snapshot.proposal.proposalID,
             nextCeiling: snapshot.presentation.finalApproval ? nil : ceiling,
             nextHolder: snapshot.presentation.finalApproval ? nil : holder)
-        let attachments = try await preparedAttachments(snapshot, action: "approve")
+        let attachments = try await preparedAttachments(snapshot)
         // The draft identity goes with pictures and files even without words, so an
         // applied receipt can clear them from the note.
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
             ticketID: snapshot.presentation.ticket.id, proposal: snapshot.proposal, approval: approval,
             guidance: snapshot.guidance?.text, draftID: snapshot.guidance?.draftID ?? (attachments.isEmpty ? nil : snapshot.identity + ":guidance"),
-            decisionDraftUpdatedAt: snapshot.guidance?.draftUpdatedAt,
             ticketTitle: snapshot.presentation.ticket.title, proposalFieldLabel: snapshot.label)
         work.decisionConversationID = snapshot.presentation.ticket.conversationId
         work.decisionAttachments = attachments.isEmpty ? nil : attachments
-        try enqueue(work, snapshot: snapshot, action: "approve")
+        do {
+            let frozen = try await Outbox.shared.prepareApproval(work, server: snapshot.server,
+                noteCapturedAt: snapshot.guidance?.capturedAt ?? work.created, attachmentsCapturedAt: work.created)
+            guard matches(snapshot), isCurrent() else { throw Self.changed }
+            try await Outbox.shared.saveApproval(frozen, proposal: snapshot.proposal, api: snapshot.api) {
+                guard matches(snapshot) else { return }
+                error = nil
+                refresh(presentation: snapshot.presentation, proposal: snapshot.proposal)
+            }
+        } catch {
+            guard matches(snapshot) else { throw Self.changed }
+            busyAction = nil
+            self.error = error.localizedDescription
+            throw error
+        }
     }
 
     func sendBack(_ snapshot: Snapshot) async throws {
         guard let guidance = snapshot.guidance else { return }
-        let attachments = try await preparedAttachments(snapshot, action: "back")
+        try beginDecision(snapshot, action: "back")
+        defer { if matches(snapshot) { preparing = false } }
+        let attachments = try await preparedAttachments(snapshot)
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .sendBack,
             ticketID: snapshot.presentation.ticket.id, proposal: snapshot.proposal, guidance: guidance.text,
-            draftID: guidance.draftID, decisionDraftUpdatedAt: guidance.draftUpdatedAt,
+            draftID: guidance.draftID,
             ticketTitle: snapshot.presentation.ticket.title, proposalFieldLabel: snapshot.label)
         work.decisionConversationID = snapshot.presentation.ticket.conversationId
         work.decisionAttachments = attachments.isEmpty ? nil : attachments
         try enqueue(work, snapshot: snapshot, action: "back")
     }
 
-    /// The note's prepared pictures and files, ready to freeze with a decision. The note
-    /// and its actions stay locked while they are prepared.
-    private func preparedAttachments(_ snapshot: Snapshot, action: String) async throws -> [ConversationSend.Piece] {
-        guard server == snapshot.server, identity == snapshot.identity else { throw Self.changed }
-        // A second tap while the first decision prepares does nothing.
+    private func matches(_ snapshot: Snapshot) -> Bool {
+        server == snapshot.server && identity == snapshot.identity
+    }
+
+    private func beginDecision(_ snapshot: Snapshot, action: String) throws {
+        guard matches(snapshot) else { throw Self.changed }
         guard busyAction == nil else { throw CancellationError() }
         busyAction = action
         preparing = true
-        defer { preparing = false }
+        error = nil
+    }
+
+    /// The note and its actions stay locked while the files prepare and the decision saves.
+    private func preparedAttachments(_ snapshot: Snapshot) async throws -> [ConversationSend.Piece] {
         let pieces: [ConversationSend.Piece]
         do { pieces = try await noteAttachments.preparedContent().filter { $0.piece != "text" } }
         catch {
             // Another proposal loaded meanwhile: its card keeps its own state.
-            guard server == snapshot.server, identity == snapshot.identity else { throw Self.changed }
+            guard matches(snapshot) else { throw Self.changed }
             busyAction = nil
             let message = error is CancellationError ? "A photo is still being prepared." : error.localizedDescription
             self.error = message
             throw APIError(status: 0, message: message)
         }
-        guard server == snapshot.server, identity == snapshot.identity else { throw Self.changed }
+        guard matches(snapshot) else { throw Self.changed }
         return pieces
     }
     private static let changed = APIError(status: 0, message: "The proposal changed. Review it again.")
@@ -189,8 +211,10 @@ struct TicketProposalCard: View {
                 note: decision.snapshot?.guidance?.text,
                 onDismiss: {},
                 approve: { ceiling, holder in
-                    guard let snapshot = decision.snapshot else { return }
-                    try await decision.approve(snapshot, ceiling: ceiling, holder: holder)
+                    guard let snapshot = decision.snapshot else { throw APIError(status: 0, message: "The proposal changed. Review it again.") }
+                    try await decision.approve(snapshot, ceiling: ceiling, holder: holder) {
+                        store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
+                    }
                 },
                 setReviewer: { holder in
                     guard let snapshot = decision.snapshot else { return }
@@ -228,7 +252,11 @@ struct TicketDecisionDock: View {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     if presentation.finalApproval {
                         // The decision shows its own failure on the card.
-                        Task { try? await decision.approve(snapshot) }
+                        Task {
+                            try? await decision.approve(snapshot) {
+                                store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
+                            }
+                        }
                     } else {
                         decision.sheet = .approve
                     }
