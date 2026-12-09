@@ -344,6 +344,7 @@ export class Mover {
     const started: string[] = [];
     if (this.options.steps) {
       await this.stop_turns();
+      await this.drop_dead_held_openers();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -403,6 +404,26 @@ export class Mover {
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
         console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);
+      }
+    }
+  }
+  /**
+   * A backlog, a block or an ended attempt drops a step opener that waits behind a turn, with the
+   * reason delivery would give. The attempt hears of it as it would at delivery.
+   */
+  private async drop_dead_held_openers(): Promise<void> {
+    const { database, conversation_system } = this.options;
+    for (const held of database.read(needs.dead_held_step_openers)) {
+      if (this.stopped) return;
+      try {
+        await conversation_system.discard_held_prompt(held.conversation_id, held.held_prompt_id, {
+          suppression_reason: held.reason,
+        });
+      } catch (error) {
+        console.error(
+          `a held step opener could not be dropped (conversation=${held.conversation_id})`,
+          error,
+        );
       }
     }
   }

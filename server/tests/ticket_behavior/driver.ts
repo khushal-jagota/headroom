@@ -201,6 +201,8 @@ export interface World {
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  /** The messages that the Ticket's conversation holds behind its turn, as the owner sees them. */
+  held_prompts(ticket: string): Promise<number>;
   /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
   conversation_running(conversation_id: string): Promise<boolean>;
   /** Close the composition and open a new one on the same database. */
@@ -805,6 +807,12 @@ export async function open_world(): Promise<World> {
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
+    async held_prompts(ticket) {
+      const conversation_id = ticket_conversation(ticket);
+      return conversation_id === null
+        ? 0
+        : (await current.context.conversationSystem!.held_prompts(conversation_id)).length;
+    },
     conversation_running: running,
     async restart(options = {}) {
       await stop(current);

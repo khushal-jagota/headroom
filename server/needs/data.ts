@@ -627,27 +627,55 @@ export function pre_dispatch_validate(
   if (sender_message_id === null) return null;
   if (is_notice_submission(sender_message_id))
     return admit_notice_submission(tx, sender_message_id, now);
-  const need = tx.get<{ state: string; kind: NeedKind; ticket_id: string }>(
+  const reason = need_drop_reason(tx, sender_message_id);
+  if (reason === 'need_ended')
+    tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
+  return reason;
+}
+
+/** Why delivery drops a held step opener or memory notice, or null while its need wants it. */
+function need_drop_reason(sql: ReadSql, sender_message_id: string): string | null {
+  const need = sql.get<{ state: string; kind: NeedKind; ticket_id: string }>(
     "SELECT state,kind,ticket_id FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
     [sender_message_id],
   );
   if (need !== undefined) {
-    if (need.state === 'stopping') {
-      tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
-      return 'need_ended';
-    }
+    if (need.state === 'stopping') return 'need_ended';
     // A step opener held behind a turn starts no step on a Ticket paused meanwhile. Its attempt
     // queues again, and the step opens when the pause ends.
-    if (need.kind === 'step_opener' && ticket_is_paused(tx, need.ticket_id)) return 'ticket_paused';
+    if (need.kind === 'step_opener' && ticket_is_paused(sql, need.ticket_id))
+      return 'ticket_paused';
     return null;
   }
   // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';
-  const opener = tx.get<{ state: string }>(
+  const opener = sql.get<{ state: string }>(
     'SELECT state FROM ticket_step_attempts WHERE opener_message_id=?',
     [sender_message_id],
   );
   return opener?.state === 'closed' ? 'need_ended' : null;
+}
+
+/**
+ * Step openers that a conversation holds behind a turn, and that delivery would drop: their
+ * Ticket was paused, or their attempt ended. The mover drops them when the change commits, so
+ * the queue never shows an opener that will not go.
+ */
+export function dead_held_step_openers(
+  sql: ReadSql,
+): { conversation_id: string; held_prompt_id: string; reason: string }[] {
+  return sql
+    .all<{ conversation_id: string; held_prompt_id: string; sender_message_id: string }>(
+      'SELECT h.conversation_id,h.held_prompt_id,a.opener_message_id AS sender_message_id FROM conversation_held_prompts h ' +
+        "JOIN ticket_step_attempts a ON a.opener_message_id=json_extract(h.payload,'$.sender_message_id') " +
+        'WHERE h.dispatching=0 ORDER BY h.conversation_id,h.position',
+    )
+    .flatMap((row) => {
+      const reason = need_drop_reason(sql, row.sender_message_id);
+      return reason === null
+        ? []
+        : [{ conversation_id: row.conversation_id, held_prompt_id: row.held_prompt_id, reason }];
+    });
 }
 
 /**

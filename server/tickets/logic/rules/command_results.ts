@@ -3,7 +3,8 @@
  * ended, its exit status and its output. This rule turns them into one of three results.
  *
  * - Passed: exit 0. The output becomes the stage's proposal. A command with no output passes too,
- *   and an output too large to carry passes with its first part. Both bodies name the run record.
+ *   and an output too large to carry passes with its first part. The first names the run record,
+ *   and the second names the file that keeps the whole output.
  * - Failed: the command ran and said no, or ran past its time limit. The stage stops.
  * - Interrupted: the command could not start or lost its process. A stage that is safe to rerun
  *   resumes under the core's recovery rule. Any other stage fails, so nothing acts twice.
@@ -28,7 +29,7 @@ export function judge_command_run(
     'ending' | 'exit_status' | 'output' | 'output_too_large' | 'detail'
   >,
   command: CommandStageDeclaration,
-  record_link: string,
+  links: { readonly record: string; readonly output: string },
 ): CommandResult {
   switch (result.ending) {
     case 'stopped':
@@ -51,19 +52,23 @@ export function judge_command_run(
         const head = result.output?.trimEnd();
         return {
           kind: 'passed',
-          body: `${head ? `${head}\n\n` : ''}*The output was cut here. The run record keeps the rest, up to ${MAX_COMMAND_OUTPUT_FILE_BYTES / 1024 / 1024} MB: ${record_link}*\n`,
+          body: `${head ? `${head}\n\n` : ''}*The output was cut here. The run record keeps the rest, up to ${MAX_COMMAND_OUTPUT_FILE_BYTES / 1024 / 1024} MB: ${links.output}*\n`,
         };
       }
       if (!result.output?.trim())
         return {
           kind: 'passed',
-          body: `The command exited 0 with no output. Run record: ${record_link}\n`,
+          body: `The command exited 0 with no output. Run record: ${links.record}\n`,
         };
       return { kind: 'passed', body: result.output };
   }
 }
 
-/** The served link to a run record's file, for a person who reads a reason. */
-export function run_record_link(ticket_id: string, run_record: string): string {
-  return `/files/tickets/${ticket_id}/artifacts/${run_record}/run.json`;
+/** The served link to a file of a run record: its metadata, or the command's whole output. */
+export function run_record_link(
+  ticket_id: string,
+  run_record: string,
+  file: 'run.json' | 'output.md' = 'run.json',
+): string {
+  return `/files/tickets/${ticket_id}/artifacts/${run_record}/${file}`;
 }

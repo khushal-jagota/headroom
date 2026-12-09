@@ -149,7 +149,7 @@ export async function discard_held_prompt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   identity: string,
-  withdrawn_for_edit = false,
+  options: { withdrawn_for_edit?: boolean; suppression_reason?: string } = {},
 ): Promise<boolean> {
   return state.lock.run(async () => {
     const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
@@ -159,7 +159,13 @@ export async function discard_held_prompt(
     const rows = await host.persist(state, () =>
       host.options.store.append_events(
         state.record.conversation_id,
-        [discarded_row(message, null, withdrawn_for_edit)],
+        [
+          discarded_row(
+            message,
+            options.suppression_reason ?? null,
+            options.withdrawn_for_edit ?? false,
+          ),
+        ],
         { recording_receipt: message.recording_receipt },
       ),
     );

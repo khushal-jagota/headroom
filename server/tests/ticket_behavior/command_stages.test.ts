@@ -178,14 +178,14 @@ test('a fail stops the stage, tells the supervisor once, and a restart runs the 
 });
 
 // Risk: a command that passes quietly, or prints more than a result carries, fails its stage
-// instead of filing what it has. Both bodies must name the run record, which keeps the output.
+// instead of filing what it has. A cut output must link the file that keeps the rest.
 test('exit 0 with no output, or with output too large to carry, still files a proposal', async () => {
   const world = await open_world();
   const { ticket, manager } = await at_checks(world);
   world.end_command(ticket, { output: '' });
   await world.settle();
-  const record = (run: number) =>
-    `/files/tickets/${ticket}/artifacts/command-runs/${world.command_runs[run]!.attempt_id}/run.json`;
+  const record = (run: number, file = 'run.json') =>
+    `/files/tickets/${ticket}/artifacts/command-runs/${world.command_runs[run]!.attempt_id}/${file}`;
   expect(await world.ticket(ticket)).toMatchObject({
     ticket_status: 'awaiting_approval',
     pending_proposal: {
@@ -201,7 +201,7 @@ test('exit 0 with no output, or with output too large to carry, still files a pr
   expect(await world.ticket(ticket)).toMatchObject({
     ticket_status: 'awaiting_approval',
     pending_proposal: {
-      body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(1)}*\n`,
+      body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(1, 'output.md')}*\n`,
     },
   });
 });
