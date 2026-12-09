@@ -635,14 +635,11 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async discard_held_prompt(
     conversation_id: string,
     held_prompt_id: string,
-    withdrawn_for_edit = false,
+    options: { withdrawn_for_edit?: boolean; suppression_reason?: string } = {},
   ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     return state
-      ? own_settlement(
-          state,
-          controls.discard_held_prompt(this, state, held_prompt_id, withdrawn_for_edit),
-        )
+      ? own_settlement(state, controls.discard_held_prompt(this, state, held_prompt_id, options))
       : false;
   }
   async answer_permission_ask(

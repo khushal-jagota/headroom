@@ -35,7 +35,7 @@ All of these must hold:
 
 The ceiling is not a readiness question. It decides what a finished proposal does, not whether the Worker may start. Manager settlement does not gate a step either.
 
-A busy conversation does not hold a step back: the conversation holds the opener until the turn ends. If the attempt ends while its opener waits, delivery drops the opener, so it never arrives after the Worker has moved on. A backlog or a blocker that comes while it waits drops it too, and the step opens again when the pause ends. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
+A busy conversation does not hold a step back: the conversation holds the opener until the turn ends. If the attempt ends while its opener waits, the opener drops as soon as that change commits, so the queue never shows it and it never arrives after the Worker has moved on. A backlog or a blocker that comes while it waits drops it the same way, and the step opens again when the pause ends. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 
 Automatic starts share the existing gate with supervisor notices and recovery notices. Each destination has its own pacing and pending capacity. Each destination reserves capacity for the Chief and Managers that run there. A busy or absent destination cannot consume another destination's permits.
 
