@@ -261,3 +261,16 @@ test("a Worker's message that the backend refuses tells that Worker", async () =
   await world.settle();
   expect(world.take()).toEqual([]);
 });
+
+// A delete does not wait for the Worker: it stops the Worker's conversation and goes ahead.
+test('a delete while the Worker is in a turn goes ahead, and stops the Worker', async () => {
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes' });
+  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(true);
+  const { conversation_id } = await world.ticket(ticket);
+  expect((await world.owner.delete(ticket)).status).toBe(200);
+  expect(await world.conversation_running(conversation_id)).toBe(false);
+  await world.settle();
+  expect(world.take().filter((delivery) => delivery.kind === 'step_opener')).toHaveLength(1);
+});

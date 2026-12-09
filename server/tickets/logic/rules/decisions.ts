@@ -184,7 +184,6 @@ export function decide_reject(
   ticket: Ticket,
   o: Definition & {
     principal: Principal;
-    has_guidance: boolean;
   },
 ): Decision {
   if (ticket.step_attempt?.state === 'active')
@@ -194,13 +193,6 @@ export function decide_reject(
     );
   if (stages.stage_definition(o.worker_type_definition, ticket.stage).is_terminal)
     throw new PlannerError('validation', 'terminal tickets cannot be rejected');
-  // A command stage's send back runs the command again with the note: it needs no Worker.
-  if (
-    o.has_guidance &&
-    ticket.conversation_id === null &&
-    stages.stage_definition(o.worker_type_definition, ticket.stage).ownership_mode !== 'command'
-  )
-    throw new PlannerError('validation', 'ticket has no existing worker session');
   const field = stages.gating_field(o.worker_type_definition, ticket.stage);
   if (field === null) throw new PlannerError('validation', 'ticket has no approval item to reject');
   pending(ticket, field, o.worker_type_definition);

@@ -150,9 +150,10 @@ test.each([
     'working',
   ],
   [
-    'a Stage with no field to fill stays Empty',
+    // The stage and status decide the group: a Worker in a turn does not make it agent work.
+    'a Stage with no field to fill stays Empty, even while its Worker works',
     { ...live, ticket_status: 'empty', gating_field: null },
-    null,
+    working,
     'empty',
     'ready',
   ],

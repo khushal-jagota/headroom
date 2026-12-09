@@ -343,7 +343,7 @@ test('a delete while a command runs goes ahead at once, and the mover stops the 
   const world = await open_world();
   const { ticket } = await at_checks(world);
   const run = world.command_runs[0]!;
-  // A running command never holds a delete up, even one that is not forced.
+  // A running command never holds a delete up.
   expect((await world.owner.delete(ticket)).status).toBe(200);
   await world.settle();
   expect(world.command_stops).toEqual([{ attempt_id: run.attempt_id, ticket_id: ticket }]);
