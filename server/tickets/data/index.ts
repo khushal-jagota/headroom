@@ -684,22 +684,6 @@ export function accept_proposal(
   });
   return load_ticket_for_write(tx, id);
 }
-export function require_reject(
-  sql: ReadSql,
-  id: string,
-  o: {
-    principal: Principal;
-    has_guidance: boolean;
-  },
-): Ticket {
-  const t = load_ticket_for_write(sql, id);
-  decisions.decide_reject(t, {
-    principal: o.principal,
-    has_guidance: o.has_guidance,
-    worker_type_definition: t.workflow,
-  });
-  return t;
-}
 export function reject_proposal(
   tx: TransactionSql,
   id: string,
@@ -726,7 +710,6 @@ export function reject_proposal(
     });
   const d = decisions.decide_reject(t, {
     principal: o.principal,
-    has_guidance: o.message !== null,
     worker_type_definition: t.workflow,
   });
   const note = decision_messages.note_text(tx, t, {
@@ -1151,7 +1134,6 @@ export function delete_ticket_records(
   id: string,
   o: {
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   const t = tx.get<{
@@ -1159,10 +1141,6 @@ export function delete_ticket_records(
     manager_id: string | null;
   }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
-  if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
-    throw new PlannerError('already_running', 'ticket activity is still running', {
-      ticket_id: id,
-    });
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;
@@ -1198,7 +1176,6 @@ export function delete_ticket(
   o: {
     principal: Principal;
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   load_ticket_for_write(tx, id);

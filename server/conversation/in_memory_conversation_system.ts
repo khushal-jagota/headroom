@@ -377,9 +377,14 @@ export class InMemoryConversationSystem implements ConversationSystem {
       }),
     );
   }
-  async interrupt(conversation_id: string): Promise<void> {
+  async interrupt(conversation_id: string, options?: { turn_number?: number }): Promise<void> {
     const state = this._conversations.get(conversation_id);
     if (!state || state.running_turn === null) return;
+    if (
+      options?.turn_number !== undefined &&
+      state.running_turn.turn_number !== options.turn_number
+    )
+      return;
     this._end_running_turn(state, 'interrupted');
     this._drain(state);
   }

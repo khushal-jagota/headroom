@@ -154,7 +154,8 @@ export function reconcile_ticket_needs(
     [ticket_id, ...DERIVED_KINDS],
   );
   const stored = new Map(rows.map((row) => [row.need_key, row.state]));
-  let turn_stopping = rows.some((row) => row.kind === 'step_opener' && row.state === 'stopping');
+  // A stop row left from an older attempt does not cover this one: each stop names its own turn.
+  let turn_stopping = false;
   for (const row of rows) {
     if (keys.has(row.need_key)) continue;
     const stop =
@@ -233,25 +234,33 @@ export function open_step_tickets(sql: ReadSql): string[] {
     .map((row) => row.id);
 }
 
-/** Running turns that a change asked to stop, with the conversation each runs in. */
+/**
+ * Running turns that a change asked to stop, with the conversation each runs in. `turn_number` is
+ * the turn the stopped attempt followed, or null when its opener never started a turn.
+ */
 export function stopping_turns(sql: ReadSql): {
   need_key: string;
   ticket_id: string;
   attempt_id: number;
   conversation_id: string | null;
+  turn_number: number | null;
 }[] {
   return sql
     .all<{ need_key: string; ticket_id: string; conversation_id: string | null }>(
       "SELECT n.need_key,n.ticket_id,t.conversation_id FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
     )
-    .map((row) => ({
-      ...row,
+    .map((row) => {
       // The key names the attempt whose turn stops (`step_opener_key`).
-      attempt_id: Number(row.need_key.slice(row.need_key.lastIndexOf(':') + 1)),
-    }));
+      const attempt_id = Number(row.need_key.slice(row.need_key.lastIndexOf(':') + 1));
+      const turn_number = sql.get<{ turn_number: number | null }>(
+        'SELECT turn_number FROM ticket_step_attempts WHERE attempt_id=?',
+        [attempt_id],
+      )?.turn_number;
+      return { ...row, attempt_id, turn_number: turn_number == null ? null : Number(turn_number) };
+    });
 }
 
-/** A Ticket's turn is still being stopped, so its next opener waits. */
+/** A Ticket's last run is still being stopped, so its next command run waits. */
 export function turn_is_stopping(sql: ReadSql, ticket_id: string): boolean {
   return (
     sql.get("SELECT 1 FROM needs WHERE ticket_id=? AND kind='step_opener' AND state='stopping'", [
@@ -592,6 +601,17 @@ export function admit_notice_submission(
   return [...reasons].sort().join(',');
 }
 
+/** Backlogged, or behind an unfinished blocker: the Ticket takes no new step. */
+function ticket_is_paused(sql: ReadSql, ticket_id: string): boolean {
+  return (
+    sql.get(
+      'SELECT 1 FROM tickets t WHERE t.id=? AND (t.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b ' +
+        "JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=t.id AND blocker.stage != 'done'))",
+      [ticket_id],
+    ) !== undefined
+  );
+}
+
 /**
  * The `pre_dispatch_validate` hook: a held message is about to leave delivery's queue. A notice
  * goes as `admit_notice_submission` decides. A step opener or a memory notice goes only while its
@@ -607,14 +627,19 @@ export function pre_dispatch_validate(
   if (sender_message_id === null) return null;
   if (is_notice_submission(sender_message_id))
     return admit_notice_submission(tx, sender_message_id, now);
-  const need = tx.get<{ state: string }>(
-    "SELECT state FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
+  const need = tx.get<{ state: string; kind: NeedKind; ticket_id: string }>(
+    "SELECT state,kind,ticket_id FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
     [sender_message_id],
   );
   if (need !== undefined) {
-    if (need.state !== 'stopping') return null;
-    tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
-    return 'need_ended';
+    if (need.state === 'stopping') {
+      tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
+      return 'need_ended';
+    }
+    // A step opener held behind a turn starts no step on a Ticket paused meanwhile. Its attempt
+    // queues again, and the step opens when the pause ends.
+    if (need.kind === 'step_opener' && ticket_is_paused(tx, need.ticket_id)) return 'ticket_paused';
+    return null;
   }
   // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';

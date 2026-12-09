@@ -351,21 +351,22 @@ test.each([
   if (_name === 'backend_did_not_start') expect(read(db, ticket.id).conversation_id).not.toBeNull();
 });
 // The 30 Nov Vibestack case: an opener queued behind a running turn arrived after the Worker
-// had moved on. A busy conversation now gets no opener and keeps the claim at rest.
-test('an occupied conversation gets no step opener until its turn ends', async () => {
+// had moved on. Delivery now drops a held opener whose attempt ended, so a busy conversation
+// holds the opener instead of holding the step back.
+test('an occupied conversation holds the step opener until its turn ends', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
   await start_ready_worker_step(ticket.id, options);
   const taken = read(db, ticket.id);
   requeue_step(db, ticket.id, taken);
   expect(await system.is_running(taken.conversation_id!)).toBe(true);
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
-  expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
-  expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(0);
-  system.complete_running_turn(taken.conversation_id!);
-  expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('started');
-  expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2);
+  expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe('queued');
   expect(read(db, ticket.id).step_attempt?.state).toBe('active');
+  expect(await system.held_prompts(taken.conversation_id!)).toHaveLength(1);
+  system.complete_running_turn(taken.conversation_id!);
+  await vi.waitFor(() =>
+    expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2),
+  );
 });
 test('start refusal releases a new link and the claim', async () => {
   const { db, system, options } = setup();
@@ -398,7 +399,7 @@ test('a refused user-stage opener forgets its opener and permits a retry', async
   await start_ready_worker_step(ticket.id, options);
   expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
 });
-test('a decision reaches the next opener after the turn, and restart resends an uncertain one', async () => {
+test('a decision reaches the next opener, and restart resends an uncertain one', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
@@ -420,7 +421,6 @@ test('a decision reaches the next opener after the turn, and restart resends an 
       now,
     }),
   );
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(true);
   system.complete_running_turn(id);
   // The opener is admitted and written, but its outcome is not known.
@@ -576,10 +576,10 @@ test('automatic preparation transfers the claim identity, refunds refusal, and e
   expect(prepare).toHaveBeenCalledTimes(2);
 });
 
-// Existing start cases do not hold asynchronous preparation open across polls.
-// Reuse their in-memory conversations and SQLite source to prove that unrelated
-// Tickets remain eligible without weakening per-Ticket task ownership.
-test('blocked preparations do not cap hand-overs and retain per-Ticket ownership', async () => {
+// Existing start cases do not hold a hand-over open across polls. Reuse their in-memory
+// conversations and SQLite source to prove that a blocked hand-over keeps its Ticket's task,
+// and that other Tickets stay eligible meanwhile.
+test('a blocked hand-over keeps its Ticket task, and other Tickets stay eligible', async () => {
   const { db, system, options } = setup();
   const tickets = Array.from({ length: 4 }, () => create(db));
   for (const ticket of tickets) {
@@ -601,9 +601,12 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
   });
   vi.spyOn(readiness, 'is_ready_for_worker_step').mockReturnValue(true);
   const gate = new Deferred<void>();
-  const running = vi.spyOn(system, 'is_running').mockImplementation(async () => {
+  // `setup` already spies on `send`: block in front of its implementation.
+  const running = vi.mocked(system.send);
+  const send = running.getMockImplementation()!;
+  running.mockClear().mockImplementation(async (...args) => {
     await gate.promise;
-    return false;
+    return send(...args);
   });
   const loop = mover(db, system, options);
   try {
@@ -613,14 +616,14 @@ test('blocked preparations do not cap hand-overs and retain per-Ticket ownership
       tickets[1]!.id,
       tickets[2]!.id,
     ]);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(running).toHaveBeenCalledTimes(4);
-    expect(await loop.poll_once()).toEqual([]);
+    await vi.waitFor(() => expect(running).toHaveBeenCalledTimes(1));
+    // The first Ticket's hand-over is blocked. Its task stays its own, and the others, which
+    // start admission held back, are offered again.
+    expect(await loop.poll_once()).toEqual([tickets[3]!.id, tickets[1]!.id, tickets[2]!.id]);
+    expect(running).toHaveBeenCalledTimes(1);
     gate.resolve();
     await loop.drain();
-    running.mockRestore();
-    expect(await loop.poll_once()).toContain(tickets[3]!.id);
-    await loop.drain();
+    expect(read(db, tickets[0]!.id).step_attempt?.state).toBe('active');
   } finally {
     gate.resolve();
     await loop.stop({ deadline: performance.now() / 1000 + 1 });

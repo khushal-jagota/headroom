@@ -564,9 +564,9 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async sweep_idle_children(): Promise<void> {
     return import('./runtime/maintenance.ts').then((module) => module.sweep_idle_children(this));
   }
-  async interrupt(conversation_id: string): Promise<void> {
+  async interrupt(conversation_id: string, options?: { turn_number?: number }): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, controls.interrupt(this, state));
+    if (state) await own_settlement(state, controls.interrupt(this, state, options));
   }
   async kill(conversation_id: string): Promise<void> {
     const state = this.conversation_state(conversation_id);

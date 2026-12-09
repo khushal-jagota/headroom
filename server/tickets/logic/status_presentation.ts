@@ -97,9 +97,9 @@ export function ticket_group(
   if (!lists && attention?.signal?.message_for_owner) return 'awaiting_reply';
   if (parked) return 'status_awaiting_approval';
   if (value.blocked) return 'blocked';
-  const state = agentState(value, attention);
-  if (state === 'errored') return 'errored';
-  if (state !== 'idle' || value.ticket_status === 'agent_owned') return 'agent';
+  if (agentState(value, attention) === 'errored') return 'errored';
+  // The stage and the Ticket's status decide the group. What the Worker is doing does not.
+  if (value.ticket_status === 'agent_owned') return 'agent';
   if (value.ticket_status === 'empty' && value.gating_field != null) return 'agent';
   return 'empty';
 }

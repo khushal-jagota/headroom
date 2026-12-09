@@ -1,7 +1,7 @@
 /** Past incidents with a Ticket-core cause, numbered as in past-failures.md. Incidents that
  * other files already cover: #3 and #23 in stage_flow; #8, #11, #14, #26, #27, #29, #31, #33,
  * #34 and #37 in runners_and_recovery. */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { open_world } from './driver.ts';
 
 test('#7: a review notice that waited behind a busy Manager is dropped once resolved', async () => {
@@ -61,6 +61,64 @@ test('a send back during a running turn reaches the Worker (found by this suite)
       (delivery) => delivery.to === `ticket:${ticket}` && delivery.text.includes('Note one.'),
     ),
   ).toBe(true);
+});
+
+test('a stop retried after the next step began leaves that step running (found by this suite)', async () => {
+  // No incident number. A send back's opener no longer waits for the old turn to stop: the
+  // conversation holds it until that turn ends. If the stop fails and is retried after the old
+  // turn ended on its own, the running turn is the new step's. A stop names its own turn, so the
+  // retry leaves that one running.
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  world.stop_steering();
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.settle();
+  world.take();
+  world.interrupts_fail(true);
+  expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
+  await world.settle();
+  expect(world.take()).toEqual([]);
+  // The old turn ends on its own, and the conversation starts the held opener before the
+  // mover's next pass retries the stop.
+  await world.end_turn(ticket);
+  await vi.waitFor(async () => expect(await world.turn_running(ticket)).toBe(true));
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener!.text).toContain('Note one.');
+  world.interrupts_fail(false);
+  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(true);
+});
+
+test('a second send back stops its own turn while an older stop still waits (found by this suite)', async () => {
+  // No incident number. An older attempt's stop row once stood for every later one. The second
+  // send back then wrote no stop, and its opener waited behind a turn that nothing stopped.
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  world.stop_steering();
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.settle();
+  world.interrupts_fail(true);
+  expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
+  await world.settle();
+  await world.end_turn(ticket);
+  await vi.waitFor(async () => expect(await world.turn_running(ticket)).toBe(true));
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  await world.settle();
+  world.take();
+  expect((await world.owner.send_back(ticket, 'Note two.')).status).toBe(200);
+  await world.settle();
+  world.interrupts_fail(false);
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener!.text).toContain('Note two.');
 });
 
 test('#28: a step queued behind a running turn opens the stage the Ticket is at', async () => {

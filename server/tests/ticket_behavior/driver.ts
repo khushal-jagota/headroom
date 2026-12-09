@@ -124,8 +124,10 @@ export interface Actor {
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
-  /** `panels ticket delete`, with `--force` when asked. */
-  delete(ticket: string, options?: { force?: boolean }): Promise<Response>;
+  /** Clear the Ticket's conversation, as the workspace's reset does. */
+  reset_conversation(ticket: string): Promise<Response>;
+  /** `panels ticket delete`. */
+  delete(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
   /** The CLI's `send-message`: home answers `accepted` once it holds the message, as it does for
    * an agent's machine, and delivery goes on after the answer. */
@@ -199,6 +201,8 @@ export interface World {
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
+  conversation_running(conversation_id: string): Promise<boolean>;
   /** Close the composition and open a new one on the same database. */
   restart(options?: { deploy?: boolean }): Promise<void>;
   machine_offline(): void;
@@ -207,6 +211,8 @@ export interface World {
   stop_steering(): void;
   /** The backend refuses the next prompt to this Ticket's conversation, even after a restart. */
   refuse_next_prompt(ticket: string): Promise<void>;
+  /** While on, every stop of a running turn fails, as one to a machine that does not answer. */
+  interrupts_fail(failing: boolean): void;
 }
 
 function holder_body(holder: Holder): Body {
@@ -579,8 +585,8 @@ export async function open_world(): Promise<World> {
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
-      delete: (ticket, options = {}) =>
-        as('DELETE', `/tickets/${ticket}${options.force ? '?force=true' : ''}`),
+      reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
+      delete: (ticket) => as('DELETE', `/tickets/${ticket}`),
       message(to, text) {
         // Without a message_id the route answers after delivery, with its fate.
         return as('POST', '/messages/send', { target: target_body(to), message: text });
@@ -799,6 +805,7 @@ export async function open_world(): Promise<World> {
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
+    conversation_running: running,
     async restart(options = {}) {
       await stop(current);
       if (options.deploy)
@@ -821,6 +828,12 @@ export async function open_world(): Promise<World> {
       const conversation_id = ticket_conversation(ticket);
       if (!conversation_id) throw new Error(`${ticket} has no conversation`);
       refusals.push(conversation_id);
+    },
+    interrupts_fail(failing) {
+      const system = current.context.conversationSystem!;
+      if (failing)
+        vi.spyOn(system, 'interrupt').mockRejectedValue(new Error('the machine did not answer'));
+      else vi.mocked(system.interrupt).mockRestore();
     },
   };
   return world;

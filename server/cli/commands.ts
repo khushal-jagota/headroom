@@ -910,12 +910,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('ticket delete', 'Delete one Ticket permanently.', [
+  command('ticket delete', 'Delete one Ticket permanently. A running Worker is stopped.', [
     TICKET_ID(),
-    option('force', '--force', boolean, {
-      default: false,
-      description: 'Delete a Ticket that still looks running.',
-    }),
     json_output(),
   ]);
   command('ticket edit', 'Change Ticket fields from a JSON object.', [
