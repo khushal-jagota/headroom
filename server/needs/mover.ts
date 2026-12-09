@@ -389,14 +389,17 @@ export class Mover {
           database.write((tx) => needs.turn_stopped(tx, stop.need_key));
           continue;
         }
-        // The next step's opener can go before the stop is done: the conversation holds it
-        // until the turn ends. Once it reached the conversation, a running turn is the new step's.
+        // Only the stopped attempt's own turn ends. The next step's opener can go before the stop
+        // is done, and a turn that it started is left running. An attempt whose opener never
+        // started a turn has nothing to stop: delivery drops its held opener.
         if (
-          !stop.superseded &&
+          stop.turn_number !== null &&
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
-          await conversation_system.interrupt(stop.conversation_id);
+          await conversation_system.interrupt(stop.conversation_id, {
+            turn_number: stop.turn_number,
+          });
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
         console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);

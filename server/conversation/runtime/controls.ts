@@ -124,10 +124,17 @@ export async function cancel_and_end_running_turn(
 export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  options: { turn_number?: number } = {},
 ): Promise<void> {
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
+    // A later turn, such as one a held message started, is not the turn asked to stop.
+    if (
+      options.turn_number !== undefined &&
+      state.running_turn.token.turn_number !== options.turn_number
+    )
+      return;
     try {
       await cancel_and_end_running_turn(host, state, state.running_turn, lease);
     } finally {

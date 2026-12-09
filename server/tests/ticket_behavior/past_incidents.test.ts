@@ -66,7 +66,8 @@ test('a send back during a running turn reaches the Worker (found by this suite)
 test('a stop retried after the next step began leaves that step running (found by this suite)', async () => {
   // No incident number. A send back's opener no longer waits for the old turn to stop: the
   // conversation holds it until that turn ends. If the stop fails and is retried after the old
-  // turn ended on its own, the running turn is the new step's, and the retry must leave it.
+  // turn ended on its own, the running turn is the new step's. A stop names its own turn, so the
+  // retry leaves that one running.
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   world.stop_steering();
@@ -90,6 +91,34 @@ test('a stop retried after the next step began leaves that step running (found b
   world.interrupts_fail(false);
   await world.settle();
   expect(await world.turn_running(ticket)).toBe(true);
+});
+
+test('a second send back stops its own turn while an older stop still waits (found by this suite)', async () => {
+  // No incident number. An older attempt's stop row once stood for every later one. The second
+  // send back then wrote no stop, and its opener waited behind a turn that nothing stopped.
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  world.stop_steering();
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.settle();
+  world.interrupts_fail(true);
+  expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
+  await world.settle();
+  await world.end_turn(ticket);
+  await vi.waitFor(async () => expect(await world.turn_running(ticket)).toBe(true));
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  await world.settle();
+  world.take();
+  expect((await world.owner.send_back(ticket, 'Note two.')).status).toBe(200);
+  await world.settle();
+  world.interrupts_fail(false);
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener!.text).toContain('Note two.');
 });
 
 test('#28: a step queued behind a running turn opens the stage the Ticket is at', async () => {

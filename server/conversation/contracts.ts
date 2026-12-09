@@ -378,7 +378,8 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToOwnerOptions,
   ): Promise<void>;
-  interrupt(conversation_id: string): Promise<void>;
+  /** End the running turn. With `turn_number`, end it only while that turn is the one running. */
+  interrupt(conversation_id: string, options?: { turn_number?: number }): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>>;
