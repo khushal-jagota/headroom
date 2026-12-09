@@ -35,13 +35,13 @@ All of these must hold:
 
 The ceiling is not a readiness question. It decides what a finished proposal does, not whether the Worker may start. Manager settlement does not gate a step either.
 
-A busy conversation gets no step opener. The loop waits for its turn to end, so an opener never arrives after the Worker has moved on. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
+A busy conversation does not hold a step back: the conversation holds the opener until the turn ends. If the attempt ends while its opener waits, delivery drops the opener, so it never arrives after the Worker has moved on. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 
 Automatic starts share the existing gate with supervisor notices and recovery notices. Each destination has its own pacing and pending capacity. Each destination reserves capacity for the Chief and Managers that run there. A busy or absent destination cannot consume another destination's permits.
 
 Positive agent activity or definite refusal releases a slot. A wire write or a local queue position alone does not prove acceptance. Messages behind a turn or quarantine hold no start slot. A Ticket that waits for restart retirement gives up its queue priority so other ready Tickets can start. At dequeue, a combined prompt takes one slot. Active turns have no limit from this gate. Explicit restart requests bypass automatic launch pacing.
 
-Preparation for an idle conversation follows launch admission order. A busy conversation needs no preparation permit: its queued step passes launch admission at dequeue. A deferred preparation loses its place when its Ticket no longer meets readiness or its conversation becomes busy.
+Preparation follows launch admission order. An opener held behind a busy turn gives its slot back, and passes launch admission again at dequeue. A deferred preparation loses its place when its Ticket no longer meets readiness.
 
 Automatic admission carries the same stable machine ID as the Ticket. A rename never changes a deferred start or attempt. An absent executor holds no shared slot. Its pending starts retain their attempts and command identities until receipts and ownership evidence settle them. On return, pending starts pass through the gate again. Durable bindings preserve this rule across a home restart. Control commands can pass unfetched deferred work without a new prompt or a change to conversation order.
 
@@ -49,7 +49,7 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 
 A decision's note is stored on the attempt that the decision opens, and that attempt's opener carries it in one prompt. Notes preserve the actor, action, proposal, and complete note. Pictures and files sent with a note follow its words in the same prompt. A note does not change the stage or authorize further work. Whether it reached the agent is its opener's outcome, which the recipient ledger holds. When an attempt closes before its opener arrived, as after a refusal or a restart, the next attempt carries its notes. An uncertain opener keeps them until an explicit restart, which never replays them automatically. A done Ticket receives no new step, so the notes of the decision that reached Done go nowhere. See [Review](review.md).
 
-A send back or an approval to Done stops a turn that is still running, because the decision replaces that turn's work. The mover interrupts it, and the next opener waits until the turn has stopped. Other changes, such as backlog, a block or an ordinary approval, let a running turn finish. Restart, move and delete stop the conversation through their own paths.
+A send back or an approval to Done stops a turn that is still running, because the decision replaces that turn's work. The mover interrupts it. The next opener does not wait for the stop: the conversation holds it until the stopped turn ends. Once that opener reached the conversation, the old turn has ended, so a stop still being retried is done. Other changes, such as backlog, a block or an ordinary approval, let a running turn finish. Restart, move and delete stop the conversation through their own paths.
 
 One guarded write repeats every readiness check and moves the queued attempt to active, so two passes cannot both win. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The step uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the attempt or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
 
@@ -120,4 +120,4 @@ Database work runs on worker threads, so a database wait does not stop the serve
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.
 - `server/runtime/conversation_start.ts`: starting the conversation and sending.
 
-_Last verified: 2026-12-07._
+_Last verified: 2026-12-09._

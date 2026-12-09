@@ -389,7 +389,10 @@ export class Mover {
           database.write((tx) => needs.turn_stopped(tx, stop.need_key));
           continue;
         }
+        // The next step's opener can go before the stop is done: the conversation holds it
+        // until the turn ends. Once it reached the conversation, a running turn is the new step's.
         if (
+          !stop.superseded &&
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )

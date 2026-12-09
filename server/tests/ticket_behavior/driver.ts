@@ -211,6 +211,8 @@ export interface World {
   stop_steering(): void;
   /** The backend refuses the next prompt to this Ticket's conversation, even after a restart. */
   refuse_next_prompt(ticket: string): Promise<void>;
+  /** While on, every stop of a running turn fails, as one to a machine that does not answer. */
+  interrupts_fail(failing: boolean): void;
 }
 
 function holder_body(holder: Holder): Body {
@@ -826,6 +828,12 @@ export async function open_world(): Promise<World> {
       const conversation_id = ticket_conversation(ticket);
       if (!conversation_id) throw new Error(`${ticket} has no conversation`);
       refusals.push(conversation_id);
+    },
+    interrupts_fail(failing) {
+      const system = current.context.conversationSystem!;
+      if (failing)
+        vi.spyOn(system, 'interrupt').mockRejectedValue(new Error('the machine did not answer'));
+      else vi.mocked(system.interrupt).mockRestore();
     },
   };
   return world;

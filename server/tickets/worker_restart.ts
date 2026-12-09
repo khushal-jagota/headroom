@@ -247,13 +247,9 @@ export function _restart_result(
           worker_type_definition: restarted.workflow,
         })
       : null;
-  // A command restart marks the last run's turn as stopping. When that run already ended, the
+  // Only a command step waits for a stopped turn: its last run. When that run already ended, the
   // mover clears the mark on its next pass, and nothing waits. A live run is the last run.
-  if (
-    step_waits_for === worker_step_readiness.LAST_TURN_STOPPING &&
-    stage_ownership_mode(restarted.stage, { worker_type_definition: restarted.workflow }) ===
-      'command'
-  )
+  if (step_waits_for === worker_step_readiness.LAST_TURN_STOPPING)
     step_waits_for =
       live_command_run(sql, ticket_id) === null ? null : 'the last run is still being stopped';
   return {

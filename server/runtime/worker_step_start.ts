@@ -4,9 +4,9 @@ import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { manual_start_exempt } from '../conversation/start_admission/index.ts';
 /**
- * The per-Ticket start of a Worker step: conversation busy check, one guarded write that makes the
- * queued Step Attempt active, start or reuse the Ticket's conversation, compose the opener with
- * the attempt's decision notes, send. The mover calls it for each open step opener, and an
+ * The per-Ticket start of a Worker step: one guarded write that makes the queued Step Attempt
+ * active, start or reuse the Ticket's conversation, compose the opener with the attempt's
+ * decision notes, send. The mover calls it for each open step opener, and an
  * explicit start calls it directly.
  */
 import { ConversationStartAborted, observe_conversation_operation } from './abort.ts';
@@ -137,19 +137,9 @@ async function _admitted_start_ready_worker_step(
         database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
       )
         return new WorkerStepStartResult({ started: false });
+      // A busy conversation does not hold the step back. The opener goes in Queue mode, so the
+      // conversation holds it until the turn ends, and delivery drops it if its attempt ended.
       let conversation_id = ticket.conversation_id;
-      const conversation_is_running =
-        conversation_id !== null &&
-        (await observe_conversation_operation(
-          () => system.is_running(conversation_id!),
-          options.signal,
-        ));
-      // A step opener never waits behind a running turn: it would arrive stale, after the
-      // Worker has moved on. The turn's end wakes the loop again.
-      if (conversation_is_running) {
-        starts?.finish_unbound(`worker-preparation:${ticket.id}`);
-        return new WorkerStepStartResult({ started: false });
-      }
       if (
         database.read((sql) =>
           conversation_start.configured_ticket_execution_refusal(database, sql, ticket),

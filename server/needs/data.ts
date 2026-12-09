@@ -233,25 +233,41 @@ export function open_step_tickets(sql: ReadSql): string[] {
     .map((row) => row.id);
 }
 
-/** Running turns that a change asked to stop, with the conversation each runs in. */
+/**
+ * Running turns that a change asked to stop, with the conversation each runs in. `superseded`: a
+ * later attempt's opener already reached the conversation. Turns run one at a time, so the turn
+ * to stop has ended, and a running turn now is that later step's.
+ */
 export function stopping_turns(sql: ReadSql): {
   need_key: string;
   ticket_id: string;
   attempt_id: number;
   conversation_id: string | null;
+  superseded: boolean;
 }[] {
   return sql
     .all<{ need_key: string; ticket_id: string; conversation_id: string | null }>(
       "SELECT n.need_key,n.ticket_id,t.conversation_id FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
     )
-    .map((row) => ({
-      ...row,
+    .map((row) => {
       // The key names the attempt whose turn stops (`step_opener_key`).
-      attempt_id: Number(row.need_key.slice(row.need_key.lastIndexOf(':') + 1)),
-    }));
+      const attempt_id = Number(row.need_key.slice(row.need_key.lastIndexOf(':') + 1));
+      return {
+        ...row,
+        attempt_id,
+        superseded:
+          row.conversation_id !== null &&
+          sql.get(
+            'SELECT 1 FROM ticket_step_attempts a JOIN conversation_events e ' +
+              "ON e.conversation_id=? AND e.kind='prompt' AND json_extract(e.payload,'$.sender_message_id')=a.opener_message_id " +
+              'WHERE a.ticket_id=? AND a.attempt_id>?',
+            [row.conversation_id, row.ticket_id, attempt_id],
+          ) !== undefined,
+      };
+    });
 }
 
-/** A Ticket's turn is still being stopped, so its next opener waits. */
+/** A Ticket's last run is still being stopped, so its next command run waits. */
 export function turn_is_stopping(sql: ReadSql, ticket_id: string): boolean {
   return (
     sql.get("SELECT 1 FROM needs WHERE ticket_id=? AND kind='step_opener' AND state='stopping'", [
