@@ -239,8 +239,10 @@
     if (messageBusy || landing) return;
     const key = itemKey(item);
     const card = cardsByKey.get(key);
+    // Taken at the press: closing a file mounts the card again, and it reads its messages anew.
+    const target = card ? skipTargetShown(card.skipTarget, shownThrough) : null;
     void afterTheFile(() => {
-      if (skipScope !== null && card) reviewSkips.skip(skipScope, skipTargetShown(card.skipTarget, shownThrough));
+      if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
     }, 'left');

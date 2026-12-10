@@ -164,7 +164,10 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
   const read = page.waitForResponse(async (response) =>
     response.url().includes('/api/review/queue') && response.ok() && latestSequence(await response.json(), conversation) > before);
   await connectedMessage(server, conversation, ticketPrincipal(ticket), text);
-  await read;
+  await (await read).finished();
+  // The response is in. Let the page's query take it before the test acts.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.waitForTimeout(300);
 }
 
 test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {
@@ -194,5 +197,24 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question two?');
   await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(final).toHaveText('1 new. Ready to review.');
+
+  // Skip under a file skips what the card showed, though closing the file makes the card read again.
+  const skipUnderFile = async () => {
+    await page.locator('a[href*="unseen.md"]').last().click();
+    await expect(page.locator('[data-artifact-bar] [data-review-mark-read]')).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('s');
+  };
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
+  await startReviewNew(page);
+  await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
+  await skipUnderFile();
+  await expect(final).toHaveText('1 skipped. Nothing new.');
+  // And it leaves a message that arrived while the card was open new.
+  await page.locator(`${FRONT} [data-review-return="skipped"]`).click();
+  await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
+  await skipUnderFile();
   await expect(final).toHaveText('1 new. Ready to review.');
 });
