@@ -173,7 +173,7 @@ class ScopedStream {
     void this.flush();
   }
   private send(body: LiveFrame | null): Promise<void> {
-    return this.lifetime.track(() => this.send_owned(body));
+    return this.lifetime.track('Navigation stream', 'send', () => this.send_owned(body));
   }
   private async send_owned(body: LiveFrame | null): Promise<void> {
     if (this.closed) return;
@@ -203,7 +203,7 @@ class ScopedStream {
     void this.flush();
   }
   private flush(): Promise<void> {
-    return this.lifetime.track(() => this.flush_owned());
+    return this.lifetime.track('Navigation stream', 'flush', () => this.flush_owned());
   }
   private async flush_owned(): Promise<void> {
     if (this.closed || this.sending || (!this.pending && !this.nextScope)) return;

@@ -23,7 +23,8 @@ import SwiftData
     nonisolated static let cacheByteLimit = 16 * 1024 * 1024
     private var container: ModelContainer?
     private var cacheWriter: ResponseCacheWriter?
-    private var outgoingStorage: OutgoingStore?
+    private let durableWrites = NSLock()
+    private let outgoingWriter = DispatchQueue(label: "app.panels.outgoing", qos: .userInitiated)
     private var startupError: Error?
     @ObservationIgnored private var videoStartupSweep: Task<Void, Never>?
     private let beforeSave: (() throws -> Void)?
@@ -46,7 +47,6 @@ import SwiftData
             let location = url ?? Self.directory.appendingPathComponent("phone.store")
             try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
             container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]), configurations: [ModelConfiguration(url: location)])
-            container?.mainContext.autosaveEnabled = false
             if let container { cacheWriter = ResponseCacheWriter(container: container, beforeWrite: cacheWrite) }
         } catch { container = nil; startupError = error; saveError = "Couldn’t open saved work: \(error.localizedDescription)" }
         // Cleanup is optional and must never make an already-open store unavailable.
@@ -99,51 +99,78 @@ import SwiftData
         if (parts.scheme == "https" && parts.port == 443) || (parts.scheme == "http" && parts.port == 80) { parts.port = nil }
         return parts.string!
     }
-    private var context: ModelContext {
-        get throws {
-            guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
-            return container.mainContext
-        }
-    }
     var outgoing: OutgoingStore {
         get throws {
-            if let outgoingStorage { return outgoingStorage }
-            let storage = OutgoingStore(context: try context, beforeSave: beforeSave, onPayloadDecode: onPayloadDecode) { [weak self] server in
-                self?.outgoingRevisions[server, default: 0] += 1
-                self?.workRevision += 1
-                guard let self else { return }
-                // Successful durable work clears a transient outgoing fault.
-                if self.saveError == self.outgoingError { self.saveError = nil }
-                self.outgoingError = nil
-            } failed: { [weak self] error in
-                self?.outgoingError = "Couldn’t save outgoing work: \(error.localizedDescription)"
-                self?.saveError = self?.outgoingError
-            }
-            outgoingStorage = storage
-            return storage
+            guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
+            return OutgoingStore(container: container, writes: durableWrites, beforeSave: beforeSave,
+                onPayloadDecode: onPayloadDecode, changed: { [weak self] in self?.outgoingChanged($0) },
+                failed: { [weak self] in self?.outgoingFailed($0) })
         }
+    }
+
+    func writeOutgoing<Value: Sendable>(server: String, beforePublish: () -> Void = {},
+                                        _ operation: @escaping @Sendable (OutgoingStore) throws -> Value) async throws -> Value {
+        guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
+        let writes = durableWrites
+        let (result, saved) = await withCheckedContinuation { continuation in
+            outgoingWriter.async {
+                var saved = false
+                let outgoing = OutgoingStore(container: container, writes: writes, changed: { _ in saved = true })
+                let result = Result { try operation(outgoing) }
+                continuation.resume(returning: (result, saved))
+            }
+        }
+        do {
+            let value = try result.get()
+            if saved {
+                // Review pins the saved card before the queue sees the new fact.
+                beforePublish()
+                outgoingChanged(server)
+            }
+            return value
+        } catch {
+            if !(error is OutgoingStore.StoreError) { outgoingFailed(error) }
+            throw error
+        }
+    }
+
+    func readOutgoing<Value: Sendable>(_ read: @escaping @Sendable (OutgoingStore) throws -> Value) async throws -> Value {
+        guard let container else { throw startupError ?? CocoaError(.fileReadUnknown) }
+        let writes = durableWrites
+        return try await Task.detached(priority: .userInitiated) {
+            try read(OutgoingStore(container: container, writes: writes))
+        }.value
+    }
+
+    private func outgoingChanged(_ server: String) {
+        outgoingRevisions[server, default: 0] += 1
+        workRevision += 1
+        if saveError == outgoingError { saveError = nil }
+        outgoingError = nil
+    }
+
+    private func outgoingFailed(_ error: Error) {
+        outgoingError = "Couldn’t save outgoing work: \(error.localizedDescription)"
+        saveError = outgoingError
     }
     func records(server: String, kind: String) throws -> [LocalRecord] {
         _ = workRevision
-        return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.server == server && $0.kind == kind }, sortBy: [SortDescriptor(\.updatedAt)]))
+        return try readContext().fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.server == server && $0.kind == kind }, sortBy: [SortDescriptor(\.updatedAt)]))
     }
     /// Every server's rows of one kind.
     func records(kind: String) throws -> [LocalRecord] {
-        try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == kind }))
+        try readContext().fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == kind }))
     }
     func record(server: String, kind: String, id: String) throws -> LocalRecord? {
         let key = Self.key(server, kind, id)
-        // The cache writer uses another context. A fresh read must not reuse a
-        // previously registered model with an old payload or freshness date.
-        let context = kind == "cache" ? try cacheReadContext() : try self.context
+        // A fresh read sees background saves without reusing registered models.
+        let context = try readContext()
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
     }
     nonisolated static func key(_ server: String, _ kind: String, _ id: String) -> String { [server, kind, id].joined(separator: "\u{1f}") }
-    private func cacheReadContext() throws -> ModelContext {
+    private func readContext() throws -> ModelContext {
         guard let container else { throw startupError ?? CocoaError(.fileReadUnknown) }
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
-        return context
+        return OutgoingStore.makeContext(container)
     }
     func cacheResponse(server: String, id: String, data: Data, updated: Date = .now) async throws {
         guard let cacheWriter else { throw startupError ?? CocoaError(.fileWriteUnknown) }
@@ -178,30 +205,34 @@ import SwiftData
     func put(server: String, kind: String, id: String, data: Data, draft: (String, String)? = nil) throws {
         precondition(kind != "outbox", "Outgoing work is saved through LocalStore.outgoing.")
         guard kind != "cache" || data.count <= Self.cacheByteLimit else { return }
-        let context = try context
         do {
-            let key = Self.key(server, kind, id)
-            let existing = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
-            if let record = existing { record.payload = data; record.updatedAt = .now }
-            else { context.insert(LocalRecord(key: Self.key(server, kind, id), server: server, kind: kind, payload: data, updated: .now)) }
-            if let (id, text) = draft {
-                if let row = try record(server: server, kind: "draft", id: id) { row.payload = Data(text.utf8); row.updatedAt = .now }
-                else { context.insert(LocalRecord(key: Self.key(server, "draft", id), server: server, kind: "draft", payload: Data(text.utf8), updated: .now)) }
-            }
-            if kind == "cache" {
-                let rows = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == "cache" }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))
-                var bytes = 0
-                for (index, row) in rows.enumerated() {
-                    bytes += row.payload.count
-                    if index >= Self.cacheLimit || bytes > Self.cacheByteLimit { context.delete(row) }
+            try withDraftWrites(kind, alsoWritesDraft: draft != nil) {
+                let context = try readContext()
+                let key = Self.key(server, kind, id)
+                let existing = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
+                if let record = existing { record.payload = data; record.updatedAt = .now }
+                else { context.insert(LocalRecord(key: Self.key(server, kind, id), server: server, kind: kind, payload: data, updated: .now)) }
+                if let (id, text) = draft {
+                    let draftKey = Self.key(server, "draft", id)
+                    let query = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == draftKey })
+                    if let row = try context.fetch(query).first { row.payload = Data(text.utf8); row.updatedAt = .now }
+                    else { context.insert(LocalRecord(key: draftKey, server: server, kind: "draft", payload: Data(text.utf8), updated: .now)) }
                 }
+                if kind == "cache" {
+                    let rows = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == "cache" }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))
+                    var bytes = 0
+                    for (index, row) in rows.enumerated() {
+                        bytes += row.payload.count
+                        if index >= Self.cacheLimit || bytes > Self.cacheByteLimit { context.delete(row) }
+                    }
+                }
+                try context.save()
             }
-            try context.save()
             // A plain draft save is read back only by its own composer. Waking every
             // saved-work observer on each key press made typing lag.
             if (kind != "cache" && kind != "draft") || draft != nil { workRevision += 1 }
             saveError = nil
-        } catch { context.rollback(); saveError = "Couldn’t save on this phone: \(error.localizedDescription)"; throw error }
+        } catch { saveError = "Couldn’t save on this phone: \(error.localizedDescription)"; throw error }
     }
     func remove(server: String, kind: String, id: String) throws {
         try remove(server: server, kind: kind, ids: [id])
@@ -210,14 +241,21 @@ import SwiftData
     func remove(server: String, kind: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         if kind == "outbox" { try outgoing.remove(server: server, ids: ids); return }
-        let context = try context
-        do {
+        try withDraftWrites(kind) {
+            let context = try readContext()
             let keys = ids.map { Self.key(server, kind, $0) }
             let rows = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { keys.contains($0.key) }))
             for row in rows { context.delete(row) }
             try context.save()
-            if kind != "cache" { workRevision += 1 }
-        } catch { context.rollback(); throw error }
+        }
+        if kind != "cache" { workRevision += 1 }
+    }
+    private func withDraftWrites(_ kind: String, alsoWritesDraft: Bool = false, save: () throws -> Void) throws {
+        if kind == "draft" || kind == "attachments" || alsoWritesDraft {
+            try durableWrites.withLock(save)
+        } else {
+            try save()
+        }
     }
     func draft(server: String, id: String) -> String? {
         guard let data = try? record(server: server, kind: "draft", id: id)?.payload else { return nil }

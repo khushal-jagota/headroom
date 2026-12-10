@@ -729,9 +729,6 @@ export class CommandJournal implements AsyncCommandJournal {
   mark_reported(command_ids: readonly string[]): Promise<void> {
     return this.call({ operation: 'mark_reported', command_ids });
   }
-  shrink_to_tombstones(): Promise<void> {
-    return this.call({ operation: 'shrink_to_tombstones' });
-  }
   reader_next(reader: number): Promise<ArrayBuffer | null> {
     return this.call({ operation: 'reader_next', reader });
   }

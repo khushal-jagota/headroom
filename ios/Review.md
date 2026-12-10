@@ -136,12 +136,15 @@ follows the card's order: the card is held at the save, a sheet closes first, ev
 stacked viewer closes, then the queue moves on. When the card stops being the shown
 one, as when another card's refusal comes to the front, the viewers close.
 
-Approve opens the shared approval sheet: a standard grouped Form with Cancel, a
-title and Approve. Approved until is a checkmark list and Then reviews is a native
-segmented control. Nothing is written until Approve is pressed. When the next stage
-is Done, Approve takes one tap. The Ticket's saved workflow supplies the available
-gates; Review does not assume coding stages. After approval succeeds, the card's exit
-waits for the sheet's dismissal.
+The first Approve tap reserves the action and captures the displayed proposal and
+note. A final proposal shows progress immediately. For other proposals the tap
+opens the shared approval sheet. Its Approved until list and Then reviews control
+use the Ticket's saved workflow. Confirming the sheet shows progress while the
+phone prepares and saves the decision off the main actor. If the save fails, the
+draft stays and the error appears inline.
+
+Review advances after the local save, as soon as any confirmation sheet finishes
+dismissing. Delivery and receipt lookup continue in the background.
 
 A decision is saved before its card leaves the screen, with no receipt or status
 row. It freezes its canonical command, with the note's pictures and files, its
@@ -273,6 +276,9 @@ Simulator.
 
 Simulator checks reuse the offline stub (`ios/scripts/test-offline-simulator.py`) on
 an already booted lane under its lock; `PANELS_OFFLINE_DEVICE` names the lane's UDID.
+Run `ReviewFinalPageTests/testFirstTapApprovalFeedback` with `--review` and
+`PANELS_APPROVAL_FEEDBACK=1` to hold the approval draft read, commit, dismissal and
+server receipt independently while checking the real controls.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
 tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
 its Ticket's message are separate cards, Skip is per card, the top bar offers

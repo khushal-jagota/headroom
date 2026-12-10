@@ -54,6 +54,16 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const inspectionSource = useRef<'mouse' | 'keyboard' | 'touch' | null>(null);
   const found = data.findIndex(datum => datum.key === activeKey);
   const index = found < 0 ? null : found;
+  // Inspection repaints colours only. `shown` is the bar they were last resolved for. A repaint
+  // waits while the bars move, so a bar that is still growing keeps its own motion.
+  const shown = useRef<number | null>(null), wanted = useRef(index), moving = useRef(false), drawnKeys = useRef('');
+  wanted.current = index;
+  function repaint() {
+    const c = chart.current;
+    if (!c || moving.current || shown.current === wanted.current) return;
+    shown.current = wanted.current;
+    c.update('none');
+  }
   const reduce = useReducedMotion();
   const plotted = series.length ? series : [{ name: block.title ?? 'Current', points: [] }];
   const latest = data.at(-1)?.values;
@@ -97,7 +107,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       const at = (i: number) => Array.isArray(solid) ? solid[i] : solid;
       dataset.backgroundColor = context => {
         const value = at(context.dataIndex) as string;
-        return index === null || index === context.dataIndex ? value : `${value}73`;
+        return shown.current === null || shown.current === context.dataIndex ? value : `${value}73`;
       };
       dataset.hoverBackgroundColor = context => at(context.dataIndex) as string;
     }
@@ -106,7 +116,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       options: {
         responsive: true, maintainAspectRatio: false,
         events: ['mousemove', 'mouseout', 'touchstart', 'touchmove'],
-        animation: reduce ? false : { duration: motionTokens.duration.bar * 1000, easing: 'easeInOutCubic' },
+        animation: reduce ? false : { duration: motionTokens.duration.bar * 1000, easing: 'easeInOutCubic', onComplete: () => { moving.current = false; repaint(); } },
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { display: false },
@@ -124,14 +134,31 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         },
       },
     } satisfies import('chart.js').ChartConfiguration<'bar' | 'line'>;
-    if (chart.current) {
-      chart.current.data = configuration.data;
-      chart.current.options = configuration.options;
-      chart.current.update();
+    shown.current = index;
+    moving.current = !reduce;
+    const current = chart.current;
+    // The same days with new readings keep their bars. Other days, such as another range, grow afresh.
+    const keys = data.map(d => d.key).join('\u0000'), sameDays = keys === drawnKeys.current;
+    drawnKeys.current = keys;
+    if (current) {
+      // Chart.js keeps a dataset's bars only while the dataset object is the same one. A new
+      // object draws new bars from zero, so each kept dataset takes its new settings in place
+      // and its bars move to their new readings.
+      current.data.labels = configuration.data.labels;
+      current.data.datasets = !sameDays ? datasets : datasets.map((next, i) => {
+        const kept = current.data.datasets[i] as unknown as Record<string, unknown> | undefined;
+        if (!kept || kept.type !== next.type) return next;
+        for (const key of Object.keys(kept)) if (!(key in next)) delete kept[key];
+        return Object.assign(kept, next) as unknown as typeof next;
+      });
+      current.options = configuration.options;
+      current.update();
     } else chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     // v5.2: a chat snapshot's key starts on the plot area's left edge (past the y-axis numbers).
-    if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, index]);
+    if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend]);
+
+  useEffect(repaint, [index]);
 
   useEffect(() => () => { chart.current?.destroy(); chart.current = null; }, []);
 

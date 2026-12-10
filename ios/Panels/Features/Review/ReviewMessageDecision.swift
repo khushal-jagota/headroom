@@ -262,7 +262,7 @@ extension APIClient {
         await settled()
         let through = markReadThrough
         guard let api, let id = item?.conversationId, through > 0, !busy, !accepted else { return false }
-        do { try Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
+        do { try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
         catch { self.error = error.localizedDescription; return false }
     }
     func clearAcceptedDraft() { composer.draft = ""; composer.attachments = [] }

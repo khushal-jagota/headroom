@@ -332,6 +332,20 @@ import SwiftUI
 
     func ticketStamp(_ id: String) -> String? { recordStamps[RecordKey(kind: "ticket", id: id)] }
 
+    /// Check facts that arrived while an approval prepared on this phone. An
+    /// offline or partial view can still use the exact saved proposal.
+    func permitsApproval(server: String, ticket: TicketDetail, proposal: TicketProposal) -> Bool {
+        guard LocalStore.server(baseURL) == server else { return false }
+        guard let view, let presentation else { return true }
+        let item = ReviewItem(reviewItemType: "proposal", ticketId: ticket.id, field: proposal.field,
+            title: ticket.title, waitingSince: proposal.createdAt, proposalID: proposal.proposalID)
+        return presentation.proposalWaits(item, in: view) != false &&
+            !view.content.records.contains { record in
+                guard case let .ticket(id, row) = record, id == ticket.id, let holder = row.ceilingHolder else { return false }
+                return row.stage != ticket.stage || holder.kind != ticket.ceilingHolder.kind || holder.id != ticket.ceilingHolder.id
+            }
+    }
+
     /// An orchestrator page: its record, and its children window's members and total.
     func managerStamp(_ id: String) -> String? { ownerStamp(RecordKey(kind: "manager", id: id), children: .manager(id)) }
 

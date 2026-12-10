@@ -53,13 +53,15 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   await expect(sidebar.locator(`[data-bucket-key="agent"] [data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(sidebar.locator(`[data-bucket-key="status_awaiting_approval"] [data-ticket-id="${parked}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(sidebar.locator(`[data-ticket-id="${quiet}"]`)).toHaveCount(0);
-  // The page card ignores Focus: its agent groups start closed, count their Tickets with a
-  // message for the owner, and open on every Ticket.
+  // The page card ignores Focus: its agent groups start closed, show their total, keep the
+  // Tickets with a message for the owner, and open on every Ticket.
   const card = page.locator(`[data-manager-children="manager:${item.id}"]`);
   const agent = card.locator('[data-workspace-group="agent"]');
   const head = agent.locator('.group-head');
   await expect(head).toHaveAttribute('aria-expanded', 'false', { timeout: WAIT_MS });
-  await expect(agent.locator('[data-group-count]')).toHaveText('1', { timeout: WAIT_MS });
+  await expect(agent.locator('[data-group-count]')).toHaveText('2', { timeout: WAIT_MS });
+  await expect(agent.locator(`[data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
+  await expect(agent.locator(`[data-ticket-id="${quiet}"]`)).toHaveCount(0);
   await head.click();
   await expect(head).toHaveAttribute('aria-expanded', 'true');
   await expect(agent.locator('[data-group-count]')).toHaveCount(0);

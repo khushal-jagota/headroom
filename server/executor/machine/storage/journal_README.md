@@ -16,7 +16,17 @@ Main retains canonical shared error constructors. Codec and policy calls run ins
 
 All APIs are asynchronous. Command/result inputs use canonical bytes or text, without a wire body cap for journal results.
 Journal reads use the shared native schema boundary. Canonical writes use `encode_value` and `JSON.stringify`.
-Mailbox intake, unfinished-command recovery, and tombstone compaction retain their atomic transactions and SQL sort clauses.
+Mailbox intake and unfinished-command recovery keep their existing transactions.
+A settlement that leaves a finished command with its result acknowledged and all outputs published queues that command ID in the same commit.
+The journal worker checks eligibility again in a separate compaction transaction, because a duplicate can reopen reporting or output publication.
+Compaction preserves start and stop evidence and leaves the existing tombstone for other commands.
+A failure preserves settlement, queued IDs, and scan progress. The next settlement or worker open retries compaction.
+
+On the first open of an older spool, the journal saves a high-water row ID.
+It visits at most 32 queued or historical rows per batch and saves history progress with each batch.
+Normal journal requests can run between batches. An idle reporter wake only asks for results to report.
+The command rows and format version stay compatible with the previous runtime, which can open the same spool.
+The added settlement trigger also queues commands that the previous runtime settles during rollback.
 The worker completes full snapshot normalization before it exposes the first row, preserving failure order.
 
 The journal returns cursor rows with `CanonicalReader` objects. Their `byte_count` is a safe number from the worker's Buffer length.

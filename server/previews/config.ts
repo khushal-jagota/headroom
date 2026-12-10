@@ -26,6 +26,7 @@ export const WEBSOCKET_PING_SECONDS = 20;
 export const WEBSOCKET_PONG_SECONDS = 10;
 export const CLOSE_SECONDS = 1;
 export const LIFECYCLE_SECONDS = 1;
+export const LISTENER_RESTART_SECONDS = 30;
 export const ACCEPT_RETRY_SECONDS = 0.01;
 export const DATABASE_BUSY_MILLISECONDS = 250;
 export const RESERVED_PANELS_PORT = 8767;

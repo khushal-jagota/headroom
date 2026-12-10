@@ -40,6 +40,25 @@
   src: url("/assets/fonts/JetBrainsMono-Bold.woff2") format("woff2");
 }
 
+/* Review's count of cards left: its ink is a registered colour, so its flash can ease from the
+ * needs-you accent to grey (ReviewCount.svelte). */
+@property --review-count-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2a2a2a;
+}
+
+/* Archivo, self-hosted (OFL; see THIRD_PARTY_NOTICES.md): only Review's count of cards left, the
+ * one numeral outside the sans voice. The file holds the ten digits, cut at its heaviest,
+ * narrowest instance (weight 900, width 62). */
+@font-face {
+  font-family: "Archivo Folio";
+  font-style: normal;
+  font-weight: 900;
+  font-display: block;
+  src: url("/assets/fonts/Archivo-Folio.woff2") format("woff2");
+}
+
 :root {
   --setup-column-width: 560px;
   --setup-bar-height: 76px;
@@ -246,6 +265,61 @@
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;
   --motion-enter: 320ms;
+
+  /* Character (DESIGN.md, "Character in the frame"). The one pulse: every colour moment comes in
+   * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Seams, Review's count and
+   * the Focus switch all read these three, and nothing writes its own timing. */
+  --pulse-in: 120ms;
+  --pulse-hold: 140ms;
+  --pulse-out: 740ms;
+  /* The seams' strengths: the tint that stays on the page you are on, and the glow round a
+   * hovered sidebar card. A pulse is the full colour. */
+  --seam-tint: .24;
+  --seam-hover: .4;
+  /* Seam colours. A project takes the next of the seven in the order projects were made; the
+   * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
+   * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),
+   * and so does teal (it read as green). */
+  --seam-project-1: #e0266f; /* pink */
+  --seam-project-2: #c8102e; /* red */
+  --seam-project-3: #ff5a1f; /* orange */
+  --seam-project-4: #0f8a4b; /* green */
+  --seam-project-5: #0098c8; /* cyan */
+  --seam-project-6: #1f46e0; /* cobalt */
+  --seam-project-7: #6b2bd9; /* violet */
+  --seam-chief: #f5cc00;
+  --seam-review: var(--accent-bright);
+  /* The bottom card's places: a deep tile on hover, one colour each, the glyph in its partner. */
+  --place-tile-review: #1f46e0;
+  --place-tile-review-glyph: #f2b600;
+  --place-tile-review-ink: #fbf3e1;
+  --place-tile-settled: #0b6b3a;
+  --place-tile-settled-glyph: #ffa3c4;
+  --place-tile-usage: #ff5a1f;
+  --place-tile-usage-glyph: #1c2a8a;
+  --place-tile-settings: #f5cc00;
+  --place-tile-settings-glyph: #0d5c33;
+  /* The Focus switch's pulse: Focus is cobalt with a gold knob, Managers only green with pink. */
+  --focus-pulse-1-track: #1f46e0;
+  --focus-pulse-1-knob: #f2b600;
+  --focus-pulse-1-stop: rgb(242 182 0 / 60%);
+  --focus-pulse-2-track: #0c7a44;
+  --focus-pulse-2-knob: #f0418a;
+  --focus-pulse-2-stop: rgb(240 65 138 / 62%);
+  /* Inline links in text: pink at rest, a cobalt block with white words on hover. */
+  --link-ink: #ff5fa2;
+  --link-underline: color-mix(in srgb, #ff5fa2 55%, transparent);
+  --link-hover-block: #1c48ff;
+  --link-hover-ink: #fff;
+  /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
+  --review-count-rest: #2a2a2a;
+  --review-count-flash: var(--accent-bright);
+  /* The cut-out square on Review's final page: five designed spots, one colour each. */
+  --final-square-1: #e3186a; /* pink, halfway up the left */
+  --final-square-2: #1f3fd0; /* cobalt, high on the right */
+  --final-square-3: #f2b705; /* gold, resting on the composer */
+  --final-square-4: #0f6b3a; /* green, cut by the right edge */
+  --final-square-5: #d8401c; /* vermilion, the bottom-right corner */
 
   /* The hidden rail grip starts at this vertical scale before its reveal. */
   --rail-grip-rest-scale: 0.6;
@@ -780,7 +854,6 @@
   --cv-list-marker: #8f8f8f;
   --cv-inline-code-surface: #232323;
   --cv-inline-code-ink: #e0e0e0;
-  --cv-answer-link-underline: rgb(236 236 236 / 50%);
 
   /* Surfaces: the composer, an ask, the newest error, attachment cards and charts are one
      Surface; code blocks sit on their own. */

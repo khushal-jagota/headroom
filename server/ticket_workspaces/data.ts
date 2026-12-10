@@ -8,6 +8,16 @@ type StateRow = { ticket_id: string; ended_at: number | null; deleted: number };
 function state(row: StateRow): WorkspaceState {
   return { ...row, deleted: Boolean(row.deleted) };
 }
+export function ticket_id_for_conversation(sql: ReadSql, conversation_id: string): string | null {
+  return (
+    sql.get<{ ticket_id: string }>(
+      'SELECT ticket_id FROM ticket_conversations WHERE conversation_id=? UNION ALL ' +
+        'SELECT id FROM tickets WHERE conversation_id=? UNION ALL ' +
+        'SELECT ticket_id FROM ticket_workspace_conversations WHERE conversation_id=? LIMIT 1',
+      [conversation_id, conversation_id, conversation_id],
+    )?.ticket_id ?? null
+  );
+}
 export function read_workspace_states(sql: ReadSql): Map<string, WorkspaceState> {
   return new Map(
     sql

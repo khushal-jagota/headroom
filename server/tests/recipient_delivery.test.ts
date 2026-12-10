@@ -293,8 +293,16 @@ test('an absent machine holds every mode in order through a restart and delivers
   };
   const f = setup({ core });
   await f.start();
+  const first_content = text_message_content('first queued');
+  const first_options = {
+    sender_label: 'Owner',
+    sender_message_id: 'one',
+    recovery_references: [{ interruption_id: 'interrupted' }],
+  };
+  expect(await f.core.send('core', first_content, first_options)).toBeInstanceOf(
+    PromptDeliveryQueued,
+  );
   for (const [text, id, mode] of [
-    ['first queued', 'one', 'queue'],
     ['then steered', 'two', 'steer'],
     ['then sent now', 'three', 'send_now'],
   ] as const)
@@ -315,6 +323,9 @@ test('an absent machine holds every mode in order through a restart and delivers
         (await restarted.core.held_prompts('core')).map((row) => row.sender_message_id),
       ).toEqual(['one', 'two', 'three']),
     );
+    expect(await restarted.core.send('core', first_content, first_options)).toMatchObject({
+      queue_position: 1,
+    });
     expect(restarted.children).toHaveLength(0);
     away = false;
     // The machine's return wakes the conversation, as its lease does in production.

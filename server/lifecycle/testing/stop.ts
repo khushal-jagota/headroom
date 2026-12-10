@@ -9,6 +9,7 @@ import { VideoUploadService } from '../../conversation/video_uploads/service.ts'
 import { observe_shutdown } from '../../conversation/shutdown.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../configuration.ts';
 import { create_backend_runtime } from '../../conversation/snapshot/composition.ts';
+import { http_route_label } from '../../core/http/lifetime.ts';
 
 export async function stop_host_proof(spec: {
   root: string;
@@ -163,7 +164,9 @@ export async function stop_host_proof(spec: {
                     put('iterator-returned', true);
                   }
                 }
-                const stream = Readable.from(request.request_lifetime!.iterator(output()));
+                const stream = Readable.from(
+                  request.request_lifetime!.iterator(http_route_label(request), output()),
+                );
                 reply.raw.once('close', () => {
                   put('iterator-disconnected', true);
                   stream.destroy();

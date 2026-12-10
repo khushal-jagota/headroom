@@ -97,10 +97,9 @@ import XCTest
         page.composer.draft = "Do not duplicate"
         _ = await page.send()
         let identity = try XCTUnwrap(page.attempt?.id)
-        let record = try XCTUnwrap(LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "outbox", id: identity))
-        let original = record.payload
-        defer { record.payload = original }
-        record.payload = Data("unreadable".utf8)
+        let server = LocalStore.server(api.baseURL)
+        let storeURL = LocalStore.directory.appendingPathComponent("phone.store")
+        try replaceOutgoingPayload(Data("unreadable".utf8), storeURL: storeURL, server: server, id: identity)
         let restored = ReviewChiefMessageModel()
         restored.restore(api: api)
         XCTAssertTrue(restored.blocked)
