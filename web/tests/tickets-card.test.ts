@@ -1,8 +1,8 @@
 // The Tickets card on Manager and Chief pages has its own rules for which groups it draws, which
-// start open and which heading shows a count. A regression here shows the wrong groups or counts
-// on every Manager page, and no other test reads these rules.
+// start open and which rows a closed group keeps. A regression here shows the wrong groups or
+// hides a Ticket that needs the owner on every Manager page, and no other test reads these rules.
 import { expect, it } from "vitest";
-import { ticketsCardGroupOpen, ticketsCardGroups, ticketsCardHeadingCount } from "../src/lib/ticketsCard";
+import { ticketsCardGroupOpen, ticketsCardGroups, ticketsCardRows } from "../src/lib/ticketsCard";
 import type { WorkItemTicketFacts } from "../src/lib/workItemPresentation";
 
 const ticket = (id: string, facts: { owner?: boolean; message?: boolean } = {}) =>
@@ -27,11 +27,11 @@ it("starts with Needs your approval and Yours open, and the reader's choice wins
   expect(ticketsCardGroupOpen("done", { done: true })).toBe(true);
 });
 
-it("counts the blue rows on a closed group only, and never on Backlogged or Done", () => {
-  const rows = [ticket("approve", { owner: true }), ticket("message", { message: true }), ticket("both", { owner: true, message: true }), ticket("quiet")];
-  expect(ticketsCardHeadingCount({ key: "agent", tickets: rows }, false)).toBe(3);
-  expect(ticketsCardHeadingCount({ key: "agent", tickets: rows }, true)).toBeNull();
-  expect(ticketsCardHeadingCount({ key: "agent", tickets: [ticket("quiet")] }, false)).toBeNull();
-  expect(ticketsCardHeadingCount({ key: "backlog", tickets: rows }, false)).toBeNull();
-  expect(ticketsCardHeadingCount({ key: "done", tickets: rows }, false)).toBeNull();
+it("keeps the blue rows of a closed active group in order, and none of a closed Backlogged or Done", () => {
+  const rows = [ticket("approve", { owner: true }), ticket("quiet"), ticket("message", { message: true }), ticket("both", { owner: true, message: true })];
+  expect(ticketsCardRows({ key: "agent", tickets: rows }, false).map((row) => row.id)).toEqual(["approve", "message", "both"]);
+  expect(ticketsCardRows({ key: "agent", tickets: rows }, true)).toEqual(rows);
+  expect(ticketsCardRows({ key: "backlog", tickets: rows }, false)).toEqual([]);
+  expect(ticketsCardRows({ key: "done", tickets: rows }, false)).toEqual([]);
+  expect(ticketsCardRows({ key: "done", tickets: rows }, true)).toEqual(rows);
 });

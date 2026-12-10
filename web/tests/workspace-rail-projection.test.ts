@@ -1,5 +1,5 @@
 import { WORKER_STATUS_LABEL } from "../../server/tickets/logic/status_presentation";
-import { managerPageGroups } from "../src/lib/managerPage";
+import { workItemWorkGroups } from "../src/lib/workItemPresentation";
 import { describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import type { BoardCard, BoardManager, ManagerWorkspaceTicket } from "../src/lib/types";
@@ -77,7 +77,7 @@ describe("manager rail projection", () => {
     expect(before.chiefGroups.map((group) => [group.key, group.cards.map((row) => row.id)]))
       .toEqual([["awaiting_approval", ["approval"]], ["awaiting_answer", ["answer"]],
         ["assigned", ["assigned"]], ["errored", ["error"]], ["agent", ["recent", "tie-a", "tie-b", "working"]], ["empty", ["quiet"]]]);
-    const page = managerPageGroups(rows);
+    const page = workItemWorkGroups(rows);
     const presentation = page.map((group) => ({key:group.key,
       label:group.key === "empty" ? "Other" : group.label,
       defaultCollapsed:group.quiet, cards:group.tickets}));
