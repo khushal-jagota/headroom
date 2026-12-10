@@ -27,6 +27,7 @@ import type { Message } from './contracts.ts';
 import * as controls from './controls.ts';
 import { refused_row, uncertain_row, same_message, outcome_fate } from './messages.ts';
 import { ConversationRecord } from '../record/contracts.ts';
+import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
 import { leading_run_that_can_share_a_turn } from '../logic/held_line.ts';
@@ -116,6 +117,28 @@ async function send_owned(
     return duplicate;
   }
   try {
+    if (message.recipient?.kind === 'manager') {
+      const follows_queue =
+        mode === PromptDeliveryMode.queue ||
+        (mode === PromptDeliveryMode.steer &&
+          controls.active_steer_hold_reason(host, state, message) !== null);
+      const model =
+        message.selection_change?.model ??
+        (follows_queue
+          ? host.options.store.start_admission_database.read(
+              (sql) => read_next_run_choice(sql, state.record.conversation_id)?.model,
+            )
+          : null) ??
+        state.record.model;
+      if (model !== null) {
+        const refusal = host.options.delivery_model_refusal(
+          state.record.backend_key,
+          model,
+          state.record.conversation_id,
+        );
+        if (refusal !== null) throw new PlannerError('validation', refusal);
+      }
+    }
     const recipient_attempt = admit_recipient_delivery(
       host.options.store.start_admission_database,
       state.record.conversation_id,

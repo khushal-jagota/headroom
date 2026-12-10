@@ -8,6 +8,7 @@ import type { StartedServer } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { BackendStateStore } from '../conversation/backend_state.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
@@ -42,10 +43,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
-    tx.run(
-      `INSERT INTO manager_launch_defaults SELECT 1,employee_backend,employee_launch_model,
-        employee_launch_reasoning_effort FROM chief_settings`,
-    );
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','gpt-5.3-codex-spark','high')");
     return create_manager(tx, {
       title: 'Repeat Manager',
       project_id: 'project_other',
@@ -374,6 +372,76 @@ test('a repeated first message reaches each owner once and the repeat is answere
       text: 'keep these words',
       detail: null,
     });
+    // The catalog can drop a saved model after the Manager already has a conversation.
+    // Exercise the HTTP acceptance receipt, which core delivery tests do not observe.
+    await registry.child(target).finish();
+    await registry.child(target).flush_events();
+    database.write((tx) =>
+      tx.run(
+        'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
+        [
+          HOME_MACHINE_ID,
+          'codex',
+          JSON.stringify({
+            models_complete: true,
+            available_models: [{ model_id: 'gpt-6.2-sol' }],
+          }),
+        ],
+      ),
+    );
+    const retired_model_send = {
+      conversation_id: target,
+      content: [{ piece: 'text', text: 'Retry these same words' }],
+      sender_label: 'You',
+      mode: 'queue',
+      sender_message_id: 'retired-manager-model',
+    };
+    const refusal = await call(
+      'POST',
+      manager_owner.base + '/send',
+      JSON.stringify(retired_model_send),
+    );
+    const refusal_receipt = await settled(
+      'manager',
+      manager.id,
+      retired_model_send.sender_message_id,
+    );
+    const reason =
+      'Model "gpt-5.3-codex-spark" is not offered by codex on Home. Choose one of: gpt-6.2-sol.';
+    expect({ refusal, refusal_receipt }).toMatchObject({
+      refusal: { status: 400, body: { error: { message: reason } } },
+      refusal_receipt: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },
+    });
+    expect(
+      database.read((sql) =>
+        sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
+          `${target}:${retired_model_send.sender_message_id}`,
+        ]),
+      ),
+    ).toBeUndefined();
+    const retry_id = 'retry-manager-model';
+    const retry = await call(
+      'POST',
+      manager_owner.base + '/send',
+      JSON.stringify({
+        ...retired_model_send,
+        model: 'gpt-6.2-sol',
+        sender_message_id: retry_id,
+      }),
+    );
+    expect(retry).toMatchObject({
+      status: 200,
+      body: { conversation_id: target, fate: 'accepted' },
+    });
+    expect(await settled('manager', manager.id, retry_id)).toMatchObject({
+      conversation_id: target,
+      outcome: 'delivered',
+    });
+    expect(await registry.child(target).inspect()).toMatchObject({
+      delivered_text: expect.arrayContaining(['Retry these same words']),
+    });
+    expect(manager_owner.link()).toBe(target);
+    expect(prompts(queued_id)).toEqual([{ conversation_id: target, kind: 'prompt' }]);
     // A plain-HTTP sender that names its message is answered at acceptance with that name.
     const named = { target: { kind: 'manager', id: manager.id }, message: 'named', mode: 'queue' };
     expect(
