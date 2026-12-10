@@ -105,7 +105,6 @@ export class MachineResultReporter {
       try {
         while (this.lifetime.alive && (await this.report_once()))
           delay = OUTBOX_RETRY_INITIAL_SECONDS;
-        if (this.lifetime.alive) await this.dependencies.journal.shrink_to_tombstones();
       } catch (error) {
         this.dependencies.journal.assert_healthy();
         if (!this.lifetime.alive) throw error;
