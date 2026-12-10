@@ -11,7 +11,6 @@
     emptyUserInputDraft,
     toggleUserInputChoice,
     userInputOptionForKey,
-    typedFirstAnswer,
     userInputAnswerFor,
     withOwnAnswer,
     type UserInputDraft
@@ -67,9 +66,9 @@
     /** Whether the question on screen takes an own answer, for the composer to say so. */
     acceptsOwnAnswer?: boolean;
     activeQuestionId?: string | null;
-    /** The answer went through, so the composer can let its answer words go. `followUpAnswered`
-     *  says whether the follow-up it held went out as the first question's typed answer. */
-    onOwnAnswerUsed?: (requestId: string, questionIds: string[], followUpAnswered: boolean) => void;
+    /** The answer went through, so the composer can let go of what it sent and give back
+     *  the rest of the follow-up it held. */
+    onOwnAnswerUsed?: (requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers) => void;
     /** The person chose "Something else": the composer takes the cursor. */
     onWriteOwnAnswer?: () => void;
     onSubmit?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
@@ -117,7 +116,7 @@
     question === undefined ? [] : userInputAnswerFor(effectiveDraft, question)
   );
   let allAttachments = $derived(ownAnswer !== null
-    ? { ...attachmentDrafts, ...(question ? { [question.question_id]: ownAttachments } : {}) }
+    ? { ...attachmentDrafts, ...(question?.allow_other ? { [question.question_id]: ownAttachments } : {}) }
     : Object.fromEntries(Object.entries(standaloneDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)])));
   $effect(() => {
     const requestId = request.requestId;
@@ -234,12 +233,12 @@
       const submittedQuestionIds = request.questions.map((each) => each.question_id);
       const submittedDestinationId = uploadDestination.id;
       const releaseSubmittedDraft = onOwnAnswerUsed;
-      const followUpAnswered = typedFirstAnswer(request.questions, answers);
+      const submittedQuestions = request.questions;
       submitting = true;
       try {
         const accepted = await onSubmit?.(answers);
         if (accepted === true && (request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
-          releaseSubmittedDraft?.(submittedRequestId, submittedQuestionIds, followUpAnswered);
+          releaseSubmittedDraft?.(submittedRequestId, submittedQuestions, answers);
           completedRequest = true;
           clearUserInputDraft(submittedConversationId, submittedRequestId);
           for (const questionId of submittedQuestionIds) clearAttachmentDraft(`answer:${submittedDestinationId}:${submittedRequestId}:${questionId}`);
