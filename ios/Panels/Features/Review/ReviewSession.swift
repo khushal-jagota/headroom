@@ -341,11 +341,13 @@ struct ReviewQueue: Equatable, Sendable {
         guard shown?.id == item.id else { return }
         let current = window.first { $0.id == item.id } ?? item
         let whole = queue.skipsWholeEntry(current, in: cards)
+        // The queue can already hold a message that arrived after the card read its run.
+        let shown = item.isMessage ? messageDecisions.skipThrough(item.id) : nil
         if let skipScope, let skipStore {
-            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, for: skipScope.installation)
+            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown, for: skipScope.installation)
             queue.pendingSkips = skipStore.pendingList(skipScope.installation)
         } else {
-            queue.pendingSkips = queue.pendingSkips.skipping(current, at: Date.now.timeIntervalSince1970, whole: whole)
+            queue.pendingSkips = queue.pendingSkips.skipping(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown)
         }
         queue.skip(item)
         // A card offered again reads its run again, as a freshly opened card does.
@@ -428,6 +430,7 @@ struct ReviewQueue: Equatable, Sendable {
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
     func drop(_ id: String) { decisions[id] = nil }
+    func skipThrough(_ id: String) -> Int { decisions[id]?.skipThrough ?? 0 }
 }
 
 /// Ask decisions keyed by card, shared by the visible card and the read-ahead.

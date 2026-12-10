@@ -30,12 +30,17 @@
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
 
-  let { item, onSkip, onResolved, onBusy, footer, decisionActions, embedded=false, replyOnly=false }: {
+  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, footer, decisionActions, embedded=false, replyOnly=false }: {
     /** The queue's Skip / Open ticket for the Ticket this message belongs to, in the card's action row. */
     decisionActions?:Snippet;
     embedded?:boolean;
     /** Only the reply and its row, for the bar under an artifact opened from this message. */
     replyOnly?:boolean;
+    /** The card reports the newest message it shows, or null while it shows none. */
+    onShown?:(through:number|null)=>void;
+    /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
+     *  Mark read and a reply from under a file never cover a message the card did not show. */
+    shownThrough?:number;
     item:ReviewMessageItem; onSkip:()=>void; onResolved:(through:number)=>void;
     onBusy?:(busy:boolean,conversationId:string)=>void; footer?:Snippet;
   } = $props();
@@ -52,7 +57,8 @@
   });
   // Refused or uncertain replies return to the field with their warning.
   const recovery = new ReviewReplyRecovery(composer);
-  let loaded = $state(false);
+  let cardLoaded = $state(false);
+  let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
   let markingRead = $derived(markingReadConversations.has(conversationId));
@@ -65,7 +71,7 @@
   let busy = $derived(markingRead || composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
-  let through = $derived(events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
+  let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
   const recapBody = selectedRecap(() => item.recap_reference, () => true);
   let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
@@ -94,14 +100,15 @@
       const rows = await readEventsAfter(conversationId, view.owner_read_through_sequence);
       if (destroyed) return;
       events = unreadOwnerMessages(rows, view.owner_read_through_sequence);
-      loaded = true;
+      cardLoaded = true;
       ownerReadThrough = view.owner_read_through_sequence;
+      onShown?.(through);
     } catch (problem) { if (!destroyed) error = problem; }
   }
 
   onMount(() => {
     const unmount = composer.mount();
-    void load();
+    if (!replyOnly) { onShown?.(null); void load(); }
     // The other copy of this message still reports work that both share, such as a Mark read
     // sent from the bar under an artifact that closed meanwhile.
     return () => { destroyed = true; unmount(); if (!markingReadConversations.has(conversationId) && !composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
