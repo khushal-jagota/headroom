@@ -587,19 +587,41 @@ def main() -> int:
     lock = threading.RLock()
 
     approval_gates: dict[str, dict[str, Any]] = {}
+    approval_checkpoints: list[dict[str, Any]] = []
     approval_requests: list[dict[str, Any]] = []
     approval_template = copy.deepcopy(tickets.get("offline-1")) if APPROVAL_FEEDBACK else None
     approval_revision = 10
 
     def approval_checkpoint(name: str) -> int:
+        nonlocal approval_revision
         with lock:
             gate = approval_gates.get(name)
             if not gate:
                 return 200
             gate["held"] = True
-        if not gate["release"].wait(42):
-            return 504
-        return 507 if gate["fail"] else 200
+            checkpoint: dict[str, Any] = {"point": name}
+            if gate["replace_proposal"]:
+                ticket = tickets["offline-1"]
+                proposal = ticket["pending_proposal"]
+                approval_revision += 1
+                checkpoint.update(proposal_id=proposal["proposal_id"], replacement_proposal_id=approval_revision)
+                ticket["proof_revision"] = approval_revision
+                proposal.update(proposal_id=approval_revision, created_at=approval_revision, body="Replacement proposal.")
+        if gate["replace_proposal"]:
+            # Publish through the existing one-second navigation stream. The fixture owns
+            # this hold because the approval spinner can block XCTest's tap from returning.
+            time.sleep(2)
+            status = 200
+        elif gate["release"].wait(42):
+            status = 507 if gate["fail"] else 200
+        else:
+            status = 504
+        with lock:
+            gate["held"] = False
+            approval_checkpoints.append(dict(checkpoint, status=status))
+            if gate["replace_proposal"]:
+                del approval_gates[name]
+        return status
 
     def native_control_allowed() -> bool:
         if not server_only:
@@ -1422,6 +1444,7 @@ def main() -> int:
                 "message_attempts": state["message_attempts"],
                 "refused_messages": state["refused_messages"],
                 "decision_posts": state["decision_posts"],
+                "approval_checkpoints": approval_checkpoints,
                 "approval_requests": approval_requests,
                 "decision_receipt_reads": state["decision_receipt_reads"],
                 "reads": state["reads"],
@@ -1471,8 +1494,14 @@ def main() -> int:
                         return
                     with lock:
                         if action == "arm":
-                            approval_gates[key] = dict(release=threading.Event(), held=False, fail=False)
+                            replace_proposal = key == "replacement"
+                            point = "draft" if replace_proposal else key
+                            approval_gates[point] = dict(release=threading.Event(), held=False, fail=False,
+                                                         replace_proposal=replace_proposal)
                         elif action in ("release", "fail"):
+                            if not approval_gates.get(key, {}).get("held"):
+                                self.respond({"error": f"{key} is not held"}, 409)
+                                return
                             gate = approval_gates.pop(key)
                             gate["fail"] = action == "fail"
                             gate["release"].set()
@@ -1498,12 +1527,6 @@ def main() -> int:
                             state.update(slow=False, read_through=3, historical_read=True)
                             self.respond({"proposal_id": approval_revision})
                             return
-                        elif action == "replace":
-                            approval_revision += 1
-                            ticket = tickets["offline-1"]
-                            ticket["proof_revision"] = approval_revision
-                            ticket["pending_proposal"].update(proposal_id=approval_revision,
-                                created_at=approval_revision, body="Replacement proposal.")
                         else:
                             self.respond({}, 400)
                             return
