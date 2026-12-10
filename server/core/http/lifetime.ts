@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import type { Socket } from 'node:net';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError } from './errors.ts';
+import { MAX_PENDING_HTTP_WORK_LOG_ENTRIES } from './configuration.ts';
 
 /** Only an admitted in-process relay can attach this exact invocation's scope. */
 export const ADMITTED_REQUEST_SCOPE = Symbol('admitted request scope');
@@ -16,9 +17,16 @@ declare module 'fastify' {
   }
 }
 
+export function http_route_label(request: FastifyRequest): string {
+  return request.routeOptions.url ?? 'unmatched route';
+}
+
 /** Socket/response completion never substitutes for actual handler/iterator work. */
 export class HttpRequestScope {
-  readonly #pending = new Set<Promise<void>>();
+  readonly #pending = new Map<
+    Promise<void>,
+    { name: string; operation: string; started_at: number }
+  >();
   readonly #connections = new Map<Socket, number>();
   #sealed = false;
   own_connection(socket: Socket): void {
@@ -57,17 +65,14 @@ export class HttpRequestScope {
   seal(): void {
     this.#sealed = true;
   }
-  run<T>(operation: () => T | PromiseLike<T>): Promise<T> {
+  run<T>(name: string, operation_type: string, operation: () => T | PromiseLike<T>): Promise<T> {
     if (this.#sealed) return Promise.reject(new HttpError(503, 'the server is shutting down'));
-    return this.track(operation);
+    return this.track(name, operation_type, operation);
   }
   /** An already-owned callback can resume after seal. Retain it until it actually returns. */
-  track<T>(operation: () => T | PromiseLike<T>): Promise<T> {
-    let release!: () => void;
-    const actual = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    this.#pending.add(actual);
+  track<T>(name: string, operation_type: string, operation: () => T | PromiseLike<T>): Promise<T> {
+    const { promise: actual, resolve: release } = Promise.withResolvers<void>();
+    this.#pending.set(actual, { name, operation: operation_type, started_at: performance.now() });
     const finish = () => {
       this.#pending.delete(actual);
       release();
@@ -81,33 +86,38 @@ export class HttpRequestScope {
       return Promise.reject(error);
     }
   }
-  iterator<T>(source: AsyncIterable<T>): AsyncIterable<T> {
+  iterator<T>(name: string, source: AsyncIterable<T>): AsyncIterable<T> {
     const scope = this;
     return {
       [Symbol.asyncIterator]() {
         const iterator = source[Symbol.asyncIterator]();
+        const close = () =>
+          iterator.return?.() ?? Promise.resolve({ done: true as const, value: undefined });
         return {
           next: (...args: [] | [undefined]) =>
             scope.sealed
-              ? scope.track(
-                  () =>
-                    iterator.return?.() ??
-                    Promise.resolve({ done: true as const, value: undefined }),
-                )
-              : scope.track(() => iterator.next(...args)),
-          return: () =>
-            scope.track(
-              () =>
-                iterator.return?.() ?? Promise.resolve({ done: true as const, value: undefined }),
-            ),
+              ? scope.track(name, 'iterator return', close)
+              : scope.track(name, 'iterator next', () => iterator.next(...args)),
+          return: () => scope.track(name, 'iterator return', close),
           throw: (error: unknown) =>
-            scope.track(() => (iterator.throw ? iterator.throw(error) : Promise.reject(error))),
+            scope.track(name, 'iterator throw', () =>
+              iterator.throw ? iterator.throw(error) : Promise.reject(error),
+            ),
         };
       },
     };
   }
+  pending_summary() {
+    const now = performance.now();
+    const oldest: { name: string; operation: string; age_ms: number }[] = [];
+    for (const { name, operation, started_at } of this.#pending.values()) {
+      if (oldest.length === MAX_PENDING_HTTP_WORK_LOG_ENTRIES) break;
+      oldest.push({ name, operation, age_ms: Math.floor(now - started_at) });
+    }
+    return { total: this.#pending.size, oldest };
+  }
   async settled(): Promise<void> {
-    while (this.#pending.size) await Promise.all([...this.#pending]);
+    while (this.#pending.size) await Promise.all([...this.#pending.keys()]);
   }
 }
 
@@ -139,6 +149,8 @@ export function install_request_lifetime(
     }
     request.request_lifetime = scope;
     void scope.track(
+      http_route_label(request),
+      'response',
       () =>
         new Promise<void>((resolve) => {
           reply.raw.once('finish', resolve);
@@ -150,12 +162,17 @@ export function install_request_lifetime(
     const handler = route.handler;
     route.handler = function (request, reply) {
       const operation = () => handler.call(this, request, reply);
-      return request.request_lifetime === scope ? scope.track(operation) : scope.run(operation);
+      const name = http_route_label(request);
+      return request.request_lifetime === scope
+        ? scope.track(name, 'handler', operation)
+        : scope.run(name, 'handler', operation);
     };
   });
-  app.addHook('onSend', async (_request, _reply, payload) => {
+  app.addHook('onSend', async (request, _reply, payload) => {
     if (payload instanceof Readable) {
       void scope.track(
+        http_route_label(request),
+        'readable response',
         () =>
           new Promise<void>((resolve) => {
             if (payload.closed) resolve();

@@ -827,12 +827,14 @@ function install_old_websocket_refusal(app: FastifyInstance, services: ExecutorH
         close_before_accept(socket, { code: 1008 });
       }
     };
-    void (app.request_lifetime ? app.request_lifetime.run(operation) : operation()).catch(
-      (error: unknown) => {
-        console.error('Executor websocket upgrade failed:', error);
-        socket.destroy();
-      },
-    );
+    void (
+      app.request_lifetime
+        ? app.request_lifetime.run('/api/executor/connect', 'upgrade refusal', operation)
+        : operation()
+    ).catch((error: unknown) => {
+      console.error('Executor websocket upgrade failed:', error);
+      socket.destroy();
+    });
   };
   app.server.on('upgrade', upgrade);
   app.addHook('onClose', async () => {
@@ -878,7 +880,11 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
         head,
       );
     };
-    void (app.request_lifetime ? app.request_lifetime.run(operation) : operation()).catch(() => {
+    void (
+      app.request_lifetime
+        ? app.request_lifetime.run('/api/executor/previews/:id/connect', 'upgrade', operation)
+        : operation()
+    ).catch(() => {
       if (!socket.destroyed)
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     });
