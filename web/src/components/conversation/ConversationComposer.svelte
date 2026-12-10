@@ -346,18 +346,36 @@
   let questionUploadBusy = $derived(userInput !== null && pendingVideos.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
-  function clearQuestionDraft(requestId: string, questionIds: string[]): void {
+  /** The unsent follow-up the composer held when the waiting question arrived. The composer
+   *  is a question's typed-answer field only on a question that takes one. A question with
+   *  listed answers only shows this follow-up, and the answer gives it back. */
+  let followUp = $state<{ requestId: string; text: string } | null>(null);
+  function heldFollowUp(): { requestId: string; text: string } | null {
+    if (userInput !== null && followUp?.requestId !== userInput.requestId) followUp = { requestId: userInput.requestId, text };
+    return followUp;
+  }
+  $effect(() => { userInput?.requestId; untrack(heldFollowUp); });
+  function takesListedAnswersOnly(questionId: string | null): boolean {
+    return userInput?.questions.find((each) => each.question_id === questionId)?.allow_other === false;
+  }
+
+  function clearQuestionDraft(requestId: string, questionIds: string[], followUpAnswered: boolean): void {
     if (userInput !== null && userInput.requestId !== requestId) return;
+    const held = heldFollowUp();
+    if (held && takesListedAnswersOnly(activeQuestionId)) held.text = text;
+    const back = held?.requestId === requestId && !followUpAnswered ? held.text : "";
     releasePendingImages(pendingImages);
     for (const attachment of pendingVideos) releaseLocalPreview(attachment);
     pendingImages = []; pendingFiles = []; pendingVideos = []; attachmentOrder = [];
     rememberDraftVideo(localStorageKey, []);
     for (const questionId of questionIds) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, questionId), []);
-    text = ""; cursorAt = 0;
+    text = back; cursorAt = back.length;
     recordDraftChange();
   }
 
   function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], preservePendingUploads = false): void {
+    const held = heldFollowUp();
+    if (held && takesListedAnswersOnly(activeQuestionId)) held.text = text;
     activeQuestionId = questionId;
     releasePendingImages(pendingImages);
     const images = restoredPendingImages(attached, nextImageId);
@@ -372,7 +390,8 @@
     attachmentOrder = [...pendingImages.map((image) => ({ kind: "image" as const, id: image.id })), ...pendingFiles.map((file) => ({ kind: "file" as const, id: file.id })), ...pendingVideos.map((attachment) => ({ kind: "video" as const, id: attachment.id }))];
     for (const attachment of pendingVideos) if (attachment.phase === "validating") void transfers.validate(attachment);
     videoChanged();
-    text = words; cursorAt = words.length;
+    const shown = held && takesListedAnswersOnly(questionId) ? held.text : words;
+    text = shown; cursorAt = shown.length;
     recordDraftChange();
   }
   /** A free-text question uses this draft, including files, as its answer. Other asks keep

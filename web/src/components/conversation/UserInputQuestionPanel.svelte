@@ -11,6 +11,7 @@
     emptyUserInputDraft,
     toggleUserInputChoice,
     userInputOptionForKey,
+    typedFirstAnswer,
     userInputAnswerFor,
     withOwnAnswer,
     type UserInputDraft
@@ -66,8 +67,9 @@
     /** Whether the question on screen takes an own answer, for the composer to say so. */
     acceptsOwnAnswer?: boolean;
     activeQuestionId?: string | null;
-    /** The composer's words were taken as an answer, so the composer can let them go. */
-    onOwnAnswerUsed?: (requestId: string, questionIds: string[]) => void;
+    /** The answer went through, so the composer can let its answer words go. `followUpAnswered`
+     *  says whether the follow-up it held went out as the first question's typed answer. */
+    onOwnAnswerUsed?: (requestId: string, questionIds: string[], followUpAnswered: boolean) => void;
     /** The person chose "Something else": the composer takes the cursor. */
     onWriteOwnAnswer?: () => void;
     onSubmit?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
@@ -196,7 +198,9 @@
       selected: { ...draft.selected, [question.question_id]: [option] },
       other: { ...draft.other, [question.question_id]: "" }
     };
-    if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", attachmentDrafts[question.question_id] ?? []);
+    // A choice replaces typed words. A question with listed answers only has none, so the
+    // composer keeps its unsent follow-up.
+    if (composerAnswers && question.allow_other) onQuestionDraftChange?.(question.question_id, "", attachmentDrafts[question.question_id] ?? []);
     void continueOrSubmit();
   }
 
@@ -230,11 +234,12 @@
       const submittedQuestionIds = request.questions.map((each) => each.question_id);
       const submittedDestinationId = uploadDestination.id;
       const releaseSubmittedDraft = onOwnAnswerUsed;
+      const followUpAnswered = typedFirstAnswer(request.questions, answers);
       submitting = true;
       try {
         const accepted = await onSubmit?.(answers);
         if (accepted === true && (request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
-          releaseSubmittedDraft?.(submittedRequestId, submittedQuestionIds);
+          releaseSubmittedDraft?.(submittedRequestId, submittedQuestionIds, followUpAnswered);
           completedRequest = true;
           clearUserInputDraft(submittedConversationId, submittedRequestId);
           for (const questionId of submittedQuestionIds) clearAttachmentDraft(`answer:${submittedDestinationId}:${submittedRequestId}:${questionId}`);
