@@ -5,8 +5,7 @@
      motion. See lib/ticketsCard.ts for its rules. */
   import { onDestroy, tick, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
-  import { managerPageGroups } from "../lib/managerPage";
-  import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardHeadingCount, ticketsCardRowApproval, type TicketsCardGroup } from "../lib/ticketsCard";
+  import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardRowApproval, ticketsCardRows, type TicketsCardGroup } from "../lib/ticketsCard";
   import { workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { railPreview } from "../lib/workspaceRailInteraction";
@@ -45,27 +44,24 @@
   let activeWindow = $derived(navigationWindow(shared, "children", owner, "active"));
   let backlogWindow = $derived(navigationWindow(shared, "children", owner, "backlogged"));
   let doneWindow = $derived(navigationWindow(shared, "children", owner, "done"));
-  // A Manager reads each group's own window; the Chief groups one paged window.
-  let groupWindows = $derived(chief ? [] : TICKETS_CARD_ACTIVE_GROUPS.map(({ key }) => ({ key, window: navigationWindow(shared, "children", owner, "active", key) })));
+  // Each active group reads its own window, so a closed group has the rows that need the owner.
+  let groupWindows = $derived(TICKETS_CARD_ACTIVE_GROUPS.map(({ key }) => ({ key, window: navigationWindow(shared, "children", owner, "active", key) })));
   const windowRows = (window: ViewWindow | undefined) => window?.members.flatMap(({ id }) => { const row = shared?.ticketsById.get(id); return row ? [row] : []; }) ?? [];
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
   const answered = (window: ViewWindow | undefined) => window !== undefined && (window.total === 0 || window.request.limit > 0);
   const folder = (window: ViewWindow | undefined) => ({ tickets: windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
-    chief
-      ? managerPageGroups(windowRows(activeWindow)).map((group) => ({ key: group.key, tickets: group.tickets, total: group.tickets.length }))
-      : groupWindows.map(({ key, window }) => ({ key, tickets: windowRows(window), total: window?.total ?? 0, window })),
-    folder(backlogWindow), folder(doneWindow)));
+    groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
   // The card first draws when its own windows have all answered, and never goes back to loading.
   let settled = $derived(backlogWindow !== undefined && doneWindow !== undefined
-    && (chief ? answered(activeWindow) : activeWindow !== undefined && groupWindows.every(({ window }) => answered(window))));
+    && activeWindow !== undefined && groupWindows.every(({ window }) => answered(window)));
   let drawn = $state(false);
   $effect(() => { if (settled) drawn = true; });
 
   const demand = `children:${crypto.randomUUID()}`;
   $effect(() => {
     const rows = chief ? 30 : 60;
-    const windows = [viewWindow("children", owner, { child_filter: "active", limit: chief ? 30 : 0, ...pages.active })];
+    const windows = [viewWindow("children", owner, { child_filter: "active", limit: 0 })];
     for (const [filter, key] of [["backlogged", "backlog"], ["done", "done"]] as const)
       windows.push(viewWindow("children", owner, { child_filter: filter, limit: isOpen(key) ? rows : 0, ...pages[key] }));
     for (const { key, window } of groupWindows)
@@ -76,13 +72,16 @@
 
   const ticketHref = (ticket: WorkItemTicketFacts) => workspaceAddress(principal.kind === "manager"
     ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
-  const folderLoading = (group: Group) => (group.key === "backlog" || group.key === "done") && !answered(group.window);
+  const isFolder = (group: Group) => group.key === "backlog" || group.key === "done";
+  const folderLoading = (group: Group) => isFolder(group) && !answered(group.window);
 
   /* ── Motion ─────────────────────────────────────────────────────────────────────────────
      The card draws `presented`, not `groups` directly. A change that adds, removes or moves a
      drawn part plays the sidebar's Glide: exits fade, then the rest FLIP to their new places
      while arrivals fade in, and the card's height follows. Opening and closing a group slides
-     it. Every change animates the card's height, so the page below never jumps. */
+     it, unless the closed group keeps rows that need the owner: then those rows stay and the
+     others open and close around them. Every change animates the card's height, so the page
+     below never jumps. */
   let card = $state<HTMLElement | null>(null);
   let presented = $state.raw<Group[] | null>(null);
   let next = $derived(drawn ? groups : null);
@@ -92,14 +91,13 @@
   const token = (name: string) => card ? getComputedStyle(card).getPropertyValue(name).trim() : "";
   const ms = (name: string) => parseFloat(token(name)) || 0;
   // The parts a change can add, remove or move, by the same keys the DOM carries in data-m.
-  function parts(value: Group[] | null): string[] {
+  function parts(value: Group[] | null, open = isOpen): string[] {
     if (!value) return ["loading"];
     if (!value.length) return ["empty"];
     return value.flatMap((group) => {
-      const open = isOpen(group.key);
-      const count = ticketsCardHeadingCount(group, open);
-      const body = !open ? [] : folderLoading(group) ? [`loading:${group.key}`] : group.tickets.map((ticket) => `row:${ticket.id}`);
-      return [`head:${group.key}`, ...(count === null ? [] : [`count:${group.key}:${count}`]), ...body];
+      const shown = open(group.key);
+      const body = shown && folderLoading(group) ? [`loading:${group.key}`] : ticketsCardRows(group, shown).map((ticket) => `row:${ticket.id}`);
+      return [`head:${group.key}`, ...(shown ? [] : [`count:${group.key}:${group.total}`]), ...body];
     });
   }
   type Part = { node: HTMLElement; rect: DOMRect; color: string };
@@ -115,6 +113,23 @@
     node.style.overflow = "clip";
     return play(node, [{ height: `${from}px` }, { height: `${to}px` }], duration, 0, easing, "none").then(() => { node.style.removeProperty("overflow"); });
   }
+  const isRow = (key: string) => key.startsWith("row:");
+  const arrival = (key: string, node: HTMLElement, delay = isRow(key) ? RAIL_MOTION.fadeDelay : 0) =>
+    play(node, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], RAIL_MOTION.fadeIn, delay, RAIL_MOTION.enter);
+  // Each part that stays moves from where it was (FLIP); each new part arrives.
+  function settle(first: Map<string, Part>, last: Map<string, Part>, duration: number, easing: string, arrive: (key: string, node: HTMLElement) => Promise<void>): Promise<void>[] {
+    const plays: Promise<void>[] = [];
+    for (const [key, part] of last) {
+      const old = first.get(key);
+      if (!old) { plays.push(arrive(key, part.node)); continue; }
+      // A count rides with its heading.
+      if (key.startsWith("count:")) continue;
+      const y = old.rect.top - part.rect.top;
+      if (Math.abs(y) > .5) plays.push(play(part.node, [{ transform: `translateY(${y}px)` }, { transform: "none" }], duration, 0, easing));
+      if (isRow(key) && old.color !== part.color) plays.push(play(part.node, [{ color: old.color }, { color: part.color }], duration, 0, easing));
+    }
+    return plays;
+  }
   async function glide(target: Group[] | null) {
     const keep = new Set(parts(target));
     const exits = [...measure()].filter(([key]) => !keep.has(key)).map(([, part]) => part.node);
@@ -127,25 +142,11 @@
     for (const node of exits) if (node.isConnected) for (const animation of node.getAnimations()) animation.cancel();
     const to = card?.getBoundingClientRect().height ?? 0;
     const last = measure();
-    const isRow = (key: string) => key.startsWith("row:");
     const churn = [...last.keys()].some((key) => isRow(key) && !first.has(key)) || [...first.keys()].some((key) => isRow(key) && !last.has(key));
     let distance = 0;
     for (const [key, part] of last) { const old = first.get(key); if (old) distance = Math.max(distance, Math.abs(old.rect.top - part.rect.top)); }
     const duration = churn ? RAIL_MOTION.space : railMoveDuration(distance);
-    const plays = [resize(from, to, duration, RAIL_MOTION.ease)];
-    for (const [key, part] of last) {
-      const old = first.get(key);
-      if (!old) {
-        plays.push(play(part.node, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], RAIL_MOTION.fadeIn, isRow(key) ? RAIL_MOTION.fadeDelay : 0, RAIL_MOTION.enter));
-        continue;
-      }
-      // A count rides with its heading.
-      if (key.startsWith("count:")) continue;
-      const y = old.rect.top - part.rect.top;
-      if (Math.abs(y) > .5) plays.push(play(part.node, [{ transform: `translateY(${y}px)` }, { transform: "none" }], duration));
-      if (isRow(key) && old.color !== part.color) plays.push(play(part.node, [{ color: old.color }, { color: part.color }], duration));
-    }
-    await Promise.all(plays);
+    await Promise.all([resize(from, to, duration, RAIL_MOTION.ease), ...settle(first, last, duration, RAIL_MOTION.ease, (key, node) => arrival(key, node))]);
   }
   async function drain() {
     if (busy || !wanted) return;
@@ -159,9 +160,10 @@
   }
   $effect(() => { next; untrack(() => { wanted = true; void drain(); }); });
 
-  // The reader's latest choice for a group that is sliding, applied when its slide ends.
+  // The reader's latest choice for a group that is moving, applied when its motion ends.
   const intent: Record<string, boolean> = {};
   let sliding: string | null = null;
+  const body = (key: string) => card?.querySelector<HTMLElement>(`[data-workspace-group="${key}"] > .group-body`);
   async function toggle(key: string) {
     const open = !(intent[key] ?? isOpen(key));
     intent[key] = open;
@@ -169,8 +171,21 @@
     if (busy || !card || reduced()) { opened[key] = open; wanted = true; void drain(); return; }
     busy = true;
     sliding = key;
-    const body = () => card?.querySelector<HTMLElement>(`[data-workspace-group="${key}"] > .group-body`);
-    const closing = !open ? body() : null;
+    const group = next?.find((candidate) => candidate.key === key);
+    if (group && ticketsCardRows(group, false).length) await regroup(key, open);
+    else await slide(key, open);
+    sliding = null;
+    // A click during the motion changed the reader's mind: apply it at once.
+    if (opened[key] !== intent[key]) { opened[key] = intent[key]; presented = next; await tick(); }
+    for (const animation of body(key)?.getAnimations() ?? []) animation.cancel();
+    body(key)?.style.removeProperty("overflow");
+    busy = false;
+    wanted = true;
+    void drain();
+  }
+  // A group that keeps no rows when closed slides its body open and closed.
+  async function slide(key: string, open: boolean) {
+    const closing = !open ? body(key) : null;
     if (closing) {
       closing.style.overflow = "clip";
       await play(closing, [{ height: `${closing.getBoundingClientRect().height}px`, opacity: 1 }, { height: "0px", opacity: 0 }],
@@ -179,25 +194,40 @@
     opened[key] = open;
     presented = next;
     await tick();
-    const opening = open && intent[key] ? body() : null;
+    const opening = open && intent[key] ? body(key) : null;
     if (opening) {
       opening.style.overflow = "clip";
       await play(opening, [{ height: "0px", opacity: 0 }, { height: `${opening.getBoundingClientRect().height}px`, opacity: 1 }],
         ms("--motion-slow"), 0, token("--motion-ease"));
       opening.style.removeProperty("overflow");
     }
-    sliding = null;
-    // A click during the slide changed the reader's mind: apply it at once.
-    if (opened[key] !== intent[key]) { opened[key] = intent[key]; presented = next; await tick(); }
-    for (const animation of body()?.getAnimations() ?? []) animation.cancel();
-    body()?.style.removeProperty("overflow");
-    busy = false;
-    wanted = true;
-    void drain();
+  }
+  /* A group that keeps rows when closed never slides them away. Opening, the kept rows and every
+     part below move to their new places while the other rows arrive. Closing, the other rows fade
+     out, then the kept rows close up under the heading and its total fades in. */
+  async function regroup(key: string, open: boolean) {
+    const slow = ms("--motion-slow");
+    const ease = token("--motion-ease");
+    if (!open) {
+      const keep = new Set(parts(next, (candidate) => candidate === key ? false : isOpen(candidate)));
+      const exits = [...measure()].filter(([part]) => !keep.has(part)).map(([, part]) => part.node);
+      await Promise.all(exits.map((node) => play(node, [{ opacity: 1 }, { opacity: 0 }], ms("--motion-base"), 0, token("--motion-ease-exit"), "forwards")));
+    }
+    const first = measure();
+    const from = card?.getBoundingClientRect().height ?? 0;
+    opened[key] = open;
+    presented = next;
+    await tick();
+    const to = card?.getBoundingClientRect().height ?? 0;
+    const arrive = open
+      ? (part: string, node: HTMLElement) => arrival(part, node, RAIL_MOTION.fadeDelay)
+      : (_part: string, node: HTMLElement) => play(node, [{ opacity: 0 }, { opacity: 1 }], slow, 0, ease);
+    await Promise.all([resize(from, to, slow, ease), ...settle(first, measure(), slow, ease, arrive)]);
   }
 
-  // Each Manager group pages its own window as the reader scrolls. The Chief pages with buttons.
-  const paging = (group: Group) => ({ window: chief ? undefined : group.window,
+  // Each open group pages its own window as the reader scrolls; a closed group's kept rows never
+  // page. The Chief's Backlogged and Done page with buttons.
+  const paging = (group: Group, open: boolean) => ({ window: !open || (chief && isFolder(group)) ? undefined : group.window,
     activate: () => navigation?.owner.prioritizeWindow(group.window?.request),
     selector: "[data-ticket-id]", key: (node: HTMLElement) => node.dataset.ticketId ?? "",
     move: (anchor: string, direction: "before" | "after") => { pages[group.key] = { anchor, direction }; } });
@@ -214,20 +244,20 @@
     {:else}
       {#each presented as group (group.key)}
         {@const open = isOpen(group.key)}
-        {@const count = ticketsCardHeadingCount(group, open)}
+        {@const rows = ticketsCardRows(group, open)}
         <div class="group" data-workspace-group={group.key} data-tone={group.attention ? "attention" : "quiet"}>
           <h3 class="group-heading"><button type="button" class="group-head" data-m={`head:${group.key}`} aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key)}>
             <span class="group-label">{group.label}</span>
-            {#if count !== null}<span class="group-count" data-m={`count:${group.key}:${count}`} data-group-count aria-label={`${count} need${count === 1 ? "s" : ""} you`}>{count}</span>{/if}
+            {#if !open}<span class="group-count" data-m={`count:${group.key}:${group.total}`} data-group-count aria-label={`${group.total} Ticket${group.total === 1 ? "" : "s"}`}>{group.total}</span>{/if}
           </button></h3>
-          {#if open}
-            <div class="group-body" id={`tickets-${scope}-${group.key}`} use:navigationScrollWindow={paging(group)}>
+          {#if open || rows.length}
+            <div class="group-body" id={`tickets-${scope}-${group.key}`} use:navigationScrollWindow={paging(group, open)}>
               {#if folderLoading(group)}
                 <div class="skeleton" data-m={`loading:${group.key}`} aria-busy="true">
                   {#each { length: Math.min(group.total, 3) } as _}<div class="skeleton-row"><span class="skeleton-line"></span></div>{/each}
                 </div>
               {:else}
-                {#each group.tickets as ticket (ticket.id)}
+                {#each rows as ticket (ticket.id)}
                   <div class="row" data-m={`row:${ticket.id}`} use:railPreview={onHover ? { show: (element, immediate) => onHover?.(element, ticket.id, immediate), leave: onLeave } : null}>
                     <WorkerRow agentHold={ticket} approval={ticketsCardRowApproval(ticket)} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id}
                       quiet={ticket.stage === "done"} href={ticketHref(ticket)}
@@ -236,7 +266,7 @@
                     </WorkerRow>
                   </div>
                 {/each}
-                {#if chief && (group.key === "backlog" || group.key === "done")}
+                {#if open && chief && isFolder(group)}
                   <NavigationWindowPages window={group.window} label={group.label} onPage={(anchor, direction) => { pages[group.key] = { anchor, direction }; }} />
                 {/if}
               {/if}
@@ -244,7 +274,6 @@
           {/if}
         </div>
       {/each}
-      {#if chief}<NavigationWindowPages window={activeWindow} label="Active Tickets" onPage={(anchor, direction) => { pages.active = { anchor, direction }; }} />{/if}
     {/if}
 </section>
 
@@ -259,8 +288,8 @@
   .group-head { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; width:100%; min-height:28px; margin:0; padding:0 var(--space-3); border:0; border-radius:var(--radius-md); background:none; text-align:left; font-family:var(--font-ui); font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
   .group-head:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .group-label { flex:1; min-width:0; }
-  /* The count: closed groups only, the rows with a blue mark, in the marks' blue. */
-  .group-count { flex:none; min-width:var(--space-3); font-size:var(--type-small); font-weight:500; letter-spacing:normal; text-align:right; font-variant-numeric:tabular-nums; color:var(--accent-bright); }
+  /* A closed group's total, in the heading's color, so it brightens with the heading on hover. */
+  .group-count { flex:none; min-width:var(--space-3); font-size:var(--type-small); font-weight:500; letter-spacing:normal; text-align:right; font-variant-numeric:tabular-nums; color:inherit; }
   .group-body { padding:0 0 var(--space-1); }
   .row { position:relative; }
   .manager-children :global(.ticket-row) { box-sizing:border-box; width:100%; min-height:28px; margin:0; padding:2px var(--space-3); gap:var(--space-3); border-radius:var(--radius-md); font-size:var(--type-body); font-weight:var(--weight-body); line-height:24px; align-items:flex-start; color:var(--rail-tone-rest); background:none; }
