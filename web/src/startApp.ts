@@ -7,17 +7,14 @@ import { queries } from "./lib/queryCatalogue";
 import { queryClient } from "./lib/queryClient";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
+import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession } from "./lib/updates/cover";
 
 ensureDebug();
 // Backend names and marks come from this list. Asking before mount keeps first paint steady.
 void queryClient.prefetchQuery(queries.drivers());
 
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/service-worker.js", { scope: "/" });
-  });
-}
+registerServiceWorker();
 
 const handoff = readUpdateSession().progress;
 const bootCover = handoff ? mount(UpdateCover, { target: document.body, props: { view: handoff.view, boot: true } }) : null;
