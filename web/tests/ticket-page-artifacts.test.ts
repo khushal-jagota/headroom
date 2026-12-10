@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ticketPageArtifactItems } from "../src/lib/artifactStrip";
+import { newestArtifactTotal, ticketPageArtifactItems } from "../src/lib/artifactStrip";
 import { resolveMarkdownHref, targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, resolvePreview } from "../src/lib/filePreview";
 import type { ManagerArtifact } from "../src/lib/types";
 
@@ -54,4 +54,15 @@ it("keeps existing links and anchors unchanged without a relative document desti
   }
   expect(resolveMarkdownHref("note.md")).toBe("note.md");
   expect(targetFromHref(resolveMarkdownHref("..%252fsecret.md", base)).kind).toBe("external-link");
+});
+
+// Distinct risk: the Artifacts heading kept a summary of 0 from before the band opened,
+// while the opened list showed the new file. Nothing else covers the heading's number.
+it("heads the Artifacts band with the newest of its summary and list totals", () => {
+  const summaryBeforeOpen = { total: 0, readAtMs: 100 };
+  const listAfterOpen = { total: 1, readAtMs: 200 };
+  expect(newestArtifactTotal(summaryBeforeOpen, null)).toBe(0);
+  expect(newestArtifactTotal(summaryBeforeOpen, listAfterOpen)).toBe(1);
+  expect(newestArtifactTotal({ total: 2, readAtMs: 300 }, listAfterOpen)).toBe(2);
+  expect(newestArtifactTotal(null, null)).toBeNull();
 });
