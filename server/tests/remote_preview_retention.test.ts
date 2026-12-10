@@ -1,6 +1,5 @@
-/** Ended generations previously stayed in memory forever. Existing transport checks prove
- * byte flow, not registry retention or a late channel callback after replacement.
- * SQLite and a fake upgrade seam prove this boundary without a connected host. */
+/** The registry keeps one end reason per Ticket and rejects late channel callbacks.
+ * The transport roundtrip covers byte flow. This fixture isolates registry lifetime. */
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -12,25 +11,32 @@ import { RemotePreviews, type PreviewMachine } from '../previews/remote.ts';
 import { PreviewError, type PreviewRecord } from '../previews/contracts.ts';
 import { PreviewService } from '../previews/service.ts';
 
-function expired(previews: RemotePreviews, record: PreviewRecord): void {
+function expired(
+  previews: RemotePreviews,
+  record: PreviewRecord,
+  reason = 'This preview address has expired.',
+): void {
   expect(previews.has(record.generation)).toBe(false);
   try {
     previews.check(record.ticket_id, record.generation);
     throw new Error('An ended preview must refuse its address');
   } catch (error) {
     expect(error).toBeInstanceOf(PreviewError);
-    expect((error as PreviewError).status_code).toBe(410);
+    expect(error).toMatchObject({ status_code: 410, message: reason });
   }
 }
 function channel() {
-  const socket = new EventEmitter();
-  const terminate = vi.fn(() => {
-    socket.emit('close');
+  const socket = Object.assign(new EventEmitter(), { readyState: WebSocket.OPEN as number });
+  const close = vi.fn((code: number, reason: string) => {
+    if (socket.readyState === WebSocket.CLOSED) return;
+    socket.readyState = WebSocket.CLOSED;
+    socket.emit('close', code, Buffer.from(reason));
   });
-  return Object.assign(socket, { terminate }) as unknown as WebSocket;
+  const terminate = vi.fn(() => close(1006, ''));
+  return Object.assign(socket, { terminate, close }) as unknown as WebSocket;
 }
 
-test('replacement, stop, disconnect and recheck retain only live preview generations', () => {
+test('replacement, stop, disconnect and recheck keep at most one generation and its end reason per Ticket', () => {
   const database = fixture();
   const ticket = create(database, { machine_id: HOME_MACHINE_ID });
   const other_ticket = create(database, { machine_id: HOME_MACHINE_ID });
@@ -73,26 +79,42 @@ test('replacement, stop, disconnect and recheck retain only live preview generat
       previous = next;
     }
     const old_socket = register(previous);
+    vi.mocked(old_socket.close).mockImplementationOnce(() => undefined);
     const latest = prepare();
-    expect(old_socket.terminate).toHaveBeenCalledOnce();
+    expect(old_socket.close).toHaveBeenCalledOnce();
     expired(previews, previous);
     // Closing the replaced channel cannot delete its Ticket's newer generation.
+    old_socket.terminate();
     expect(previews.has(latest.generation)).toBe(true);
-    register(latest).emit('close');
-    expired(previews, latest);
-    expect(retained.size).toBe(1);
+    const reason = 'The app stopped listening on port 12345.';
+    register(latest).close(4000, reason);
+    expired(previews, latest, reason);
+    expect(previews.show(ticket.id)).toMatchObject({ state: 'ended', ended_reason: reason });
+    expect(() => previews.check(other_ticket.id, latest.generation)).toThrow(
+      'This preview address has expired.',
+    );
+    expect(retained.size).toBe(2);
     expect(previews.has(other.generation)).toBe(true);
     const stopped = prepare();
-    expect(previews.stop(ticket.id)).toMatchObject({ state: 'ended' });
-    expired(previews, stopped);
-    expect(retained.size).toBe(1);
+    expired(previews, latest);
+    const stopped_socket = register(stopped);
+    expect(previews.stop(ticket.id)).toMatchObject({
+      state: 'ended',
+      ended_reason: 'The preview was stopped.',
+    });
+    expect(stopped_socket.close).toHaveBeenCalledExactlyOnceWith(4000, 'The preview was stopped.');
+    expired(previews, stopped, 'The preview was stopped.');
+    expect(retained.size).toBe(2);
+    const older_machine = prepare();
+    register(older_machine).terminate();
+    expired(previews, older_machine, 'The preview machine disconnected.');
     const invalidated = prepare();
     register(invalidated);
     current = false;
     expect(previews.recheck()).toEqual([other.generation, invalidated.generation]);
-    expired(previews, invalidated);
-    expired(previews, other);
-    expect(retained.size).toBe(0);
+    expired(previews, invalidated, 'The Ticket or machine is unavailable.');
+    expired(previews, other, 'The Ticket or machine is unavailable.');
+    expect(retained.size).toBe(2);
   } finally {
     previews.close();
     expect(retained.size).toBe(0);
@@ -166,7 +188,7 @@ test('a registration the machine cannot answer ends its generation', async () =>
     await expect(service.register(ticket.id, 5173)).rejects.toThrow('missing or shared');
     expect(service.remote.has(record.generation)).toBe(true);
     await expect(service.register(ticket.id, 5173)).rejects.toThrow('did not answer');
-    expired(service.remote, record);
+    expired(service.remote, record, "The Ticket's machine did not register the preview.");
   } finally {
     service.seal();
   }
