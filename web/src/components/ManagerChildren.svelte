@@ -50,8 +50,14 @@
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
   const answered = (window: ViewWindow | undefined) => window !== undefined && (window.total === 0 || window.request.limit > 0);
   const folder = (window: ViewWindow | undefined) => ({ tickets: windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
+  // The parent's unread Tickets, which a closed group keeps even past its loaded rows.
+  let unreadWindow = $derived(navigationWindow(shared, "unread", owner));
+  let unreadTickets = $derived.by(() => {
+    const conversations = unreadWindow ? shared?.unreadConversationIdsByWindow.get(unreadWindow.window_id) : undefined;
+    return (shared?.ticketsByParent.get(scope) ?? []).filter((ticket) => ticket.conversation_id != null && conversations?.has(ticket.conversation_id));
+  });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
-    groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
+    groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow), unreadTickets));
   // The card first draws when its own windows have all answered, and never goes back to loading.
   let settled = $derived(backlogWindow !== undefined && doneWindow !== undefined
     && activeWindow !== undefined && groupWindows.every(({ window }) => answered(window)));
@@ -61,7 +67,7 @@
   const demand = `children:${crypto.randomUUID()}`;
   $effect(() => {
     const rows = chief ? 30 : 60;
-    const windows = [viewWindow("children", owner, { child_filter: "active", limit: 0 })];
+    const windows = [viewWindow("children", owner, { child_filter: "active", limit: 0 }), viewWindow("unread", owner, { limit: 60 })];
     for (const [filter, key] of [["backlogged", "backlog"], ["done", "done"]] as const)
       windows.push(viewWindow("children", owner, { child_filter: filter, limit: isOpen(key) ? rows : 0, ...pages[key] }));
     for (const { key, window } of groupWindows)
