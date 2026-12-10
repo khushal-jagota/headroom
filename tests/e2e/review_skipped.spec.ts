@@ -152,8 +152,8 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
 });
 
 /** The newest message to the owner in a ticket's conversation, as a queue read gives it. */
-function latestSequence(queue: { entries: { kind: string; messages?: { conversation_id: string; latest_sequence: number | null }[] }[] }, conversation: string): number {
-  for (const entry of queue.entries)
+function latestSequence(queue: { entries?: { kind: string; messages?: { conversation_id: string; latest_sequence: number | null }[] }[] }, conversation: string): number {
+  for (const entry of queue.entries ?? [])
     for (const message of entry.messages ?? []) if (message.conversation_id === conversation) return message.latest_sequence ?? 0;
   return 0;
 }
@@ -163,7 +163,9 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
   const before = latestSequence(await api.get(server, '/api/review/queue'), conversation);
   // The page reads the queue through `/api/resource-body?key=/api/review/queue`, which wraps it in `body`.
   const read = page.waitForResponse(async (response) => {
-    if (!decodeURIComponent(response.url()).includes('/api/review/queue') || !response.ok()) return false;
+    const url = new URL(response.url());
+    const queueRead = url.pathname === '/api/review/queue' || (url.pathname === '/api/resource-body' && url.searchParams.get('key') === '/api/review/queue');
+    if (!queueRead || !response.ok()) return false;
     const json = await response.json();
     return latestSequence(json.body ?? json, conversation) > before;
   });
