@@ -15,7 +15,7 @@ import {
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import { text_message_content } from '../message_content.ts';
 import { PromptDeliveryUncertainEventPayload } from '../events.ts';
-import { select_recoveries } from './data.ts';
+import { recovery_blocker, select_recoveries } from './data.ts';
 import { recovery_message_identity } from './identity.ts';
 import { configured_conversation_execution_refusal } from '../../runtime/conversation_start.ts';
 // A conversation whose machine is away waits. Its machine's return runs the recovery again.
@@ -62,12 +62,23 @@ export async function recover_conversations(
       starts?.finish_unbound(identity);
       return true;
     }
-    if (starts) {
-      if (!system.automatic_start_request)
-        throw new Error('Automatic start request factory is required');
-      if (!starts.try_start(await system.automatic_start_request(identity, conversation_id)))
-        return false;
+    if (starts && !system.automatic_start_request)
+      throw new Error('Automatic start request factory is required');
+    const request = starts
+      ? await system.automatic_start_request!(identity, conversation_id)
+      : null;
+    if (
+      database.read((sql) =>
+        references.some(
+          (reference) =>
+            recovery_blocker(sql, conversation_id, reference, { automatic: true }) !== null,
+        ),
+      )
+    ) {
+      starts?.finish_unbound(identity);
+      return true;
     }
+    if (starts && request && !starts.try_start(request)) return false;
     let offered = false;
     try {
       const fate = await system.send(conversation_id, text_message_content(RECOVERY_PROMPT), {

@@ -10,11 +10,16 @@ import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
 import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import type { PreviewRequest, PreviewResult } from '../executor/wire.generated.ts';
-import { PreviewError, type ProcessIdentity } from './contracts.ts';
+import { PreviewError, PreviewListenerLost, type ProcessIdentity } from './contracts.ts';
 import { process_inspector } from './platform.ts';
-import { PreviewRelay } from './relay.ts';
+import { PreviewRelay, preview_end_reason } from './relay.ts';
 import { require_port } from './logic/eligibility.ts';
-import { CONNECT_SECONDS, RESERVED_PANELS_PORT, LIFECYCLE_SECONDS } from './config.ts';
+import {
+  CONNECT_SECONDS,
+  RESERVED_PANELS_PORT,
+  LIFECYCLE_SECONDS,
+  LISTENER_RESTART_SECONDS,
+} from './config.ts';
 interface Prepared {
   ticket_id: string;
   ended: boolean;
@@ -22,6 +27,7 @@ interface Prepared {
   worktree: string;
   relay?: PreviewRelay;
   process?: ProcessIdentity;
+  restart_deadline?: number;
 }
 export class MachinePreviews {
   private readonly inspector = process_inspector();
@@ -41,14 +47,7 @@ export class MachinePreviews {
       if (checking || this.closed) return;
       checking = true;
       const task = Promise.all(
-        [...this.prepared.values()].map(async (entry) => {
-          if (!entry.process || !entry.relay) return;
-          try {
-            await this.check(entry);
-          } catch {
-            this.end(entry);
-          }
-        }),
+        [...this.prepared.values()].map((entry) => this.recheck(entry)),
       ).finally(() => {
         checking = false;
       });
@@ -86,13 +85,13 @@ export class MachinePreviews {
       throw new PreviewError('This machine has no worktree for the Ticket.', 409, { cause });
     }
     const previous = this.prepared.get(ticket_id);
-    if (previous) this.end(previous);
+    if (previous) this.end(previous, 'Replaced by a new registration.');
     const entry: Prepared = { ticket_id, ended: false, generation, worktree };
     this.prepared.set(ticket_id, entry);
     let socket: Awaited<ReturnType<MachineHttpClient['preview_channel']>>;
     try {
       entry.process = await this.inspector.discover(port, worktree);
-      await this.check(entry);
+      await this.check(entry, entry.process);
       socket = await this.client.preview_channel(generation, port);
     } catch (error) {
       if (this.prepared.get(ticket_id) === entry) this.prepared.delete(ticket_id);
@@ -103,20 +102,61 @@ export class MachinePreviews {
       throw new PreviewError('The preview registration was replaced.');
     }
     entry.relay = new PreviewRelay(socket, (stream) => this.own(this.connect(entry, stream)));
-    socket.once('close', () => this.end(entry));
+    socket.once('close', (code, reason) =>
+      this.end(entry, preview_end_reason(code, reason) ?? 'The preview home disconnected.'),
+    );
   }
-  private async check(entry: Prepared): Promise<void> {
+  private async require_worktree(entry: Prepared): Promise<void> {
+    const worktree = await realpath(entry.worktree).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+      throw error;
+    });
     if (
       this.closed ||
       entry.ended ||
       this.prepared.get(entry.ticket_id) !== entry ||
-      !entry.process ||
-      (await realpath(entry.worktree)) !== entry.worktree
+      worktree !== entry.worktree
     )
       throw new PreviewError('Preview worktree is unavailable.', 410);
-    await this.inspector.check(entry.process);
+  }
+  private async check(entry: Prepared, identity: ProcessIdentity): Promise<void> {
+    await this.require_worktree(entry);
+    await this.inspector.check(identity);
+  }
+  private async recheck(entry: Prepared): Promise<void> {
+    const { process: identity, restart_deadline } = entry;
+    if (!identity || !entry.relay) return;
+    try {
+      if (restart_deadline === undefined) {
+        await this.check(entry, identity);
+        return;
+      }
+      if (performance.now() < restart_deadline) {
+        await this.require_worktree(entry);
+        const replacement = await this.inspector
+          .discover(identity.port, entry.worktree)
+          .catch(() => undefined);
+        if (replacement) {
+          await this.require_worktree(entry);
+          if (performance.now() < restart_deadline) {
+            entry.process = replacement;
+            entry.restart_deadline = undefined;
+            return;
+          }
+        }
+      }
+      if (performance.now() >= restart_deadline)
+        this.end(entry, `The app stopped listening on port ${identity.port}.`);
+    } catch (error) {
+      if (entry.ended) return;
+      if (error instanceof PreviewListenerLost)
+        entry.restart_deadline = performance.now() + LISTENER_RESTART_SECONDS * 1000;
+      else if (error instanceof PreviewError && error.status_code === 410)
+        this.end(entry, error.message);
+    }
   }
   private async connect(entry: Prepared, stream: Duplex): Promise<void> {
+    const identity = entry.process!;
     let socket: net.Socket | undefined;
     const require_open = (): void => {
       if (
@@ -126,12 +166,14 @@ export class MachinePreviews {
         this.prepared.get(entry.ticket_id) !== entry
       )
         throw new PreviewError('Preview connection ended.', 410);
+      if (entry.restart_deadline !== undefined || entry.process !== identity)
+        throw new PreviewError('The preview listener is being checked.', 503);
     };
     // Close can precede any awaited inspection or the creation of the local socket.
     stream.once('close', () => socket?.destroy(new PreviewError('Preview connection ended.', 410)));
     try {
       require_open();
-      await this.check(entry);
+      await this.check(entry, identity);
       require_open();
       socket = new net.Socket();
       const connected = socket;
@@ -143,13 +185,13 @@ export class MachinePreviews {
         stream.destroy();
       });
       connected.setNoDelay();
-      connected.connect({ host: '127.0.0.1', port: entry.process!.port });
+      connected.connect({ host: '127.0.0.1', port: identity.port });
       connected.pause();
       await once(connected, 'connect', { signal: AbortSignal.timeout(CONNECT_SECONDS * 1000) });
       require_open();
-      await this.inspector.connected(entry.process!, connected.localPort!);
+      await this.inspector.connected(identity, connected.localPort!);
       require_open();
-      await this.check(entry);
+      await this.check(entry, identity);
       require_open();
       connected.pipe(stream).pipe(connected);
       connected.resume();
@@ -159,16 +201,21 @@ export class MachinePreviews {
       throw error;
     }
   }
-  private end(entry: Prepared): void {
+  private end(entry: Prepared, reason: string): void {
+    if (entry.ended) return;
     entry.ended = true;
-    entry.relay?.close();
+    if (this.prepared.get(entry.ticket_id) === entry) this.prepared.delete(entry.ticket_id);
+    const relay = entry.relay;
     entry.relay = undefined;
+    if (!relay) return;
+    console.info('Preview ended on machine', entry.ticket_id, entry.generation, reason);
+    relay.close(reason);
   }
   stop(options?: StopOptions): Promise<void> {
     if (!this.closing) {
       this.closed = true;
       clearInterval(this.timer);
-      for (const entry of this.prepared.values()) this.end(entry);
+      for (const entry of this.prepared.values()) this.end(entry, 'The preview machine stopped.');
       for (const socket of this.sockets) socket.destroy();
       this.closing = this.settled();
     }

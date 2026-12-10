@@ -9,8 +9,16 @@ import {
   WEBSOCKET_PER_PREVIEW,
   CONNECT_SECONDS,
   WEBSOCKET_PING_SECONDS,
+  CLOSE_SECONDS,
 } from './config.ts';
 import { PreviewError } from './contracts.ts';
+
+const PREVIEW_ENDED = 4000;
+const CLOSE_REASON_BYTES = 123;
+
+export function preview_end_reason(code: number, reason: Buffer): string | undefined {
+  return code === PREVIEW_ENDED && reason.length ? reason.toString() : undefined;
+}
 
 function bytes(data: RawData): Buffer {
   return Array.isArray(data)
@@ -157,11 +165,24 @@ export class PreviewRelay {
     else if (value.type === 'close') stream.destroy();
     else throw new Error('Invalid preview control');
   }
-  close(): void {
+  close(reason?: string): void {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.heartbeat);
     for (const stream of this.streams.values()) stream.destroy();
-    this.socket.terminate();
+    if (!reason || this.socket.readyState !== WebSocket.OPEN) {
+      this.socket.terminate();
+      return;
+    }
+    // A close reason must fit in one WebSocket control frame and contain valid UTF-8.
+    const bytes = Buffer.from(reason);
+    const bounded =
+      bytes.length <= CLOSE_REASON_BYTES
+        ? reason
+        : new TextDecoder().decode(bytes.subarray(0, CLOSE_REASON_BYTES - 3));
+    const timeout = setTimeout(() => this.socket.terminate(), CLOSE_SECONDS * 1000);
+    timeout.unref();
+    this.socket.once('close', () => clearTimeout(timeout));
+    this.socket.close(PREVIEW_ENDED, bounded);
   }
 }

@@ -137,6 +137,7 @@ async function execute(action: JournalAction): Promise<unknown> {
       }
       if (sealed) throw new Error('journal opening was stopped');
       engine!.recover();
+      schedule_compaction();
       return;
     case 'poll_cursor':
       return engine!.poll_cursor();
@@ -165,6 +166,7 @@ async function execute(action: JournalAction): Promise<unknown> {
       return;
     case 'mark_outputs_published':
       engine!.mark_outputs_published(action.command_id);
+      schedule_compaction();
       return;
     case 'cleanup_evidence':
       require_cursor();
@@ -177,6 +179,7 @@ async function execute(action: JournalAction): Promise<unknown> {
       return cursor(engine!.unreported(action.limit));
     case 'mark_reported':
       engine!.mark_reported(action.command_ids);
+      schedule_compaction();
       return;
     case 'select_report': {
       if (readers.size >= JOURNAL_READERS) throw new Error('journal reader capacity reached');
@@ -189,11 +192,11 @@ async function execute(action: JournalAction): Promise<unknown> {
             body: reader(selected.body),
           };
     }
-    case 'report_feedback':
-      return engine!.report_feedback(action.selection, action.settled_ids);
-    case 'shrink_to_tombstones':
-      engine!.shrink_to_tombstones();
-      return;
+    case 'report_feedback': {
+      const progressed = engine!.report_feedback(action.selection, action.settled_ids);
+      if (progressed) schedule_compaction();
+      return progressed;
+    }
     case 'input_start': {
       if (inputs.size) throw new Error('journal already has a partial input');
       if (action.limit !== JOURNAL_INPUT_BYTES && action.limit !== JOURNAL_RESULT_BYTES)
@@ -273,6 +276,27 @@ async function execute(action: JournalAction): Promise<unknown> {
 }
 let chain = ready.catch(() => {});
 let queued = 0;
+let compaction_scheduled = false;
+function schedule_compaction(): void {
+  if (sealed || compaction_scheduled) return;
+  compaction_scheduled = true;
+  // Offer each batch separately so requests can enter the ordered chain
+  // between batches. Settlement is already committed when this runs.
+  setImmediate(() => {
+    if (sealed) return;
+    chain = chain.then(() => {
+      compaction_scheduled = false;
+      if (sealed) return;
+      try {
+        if (engine!.compact_batch()) schedule_compaction();
+      } catch (error) {
+        // The queue and scan cursor survive this transaction. Retry on the
+        // next settlement or worker open.
+        console.warn('Command journal compaction failed:', journal_error(error).name);
+      }
+    });
+  });
+}
 function reply(id: number, value?: unknown, error?: unknown): void {
   const message: JournalWorkerMessage =
     error === undefined

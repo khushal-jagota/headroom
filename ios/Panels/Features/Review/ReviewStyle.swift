@@ -222,9 +222,11 @@ struct DecisionNoteActions: View {
                         .disabled(!ready || !canReturn || !noteEnabled || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { textEntry?.endEditing(); onApprove() } label: { actionLabel("Approve", active: busyAction == "approve") }
+                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel("Approve", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle(primary: true))
-                    .disabled(!ready || !noteEnabled || busyAction != nil).accessibilityIdentifier("review.approve")
+                    .disabled(!ready || !noteEnabled || busyAction != nil)
+                    .accessibilityLabel(busyAction == "approve" ? "Saving approval" : "Approve")
+                    .accessibilityIdentifier("review.approve")
             }
             if showsSendBack && !canReturn {
                 Text("No existing Worker conversation to return it to.").textSelection(.enabled)

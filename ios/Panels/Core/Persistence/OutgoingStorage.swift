@@ -86,11 +86,11 @@ import SwiftData
     }
 }
 
-/// Main-actor ownership serializes outgoing payload, metadata and composer transactions.
-/// Payload bytes are immutable after insertion. Mutable delivery facts live in metadata.
-@MainActor final class OutgoingStore {
-    struct DraftCapture: Equatable {
-        struct Value: Equatable {
+/// A context stays on the caller's executor. The phone store's write lock orders
+/// all outgoing transactions, including sequence assignment and draft cleanup.
+final class OutgoingStore {
+    struct DraftCapture: Equatable, Sendable {
+        struct Value: Equatable, Sendable {
             let payload: Data
             let updated: Date
         }
@@ -137,33 +137,59 @@ import SwiftData
         var refusalAttempt: String { "\(id)@\(completed?.timeIntervalSince1970 ?? 0)" }
     }
     nonisolated static let finishedLifetime: TimeInterval = 24 * 60 * 60
-    private let context: ModelContext
+    private let container: ModelContainer
+    private let writes: NSLock
+    private var transactionContext: ModelContext?
+    private var context: ModelContext { transactionContext ?? Self.makeContext(container) }
     private let beforeSave: (() throws -> Void)?
     private let onPayloadDecode: (() -> Void)?
     private let changed: (String) -> Void
     private let failed: (Error) -> Void
-    init(context: ModelContext, beforeSave: (() throws -> Void)? = nil, onPayloadDecode: (() -> Void)? = nil, changed: @escaping (String) -> Void, failed: @escaping (Error) -> Void) {
-        self.context = context; self.beforeSave = beforeSave; self.onPayloadDecode = onPayloadDecode; self.changed = changed; self.failed = failed
+    init(container: ModelContainer, writes: NSLock, beforeSave: (() throws -> Void)? = nil,
+         onPayloadDecode: (() -> Void)? = nil, changed: @escaping (String) -> Void = { _ in },
+         failed: @escaping (Error) -> Void = { _ in }) {
+        self.container = container; self.writes = writes; self.beforeSave = beforeSave
+        self.onPayloadDecode = onPayloadDecode; self.changed = changed; self.failed = failed
     }
+
+    static func makeContext(_ container: ModelContainer) -> ModelContext {
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        return context
+    }
+
     @discardableResult
     private func transaction<T>(_ server: String, _ body: () throws -> T) throws -> T {
         do {
-            let result = try body()
-            if context.hasChanges { try beforeSave?(); try context.save(); changed(server) }
+            let (result, saved) = try writes.withLock {
+                let context = Self.makeContext(container)
+                transactionContext = context
+                defer { transactionContext = nil }
+                do {
+                    let result = try body()
+                    let saved = context.hasChanges
+                    if saved { try beforeSave?(); try context.save() }
+                    return (result, saved)
+                } catch { context.rollback(); throw error }
+            }
+            if saved { changed(server) }
             return result
-        } catch { context.rollback(); if !(error is StoreError) { failed(error) }; throw error }
+        } catch {
+            if !(error is StoreError) { failed(error) }
+            throw error
+        }
     }
-    private func metadata(_ server: String, _ id: String) throws -> OutgoingMetadata? {
+    private func metadata(_ server: String, _ id: String, in context: ModelContext? = nil) throws -> OutgoingMetadata? {
         let key = LocalStore.key(server, "outbox", id)
         var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.key == key })
         query.fetchLimit = 1
-        return try context.fetch(query).first
+        return try (context ?? self.context).fetch(query).first
     }
-    private func raw(_ server: String, _ kind: String, _ id: String) throws -> LocalRecord? {
+    private func raw(_ server: String, _ kind: String, _ id: String, in context: ModelContext? = nil) throws -> LocalRecord? {
         let key = LocalStore.key(server, kind, id)
         var query = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })
         query.fetchLimit = 1
-        return try context.fetch(query).first
+        return try (context ?? self.context).fetch(query).first
     }
     private func laneRows(_ server: String, _ lane: String) throws -> [OutgoingMetadata] {
         try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && $0.lane == lane }, sortBy: [SortDescriptor(\.sequence)]))
@@ -231,7 +257,9 @@ import SwiftData
         return rows.filter { seen.insert($0.lane).inserted && $0.state == "waiting" }.map(Summary.init)
     }
     func work(server: String, id: String) throws -> PendingWork? {
-        guard let row = try raw(server, "outbox", id), let metadata = try metadata(server, id) else { return nil }
+        let context = self.context
+        guard let row = try raw(server, "outbox", id, in: context),
+              let metadata = try metadata(server, id, in: context) else { return nil }
         onPayloadDecode?()
         var work = try JSONDecoder().decode(PendingWork.self, from: row.payload)
         work.state = PendingWork.State(rawValue: metadata.state) ?? .failed
@@ -290,8 +318,9 @@ import SwiftData
     // MARK: Drafts
 
     func captureDraft(server: String, id: String) throws -> DraftCapture {
+        let context = self.context
         func value(_ kind: String) throws -> DraftCapture.Value? {
-            try raw(server, kind, id).map { .init(payload: $0.payload, updated: $0.updatedAt) }
+            try raw(server, kind, id, in: context).map { .init(payload: $0.payload, updated: $0.updatedAt) }
         }
         return try DraftCapture(id: id, text: value("draft"), attachments: value("attachments"))
     }
@@ -375,6 +404,20 @@ import SwiftData
             try insert(try capturePhotoDraft(work, server: server, capturedDraft: capturedDraft), server: server)
         }
     }
+    func enqueueApproval(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
+        try transaction(server) {
+            guard let ticketID = work.ticketID else { throw StoreError.invalidTransition }
+            let saved = try decisionSummaries(server: server, ticketID: ticketID)
+            guard !saved.contains(where: {
+                $0.proposalField == proposal.field && $0.proposalID == proposal.proposalID
+                    && $0.proposalCreatedAt == proposal.createdAt && !$0.refused
+            }) else { throw APIError(status: 0, message: "This proposal already has a saved decision.") }
+            try insert(work, server: server)
+#if DEBUG && targetEnvironment(simulator)
+            try ApprovalFixture.holdStorage("commit")
+#endif
+        }
+    }
     /// Save a new item, or update the state and note of a saved one. Its bytes stay as saved.
     func save(_ work: PendingWork, server: String) throws {
         try transaction(server) {
@@ -426,7 +469,8 @@ import SwiftData
     }
     func settle(server: String, id: String, state: PendingWork.State, note: String = "", conversationID: String? = nil, now: Date = .now,
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
-                decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil, restoreRejectedPhotoDraft: Bool = false) throws {
+                decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
+                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedPhotoDraft: Bool = false) throws {
         try transaction(server) {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedPhotoDraft, let work = try work(server: server, id: id) {
@@ -438,6 +482,7 @@ import SwiftData
             }
             // An applied decision's pictures and files leave the note, unless they changed since.
             if state == .sent, let decisionAttachments, let saved = try raw(server, "attachments", decisionAttachments.id),
+               (attachmentVersion.map { $0.updatedAt == saved.updatedAt } ?? true),
                (try? JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload)) == decisionAttachments.pieces {
                 saved.payload = Data("[]".utf8); saved.updatedAt = .now
             }

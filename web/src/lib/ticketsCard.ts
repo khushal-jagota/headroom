@@ -32,11 +32,11 @@ export const ticketsCardRowApproval = (ticket: WorkItemTicketFacts): "owner" | "
 const blueMark = (ticket: WorkItemTicketFacts): boolean =>
   ticketsCardRowApproval(ticket) === "owner" || ticket.conversation_signal?.message_for_owner === true;
 
-/** The count on a heading: only on a closed group, only above 0, and never on Backlogged or Done. */
-export function ticketsCardHeadingCount(group: Pick<TicketsCardGroup, "key" | "tickets">, open: boolean): number | null {
-  if (open || FOLDERS.has(group.key)) return null;
-  const count = group.tickets.filter(blueMark).length;
-  return count > 0 ? count : null;
+/** The rows a group draws: all of them when open. A closed active group keeps its blue-mark rows,
+ *  in its own order, and a closed Backlogged or Done group draws none. */
+export function ticketsCardRows<T extends WorkItemTicketFacts>(group: Pick<TicketsCardGroup<T>, "key" | "tickets">, open: boolean): T[] {
+  if (open) return group.tickets;
+  return FOLDERS.has(group.key) ? [] : group.tickets.filter(blueMark);
 }
 
 /** The card's groups: the active groups in order, then Backlogged and Done, without empty ones. */

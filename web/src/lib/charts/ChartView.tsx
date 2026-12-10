@@ -62,6 +62,9 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const headline = chartHeadline(block, data, activeKey, projection, drawn), summary = chartHeadline(block, data, null, projection, drawn);
   const { value, target } = headline;
   const displayBlock = useMemo(() => ({ ...block, target: block.binding || block.measure_id || block.expectation ? target : selectedTarget(block, drawn), domain: selectedDomain(block, drawn) }), [block, drawn, target]);
+  // Bars read no target from the block, and an inspected bar changes the headline's target. Their
+  // block keeps one identity while the pointer moves, so inspection never redraws the bars.
+  const barBlock = useMemo(() => ({ ...block, domain: selectedDomain(block, drawn) }), [block, drawn]);
   const title = block.title ?? 'Reading';
   const hasRange = !chatSnapshot && choices.length > 1;
   const indicator = block.kind === 'allocation' || block.kind === 'time-budget';
@@ -119,7 +122,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
       { from: Math.min(0, value), tone: block.direction === 'atmost' ? 'success' : 'danger', label: block.direction === 'atmost' ? 'Within limit' : 'Below target' },
       { from: displayBlock.target! + (block.direction === 'atmost' ? .00001 : 0), tone: block.direction === 'atmost' ? 'danger' : 'success', label: block.direction === 'atmost' ? 'Above limit' : 'On target' },
     ]} />;
-  else if (block.kind === 'bar') chart = <Bars showLegend={chatSnapshot} block={displayBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
+  else if (block.kind === 'bar') chart = <Bars showLegend={chatSnapshot} block={barBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
   else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasCountAxis(block, projection, drawn)} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No readings yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
   // The switch has one place on every chart: the title row. A folded supporting chart's

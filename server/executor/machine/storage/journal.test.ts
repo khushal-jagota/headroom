@@ -12,7 +12,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ExecutorValidationError } from '../../protocol.ts';
+import BetterSqlite3 from 'better-sqlite3';
+import { decode_json, encode_value, ExecutorValidationError } from '../../protocol.ts';
+import type { CommandResult, MailboxCommand } from '../../wire.generated.ts';
 import { createReadAccess } from '../../../core/database/index.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
@@ -22,9 +24,10 @@ import { acquire_process_lock } from '../platform.ts';
 import { OutboxStore } from './outbox.ts';
 import { open_test_command_journal } from './testing/journal_factory.ts';
 import type { TestJournalDependencies } from './testing/journal_factory.ts';
-import { JOURNAL_NAME } from './journal_schema.ts';
-import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
-import type { CanonicalReader } from './journal_contracts.ts';
+import { COMMAND_JOURNAL_FORMAT_VERSION, JOURNAL_NAME, JOURNAL_SCHEMA } from './journal_schema.ts';
+import { read_cleanup_commands, stopped_sources } from '../cleanup_reconciliation.ts';
+import { open_command_journal } from './journal.ts';
+import type { AsyncCommandJournal, CanonicalReader } from './journal_contracts.ts';
 import type { OutboxCleanup } from './resources.ts';
 
 const deadline = () => ({ deadline: performance.now() / 1000 + 5 });
@@ -86,17 +89,21 @@ async function fixture(gated = false) {
   const stop_host = () => {
     if (host) shutdown.push(host.stop(deadline()).catch((error) => error));
   };
-  const owner = await OutboxStore.open(
-    spool,
-    { monotonic: () => performance.now() / 1000, now_ns: () => BigInt(Date.now()) * 1_000_000n },
-    deadline(),
-    (error) => {
-      root_fault(error);
-      stop_host();
-    },
-  );
-  host = owner;
-  record.owner = owner;
+  const open_owner = async () => {
+    const owner = await OutboxStore.open(
+      spool,
+      { monotonic: () => performance.now() / 1000, now_ns: () => BigInt(Date.now()) * 1_000_000n },
+      deadline(),
+      (error) => {
+        root_fault(error);
+        stop_host();
+      },
+    );
+    host = owner;
+    record.owner = owner;
+    return owner;
+  };
+  const owner = await open_owner();
   const existing = new Set(workers),
     database = join(spool, JOURNAL_NAME);
   const entered = join(root, 'entered'),
@@ -187,6 +194,7 @@ if (!isMainThread) {
     root,
     spool,
     owner,
+    open_owner,
     database,
     dependencies,
     entered,
@@ -434,4 +442,215 @@ test('truncated committed fresh delivery faults the host and joins actual cleanu
   expect(f.worker().threadId).toBe(-1);
   const lease = acquire_process_lock(f.spool);
   lease.close();
+});
+
+function open_production_journal(owner: OutboxStore) {
+  return open_command_journal(
+    owner,
+    'inc',
+    {
+      outputs_module: new URL('../runner/logic/outcomes.ts', import.meta.url),
+      now_ms: () => 1,
+      on_failure: () => {},
+    },
+    deadline(),
+  );
+}
+
+async function deliver(journal: AsyncCommandJournal, command: MailboxCommand, after: number) {
+  const body = JSON.stringify(encode_value({ commands: [command] }, 'MailboxPollReply'));
+  const cursor = await journal.record_decoded_poll_reply(body, 'inc', after);
+  try {
+    let count = 0;
+    for await (const _ of cursor) count++;
+    return count;
+  } finally {
+    await cursor.close();
+  }
+}
+
+async function stored_outputs(journal: AsyncCommandJournal) {
+  const cursor = await journal.unpublished();
+  const commands: MailboxCommand[] = [];
+  try {
+    for await (const row of cursor)
+      commands.push(decode_json(await read(row.command), 'MailboxCommand'));
+    return commands;
+  } finally {
+    await cursor.close();
+  }
+}
+
+test('failed compaction preserves settlement and restart rechecks rearmed outputs', async () => {
+  const f = await fixture();
+  let journal = await open_production_journal(f.owner);
+  const child = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c' };
+  const prompt: MailboxCommand = {
+    command_id: 'prompt',
+    command_sequence: 1,
+    created_at_vps_ms: 1,
+    child_command: {
+      command_id: 'prompt',
+      child,
+      operation: 'write_prompt',
+      turn: { conversation_id: 'c', turn_number: 1 },
+      arguments: {
+        kind: 'write_prompt',
+        content: [{ text: 'Prompt' }],
+        sender_content: [{ text: 'Prompt' }],
+        sender_label: 'Owner',
+        sender_message_count: 1,
+        mode: 'queue',
+      },
+    },
+  };
+  const outcome: CommandResult = {
+    command_id: 'prompt',
+    child_outcome: { command_id: 'prompt', child, disposition: 'refused', result: {} },
+  };
+  expect(await deliver(journal, prompt, 0)).toBe(1);
+  await journal.finish('prompt', JSON.stringify(encode_value(outcome, 'CommandResult')), true);
+  expect(await journal.select_report()).toBeNull();
+  expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
+  await journal.mark_outputs_published('prompt');
+
+  const db = new BetterSqlite3(f.database, { fileMustExist: true });
+  try {
+    db.exec(`CREATE TRIGGER test_fail_compaction BEFORE UPDATE OF mailbox_command_json ON commands
+      WHEN length(NEW.mailbox_command_json)=0
+      BEGIN SELECT RAISE(ABORT,'synthetic compaction failure'); END`);
+    const selected = (await journal.select_report())!;
+    expect(selected.command_ids).toEqual(['prompt']);
+    await expect(journal.report_feedback(selected.selection, ['prompt'])).resolves.toBe(true);
+    await selected.body.close();
+    expect(db.prepare('SELECT result_reported FROM commands').pluck().get()).toBe(1);
+    expect(db.prepare('SELECT command_id FROM command_compaction_queue').pluck().all()).toEqual([
+      'prompt',
+    ]);
+
+    expect(await deliver(journal, { ...prompt, command_sequence: 2 }, 1)).toBe(0);
+    await f.owner.stop(deadline());
+    db.exec('DROP TRIGGER test_fail_compaction');
+    journal = await open_production_journal(await f.open_owner());
+    await vi.waitFor(() =>
+      expect(db.prepare('SELECT command_id FROM command_compaction_queue').all()).toEqual([]),
+    );
+    expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
+    // A settled result can also be waiting on output publication.
+    await journal.mark_reported(['prompt']);
+    await journal.mark_outputs_published('prompt');
+    await vi.waitFor(() =>
+      expect(db.prepare('SELECT length(mailbox_command_json) FROM commands').pluck().get()).toBe(0),
+    );
+
+    expect(await deliver(journal, { ...prompt, command_sequence: 3 }, 2)).toBe(0);
+    expect(await journal.poll_cursor()).toBe(3);
+    const saved = (await journal.result_of('prompt'))!;
+    expect(decode_json(await read(saved), 'CommandResult').child_outcome).toEqual(
+      outcome.child_outcome,
+    );
+    expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
+  } finally {
+    db.close();
+  }
+});
+
+test('legacy compaction resumes from its last batch and preserves cleanup evidence', async () => {
+  const f = await fixture();
+  const db = new BetterSqlite3(f.database);
+  try {
+    for (const sql of JOURNAL_SCHEMA) db.exec(sql);
+    db.pragma(`user_version = ${COMMAND_JOURNAL_FORMAT_VERSION}`);
+    const insert = db.prepare(`INSERT INTO commands
+      (command_id,command_sequence,executor_incarnation,mailbox_command_json,phase,result_json,
+       result_reported,outputs_published,recorded_at_ms) VALUES(?,?,'old',?,?,?,?,1,1)`);
+    const stop = decode_json(command, 'MailboxCommand');
+    const child = stop.child_command!.child;
+    const start: MailboxCommand = {
+      ...stop,
+      command_id: 'start',
+      command_sequence: 1,
+      child_command: {
+        ...stop.child_command!,
+        command_id: 'start',
+        operation: 'start',
+        arguments: {
+          kind: 'start',
+          canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+          resolved_start: {
+            access: 'full',
+            backend_key: 'codex',
+            conversation_id: 'c',
+            model: 'test',
+            reasoning_effort: null,
+            role_materials: null,
+            workspace_folder: f.root,
+          },
+        },
+      },
+    };
+    db.transaction(() => {
+      for (let sequence = 1; sequence <= 65; sequence++) {
+        const id = sequence === 1 ? 'start' : sequence === 2 ? 'stop' : `old-${sequence}`;
+        const payload =
+          sequence === 1
+            ? start
+            : sequence === 2
+              ? { ...stop, command_sequence: 2 }
+              : {
+                  command_id: id,
+                  command_sequence: sequence,
+                  created_at_vps_ms: 1,
+                  model_list_request: { backend_key: 'codex', refresh: false },
+                };
+        const finished = sequence !== 65;
+        const outcome: CommandResult = {
+          command_id: id,
+          child_outcome:
+            sequence === 2 ? { command_id: id, child, disposition: 'succeeded', result: {} } : null,
+        };
+        insert.run(
+          id,
+          sequence,
+          sequence === 3
+            ? Buffer.alloc(0)
+            : Buffer.from(JSON.stringify(encode_value(payload, 'MailboxCommand'))),
+          finished ? 'finished' : 'recorded',
+          finished ? Buffer.from(JSON.stringify(encode_value(outcome, 'CommandResult'))) : null,
+          finished ? 1 : 0,
+        );
+      }
+    })();
+    db.exec(`CREATE TRIGGER test_interrupt_scan BEFORE UPDATE OF mailbox_command_json ON commands
+      WHEN OLD.command_sequence=33
+      BEGIN SELECT RAISE(ABORT,'synthetic scan interruption'); END`);
+    let journal = await open_production_journal(f.owner);
+    const progress = () =>
+      db.prepare('SELECT last_rowid FROM command_compaction_scan').pluck().get();
+    // Recovery enqueues one command, so the first batch visits 31 legacy rows.
+    await vi.waitFor(() => expect(progress()).toBe(31));
+    expect(await journal.poll_cursor()).toBe(65);
+    const payload_size = (id: string) =>
+      db
+        .prepare('SELECT length(mailbox_command_json) FROM commands WHERE command_id=?')
+        .pluck()
+        .get(id);
+    expect(payload_size('old-65')).toBe(0);
+    expect(payload_size('old-33')).toBeGreaterThan(0);
+
+    await f.owner.stop(deadline());
+    expect(progress()).toBe(31);
+    db.exec('DROP TRIGGER test_interrupt_scan');
+    journal = await open_production_journal(await f.open_owner());
+    await vi.waitFor(() => expect(progress()).toBe(65));
+    expect(payload_size('old-33')).toBe(0);
+    const evidence = read_cleanup_commands(journal);
+    const retained: string[] = [];
+    for await (const row of evidence())
+      retained.push(decode_json(row.command_json, 'MailboxCommand').command_id);
+    expect(retained).toEqual(['start', 'stop']);
+    expect(await stopped_sources(evidence)).toEqual([child]);
+  } finally {
+    db.close();
+  }
 });

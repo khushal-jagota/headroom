@@ -778,8 +778,10 @@ import UniformTypeIdentifiers
         guard !Task.isCancelled, let boundary = visibleReadBoundary(rowIDs: rowIDs, active: active) else { return }
         if let api = persistenceAPI {
             // The read point moves on screen at once. The outbox carries it to the server.
+            let generation = readerGeneration
             do {
-                try Outbox.shared.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+                try await Outbox.shared.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+                guard generation == readerGeneration, conversationID == boundary.conversationID else { return }
                 advanceReadPoint(boundary.throughSequence)
             } catch { self.error = error.localizedDescription }
             return

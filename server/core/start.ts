@@ -164,7 +164,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       try {
         writeSync(
           2,
-          `Shutdown grace expired; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}\n`,
+          `Shutdown grace expired; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}; HTTP work: ${JSON.stringify(request_lifetime.pending_summary())}\n`,
         );
       } catch {
         /* A closed log sink must not skip cancellation. */
@@ -180,7 +180,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         try {
           writeSync(
             2,
-            `Shutdown hard bound; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}\n`,
+            `Shutdown hard bound; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}; HTTP work: ${JSON.stringify(request_lifetime.pending_summary())}\n`,
           );
         } catch {
           /* Attempt force even when stderr is closed. */

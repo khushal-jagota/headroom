@@ -6,6 +6,12 @@ export class PreviewError extends Error {
     this.status_code = status_code;
   }
 }
+/** The pinned listener or its process disappeared. Only this 410 allows rediscovery. */
+export class PreviewListenerLost extends PreviewError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, 410, options);
+  }
+}
 export interface ProcessIdentity {
   boot_id: string;
   pid: number;

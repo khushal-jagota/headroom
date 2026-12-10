@@ -24,9 +24,11 @@ import {
   JOURNAL_NAME,
   JOURNAL_REFUSAL,
   JOURNAL_SCHEMA,
+  JOURNAL_COMPACTION_SCHEMA,
   COMMAND_JOURNAL_FORMAT_VERSION,
 } from './journal_schema.ts';
 if (isMainThread) throw new Error('Command journal storage requires its owned worker.');
+const COMPACTION_BATCH_ROWS = 32;
 export interface EncodedJournalRow {
   command_id: string;
   command?: Buffer;
@@ -70,7 +72,9 @@ export class JournalEngine {
           this.health();
         },
       });
-      this.health();
+      this.write((tx) => {
+        for (const sql of JOURNAL_COMPACTION_SCHEMA) tx.run(sql);
+      });
     } catch (error) {
       this.failed_cleanup = (error as Partial<DurableSidecarOpenFailure>).database_cleanup;
       throw error;
@@ -352,29 +356,59 @@ export class JournalEngine {
       this.report = undefined;
     }
   }
-  shrink_to_tombstones(): void {
-    this.write((tx) => {
-      const rows = tx.all<{
-        command_id: string;
-        result_json: Buffer;
-        mailbox_command_json: Buffer;
-      }>(
-        "SELECT command_id,result_json,mailbox_command_json FROM commands WHERE phase='finished' AND result_reported=1 AND outputs_published=1 AND length(mailbox_command_json)>0",
+  compact_batch(): boolean {
+    return this.write((tx) => {
+      const progress = tx.get<{ last_rowid: number; through_rowid: number }>(
+        'SELECT last_rowid,through_rowid FROM command_compaction_scan WHERE singleton=1',
+      )!;
+      const scanning = progress.last_rowid < progress.through_rowid;
+      // Give the compatibility pass room even during a backlog of settlements.
+      const queue_limit = scanning ? COMPACTION_BATCH_ROWS - 1 : COMPACTION_BATCH_ROWS;
+      const queued = tx.all<{ command_id: string }>(
+        'SELECT command_id FROM command_compaction_queue ORDER BY rowid LIMIT ?',
+        [queue_limit],
       );
-      for (const row of rows) {
-        const command = this.command(row.mailbox_command_json).child_command;
-        if (command?.operation === 'start' || command?.operation === 'stop') continue;
-        const result = this.result(row.result_json);
-        const kept: CommandResult = {
-          command_id: result.command_id,
-          child_outcome: result.child_outcome ?? null,
-          model_list: null,
-        };
-        tx.run("UPDATE commands SET mailbox_command_json=X'',result_json=? WHERE command_id=?", [
-          this.encode(kept, 'CommandResult'),
-          row.command_id,
-        ]);
+      for (const { command_id } of queued) {
+        this.compact_command(tx, command_id);
+        tx.run('DELETE FROM command_compaction_queue WHERE command_id=?', [command_id]);
       }
+      const queue_may_continue = queued.length === queue_limit;
+      if (!scanning) return queue_may_continue;
+      const limit = COMPACTION_BATCH_ROWS - queued.length;
+      // Bound rows visited, including tombstones and unsettled rows. The
+      // sequence can change on duplicate delivery or a restored home cursor.
+      const rows = tx.all<{ rowid: number; eligible_id: string | null }>(
+        `SELECT rowid,CASE WHEN phase='finished' AND result_reported=1 AND outputs_published=1
+           AND length(mailbox_command_json)>0 THEN command_id END AS eligible_id
+         FROM commands WHERE rowid>? AND rowid<=? ORDER BY rowid LIMIT ?`,
+        [progress.last_rowid, progress.through_rowid, limit],
+      );
+      for (const { eligible_id } of rows)
+        if (eligible_id !== null) this.compact_command(tx, eligible_id);
+      const last_rowid = rows.length < limit ? progress.through_rowid : rows.at(-1)!.rowid;
+      tx.run('UPDATE command_compaction_scan SET last_rowid=? WHERE singleton=1', [last_rowid]);
+      return queue_may_continue || last_rowid < progress.through_rowid;
     });
+  }
+  private compact_command(tx: TransactionSql, id: string): void {
+    const row = tx.get<{ result_json: Buffer; mailbox_command_json: Buffer }>(
+      `SELECT result_json,mailbox_command_json FROM commands WHERE command_id=?
+       AND phase='finished' AND result_reported=1 AND outputs_published=1
+       AND length(mailbox_command_json)>0`,
+      [id],
+    );
+    if (row === undefined) return;
+    const command = this.command(row.mailbox_command_json).child_command;
+    if (command?.operation === 'start' || command?.operation === 'stop') return;
+    const result = this.result(row.result_json);
+    const kept: CommandResult = {
+      command_id: result.command_id,
+      child_outcome: result.child_outcome ?? null,
+      model_list: null,
+    };
+    tx.run("UPDATE commands SET mailbox_command_json=X'',result_json=? WHERE command_id=?", [
+      this.encode(kept, 'CommandResult'),
+      id,
+    ]);
   }
 }

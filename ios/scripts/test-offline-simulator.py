@@ -21,7 +21,8 @@ from urllib.parse import parse_qs, urlparse
 import live_socket_stub
 
 ROOT = Path(__file__).resolve().parents[2]
-DESIGN_REVIEW = os.environ.get("PANELS_DESIGN_REVIEW") == "1"
+APPROVAL_FEEDBACK = os.environ.get("PANELS_APPROVAL_FEEDBACK") == "1"
+DESIGN_REVIEW = APPROVAL_FEEDBACK or os.environ.get("PANELS_DESIGN_REVIEW") == "1"
 ARTIFACT_LINKS_PROOF = os.environ.get("PANELS_ARTIFACT_LINKS_PROOF") == "1"
 REVIEW_COMPLETION = os.environ.get("PANELS_REVIEW_COMPLETION") == "1"
 REACHABILITY_SMOKE = os.environ.get("PANELS_REACHABILITY_SMOKE") == "1"
@@ -51,7 +52,7 @@ REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
 REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 # The docks under an opened artifact, and the one Markdown display, for the one-off walk:
 # a proposal and a message that link artifacts, and a long conversation with block Markdown.
-ARTIFACT_DOCK_SMOKE = os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
+ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
 FADE_REVIEW = os.environ.get("PANELS_FADE_REVIEW") == "1"
 REVIEW_MESSAGES = (
     os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or PAGES_SMOKE or REPLACEMENT_SMOKE or REVIEW_QUEUE
@@ -584,6 +585,20 @@ def main() -> int:
             "\n\n[Ticket notes](/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md)"
         )
     lock = threading.RLock()
+
+    approval_gates: dict[str, dict[str, Any]] = {}
+    approval_template = copy.deepcopy(tickets.get("offline-1")) if APPROVAL_FEEDBACK else None
+    approval_revision = 10
+
+    def approval_checkpoint(name: str) -> int:
+        with lock:
+            gate = approval_gates.get(name)
+            if not gate:
+                return 200
+            gate["held"] = True
+        if not gate["release"].wait(42):
+            return 504
+        return 507 if gate["fail"] else 200
 
     def native_control_allowed() -> bool:
         if not server_only:
@@ -1446,6 +1461,50 @@ def main() -> int:
                 return
             if path.startswith("/proof/"):
                 name = path.removeprefix("/proof/")
+                if APPROVAL_FEEDBACK and name.startswith("approval/"):
+                    nonlocal approval_revision
+                    action, key = name.removeprefix("approval/").split("/", 1)
+                    if action == "checkpoint":
+                        self.respond({}, approval_checkpoint(key))
+                        return
+                    with lock:
+                        if action == "arm":
+                            approval_gates[key] = dict(release=threading.Event(), held=False, fail=False)
+                        elif action in ("release", "fail"):
+                            gate = approval_gates.pop(key)
+                            gate["fail"] = action == "fail"
+                            gate["release"].set()
+                        elif action == "held":
+                            self.respond({"held": bool(approval_gates.get(key, {}).get("held"))})
+                            return
+                        elif action == "card":
+                            approval_revision += 1
+                            ticket = copy.deepcopy(approval_template)
+                            final = key in ("final", "artifact")
+                            stage = "needs_consequences" if final else "needs_what_changes"
+                            field = "consequences" if final else "what_changes"
+                            ticket.update(title=f"Approval proof {key}", stage=stage, ceiling=stage,
+                                          proof_revision=approval_revision, ticket_status="awaiting_approval",
+                                          ceiling_holder=dict(kind="owner", id="owner"))
+                            ticket["pending_proposal"].update(field=field, proposal_id=approval_revision,
+                                created_at=approval_revision, body=(
+                                    approval_template["pending_proposal"]["body"] if key == "artifact"
+                                    else f"Displayed proposal {key}."
+                                ))
+                            tickets.clear()
+                            tickets["offline-1"] = ticket
+                            state.update(slow=False, read_through=3, historical_read=True)
+                        elif action == "replace":
+                            approval_revision += 1
+                            ticket = tickets["offline-1"]
+                            ticket["proof_revision"] = approval_revision
+                            ticket["pending_proposal"].update(proposal_id=approval_revision,
+                                created_at=approval_revision, body="Replacement proposal.")
+                        else:
+                            self.respond({}, 400)
+                            return
+                    self.respond({})
+                    return
                 if MACHINE_NAMES_SMOKE and name == "machine-name/rename":
                     with lock:
                         state["machine_name"] = "Studio"
@@ -2194,6 +2253,9 @@ def main() -> int:
             elif path.endswith("/manifest"):
                 value = manifest
             elif "/decision-operations/" in path:
+                if APPROVAL_FEEDBACK and approval_checkpoint("receipt") != 200:
+                    self.respond({}, 503)
+                    return
                 with lock:
                     operation = path.rsplit("/", 1)[-1]
                     reads = state["decision_receipt_reads"]

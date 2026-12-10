@@ -95,7 +95,7 @@ export function createPreviewRoutes(): PreparedPreviewRoutes {
     };
     read_registered = () => service.settled();
     const recheck = (): Promise<void> =>
-      lifetime.track(async () => {
+      lifetime.track('Preview lifecycle', 'recheck', async () => {
         if (producer_sealed || lifetime.sealed) return;
         if (checking) return;
         checking = true;
