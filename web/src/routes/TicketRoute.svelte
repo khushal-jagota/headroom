@@ -104,8 +104,10 @@
   let conversationId=$state<string | null>(null);
   let selectedPastConversationId=$state<string | null>(null);
   let shownConversationId=$derived(selectedPastConversationId ?? conversationId);
+  // The Ticket owns its conversations, so its conversation menu offers the earlier ones.
+  let historyOwner=$derived({ kind: "ticket" as const, id: stableId });
   $effect(() => navigation.owner.setDemand("ticket", {
-    selected: { kind: "ticket", id: stableId },
+    selected: historyOwner,
     selected_conversation_id: selectedPastConversationId, windows: []
   }));
   let routeMounted = true;
@@ -480,6 +482,7 @@
             bind:conversationState
             waitingOnPage={selectedPastConversationId === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
             conversationId={shownConversationId}
+            {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
             readOnly={selectedPastConversationId !== null}
