@@ -66,8 +66,9 @@
     /** Whether the question on screen takes an own answer, for the composer to say so. */
     acceptsOwnAnswer?: boolean;
     activeQuestionId?: string | null;
-    /** The composer's words were taken as an answer, so the composer can let them go. */
-    onOwnAnswerUsed?: (requestId: string, questionIds: string[]) => void;
+    /** The answer went through, so the composer can let go of what it sent and give back
+     *  the rest of the follow-up it held. */
+    onOwnAnswerUsed?: (requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers) => void;
     /** The person chose "Something else": the composer takes the cursor. */
     onWriteOwnAnswer?: () => void;
     onSubmit?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
@@ -115,7 +116,7 @@
     question === undefined ? [] : userInputAnswerFor(effectiveDraft, question)
   );
   let allAttachments = $derived(ownAnswer !== null
-    ? { ...attachmentDrafts, ...(question ? { [question.question_id]: ownAttachments } : {}) }
+    ? { ...attachmentDrafts, ...(question?.allow_other ? { [question.question_id]: ownAttachments } : {}) }
     : Object.fromEntries(Object.entries(standaloneDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)])));
   $effect(() => {
     const requestId = request.requestId;
@@ -196,7 +197,13 @@
       selected: { ...draft.selected, [question.question_id]: [option] },
       other: { ...draft.other, [question.question_id]: "" }
     };
-    if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", attachmentDrafts[question.question_id] ?? []);
+    // A listed choice sends only the choice. On a question that takes typed answers it
+    // replaces the typed words and the files; the composer gives back the follow-up it held.
+    // A question with listed answers only takes neither, so the composer is left alone.
+    if (question.allow_other) {
+      attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [] };
+      if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", []);
+    }
     void continueOrSubmit();
   }
 
@@ -230,11 +237,12 @@
       const submittedQuestionIds = request.questions.map((each) => each.question_id);
       const submittedDestinationId = uploadDestination.id;
       const releaseSubmittedDraft = onOwnAnswerUsed;
+      const submittedQuestions = request.questions;
       submitting = true;
       try {
         const accepted = await onSubmit?.(answers);
         if (accepted === true && (request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
-          releaseSubmittedDraft?.(submittedRequestId, submittedQuestionIds);
+          releaseSubmittedDraft?.(submittedRequestId, submittedQuestions, answers);
           completedRequest = true;
           clearUserInputDraft(submittedConversationId, submittedRequestId);
           for (const questionId of submittedQuestionIds) clearAttachmentDraft(`answer:${submittedDestinationId}:${submittedRequestId}:${questionId}`);

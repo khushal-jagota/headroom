@@ -61,7 +61,7 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
+  import { answeredUploadIds, pendingAnswerAttachments, typedFirstAnswer, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import {
     createVoiceCapture,
@@ -274,7 +274,13 @@
   let localStorageKey = untrack(() => draftKey);
   const transfers = new AttachmentTransfers(videoUploadAdapter, videoChanged);
   function rememberCurrentUploadDraft(): void {
-    const key = userInput && activeQuestionId ? userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput.requestId, activeQuestionId) : localStorageKey;
+    const asking = userInput !== null && activeQuestionId !== null && answeredRequestId !== userInput.requestId;
+    // Under a question with listed answers only, the box's files are the held follow-up's.
+    if (asking && followUp?.requestId === userInput!.requestId && listedAnswersOnly(userInput!.questions, activeQuestionId)) {
+      followUp.uploads = pendingVideos;
+      saveFollowUp(followUp);
+    }
+    const key = asking ? userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput!.requestId, activeQuestionId!) : localStorageKey;
     rememberDraftVideo(key, pendingVideos);
   }
   function videoChanged(): void {
@@ -343,33 +349,112 @@
   let activeQuestionId = $state<string | null>(null);
   $effect(() => { userInput?.requestId; activeQuestionId; pendingVideos; untrack(() => { if (userInput && activeQuestionId) rememberCurrentUploadDraft(); }); });
   let questionAttachments = $derived(pendingAnswerAttachments(pendingImages, pendingFiles, pendingVideos));
-  let questionUploadBusy = $derived(userInput !== null && pendingVideos.some((attachment) => attachment.phase !== "ready"));
+  // Only an answer waits for its files. A follow-up's file still on its way holds no listed answer.
+  let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingVideos.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
-  function clearQuestionDraft(requestId: string, questionIds: string[]): void {
+  /** The unsent follow-up, its words and its files, that the composer held when the waiting
+   *  question arrived. The composer is a question's answer field only on a question that
+   *  takes typed answers. A question with listed answers only shows this follow-up, and the
+   *  answer gives back whatever of it did not go out. It is saved per question, because the
+   *  box's own saved draft holds answer words while a question waits. Plain, not reactive:
+   *  nothing draws it, and its uploads must stay the objects their transfers update. */
+  type HeldFollowUp = { requestId: string; text: string; uploads: PendingVideo[] };
+  let followUp: HeldFollowUp | null = null;
+  /** The question whose answer went through: the box is no longer its answer field. */
+  let answeredRequestId: string | null = null;
+  const followUpKey = (requestId: string) => `${localStorageKey}:follow-up:${requestId}`;
+  function saveFollowUp(held: HeldFollowUp): void {
+    writeComposerDraft(followUpKey(held.requestId), JSON.stringify({ text: held.text }));
+    rememberDraftVideo(followUpKey(held.requestId), held.uploads);
+  }
+  function forgetFollowUp(requestId: string): void {
+    writeComposerDraft(followUpKey(requestId), "");
+    rememberDraftVideo(followUpKey(requestId), []);
+  }
+  /** Files recalled from storage are checked again before they can go. */
+  function checkRecalled(uploads: PendingVideo[]): PendingVideo[] {
+    nextVideoId = Math.max(nextVideoId, ...uploads.map((attachment) => attachment.id + 1));
+    for (const attachment of uploads) if (attachment.uploadId && attachment.phase === "validating") void transfers.validate(attachment);
+    return uploads;
+  }
+  function followUpFor(requestId: string): HeldFollowUp | null {
+    if (followUp?.requestId === requestId) return followUp;
+    const saved = readComposerDraft(followUpKey(requestId));
+    if (saved) {
+      let words = "";
+      try { words = String(JSON.parse(saved).text ?? ""); } catch { /* a damaged copy keeps no words */ }
+      followUp = { requestId, text: words, uploads: checkRecalled(recallDraftVideo(followUpKey(requestId))) };
+      return followUp;
+    }
+    if (userInput?.requestId !== requestId || answeredRequestId === requestId) return null;
+    // The box's own saved files, when this box has not drawn them yet (it opened under the question).
+    const unseen = recallDraftVideo(localStorageKey).filter((stored) => !pendingVideos.some((live) => live.id === stored.id || (live.uploadId !== undefined && live.uploadId === stored.uploadId)));
+    followUp = { requestId, text, uploads: [...pendingVideos, ...checkRecalled(unseen)] };
+    saveFollowUp(followUp);
+    return followUp;
+  }
+  function heldFollowUp(): HeldFollowUp | null {
+    return userInput === null ? null : followUpFor(userInput.requestId);
+  }
+  $effect(() => { userInput?.requestId; untrack(heldFollowUp); });
+  function listedAnswersOnly(questions: readonly UserInputQuestion[], questionId: string | null): boolean {
+    return questions.find((each) => each.question_id === questionId)?.allow_other === false;
+  }
+  /** Under a question with listed answers only, the box is the follow-up: keep what it holds. */
+  function keepFollowUpOnScreen(held: HeldFollowUp | null, questions: readonly UserInputQuestion[]): void {
+    if (!held || !listedAnswersOnly(questions, activeQuestionId)) return;
+    held.text = text; held.uploads = pendingVideos;
+    saveFollowUp(held);
+  }
+  function videoOrder(videos: readonly PendingVideo[]): ComposerAttachmentReference[] {
+    return videos.map((attachment) => ({ kind: "video" as const, id: attachment.id }));
+  }
+
+  function clearQuestionDraft(requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers): void {
     if (userInput !== null && userInput.requestId !== requestId) return;
+    const ours = followUpFor(requestId);
+    keepFollowUpOnScreen(ours, questions);
+    answeredRequestId = requestId;
+    forgetFollowUp(requestId);
+    followUp = null;
+    const sentUploads = answeredUploadIds(answers);
+    const backText = ours && !typedFirstAnswer(questions, answers) ? ours.text : "";
+    const backUploads = ours ? ours.uploads.filter((attachment) => !(attachment.uploadId && sentUploads.has(attachment.uploadId))) : [];
     releasePendingImages(pendingImages);
-    for (const attachment of pendingVideos) releaseLocalPreview(attachment);
-    pendingImages = []; pendingFiles = []; pendingVideos = []; attachmentOrder = [];
-    rememberDraftVideo(localStorageKey, []);
-    for (const questionId of questionIds) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, questionId), []);
-    text = ""; cursorAt = 0;
+    for (const attachment of pendingVideos) if (!backUploads.includes(attachment)) releaseLocalPreview(attachment);
+    pendingImages = []; pendingFiles = []; pendingVideos = backUploads; attachmentOrder = videoOrder(backUploads);
+    rememberDraftVideo(localStorageKey, backUploads);
+    for (const question of questions) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, question.question_id), []);
+    text = backText; cursorAt = backText.length;
     recordDraftChange();
   }
 
   function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], preservePendingUploads = false): void {
+    const held = heldFollowUp();
+    keepFollowUpOnScreen(held, userInput?.questions ?? []);
     activeQuestionId = questionId;
+    const heldUploads = held?.uploads ?? [];
     releasePendingImages(pendingImages);
+    if (!preservePendingUploads) for (const attachment of pendingVideos) if (!heldUploads.includes(attachment)) releaseLocalPreview(attachment);
+    if (held && listedAnswersOnly(userInput?.questions ?? [], questionId)) {
+      pendingImages = []; pendingFiles = [];
+      text = held.text; cursorAt = held.text.length;
+      pendingVideos = held.uploads; attachmentOrder = videoOrder(held.uploads);
+      videoChanged();
+      recordDraftChange();
+      return;
+    }
     const images = restoredPendingImages(attached, nextImageId);
     const files = restoredPendingFiles(attached, nextFileId);
     nextImageId = images.nextId; nextFileId = files.nextId;
     pendingImages = images.images; pendingFiles = files.files;
-    if (!preservePendingUploads) for (const attachment of pendingVideos) releaseLocalPreview(attachment);
     const destination = uploadDestination ?? { kind: "conversation" as const, id: conversationId ?? "", expected_conversation_id: conversationId };
     const interrupted = preservePendingUploads && userInput ? recallDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput.requestId, questionId)).filter((attachment) => attachment.destination.kind === destination.kind && attachment.destination.id === destination.id && attachment.destination.expected_conversation_id === destination.expected_conversation_id) : [];
     pendingVideos = restoredPendingUploads(attached, destination, interrupted);
-    nextVideoId = Math.max(1, ...pendingVideos.map((attachment) => attachment.id + 1));
-    attachmentOrder = [...pendingImages.map((image) => ({ kind: "image" as const, id: image.id })), ...pendingFiles.map((file) => ({ kind: "file" as const, id: file.id })), ...pendingVideos.map((attachment) => ({ kind: "video" as const, id: attachment.id }))];
+    // The held follow-up's files keep their ids, so a new one never takes them.
+    nextVideoId = Math.max(1, ...[...pendingVideos, ...heldUploads].map((attachment) => attachment.id + 1));
+    attachmentOrder = [...pendingImages.map((image) => ({ kind: "image" as const, id: image.id })), ...pendingFiles.map((file) => ({ kind: "file" as const, id: file.id })), ...videoOrder(pendingVideos)];
     for (const attachment of pendingVideos) if (attachment.phase === "validating") void transfers.validate(attachment);
     videoChanged();
     text = words; cursorAt = words.length;
@@ -692,6 +777,12 @@
 
   function removeVideo(video: PendingVideo): void {
     transfers.remove(video);
+    // A file taken out of the box is taken out of the held follow-up too.
+    if (followUp) {
+      const held = followUp;
+      held.uploads = held.uploads.filter((each) => each !== video && !(video.uploadId !== undefined && each.uploadId === video.uploadId));
+      saveFollowUp(held);
+    }
     pendingVideos = pendingVideos.filter(item => item !== video);
     attachmentOrder = attachmentOrder.filter(item => item.kind !== "video" || item.id !== video.id);
     recordDraftChange(); videoChanged();

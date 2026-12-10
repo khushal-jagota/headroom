@@ -147,6 +147,23 @@ export function initialUserInputDraft(
     attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
+/** Whether the first question's answer carries typed words. The first question inherits the
+ *  composer's unsent draft as its typed answer, so typed words there took or replaced it. */
+export function typedFirstAnswer(
+  questions: readonly UserInputQuestion[],
+  answers: UserInputAnswers
+): boolean {
+  const first = questions[0];
+  if (!first?.allow_other) return false;
+  return (answers[first.question_id]?.answers ?? []).some((answer) => !first.options.some((option) => option.label === answer));
+}
+
+/** The uploads an answer carried. They went out, so no draft gets them back. */
+export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
+  return new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? [])
+    .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
+}
+
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
