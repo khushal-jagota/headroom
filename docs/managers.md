@@ -67,8 +67,6 @@ Settling a Manager is a presentation control, and only the owner and the Chief m
 
 The owner and Chief set the default backend, model, and reasoning for new Managers, and can choose them when creating a Manager. They can change any one Manager's model and reasoning with `panels manager configure`. A change applies to the next message and does not interrupt a running turn. An existing conversation keeps its backend. Switching backend means starting a new conversation.
 
-If the machine's catalog shows that the model for a Manager message is unavailable, Panels refuses the send before it accepts the message. The refusal shows the available models. The owner can choose one and send the draft in the same conversation.
-
 ## Where it shows up
 
 Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls.

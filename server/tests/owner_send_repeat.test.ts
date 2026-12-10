@@ -243,6 +243,76 @@ test('a repeated first message reaches each owner once and the repeat is answere
       const children = await registry.inspect(id);
       expect(children, owner.kind).toHaveLength(1);
     }
+    // A catalog update can retire the saved model after the conversation already exists.
+    // Observe both HTTP acceptance and the persisted receipt for each owner route.
+    for (const owner of owners) {
+      const child = registry.child(owner.link()!);
+      await child.finish();
+      await child.flush_events();
+    }
+    const supported_model = 'gpt-6.2-sol';
+    database.write((tx) =>
+      tx.run(
+        'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
+        [
+          HOME_MACHINE_ID,
+          'codex',
+          JSON.stringify({
+            models_complete: true,
+            available_models: [{ model_id: supported_model }],
+          }),
+        ],
+      ),
+    );
+    for (const owner of owners) {
+      const conversation_id = owner.link()!;
+      const text = `Retry these same words to ${owner.kind}`;
+      const submission = {
+        conversation_id,
+        content: [{ piece: 'text', text }],
+        sender_label: 'You',
+        mode: 'queue',
+        sender_message_id: `retired-${owner.kind}-model`,
+      };
+      const response = await call('POST', owner.base + '/send', JSON.stringify(submission));
+      const result = await settled(owner.kind, owner.id, submission.sender_message_id);
+      const saved_model = JSON.parse(first_bodies.get(owner.kind)!).model;
+      const reason = `Model "${saved_model}" is not offered by codex on Home. Choose one of: ${supported_model}.`;
+      expect.soft({ response, result }, owner.kind).toMatchObject({
+        response: { status: 400, body: { error: { message: reason } } },
+        result: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },
+      });
+      expect
+        .soft(
+          database.read((sql) =>
+            sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
+              `${conversation_id}:${submission.sender_message_id}`,
+            ]),
+          ),
+          owner.kind,
+        )
+        .toBeUndefined();
+      const retry_id = `retry-${owner.kind}-model`;
+      const retry = await call(
+        'POST',
+        owner.base + '/send',
+        JSON.stringify({
+          ...submission,
+          model: supported_model,
+          sender_message_id: retry_id,
+        }),
+      );
+      expect(retry).toMatchObject({ status: 200, body: { conversation_id, fate: 'accepted' } });
+      expect(await settled(owner.kind, owner.id, retry_id)).toMatchObject({
+        conversation_id,
+        outcome: 'delivered',
+      });
+      expect(await registry.child(conversation_id).inspect()).toMatchObject({
+        delivered_text: expect.arrayContaining([text]),
+      });
+      expect(owner.link()).toBe(conversation_id);
+      expect(prompts(`repeat-${owner.kind}`)).toEqual([{ conversation_id, kind: 'prompt' }]);
+    }
     // Native builds use these same routes without a sender ID. Reuse the three linked owners
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
     for (const owner of owners) {
@@ -372,76 +442,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
       text: 'keep these words',
       detail: null,
     });
-    // The catalog can drop a saved model after the Manager already has a conversation.
-    // Exercise the HTTP acceptance receipt, which core delivery tests do not observe.
-    await registry.child(target).finish();
-    await registry.child(target).flush_events();
-    database.write((tx) =>
-      tx.run(
-        'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-        [
-          HOME_MACHINE_ID,
-          'codex',
-          JSON.stringify({
-            models_complete: true,
-            available_models: [{ model_id: 'gpt-6.2-sol' }],
-          }),
-        ],
-      ),
-    );
-    const retired_model_send = {
-      conversation_id: target,
-      content: [{ piece: 'text', text: 'Retry these same words' }],
-      sender_label: 'You',
-      mode: 'queue',
-      sender_message_id: 'retired-manager-model',
-    };
-    const refusal = await call(
-      'POST',
-      manager_owner.base + '/send',
-      JSON.stringify(retired_model_send),
-    );
-    const refusal_receipt = await settled(
-      'manager',
-      manager.id,
-      retired_model_send.sender_message_id,
-    );
-    const reason =
-      'Model "gpt-5.3-codex-spark" is not offered by codex on Home. Choose one of: gpt-6.2-sol.';
-    expect({ refusal, refusal_receipt }).toMatchObject({
-      refusal: { status: 400, body: { error: { message: reason } } },
-      refusal_receipt: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },
-    });
-    expect(
-      database.read((sql) =>
-        sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
-          `${target}:${retired_model_send.sender_message_id}`,
-        ]),
-      ),
-    ).toBeUndefined();
-    const retry_id = 'retry-manager-model';
-    const retry = await call(
-      'POST',
-      manager_owner.base + '/send',
-      JSON.stringify({
-        ...retired_model_send,
-        model: 'gpt-6.2-sol',
-        sender_message_id: retry_id,
-      }),
-    );
-    expect(retry).toMatchObject({
-      status: 200,
-      body: { conversation_id: target, fate: 'accepted' },
-    });
-    expect(await settled('manager', manager.id, retry_id)).toMatchObject({
-      conversation_id: target,
-      outcome: 'delivered',
-    });
-    expect(await registry.child(target).inspect()).toMatchObject({
-      delivered_text: expect.arrayContaining(['Retry these same words']),
-    });
-    expect(manager_owner.link()).toBe(target);
-    expect(prompts(queued_id)).toEqual([{ conversation_id: target, kind: 'prompt' }]);
     // A plain-HTTP sender that names its message is answered at acceptance with that name.
     const named = { target: { kind: 'manager', id: manager.id }, message: 'named', mode: 'queue' };
     expect(
