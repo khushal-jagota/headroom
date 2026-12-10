@@ -149,7 +149,7 @@ class VerifiedAgent extends http.Agent {
   ): net.Socket {
     // Agent waits for callback. Returning no socket prevents premature request writes.
     void this.lifetime
-      .track(async () => {
+      .track('Preview upstream', 'connect', async () => {
         if (this.connection_closed()) throw new Error('Preview connection admission is closed');
         const socket = new HeaderBoundedRelay(await this.service.remote.connect(this.record));
         if (this.connection_closed()) {
@@ -157,6 +157,8 @@ class VerifiedAgent extends http.Agent {
           throw new Error('Preview connection admission is closed');
         }
         void this.lifetime.track(
+          'Preview upstream',
+          'relay socket',
           () => new Promise<void>((resolve) => socket.once('close', resolve)),
         );
         callback?.(null, socket);
@@ -232,7 +234,9 @@ export class PreviewTransport {
     if (this.closed) throw new Error('Preview transport admission is closed');
     // Fastify's request hook already admitted this HTTP request. Shutdown seals
     // new requests, but cannot revoke this request after a body/inspection await.
-    return this.lifetime.track(() => this.http_owned(request, response, ticket_id, generation));
+    return this.lifetime.track('Preview HTTP relay', 'request', () =>
+      this.http_owned(request, response, ticket_id, generation),
+    );
   }
   private async http_owned(
     request: IncomingMessage,
@@ -286,6 +290,8 @@ export class PreviewTransport {
       });
       const owned_upstream = upstream;
       void this.lifetime.track(
+        'Preview HTTP relay',
+        'upstream request',
         () => new Promise<void>((resolve) => owned_upstream.once('close', () => resolve())),
       );
       upstream.on('error', (error) => console.warn('preview upstream socket error', error));
@@ -298,7 +304,7 @@ export class PreviewTransport {
       });
       let pump_error: unknown;
       const body_pump = this.lifetime
-        .track(async () => {
+        .track('Preview HTTP relay', 'request body', async () => {
           let total = 0;
           for await (const raw of request) {
             const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
@@ -385,7 +391,7 @@ export class PreviewTransport {
   ): Promise<void> {
     if (this.closed || this.websocket_closed)
       throw new Error('Preview transport admission is closed');
-    return this.lifetime.run(() =>
+    return this.lifetime.run('Preview WebSocket', 'upgrade', () =>
       this.websocket_owned(request, socket, head, ticket_id, generation),
     );
   }
@@ -397,6 +403,8 @@ export class PreviewTransport {
     generation: string,
   ): Promise<void> {
     void this.lifetime.track(
+      'Preview WebSocket',
+      'downstream socket',
       () =>
         new Promise<void>((resolve) => {
           if (socket.closed) resolve();
@@ -447,6 +455,8 @@ export class PreviewTransport {
       peer.on('error', (error) => console.warn('preview peer socket error', error));
       const owned_peer = peer;
       void this.lifetime.track(
+        'Preview WebSocket',
+        'upstream peer',
         () => new Promise<void>((resolve) => owned_peer.once('close', () => resolve())),
       );
       const early: [RawData, boolean][] = [];
@@ -486,6 +496,8 @@ export class PreviewTransport {
       browser.on('error', (error) => console.warn('preview browser socket error', error));
       const owned_browser = browser;
       void this.lifetime.track(
+        'Preview WebSocket',
+        'browser peer',
         () => new Promise<void>((resolve) => owned_browser.once('close', () => resolve())),
       );
       if (this.closed || this.websocket_closed || this.lifetime.sealed)
@@ -500,7 +512,7 @@ export class PreviewTransport {
           // A legal burst in that chunk must drain instead of failing at frame five.
           source.pause();
           chain = this.lifetime
-            .track(() =>
+            .track('Preview WebSocket', 'relay message', () =>
               chain.then(async () => {
                 const bytes = Array.isArray(data)
                   ? Buffer.concat(data)
