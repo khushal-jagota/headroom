@@ -9,7 +9,12 @@ import {
   darwin_process_socket,
   darwin_system_bytes,
 } from '../executor/machine/platform.ts';
-import { PreviewError, type ProcessIdentity, type ProcessInspector } from './contracts.ts';
+import {
+  PreviewError,
+  PreviewListenerLost,
+  type ProcessIdentity,
+  type ProcessInspector,
+} from './contracts.ts';
 import * as config from './config.ts';
 export interface DarwinPreviewKernel {
   boot(): string;
@@ -100,8 +105,17 @@ export class DarwinProcessInspector implements ProcessInspector {
     deadline: number,
   ): Promise<ProcessIdentity> {
     this.deadline(deadline);
-    const info = this.observe(() => this.native.info(pid, 3, 136)),
-      paths = this.observe(() => this.native.info(pid, 9, 2352));
+    const process_info = (flavor: number, size: number): Buffer => {
+      try {
+        return this.observe(() => this.native.info(pid, flavor, size));
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ESRCH')
+          throw new PreviewListenerLost('The pinned preview process exited.', { cause });
+        throw cause;
+      }
+    };
+    const info = process_info(3, 136),
+      paths = process_info(9, 2352);
     const raw = paths.subarray(152, 1176),
       end = raw.indexOf(0);
     const seconds = info.readBigUInt64LE(120),
@@ -187,21 +201,17 @@ export class DarwinProcessInspector implements ProcessInspector {
     const before = await current(),
       sockets = this.sockets(identity.pid, deadline, { count: 0 });
     const after = await current();
-    if (
-      [before, after].some(
-        (value) => value.boot_id !== identity.boot_id || value.start_ticks !== identity.start_ticks,
-      )
-    )
+    if ([before, after].some((value) => value.boot_id !== identity.boot_id))
       throw new PreviewError('Preview process identity changed.', 410);
+    if ([before, after].some((value) => value.start_ticks !== identity.start_ticks))
+      throw new PreviewListenerLost('The pinned preview process exited.');
     const listeners = sockets.filter(
       (value) => value.state === 1 && value.local_port === identity.port,
     );
-    if (
-      !listeners.length ||
-      listeners.some(
-        (value) => !value.loopback || value.generation !== BigInt(identity.listener_inode),
-      )
-    )
+    const generation = BigInt(identity.listener_inode);
+    if (!listeners.some((value) => value.generation === generation))
+      throw new PreviewListenerLost('The pinned preview listener ended.');
+    if (listeners.some((value) => !value.loopback || value.generation !== generation))
       throw new PreviewError('Preview listener ended or changed.', 410);
   }
   async connected(identity: ProcessIdentity, local_port: number): Promise<void> {

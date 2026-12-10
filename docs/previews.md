@@ -20,9 +20,11 @@ A preview lets the owner open a running application from a Ticket. The applicati
 
 The Worker asks the Chief for a preview. The Chief prepares one for the Ticket, which reserves the address on the server, and sends the base path to the Worker. The Worker starts the app in its worktree, on loopback under that base path, and sends the port back. The Chief registers the port. The server puts the request in the command mailbox of the Ticket's machine and waits for the answer. Machine code finds the Ticket's worktree from the Ticket ID and checks that the listener belongs to it. It then opens an authenticated connection to the server for HTTP traffic and WebSockets, including hot reload. The reader needs no direct connection to the machine.
 
-A preview does not depend on the Worker's turn. It lasts while the app runs. The app runs under the Worker's supervised process, so it stops when that Worker process stops.
+A preview does not depend on the Worker's turn. The app runs under the Worker's supervised process, so it stops when that Worker process stops.
 
-A generation ends when the Chief stops it or prepares a new one, when the process exits or the port is reused, when the Ticket is done or deleted, or when the relay disconnects, when machine code restarts, or when the server restarts. An old address shows an ended preview. A restarted app needs a new generation.
+A restarted app can keep its address. If the listener disappears, the machine gives a replacement a short time to pass the same checks on the same port and in the same Ticket worktree. A slow check leaves the preview in place. Each browser connection still needs proof before it can send traffic to the app.
+
+A generation ends if the machine cannot verify a replacement in time, the Ticket or worktree becomes unavailable, or the Chief stops the preview or prepares a new one. A lost relay, a machine restart, or a home restart also ends it. The home keeps the latest reason in memory. The old address and `panels preview show` report that reason until the next preparation.
 
 Previews need trusted Tailscale ingress to be configured on the live host. Without it there are none. Previews run on the Ticket's assigned machine, on Linux x86_64 or Apple Silicon. Machine code keeps native process evidence. The server keeps the destination, generation, and preview state. The Tickets of the server's own machine also run through machine code, so they use the same path. The server never checks an application folder or process on its own disk. If the machine's code is too old for this request, the server asks for an update first.
 
@@ -30,9 +32,9 @@ Previews need trusted Tailscale ingress to be configured on the live host. Witho
 
 The Mac inspector reads libproc evidence for listener ownership, exact process birth, boot identity, and the current worktree. Before the proxy sends bytes, it checks that the same process owns the accepted connection. A PID or command string alone grants no ownership.
 
-Discovery requires one readable same-user owner. It skips peers whose permissions block inspection. The pinned process and its accepted connection must stay readable. Incomplete inventories and expired deadlines refuse the preview. Hidden holders remain outside that observation. Linux and Mac use the same registry, limits, and retirement rules.
+Discovery requires one readable same-user owner. It skips peers whose permissions block inspection. The pinned process and its accepted connection must be readable before traffic passes to the app. Hidden holders remain outside that observation. Linux and Mac use the same registry, limits, and retirement rules.
 
-The lifecycle checks active previews once per second and after record changes. Mac discovery scans bounded process and descriptor inventories only at registration. Later checks read the pinned process. No extra Worker loop exists.
+The lifecycle checks active previews once per second and after record changes. Mac discovery scans bounded process and descriptor inventories at registration and if the listener disappears. Otherwise, checks read the pinned process. No extra Worker loop exists.
 
 ## Why the content has to be trusted
 
@@ -47,7 +49,7 @@ Preview traffic passes through the server and machine code. Headroom caps concur
 ## Decisions that shape it
 
 - Previews run in the same origin as Headroom. Use them only for trusted content.
-- One fixed worktree per Ticket and a fresh generation per run, so an old link never reaches a new process.
+- One fixed worktree and port per generation. A replacement listener must prove the same ownership.
 - No rewriting. The app adapts to the base path, which keeps the proxy simple and honest.
 - Bounded inside Headroom so a busy preview cannot starve the workspace.
 
