@@ -1,15 +1,11 @@
 /** Custody writes share the record owner's transaction and immutable turn occurrence. */
 import type { ReadSql, TransactionSql } from '../../../core/database/contracts.ts';
+import { ticket_id_for_conversation } from '../../../ticket_workspaces/data.ts';
 import type { LocalChildIdentity } from '../../local_child_contracts.ts';
 import type { LocalChildCustodyRow } from '../../local_child_custody_contracts.ts';
 
 export function is_ticket_conversation(sql: ReadSql, conversation_id: string): boolean {
-  return (
-    sql.get(
-      'SELECT 1 FROM ticket_conversations WHERE conversation_id=? UNION ALL SELECT 1 FROM tickets WHERE conversation_id=? UNION ALL SELECT 1 FROM ticket_workspace_conversations WHERE conversation_id=? LIMIT 1',
-      [conversation_id, conversation_id, conversation_id],
-    ) !== undefined
-  );
+  return ticket_id_for_conversation(sql, conversation_id) !== null;
 }
 
 export function read(sql: ReadSql, conversation_id: string): LocalChildCustodyRow | undefined {

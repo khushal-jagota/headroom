@@ -149,6 +149,8 @@ New conversation ends the running turn, discards held work, and links a fresh co
 
 After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
 
+Startup uses retained conversation and workspace records to recognize deleted Tickets and close their open interruptions. Their conversation history and delivery outcomes remain available. A repeat of the same recovery send reuses its queue position or recorded outcome.
+
 Unresolved cleanup blocks replacement and keeps the workspace occupied. Restart checks remote cleanup again and reopens message admission if it fails. Local and remote retirement are separate proofs. An unknown delivery remains unknown. The next ordinary send can resume eligible held messages.
 
 Machine code saves exact supervision before native launch and keeps physical process evidence on that machine. A start without its required evidence is refused. For prior releases that launched directly, the server retains only the retirement path: it checks or ends the recorded old process and keeps replacement blocked until retirement is proven. It never starts a replacement itself.
