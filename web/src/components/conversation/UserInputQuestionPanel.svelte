@@ -197,9 +197,13 @@
       selected: { ...draft.selected, [question.question_id]: [option] },
       other: { ...draft.other, [question.question_id]: "" }
     };
-    // A choice replaces typed words. A question with listed answers only has none, so the
-    // composer keeps its unsent follow-up.
-    if (composerAnswers && question.allow_other) onQuestionDraftChange?.(question.question_id, "", attachmentDrafts[question.question_id] ?? []);
+    // A listed choice sends only the choice. On a question that takes typed answers it
+    // replaces the typed words and the files; the composer gives back the follow-up it held.
+    // A question with listed answers only takes neither, so the composer is left alone.
+    if (question.allow_other) {
+      attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [] };
+      if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", []);
+    }
     void continueOrSubmit();
   }
 
