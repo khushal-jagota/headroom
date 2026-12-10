@@ -10,6 +10,7 @@ import {
   expectResponse,
   WAIT_MS,
   agentHeaders,
+  bindConversation,
   captureSuccess,
   cli,
   expect,
@@ -412,11 +413,16 @@ test('test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_threa
 // The dock row works both ways: a click on its empty space opens the closed conversation and
 // closes the open one, and its options are in the page's ••• menu. Where a click lands in the
 // row, past Focus / Full, is real hit-testing in the full layout, which only a browser has.
+// The menu's Earlier conversations reads the Ticket's real history from the server, and only
+// the Ticket page can name the Ticket as that history's owner.
 test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_page_menu', async ({
   signalServer,
   newContext,
 }) => {
-  const ticketId = await createTicketConversation(signalServer, { conversationId: 'e2e-ticket-row-close', title: 'Close from the row' });
+  const earlierId = 'e2e-ticket-row-close-earlier';
+  const ticketId = await createTicketConversation(signalServer, { conversationId: earlierId, title: 'Close from the row' });
+  await post(signalServer, '/api/test/signals/e2e-ticket-row-close/start');
+  await bindConversation(signalServer, 'ticket', ticketId, 'e2e-ticket-row-close');
   const page = await openTicketConversation(signalServer, ticketId, await newContext(), '[data-conversation-input]');
   const opened = page.locator('[data-conversation-pane][data-conversation-state="opened"]');
   const row = page.locator('[data-conversation-rest-bar]');
@@ -442,4 +448,19 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(opened).toHaveCount(0);
   await row.click({ position: { x: 8, y: 16 } });
   await expect(opened).toHaveCount(1);
+
+  // Earlier conversations opens the Ticket's earlier conversation read-only, and leads back.
+  const readOnly = page.locator('[data-conversation-read-only-notice]');
+  const pickFromHistory = async (value: string) => {
+    await page.locator('[data-stage-top-line] [data-page-actions]').click();
+    await page.locator('[data-page-action="conversation-history"]').click();
+    await page.locator(`[data-history-picker] [data-listbox-picker-value="${value}"]`).click();
+  };
+  await pickFromHistory(earlierId);
+  await expect(readOnly).toHaveCount(1, { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-input]')).toHaveCount(0);
+  await captureSuccess(page, 'ticket-earlier-conversation.png');
+  await pickFromHistory('__current__');
+  await expect(readOnly).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-input]')).toHaveCount(1);
 });
