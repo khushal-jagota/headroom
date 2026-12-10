@@ -153,6 +153,32 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(input).toHaveValue(followUp, { timeout: WAIT_MS });
   await ready();
   await captureSuccess(page, 'listed-answer-keeps-follow-up-after-reload.png');
+
+  // A question that also takes typed answers offers the follow-up as its answer. A listed
+  // choice still sends only the choice, and the follow-up's words and file stay in the box.
+  await post(server, `/api/test/signals/${conversationId}/backend-news`, {
+    events: [{
+      kind: 'UserInputRequested',
+      values: { request: { request_id: 'typed-1', questions: [{
+        question_id: 'order', header: 'Order', question: 'Which part ships first?',
+        options: [{ label: 'Words', description: 'The text fix' }, { label: 'Files', description: 'The file fix' }],
+        multi_select: false, allow_other: true,
+      }] } },
+    }],
+  });
+  await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  const choiceAnswered = page.waitForResponse(
+    (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
+  );
+  await page.locator('[data-user-input-option="Words"]').click();
+  const choiceResponse = await choiceAnswered;
+  expect(choiceResponse.request().postDataJSON().answers).toEqual({ order: { answers: ['Words'] } });
+  expect(await choiceResponse.json()).toEqual({ fate: 'applied' });
+  await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await ready();
+  await captureSuccess(page, 'typed-question-choice-keeps-follow-up.png');
 });
 
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {
