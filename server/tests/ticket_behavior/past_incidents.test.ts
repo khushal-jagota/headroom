@@ -143,4 +143,5 @@ test('#36: a resume opener the backend refuses errors the Ticket and tells its M
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('the resume opener was refused');
-});
+  // The initial start and deploy restart both compose a server before the notice can arrive.
+}, 10_000);
