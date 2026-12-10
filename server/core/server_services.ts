@@ -23,6 +23,7 @@ import { acquireLock } from './locks/index.ts';
 import type { OwnedAreaContext } from './authority/register.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { createConversationRoutes } from '../conversation/routes.ts';
+import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -436,6 +437,10 @@ export class ServerServices {
       uploads,
       areas: [
         ...areas.areas,
+        {
+          prefix: '/api/conversation',
+          routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
+        },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         {
           prefix: '/api/conversation/usage',

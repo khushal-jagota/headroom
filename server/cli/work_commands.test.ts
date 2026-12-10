@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
+import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { WORKER_STATUS_LABEL } from '../tickets/logic/status_presentation.ts';
 
 const SERVER = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
@@ -14,6 +15,45 @@ const complete_page = (count: number) => ({
   omitted_after: 0,
   complete: true,
   next_offset: null,
+});
+
+// The CLI transport retains wire numbers as exact markers. A search result must still print
+// a usable UTC time and sequence, and the next page must use the same search options.
+test('conversation search prints a usable message reference and continuation', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue(
+    parse_numeric_json(
+      JSON.stringify({
+        messages: [
+          {
+            conversation_id: 'ticket-session',
+            sequence: 25,
+            created_at: 86400,
+            title: 'Release notes',
+            sender_label: 'owner',
+            excerpt: 'A new release.',
+          },
+        ],
+        next_cursor: 'next-page',
+      }),
+    ),
+  );
+  try {
+    const output = await run(
+      ['conversation', 'search', '--query', 'release', '--from', 'owner', '--cursor', 'prior-page'],
+      SERVER,
+    );
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'GET',
+      '/api/conversation/search',
+      { params: { query: 'release', from: 'owner', cursor: 'prior-page', limit: 30 } },
+    ]);
+    expect(output).toMatchObject({ exit_code: 0, stderr: '' });
+    expect(output.stdout).toContain('1970-01-02T00:00:00.000Z  Release notes  ·  owner');
+    expect(output.stdout).toContain('ticket-session #25');
+    expect(output.stdout).toContain('--cursor next-page');
+  } finally {
+    request.mockRestore();
+  }
 });
 
 // Risk: the list sends a removed filter or the wrong scope, or hides what it left out.

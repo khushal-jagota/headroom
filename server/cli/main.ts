@@ -61,6 +61,10 @@ export async function run(
         return await (
           await import('../environments/vps_metrics/cli.ts')
         ).run_connection_command(invocation);
+      case 'conversation':
+        return await (
+          await import('../conversation/search/cli.ts')
+        ).run_conversation_search(invocation);
       case 'preview':
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
       case 'dataset':

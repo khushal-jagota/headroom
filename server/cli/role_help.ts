@@ -9,7 +9,15 @@ const WORKER_CARD: Card = [
 ];
 const READS: Card[number] = [
   'What needs whom',
-  ['review', 'ticket list', 'ticket show', 'ticket history', 'manager list', 'manager show'],
+  [
+    'review',
+    'ticket list',
+    'ticket show',
+    'ticket history',
+    'conversation search',
+    'manager list',
+    'manager show',
+  ],
 ];
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
 const STEER = [
