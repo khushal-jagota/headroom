@@ -100,17 +100,30 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await expect(page.locator('[data-user-input-panel]')).toHaveCount(0);
 });
 
-test('test_a_listed_answer_keeps_the_unsent_follow_up_in_the_composer', async ({ signalServer, newContext }) => {
-  // The composer and the question panel share one text, and the draft lives in browser
-  // storage across a reload. Only a real browser on the real wire exercises both.
+test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_composer', async ({ signalServer, newContext }) => {
+  // The composer and the question panel share one box, and the draft's words and uploads
+  // live in browser storage across a reload. Only a real browser on the real wire exercises both.
   const server = signalServer;
   const conversationId = 'e2e-ticket-listed-answer-draft';
   const ticketId = await createTicketConversation(server, { conversationId, title: 'Keep the follow-up' });
   const context = await newContext();
   const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
-  const input = page.locator('[data-conversation-box] [data-conversation-input]');
+  const box = page.locator('[data-conversation-box]');
+  const input = box.locator('[data-conversation-input]');
   const followUp = 'Also check the iPhone draft.';
+  const fileName = 'follow-up-notes.txt';
   await input.fill(followUp);
+  await box.locator('[data-conversation-file-input]').setInputFiles({
+    name: fileName, mimeType: 'text/plain', buffer: Buffer.from('Notes that go with the follow-up.\n'),
+  });
+  // The file is whole and ready in the draft: named, with its size and no progress or failure.
+  const file = box.locator('.chat-att', { hasText: fileName });
+  const ready = async () => {
+    await expect(file).toHaveCount(1, { timeout: WAIT_MS });
+    await expect(file.locator('.chat-att-type')).toHaveText(/^\d+ B$/, { timeout: WAIT_MS });
+    await expect(file).not.toHaveClass(/failed/);
+  };
+  await ready();
   await post(server, `/api/test/signals/${conversationId}/backend-news`, {
     events: [{
       kind: 'UserInputRequested',
@@ -128,14 +141,18 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_in_the_composer', async ({
   );
   await page.locator('[data-user-input-option="Web"]').click();
   const response = await answered;
+  // The listed answer goes alone: the follow-up's file is not part of it.
   expect(response.request().postDataJSON().answers).toEqual({ lane: { answers: ['Web'] } });
   expect(await response.json()).toEqual({ fate: 'applied' });
   await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
   await expect(input).toHaveValue(followUp);
+  await ready();
   await captureSuccess(page, 'listed-answer-keeps-follow-up.png');
   await page.reload();
   await openConversationLayer(page);
-  await expect(page.locator('[data-conversation-box] [data-conversation-input]')).toHaveValue(followUp, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp, { timeout: WAIT_MS });
+  await ready();
+  await captureSuccess(page, 'listed-answer-keeps-follow-up-after-reload.png');
 });
 
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {
