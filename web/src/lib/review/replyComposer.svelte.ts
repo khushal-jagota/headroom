@@ -410,6 +410,15 @@ export class ReviewReplyComposer {
   async send(through?: number): Promise<void> {
     if (!this.ready || !this.hasDraft) return;
     this.error = null;
+    // Chief can start a new conversation after Review opened, so ask where the reply goes now.
+    // The box is locked while it asks, and keeps the draft if it cannot find out.
+    try {
+      const destination = await this.#options.destination();
+      if (destination !== this.uploadDestination.expected_conversation_id) this.#updateUploadDestination(destination);
+    } catch (problem) {
+      this.error = problem;
+      return;
+    }
     const uploads = this.uploads;
     const originalText = this.text;
     const content = this.#content([...pendingImagesAsPieces(this.images), ...pendingFilesAsPieces(this.files)]);
