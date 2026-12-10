@@ -96,6 +96,9 @@ extension APIClient {
     private(set) var windowBound: Int?
     /// What Mark read acknowledges: the displayed run, or the window's bound before any read.
     var markReadThrough: Int { loaded ? through : windowBound ?? 0 }
+    /// What Skip covers: the run on screen, or the window's bound before any read. A message
+    /// that arrives while the card is open stays new.
+    var skipThrough: Int { presentedThrough ?? windowBound ?? 0 }
     private(set) var attempt: PendingWork?
     @ObservationIgnored private var attemptFact: OutgoingStore.Summary?
     func refreshAttempt() {

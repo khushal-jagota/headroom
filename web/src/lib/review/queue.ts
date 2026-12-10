@@ -53,6 +53,25 @@ export function itemKey(item: NavigationReviewItem): string {
       : `message:${item.conversation_id}`;
 }
 
+/**
+ * The skip of a card as the owner saw it. The queue's mark holds the newest message in each
+ * conversation, which can be newer than the run the card read when it came on screen. Each
+ * message mark stops at the newest message the card showed, and at 0 when it showed none, so a
+ * message the owner never saw stays new.
+ */
+export function skipTargetShown(
+  target: WebReviewCard['skipTarget'],
+  shownThrough: Readonly<Record<string, number>>,
+): WebReviewCard['skipTarget'] {
+  const messages = Object.fromEntries(
+    Object.entries(target.marks.messages).map(([conversation, sequence]) => {
+      const shown = shownThrough[conversation] ?? 0;
+      return [conversation, sequence === null ? shown : Math.min(sequence, shown)];
+    }),
+  );
+  return { ...target, marks: { ...target.marks, messages } };
+}
+
 export function skipTargetKey(kind: 'ticket' | 'conversation', id: string): string {
   return JSON.stringify([kind, id]);
 }

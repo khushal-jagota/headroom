@@ -4,6 +4,9 @@
  * The server keeps the skips and marks each card skipped or new in its Review queue. Only a real browser (its reload and
  * its live revision check) against a real server (its skip list and queue read) shows them together.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
@@ -146,4 +149,78 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
     await expect(title(page)).toHaveText(first);
     await expect(band(page)).toHaveCount(0);
   }
+});
+
+/** The newest message to the owner in a ticket's conversation, as a queue read gives it. */
+function latestSequence(queue: { entries?: { kind: string; messages?: { conversation_id: string; latest_sequence: number | null }[] }[] }, conversation: string): number {
+  for (const entry of queue.entries ?? [])
+    for (const message of entry.messages ?? []) if (message.conversation_id === conversation) return message.latest_sequence ?? 0;
+  return 0;
+}
+
+/** A message arrives while the card stays on screen, and the page's queue read holds it. */
+async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: string, ticket: string, text: string): Promise<void> {
+  const before = latestSequence(await api.get(server, '/api/review/queue'), conversation);
+  // The page reads the queue through `/api/resource-body?key=/api/review/queue`, which wraps it in `body`.
+  const read = page.waitForResponse(async (response) => {
+    const url = new URL(response.url());
+    const queueRead = url.pathname === '/api/review/queue' || (url.pathname === '/api/resource-body' && url.searchParams.get('key') === '/api/review/queue');
+    if (!queueRead || !response.ok()) return false;
+    const json = await response.json();
+    return latestSequence(json.body ?? json, conversation) > before;
+  });
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), text);
+  await (await read).finished();
+  // The response is in. Let the page's query take it before the test acts.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.waitForTimeout(300);
+}
+
+test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {
+  // The card reads its messages once. The queue, the bar under a file and Skip see a newer message
+  // that arrives meanwhile. Only a real browser on a real server runs the card, the file bar and the
+  // live queue read together.
+  const server = signalServer;
+  const [ticket] = await waitingMessages(server, 1);
+  const conversation = 'skipped-1';
+  const folder = join(server.root, 'files', 'tickets', ticket, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'unseen.md'), '# Unseen proof');
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md).`);
+  const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  const final = page.locator('[data-review-final-status]');
+
+  // Mark read under the file covers the shown messages, and the unseen one stays new.
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question one?');
+  await expect(page.locator(FRONT).getByText('Unseen question one?')).toHaveCount(0);
+  await page.locator('a[href*="unseen.md"]').first().click();
+  await page.locator('[data-artifact-bar] [data-review-mark-read]').click();
+  await expect(final).toHaveText('1 new. Ready to review.');
+
+  // The next pass shows it. Skip covers what the card shows, and a newer message stays new.
+  await startReviewNew(page);
+  await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question two?');
+  await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(final).toHaveText('1 new. Ready to review.');
+
+  // Skip under a file skips what the card showed, though closing the file makes the card read again.
+  const skipUnderFile = async () => {
+    await page.locator('a[href*="unseen.md"]').last().click();
+    await expect(page.locator('[data-artifact-bar] [data-review-mark-read]')).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('s');
+  };
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
+  await startReviewNew(page);
+  await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
+  await skipUnderFile();
+  await expect(final).toHaveText('1 skipped. Nothing new.');
+  // And it leaves a message that arrived while the card was open new.
+  await page.locator(`${FRONT} [data-review-return="skipped"]`).click();
+  await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
+  await skipUnderFile();
+  await expect(final).toHaveText('1 new. Ready to review.');
 });

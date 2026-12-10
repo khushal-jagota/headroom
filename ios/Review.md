@@ -35,8 +35,9 @@ Review has two passes. Review new shows the cards that are not skipped. Review s
 cards that were skipped when the pass began.
 
 - **Per card.** The phone splits a Ticket into cards, so it sends that card's server-stamped
-  `skip_mark` to `POST /api/review-skips`. A new message brings back only its message card; a
-  skipped proposal on the same Ticket stays skipped.
+  `skip_mark` to `POST /api/review-skips`. Its message mark stops at the newest message the card
+  showed, so a message that arrived while the card was open stays new. A new message brings back
+  only its message card; a skipped proposal on the same Ticket stays skipped.
 - **Instant passes.** Because `GET /api/review/queue` returns the whole server-evaluated queue,
   switching between Review new and Review skipped is synchronous with no tail-window reads or hold
   timers.
