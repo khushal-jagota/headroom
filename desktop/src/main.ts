@@ -44,7 +44,7 @@ import { prepareApplicationLocation } from './application_location';
 import type { ShellUpdates } from './updates/contracts';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
 import { desktopIdentity } from './client_identity';
-import { routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
+import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS } from './screens/configuration';
@@ -197,7 +197,8 @@ function sendLinksToTheBrowser(window: BrowserWindow): void {
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, url) => {
-    if (new URL(url).protocol === 'panels:') return;
+    const target = new URL(url);
+    if (target.protocol === 'panels:' && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
     event.preventDefault();
     openLink(window, url);
   });
@@ -347,7 +348,7 @@ function isScreensDocument(address: string): boolean {
   if (!address) return false;
   try {
     const url = new URL(address);
-    return url.protocol === 'panels:' && url.host === SCREENS_HOST && (url.pathname === '/' || url.pathname === '/index.html');
+    return url.protocol === 'panels:' && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
   } catch { return false; }
 }
 

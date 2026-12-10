@@ -43,6 +43,10 @@ export type LinkRoute =
   | { kind: 'ignore' }
   | { kind: 'refuse'; reason: string };
 
+export function isScreenEntryPath(pathname: string): boolean {
+  return pathname === '/' || pathname === '/index.html';
+}
+
 export function routeLink(
   link: string,
   context: {
@@ -59,14 +63,14 @@ export function routeLink(
   const screens = new URL(context.screensUrl);
   const address = context.serverAddress;
   const ownServer = address !== null && url.protocol !== 'mailto:' && url.origin === new URL(address).origin;
-  // A page of the connected server opens in the app. The server's data and files stay with
-  // the browser, which can show or download them.
-  if (ownServer && !/^\/(api|files)(\/|$)/.test(url.pathname)) {
+  const ownScreens = url.protocol === screens.protocol && url.host === screens.host;
+  // The screens share one entry page and use the fragment to select a screen.
+  if ((ownServer || ownScreens) && isScreenEntryPath(url.pathname)) {
     return { kind: 'screen', url: `${screens.protocol}//${screens.host}${url.pathname}${url.search}${url.hash}` };
   }
   if (['http:', 'https:', 'mailto:'].includes(url.protocol)) return { kind: 'browser', url: url.href };
-  // A server path in a new window, such as a file opened in another tab, opens at the server's address.
-  if (url.protocol === screens.protocol && url.host === screens.host && address) {
+  // Relative links from the screens resolve to the app host. Open server paths at the server instead.
+  if (ownScreens && address) {
     return { kind: 'browser', url: `${address}${url.pathname}${url.search}${url.hash}` };
   }
   if (url.protocol === screens.protocol || REFUSED_LINK_SCHEMES.has(url.protocol)) {

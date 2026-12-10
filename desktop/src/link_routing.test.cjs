@@ -27,13 +27,35 @@ test('remote access, launchers, files and shares stay refused, even after a clic
   }
 });
 
-test('web pages and email keep going to the browser, and server pages to the app', () => {
+test('web pages, email, and server API and file links open outside the desktop window', () => {
   assert.deepEqual(routeLink('https://github.com/a', scripted), { kind: 'browser', url: 'https://github.com/a' });
   assert.deepEqual(routeLink('mailto:a@b.test', scripted), { kind: 'browser', url: 'mailto:a@b.test' });
-  assert.deepEqual(routeLink('https://panels.test/#/review', scripted), { kind: 'screen', url: 'panels://app/#/review' });
+  assert.deepEqual(routeLink('https://panels.test/api/meta', scripted), { kind: 'browser', url: 'https://panels.test/api/meta' });
   assert.deepEqual(routeLink('panels://app/files/tickets/t_1/a.html', scripted), { kind: 'browser', url: 'https://panels.test/files/tickets/t_1/a.html' });
   assert.deepEqual(routeLink('https://panels.test/files/tickets/t_1/a.html', scripted), { kind: 'browser', url: 'https://panels.test/files/tickets/t_1/a.html' });
   assert.equal(routeLink('not a link', clicked).kind, 'refuse');
+});
+
+test('server preview and path-style links open in the browser with their full address', () => {
+  for (const link of [
+    'https://panels.test/dev/tickets/example/?mode=preview#result',
+    'https://panels.test/review',
+  ]) {
+    assert.deepEqual(routeLink(link, clicked), { kind: 'browser', url: link });
+  }
+});
+
+test('root and index links open the screen named by the fragment', () => {
+  assert.deepEqual(routeLink('https://panels.test/#/review', clicked), { kind: 'screen', url: 'panels://app/#/review' });
+  assert.deepEqual(routeLink('https://panels.test/index.html#/review', clicked), { kind: 'screen', url: 'panels://app/index.html#/review' });
+  assert.deepEqual(routeLink('panels://app/#/review', clicked), { kind: 'screen', url: 'panels://app/#/review' });
+});
+
+test('a relative preview link opens at the connected server address', () => {
+  assert.deepEqual(routeLink('panels://app/dev/tickets/example/?mode=preview#result', clicked), {
+    kind: 'browser',
+    url: 'https://panels.test/dev/tickets/example/?mode=preview#result',
+  });
 });
 
 test('a click counts for one second, and no click at all never counts', () => {
