@@ -97,7 +97,7 @@ def run_artifacts(run_id):
         raise ValueError("A native release workflow run ID is required")
     run = github(f"actions/runs/{run_id}")
     if (run["path"] != PUBLISH_WORKFLOW or run["head_repository"]["full_name"] != REPO
-            or run["event"] not in ("pull_request", "push", "workflow_dispatch")):
+            or run["event"] not in ("pull_request", "push")):
         raise ValueError("Manual replay requires a build from this repository's release workflow")
     artifacts = github(f"actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]
     names = (["panels-mac-home", "panels-mac-home-build", "panels-mac-runtime"]

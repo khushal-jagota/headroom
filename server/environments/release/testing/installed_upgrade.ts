@@ -7,8 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
-import { chromium } from 'playwright';
-import type { Request } from 'playwright';
+import { chromium, type Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
@@ -155,6 +154,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   let readiness_blocked = false;
   let phase = 'installing and rolling back';
   const retryRequests: Request[] = [];
+  let retryClicked = false;
   try {
     const page = await browser.newPage();
     await page.goto(url);
@@ -340,6 +340,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       workspace,
     );
     const afterSeed = await read_status();
+    const retryWaitStarted = performance.now();
     phase = 'waiting for the restored server to offer Retry';
     await wait_for(async () => {
       const status = await read_status();
@@ -352,7 +353,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         status.allowed_actions.includes('retry')
       );
     }, 'waiting for the restored server to offer Retry for the rolled-back attempt');
-    const retryReadyAfterMs = Math.round(performance.now() - retryReadinessStarted);
+    const retryReady = performance.now();
     phase = 'waiting for Try again in the rollback dialog';
     const retryButton = recoveryDialog.getByRole('button', { name: 'Try again', exact: true });
     await retryButton.waitFor();
@@ -389,7 +390,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           retryRequests.includes(response.request()) &&
           new URL(response.url()).pathname === retryPath,
       ),
-      retryButton.click(),
+      retryButton.click().then(() => {
+        retryClicked = true;
+      }),
     ]);
     assert.ok(retryResponse.ok(), await retryResponse.text());
     await writeFile(
@@ -402,7 +405,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             available: afterSeed?.available?.app_sha ?? null,
             writes_admitted: afterSeed?.writes_admitted,
           },
-          ready_after_ms: retryReadyAfterMs,
+          ready_after_rollback_dialog_ms: Math.round(retryReady - retryReadinessStarted),
+          wait_after_seed_ms: Math.round(retryReady - retryWaitStarted),
           request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
           response_status: retryResponse.status(),
         },
@@ -695,6 +699,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     const evidence = {
       phase,
       error: String(error),
+      retry_clicked: retryClicked,
       retry_requests: retryRequests.map((request) => ({
         path: new URL(request.url()).pathname,
         failure: request.failure()?.errorText ?? null,
