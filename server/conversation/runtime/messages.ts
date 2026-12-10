@@ -19,16 +19,21 @@ import type { ConversationEventPayload } from '../events.ts';
 import type { Message } from './contracts.ts';
 
 export function same_message(message: Message, other: object, held = false): boolean {
+  const prior = other as Partial<Message>;
+  const references = prior.recovery_references;
   const fields = [
     'content',
     'sender_label',
     'sender',
     'recipient',
-    'recovery_references',
     ...(held ? ['selection_change'] : []),
   ] as (keyof Message)[];
-  return fields.every((key) =>
-    isDeepStrictEqual(message[key], (other as Partial<Message>)[key] ?? null),
+  return (
+    references?.length === message.recovery_references.length &&
+    message.recovery_references.every(
+      (reference, index) => reference.interruption_id === references[index].interruption_id,
+    ) &&
+    fields.every((key) => isDeepStrictEqual(message[key], prior[key] ?? null))
   );
 }
 export function prompt_row(message: Message, mode: PromptDeliveryMode): PromptEventPayload {
