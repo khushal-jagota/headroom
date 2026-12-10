@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { chromium } from 'playwright';
+import type { Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
@@ -153,6 +154,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const retained_ready = ready + '.qualification';
   let readiness_blocked = false;
   let phase = 'installing and rolling back';
+  const retryRequests: Request[] = [];
   try {
     const page = await browser.newPage();
     await page.goto(url);
@@ -320,6 +322,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.match(expectedBuild, /^[a-f0-9]{64}$/);
     const rolledBackAttempt = failedAttemptId;
     phase = 'checking the rollback dialog';
+    const retryReadinessStarted = performance.now();
     await page.goto(url);
     const rollbackHeading = "The update didn't install";
     const recoveryDialog = page.getByRole('dialog', { name: rollbackHeading, exact: true });
@@ -336,7 +339,27 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       o.machine_id,
       workspace,
     );
-    phase = 'retrying the update';
+    const afterSeed = await read_status();
+    phase = 'waiting for the restored server to offer Retry';
+    await wait_for(async () => {
+      const status = await read_status();
+      return (
+        status?.app_sha === o.predecessor &&
+        status.attempt?.attempt_id === rolledBackAttempt &&
+        status.attempt.state === 'failed' &&
+        status.available?.app_sha === candidate &&
+        status.writes_admitted !== false &&
+        status.allowed_actions.includes('retry')
+      );
+    }, 'waiting for the restored server to offer Retry for the rolled-back attempt');
+    const retryReadyAfterMs = Math.round(performance.now() - retryReadinessStarted);
+    phase = 'waiting for Try again in the rollback dialog';
+    const retryButton = recoveryDialog.getByRole('button', { name: 'Try again', exact: true });
+    await retryButton.waitFor();
+    await page.screenshot({
+      path: join(o.base, 'evidence/update-retry-ready.png'),
+      animations: 'disabled',
+    });
     const predecessor_service = qualify_service
       ? await machine_service_snapshot(joined_label)
       : null;
@@ -349,16 +372,44 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       readiness_blocked = true;
       await writeFile(ready, 'Withhold joined machine trial confirmation.\n', { flag: 'wx' });
     }
+    phase = 'clicking Try again and awaiting its POST response';
+    const retryPath = `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`;
+    const recordRetry = (request: Request) => {
+      if (
+        request.method() === 'POST' &&
+        /^\/api\/updates\/attempts\/[^/]+\/retry$/.test(new URL(request.url()).pathname)
+      )
+        retryRequests.push(request);
+    };
+    page.on('request', recordRetry);
     const retryStarted = performance.now();
-    const retried = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname ===
-          `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`,
-    );
-    await recoveryDialog.getByRole('button', { name: 'Try again', exact: true }).click();
-    const retryResponse = await retried;
+    const [retryResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          retryRequests.includes(response.request()) &&
+          new URL(response.url()).pathname === retryPath,
+      ),
+      retryButton.click(),
+    ]);
     assert.ok(retryResponse.ok(), await retryResponse.text());
+    await writeFile(
+      join(o.base, 'evidence/update-retry.json'),
+      JSON.stringify(
+        {
+          rolled_back_attempt: rolledBackAttempt,
+          after_seed: {
+            allowed_actions: afterSeed?.allowed_actions,
+            available: afterSeed?.available?.app_sha ?? null,
+            writes_admitted: afterSeed?.writes_admitted,
+          },
+          ready_after_ms: retryReadyAfterMs,
+          request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
+          response_status: retryResponse.status(),
+        },
+        null,
+        2,
+      ),
+    );
     phase = 'checking the release feed, home and enrolled machines';
     const enrolled = [HOME_MACHINE_ID, o.machine_id];
     let trialTiming;
@@ -479,6 +530,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     }, 'waiting for the checked release and both enrolled machines to run the committed candidate');
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
+    assert.equal(retryRequests.length, 1, 'Expected one server Retry POST');
+    page.off('request', recordRetry);
     if (machine_service_evidence) {
       const home_label =
         o.service + (process.platform === 'linux' ? '.machine.service' : '.machine');
@@ -641,6 +694,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     const journal = await readJournal().catch(() => null);
     const evidence = {
       phase,
+      error: String(error),
+      retry_requests: retryRequests.map((request) => ({
+        path: new URL(request.url()).pathname,
+        failure: request.failure()?.errorText ?? null,
+      })),
       journal: journal && {
         attempt_id: journal.attempt_id,
         from_sha: journal.from_sha,
@@ -653,6 +711,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       recovery_dialog_text: recoveryDialogs?.map(recorded_failure_detail),
       app_sha: status?.app_sha,
       state: status?.state,
+      available: status?.available?.app_sha ?? null,
+      allowed_actions: status?.allowed_actions,
+      writes_admitted: status?.writes_admitted,
       attempt: status?.attempt && {
         state: status.attempt.state,
         target: status.attempt.to_sha,
