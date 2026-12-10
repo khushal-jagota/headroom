@@ -61,4 +61,10 @@ export interface DriverManifest {
     readonly admission_commands?: readonly AdmissionCommand[];
   };
   readonly status_recipe: ProbeRecipe;
+  /**
+   * The arguments after the executable that answer one prompt from stdin on stdout: once, with
+   * no conversation kept, and read-only by the CLI's own sandbox or tool flags. The external
+   * reviewer runs them in the checkout. No arguments: the driver cannot review.
+   */
+  readonly read_only_prompt_arguments?: readonly string[];
 }

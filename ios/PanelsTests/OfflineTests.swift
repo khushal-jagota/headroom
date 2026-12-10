@@ -364,7 +364,7 @@ import XCTest
     // Risk: a custom workflow can go directly from final approval to Done.
     func testFinalApprovalWithoutConsequencesShowsDone() throws {
         let manifest = TicketWorkerType(workerType: nil, label: "Custom", stages: [
-            .init(id: "needs_wireframe", label: "Review design", gatingField: "wireframe", isTerminal: false, ownershipMode: "worker"),
+            .init(id: "needs_wireframe", label: "Review design", gatingField: "wireframe", isTerminal: false, ownershipMode: "agent"),
             .init(id: "done", label: "Done", gatingField: nil, isTerminal: true, ownershipMode: nil)
         ], fields: [.init(id: "wireframe", label: "Design")],
             ceilingRange: ["needs_wireframe", "done"], advance: ["needs_wireframe": "done"])

@@ -13,6 +13,8 @@ export interface MachineMaintenanceDependencies extends MachineRetirementDepende
   readonly commands: () => MachineCommandServiceContract;
   readonly retirement: MachineRetirementContract;
   readonly outbox: Pick<OutboxStore, 'pending_count'>;
+  /** A running command keeps an update waiting, as an agent turn does. */
+  readonly command_runs: { running(): number };
   /** Permanent lifetime belongs to the final runner. The component fixture uses its actual native owner. */
   permanently_stopped(): boolean;
 }

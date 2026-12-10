@@ -29,6 +29,8 @@ import { failure_detail } from '../failure_detail.ts';
 import type { GatewayOptions, Publication } from './contracts.ts';
 import { GatewayListener } from './listener.ts';
 import { child_ticket_id } from '../runner/logic/child_owner.ts';
+import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../../command_runs/contracts.ts';
+import type { CommandRunIdentity } from '../../../command_runs/machine.ts';
 const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
@@ -128,6 +130,17 @@ export class AgentGateway {
       if (request.operation === 'preview')
         throw new ExecutorValidationError(
           'This machine no longer publishes previews for Workers; ask the Chief to publish it',
+        );
+      // A running command has its own identity. It may read its declared credentials, and
+      // nothing else.
+      const command_run =
+        this.options.runner.command_runs?.identify(request.child_id, request.capability) ?? null;
+      if (command_run !== null) return await this.command_run_credential(request, command_run);
+      // The CLI hides the text of a permission refusal from an agent, so these refusals are
+      // validation errors: the caller needs the reason.
+      if (request.operation === 'read' && request.payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
+        throw new ExecutorValidationError(
+          'Only a running command can read a credential value. Agents use credential names.',
         );
       const child = this.options.runner.authenticate(request.child_id, request.capability);
       let deadline = monotonic() + CLI_RESULT_TIMEOUT_SECONDS;
@@ -311,6 +324,49 @@ export class AgentGateway {
     }
   }
   /** Reads have no effects. Only transport failures and temporary refusals repeat. */
+  /**
+   * A running command's credential read goes to the home as that run. The run remembers the
+   * value before the command sees it, so the run record never holds it.
+   */
+  private async command_run_credential(
+    request: IpcRequest,
+    run: CommandRunIdentity,
+  ): Promise<IpcResponse> {
+    if (request.operation !== 'read' || request.payload.path !== COMMAND_RUN_CREDENTIAL_READ_PATH)
+      throw new ExecutorValidationError(
+        `A command run can only read its declared credentials (Ticket ${run.ticket_id}, attempt ${run.attempt_id}).`,
+      );
+    const params = request.payload.params;
+    const name = is_record(params) ? params.name : undefined,
+      field = is_record(params) ? (params.field ?? null) : undefined;
+    if (typeof name !== 'string' || (field !== null && typeof field !== 'string'))
+      throw new ExecutorValidationError('A credential read names one credential.');
+    const client = this.options.client;
+    if (!client?.command_run_credential)
+      throw connection('Home unavailable; credentials stay on the home.');
+    let value: string;
+    try {
+      value = await client.command_run_credential(
+        { attempt_id: run.attempt_id, ticket_id: run.ticket_id, name, field },
+        AbortSignal.any([
+          this.controller.signal,
+          AbortSignal.timeout(CLI_RESULT_TIMEOUT_SECONDS * 1000),
+        ]),
+      );
+    } catch (error) {
+      if (error instanceof ExecutorHttpError) {
+        // The home's reason is what the command's author needs, so it stays readable.
+        if (error.status === 403 || error.status === 400)
+          throw new ExecutorValidationError(error.message || 'credential read refused');
+        throw connection(`Home credential read failed: HTTP ${error.status} ${error.code}`);
+      }
+      throw connection(
+        `Home credential read failed: ${error instanceof Error ? error.name : 'Error'}`,
+      );
+    }
+    this.options.runner.command_runs!.remember(run.attempt_id, name, value);
+    return { request_id: request.request_id, result: { value }, error: null };
+  }
   private async read_through_restart(
     request: LiveReadRequest,
     deadline: number,

@@ -937,9 +937,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit(data, as_json, action === 'backlog' ? 'Ticket backlogged.' : 'Ticket resumed.');
     }
     case 'ticket delete':
-      data = await send(inv, 'DELETE', `/api/tickets/${v.ticket_id}`, {
-        params: v.force ? { force: true } : undefined,
-      });
+      data = await send(inv, 'DELETE', `/api/tickets/${v.ticket_id}`);
       return emit(data, as_json, `${scalar(v.ticket_id)} permanently deleted`);
     case 'ticket list':
       return list_tickets(inv);
@@ -1005,6 +1003,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
+      if (data.reruns_command) {
+        const human = !data.step_queued
+          ? `${scalar(v.ticket_id)}: no step is due at its current Stage.`
+          : data.step_waits_for === null
+            ? `${scalar(v.ticket_id)}: its command runs again.`
+            : `${scalar(v.ticket_id)}: its command runs again. It waits: ${scalar(data.step_waits_for)}`;
+        return emit(data, as_json, human);
+      }
       const configuration = data.employee_configuration;
       const launch = `${scalar(configuration.employee_backend)} ${scalar(configuration.employee_launch_model)}`;
       let human = data.step_queued

@@ -378,7 +378,8 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToOwnerOptions,
   ): Promise<void>;
-  interrupt(conversation_id: string): Promise<void>;
+  /** End the running turn. With `turn_number`, end it only while that turn is the one running. */
+  interrupt(conversation_id: string, options?: { turn_number?: number }): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>>;
@@ -387,11 +388,14 @@ export interface ConversationSystem {
     held_prompt_id: string,
     mode: HeldPromptPromotionMode,
   ): Promise<HeldPromptPromotionFate | null>;
-  /** ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row). */
+  /**
+   * ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row).
+   * ``suppression_reason``: the owner of the message's need dropped it, as delivery would.
+   */
   discard_held_prompt(
     conversation_id: string,
     held_prompt_id: string,
-    withdrawn_for_edit?: boolean,
+    options?: { withdrawn_for_edit?: boolean; suppression_reason?: string },
   ): Promise<boolean>;
   kill(conversation_id: string): Promise<void>;
   kill_for_agent_reset(conversation_id: string): Promise<boolean>;

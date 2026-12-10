@@ -16,6 +16,7 @@ import { read_credential, write_credential } from '../../credential_file.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type {
   CommandOutcomeReply,
+  CommandRunCredentialRead,
   ChildReference,
   ItemBatch,
   LeaseRequest,
@@ -341,6 +342,22 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
+  }
+  /** One credential value for a running command. The home decides whether it serves it. */
+  async command_run_credential(
+    read: CommandRunCredentialRead,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: '/api/executor/command-runs/credential',
+      body: encode_bounded(read, 'CommandRunCredentialRead'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'CommandRunCredentialValue').value;
   }
   async workspace_states(
     ticket_ids: readonly string[],

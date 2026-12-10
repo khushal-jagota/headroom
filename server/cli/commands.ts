@@ -140,12 +140,26 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('credential', 'List and request credentials by name, never by secret value.', 'data');
+  group(
+    'credential',
+    'List and request credentials by name. Only a running command reads a value.',
+    'data',
+  );
   command('credential list', 'List credential names and metadata without secret values.', [
     option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
+  command(
+    'credential read',
+    'Print one credential value for a running command stage that declares its name. Agents cannot read values.',
+    [
+      argument('name', '<NAME>', text, {}),
+      option('field', '--field <NAME>', text, {
+        description: 'The value to print from a fields or basic credential.',
+      }),
+    ],
+  );
   command('credential rename', 'Rename a credential without exposing its value.', [
     argument('credential_id', '<CREDENTIAL_ID>', text, {}),
     option('name', '--name <TEXT>', text, { required: true }),
@@ -746,6 +760,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group(
+    'ready-command',
+    'Run a command that Panels ships, from a command stage on a Ticket machine.',
+    'host',
+  );
+  command(
+    'ready-command external-review',
+    "Review the Ticket's commits against its starting branch with another agent, read-only. Prints the review.",
+    [
+      option('agent', '--agent <DRIVER>', text, {
+        required: true,
+        description:
+          "The agent that reviews, by driver name. Another agent than the Ticket's Worker gives a more independent read.",
+      }),
+    ],
+  );
+
   command('recap', 'Write your own recap: your Ticket, your Manager, or the Chief.', text_input(), {
     audience: 'everyone',
   });
@@ -879,12 +910,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('ticket delete', 'Delete one Ticket permanently.', [
+  command('ticket delete', 'Delete one Ticket permanently. A running Worker is stopped.', [
     TICKET_ID(),
-    option('force', '--force', boolean, {
-      default: false,
-      description: 'Delete a Ticket that still looks running.',
-    }),
     json_output(),
   ]);
   command('ticket edit', 'Change Ticket fields from a JSON object.', [

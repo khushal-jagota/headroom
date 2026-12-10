@@ -155,6 +155,59 @@ test('a refused read keeps its own message', async () => {
   });
   expect(read).toHaveBeenCalledTimes(1);
 });
+// Risk: a running command holds a capability for this gateway. Without its own check it reaches
+// authentication as if it were an agent, and an agent could ask for a credential value. No other
+// case gives the gateway a command identity. The command's own key read is proven with a real
+// process in `command_runs/machine.test.ts`.
+test('a command run can only read credentials, and an agent cannot read one', async () => {
+  const authenticate = vi.fn(() => ({ reference: {} })),
+    read = vi.fn();
+  const gateway = new AgentGateway({
+    runner: {
+      authenticate,
+      admission_stopped: false,
+      command_runs: {
+        identify: (child_id: string | null, capability: string | null) =>
+          child_id === 'command-run-a_one' && capability === 'run-secret'
+            ? { ticket_id: 't_one', attempt_id: 'a_one' }
+            : null,
+        remember: vi.fn(),
+      },
+    } as unknown as GatewayOptions['runner'],
+    outbox: {} as unknown as GatewayOutbox,
+    presence: {} as GatewayOptions['presence'],
+    client: { read },
+    request_exit() {},
+    async settle_catalogs() {},
+    on_failure: (error) => {
+      throw error;
+    },
+  });
+  const command = await gateway.handle({
+    request_id: 'command',
+    operation: 'read',
+    child_id: 'command-run-a_one',
+    capability: 'run-secret',
+    payload: { path: '/api/tickets' },
+  });
+  expect(command.error).toMatchObject({
+    code: 'validation',
+    message: 'A command run can only read its declared credentials (Ticket t_one, attempt a_one).',
+  });
+  const agent = await gateway.handle({
+    request_id: 'agent',
+    operation: 'read',
+    child_id: 'agent-child',
+    capability: 'agent-secret',
+    payload: { path: '/api/command-runs/credential', params: { name: 'reviewer_api' } },
+  });
+  expect(agent.error).toMatchObject({
+    code: 'validation',
+    message: 'Only a running command can read a credential value. Agents use credential names.',
+  });
+  expect(authenticate).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});
 // Risk: reads and capability probes fail immediately during a server pause. Existing
 // admission tests prove permanent refusals only. Reuse the gateway without a socket.
 test('reads and write capability probes wait through a temporary server failure', async () => {

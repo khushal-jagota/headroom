@@ -328,7 +328,11 @@ export function opener_dispatched(
 }
 
 function is_paired_stage(tx: ReadSql, row: AttemptRow): boolean {
-  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'user';
+  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'paired';
+}
+
+function is_command_stage(tx: ReadSql, row: AttemptRow): boolean {
+  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'command';
 }
 
 /** The open attempt, when it is still the one named. */
@@ -435,7 +439,7 @@ export function release_for_move(
 }
 
 /**
- * A turn started in the Ticket's conversation while this attempt is open on a Worker-owned stage:
+ * A turn started in the Ticket's conversation while this attempt is open on an agent stage:
  * the opener's own turn, or a later one, such as a person's message to a Worker that waits. The
  * attempt is active and follows that turn. A queued or errored attempt is not the turn's.
  */
@@ -448,8 +452,9 @@ export function attempt_started(
   const row = attempt_row(tx, attempt_id);
   if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
   if (row.state === 'active' && row.turn_number === turn_number) return;
-  // A user-owned stage's attempt waits once its opener ran. Its turns are the conversation's.
-  if (is_paired_stage(tx, row)) return;
+  // A paired stage's attempt waits once its opener ran. Its turns are the conversation's. A
+  // command stage's attempt follows its run, so a person's talk with the Worker never moves it.
+  if (is_paired_stage(tx, row) || is_command_stage(tx, row)) return;
   tx.run(
     "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",
     [turn_number, now, attempt_id],
@@ -532,7 +537,17 @@ export function attempt_interrupted(
 ): void {
   const row = following(tx, attempt_id, turn_number);
   if (row === null) return;
-  const resumes = resume_count(tx, attempt_id);
+  interrupt(tx, row, reason, now);
+}
+
+function interrupt(
+  tx: TransactionSql,
+  row: AttemptRow,
+  reason: string,
+  now: number,
+  options: { carry_notes?: boolean } = {},
+): void {
+  const resumes = resume_count(tx, row.attempt_id);
   if (resumes >= MAX_RESUMES_IN_A_ROW)
     return fail(
       tx,
@@ -540,7 +555,61 @@ export function attempt_interrupted(
       `the step was cut off ${resumes + 1} times in a row, the last time because ${reason}`,
       now,
     );
-  open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+  open_next_attempt(tx, row.ticket_id, now, {
+    resume: { count: resumes + 1, reason },
+    opener_not_delivered: options.carry_notes,
+  });
+}
+
+/**
+ * A command attempt is active from its start until its run's result arrives. It has no turn, so
+ * the result names the attempt alone. A result for an attempt that moved on finds nothing.
+ */
+function running_command_attempt(sql: ReadSql, attempt_id: number): AttemptRow | null {
+  const row = holds(sql, attempt_id, 'active');
+  return row !== null && is_command_stage(sql, row) ? row : null;
+}
+
+/** The attempt is a command stage's, and its run has not reported yet. */
+export function is_running_command_attempt(sql: ReadSql, attempt_id: number): boolean {
+  return running_command_attempt(sql, attempt_id) !== null;
+}
+
+/** The command failed. The attempt errors, and its supervisor hears of it once. */
+export function command_failed(
+  tx: TransactionSql,
+  attempt_id: number,
+  reason: string,
+  now: number,
+): void {
+  const row = running_command_attempt(tx, attempt_id);
+  if (row !== null) fail(tx, row, reason, now);
+}
+
+/**
+ * A command that is safe to rerun lost its process. The core's one recovery rule resumes it. A
+ * command keeps nothing between runs, so the resumed run gets the notes of the run it replaces.
+ */
+export function command_interrupted(
+  tx: TransactionSql,
+  attempt_id: number,
+  reason: string,
+  now: number,
+): void {
+  const row = running_command_attempt(tx, attempt_id);
+  if (row !== null) interrupt(tx, row, reason, now, { carry_notes: true });
+}
+
+/** The attempt was opened for a command stage, whether or not its run ever started. */
+export function is_command_attempt(sql: ReadSql, attempt_id: number): boolean {
+  const row = attempt_row(sql, attempt_id);
+  return (
+    row !== undefined &&
+    sql.get(
+      "SELECT 1 FROM tickets t, json_each(t.workflow_json,'$.stages') s WHERE t.id=? AND json_extract(s.value,'$.id')=? AND json_extract(s.value,'$.ownership_mode')='command'",
+      [row.ticket_id, row.stage],
+    ) !== undefined
+  );
 }
 
 function resume_count(sql: ReadSql, attempt_id: number): number {

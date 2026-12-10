@@ -26,6 +26,8 @@ import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
+import { stage_ownership_mode } from '../logic/rules/stages.ts';
+import { write_approval_note_notice } from '../../needs/data.ts';
 import { StoredTicketIntegrityError } from '../contracts.ts';
 import * as blocks from './blocks.ts';
 import * as admission from '../logic/admission.ts';
@@ -42,6 +44,7 @@ import type {
   TicketEdit,
   TicketFieldApproval,
   PendingTicketProposal,
+  ProposalCommandRun,
   EmployeeLaunchConfiguration,
   ResolvedTicketCreationContext,
   TicketDeletion,
@@ -525,6 +528,8 @@ export function file_current_proposal(
     now: number;
     /** Refuse the proposal when the Ticket is not at this Stage. */
     expected_stage?: string | null;
+    /** The command run whose output this is. A Worker's own proposal has none. */
+    command_run?: ProposalCommandRun & { attempt_id: number };
   },
 ): Ticket {
   if (o.principal.kind !== 'ticket' || o.principal.id !== id)
@@ -552,6 +557,13 @@ export function file_current_proposal(
     now: o.now,
     parked_destination: parked,
     worker_type_definition: t.workflow,
+    command_run:
+      o.command_run === undefined
+        ? undefined
+        : {
+            run_record: o.command_run.run_record,
+            checkout_changed: o.command_run.checkout_changed,
+          },
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
   // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.
@@ -600,6 +612,19 @@ export interface AcceptOptions {
   /** The decide operation, which names the decision note. */
   decision_id: string;
 }
+/** Where an approval's note went, said back to the approver when it is not only the opener. */
+export const NOTE_TO_COMMAND_AND_WORKER =
+  'The next Stage is a command. The note went to the command, and to the Worker as a message.';
+/**
+ * An approval's note rides on the next attempt's opener. Before a command stage the opener is the
+ * command, so the Worker would never see the note: it hears it as a message too.
+ */
+export function approval_note_reaches_command(ticket: Ticket, message: string | null): boolean {
+  return (
+    !!message?.trim() &&
+    stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) === 'command'
+  );
+}
 export function accept_proposal(
   tx: TransactionSql,
   id: string,
@@ -640,6 +665,16 @@ export function accept_proposal(
   });
   _apply_decision(tx, t, d, o.now);
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
+  const next = load_ticket_for_write(tx, id);
+  if (approval_note_reaches_command(next, o.message ?? null)) {
+    const stage = next.workflow.stages.find((value) => value.id === next.stage)!;
+    write_approval_note_notice(tx, {
+      ticket_id: id,
+      operation_id: o.decision_id,
+      summary: `${note} The next Stage, '${stage.label}', is a command that Panels runs, and the note went to it too.`,
+      now: o.now,
+    });
+  }
   record_approval(tx, {
     ticket_id: id,
     field,
@@ -648,22 +683,6 @@ export function accept_proposal(
     now: o.now,
   });
   return load_ticket_for_write(tx, id);
-}
-export function require_reject(
-  sql: ReadSql,
-  id: string,
-  o: {
-    principal: Principal;
-    has_guidance: boolean;
-  },
-): Ticket {
-  const t = load_ticket_for_write(sql, id);
-  decisions.decide_reject(t, {
-    principal: o.principal,
-    has_guidance: o.has_guidance,
-    worker_type_definition: t.workflow,
-  });
-  return t;
 }
 export function reject_proposal(
   tx: TransactionSql,
@@ -691,7 +710,6 @@ export function reject_proposal(
     });
   const d = decisions.decide_reject(t, {
     principal: o.principal,
-    has_guidance: o.message !== null,
     worker_type_definition: t.workflow,
   });
   const note = decision_messages.note_text(tx, t, {
@@ -1018,6 +1036,13 @@ export function restart_worker_step(
     });
 }
 /**
+ * A delete while a command runs ends the step first: the attempt closes and no
+ * new one opens. Its turn is the run, so the mover stops the run as it does for a send back.
+ */
+export function close_step_for_delete(tx: TransactionSql, id: string, o: { now: number }): void {
+  step_attempts.close_open_attempt(tx, id, o.now);
+}
+/**
  * The `may_start_turn` hook that the server gives the conversation record: may this sender start
  * a turn in this conversation, and if not, why. It reads the door's turn rule for the Ticket that
  * owns the conversation. Panels itself, such as an idle compaction, has no sender and is not the
@@ -1109,7 +1134,6 @@ export function delete_ticket_records(
   id: string,
   o: {
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   const t = tx.get<{
@@ -1117,10 +1141,6 @@ export function delete_ticket_records(
     manager_id: string | null;
   }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
-  if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
-    throw new PlannerError('already_running', 'ticket activity is still running', {
-      ticket_id: id,
-    });
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;
@@ -1156,7 +1176,6 @@ export function delete_ticket(
   o: {
     principal: Principal;
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   load_ticket_for_write(tx, id);

@@ -703,6 +703,22 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }),
     );
     app.post(
+      '/api/executor/command-runs/credential',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const value = await endpoint.command_run_credential(
+          identity,
+          decode(
+            await body(request, MAX_ENVELOPE_BYTES),
+            'CommandRunCredentialRead',
+            MAX_ENVELOPE_BYTES,
+          ),
+          services.config.credential_key_path,
+        );
+        return typed_reply(reply, value, 'CommandRunCredentialValue');
+      }),
+    );
+    app.post(
       '/api/executor/reads',
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request);

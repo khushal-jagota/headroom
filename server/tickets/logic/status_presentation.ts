@@ -23,7 +23,7 @@ export function derive_ticket_status(facts: {
   has_pending_proposal: boolean;
   /** The state of the open Step Attempt, or null. */
   step_attempt_state: string | null;
-  /** The current stage's ownership mode. A user-owned stage's waiting attempt is the user's. */
+  /** The current stage's ownership mode. A paired stage's waiting attempt is the person's. */
   stage_ownership_mode: string | null | undefined;
   has_live_blocker: boolean;
 }): TicketStatus {
@@ -31,7 +31,7 @@ export function derive_ticket_status(facts: {
   if (facts.step_attempt_state === 'errored') return 'errored';
   if (facts.step_attempt_state === 'active') return 'agent_owned';
   // A Worker whose turn ended without a proposal still owns its stage's work.
-  if (facts.step_attempt_state === 'waiting' && facts.stage_ownership_mode !== 'user')
+  if (facts.step_attempt_state === 'waiting' && facts.stage_ownership_mode !== 'paired')
     return 'agent_owned';
   if (facts.has_live_blocker) return 'blocked';
   return 'empty';
@@ -52,7 +52,7 @@ export const TICKET_GROUPS = [
   'done',
 ] as const;
 export type TicketGroup = (typeof TICKET_GROUPS)[number];
-export type AgentState = 'idle' | 'setting_up' | 'working' | 'errored';
+export type AgentState = 'idle' | 'setting_up' | 'working' | 'running_command' | 'errored';
 /** What the server decides about a Ticket. It goes out with every Ticket, and screens show it. */
 export interface TicketPresentation {
   /** Where work lists place the Ticket. An unread message is a row mark there, never a group. */
@@ -93,19 +93,22 @@ export function ticket_group(
   const parked = value.ticket_status === 'awaiting_approval';
   if (parked && ownerHolds(value)) return 'awaiting_approval';
   if (attention?.awaiting_answer) return 'awaiting_answer';
-  if (!parked && value.stage_ownership === 'user') return 'assigned';
+  if (!parked && value.stage_ownership === 'paired') return 'assigned';
   if (!lists && attention?.signal?.message_for_owner) return 'awaiting_reply';
   if (parked) return 'status_awaiting_approval';
   if (value.blocked) return 'blocked';
-  const state = agentState(value, attention);
-  if (state === 'errored') return 'errored';
-  if (state !== 'idle' || value.ticket_status === 'agent_owned') return 'agent';
+  if (agentState(value, attention) === 'errored') return 'errored';
+  // The stage and the Ticket's status decide the group. What the Worker is doing does not.
+  if (value.ticket_status === 'agent_owned') return 'agent';
   if (value.ticket_status === 'empty' && value.gating_field != null) return 'agent';
   return 'empty';
 }
-/** A live turn outranks Worker setup, and setup outranks every resting state. */
+/** A command run and a live turn outrank Worker setup, and setup outranks every resting state. */
 function agentState(value: Facts, attention: Facts | null): AgentState {
   if ('integrity_error' in value) return 'errored';
+  // A command stage's step is its run: its attempt is active from the start to the result.
+  if (value.stage_ownership === 'command' && value.ticket_status === 'agent_owned')
+    return 'running_command';
   if (attention?.signal?.working) return 'working';
   if (value.worker_setup) return 'setting_up';
   if (value.ticket_status === 'errored') return 'errored';
@@ -131,7 +134,7 @@ export function decide_ticket_presentation(
     awaiting_approval: parked && ownerHolds(value),
     awaiting_agent_approval: parked && !ownerHolds(value),
     // The Stage is the owner's, unless an agent holds its proposal: then the group says so too.
-    assigned: waiting && value.stage_ownership === 'user' && !(parked && !ownerHolds(value)),
+    assigned: waiting && value.stage_ownership === 'paired' && !(parked && !ownerHolds(value)),
     agent_state: agentState(value, attention),
   };
 }

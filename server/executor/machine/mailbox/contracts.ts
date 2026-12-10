@@ -6,6 +6,7 @@ import type {
   ModelListRequest,
 } from '../../wire.generated.ts';
 import type { AsyncCommandJournal, CanonicalReader } from '../storage/journal_contracts.ts';
+import type { MachineCommandRuns } from '../../../command_runs/machine.ts';
 import { DeliveryCancelled } from '../../../conversation/backends/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 export class MailboxRunCancelled extends DeliveryCancelled {
@@ -17,6 +18,8 @@ export class MailboxRunCancelled extends DeliveryCancelled {
 }
 export interface MailboxRunner {
   readonly admission_stopped: boolean;
+  /** Runs Ticket commands. A runner without it refuses them. */
+  readonly command_runs?: MachineCommandRuns;
   inspect_work_move?(
     request: import('../../wire.generated.ts').WorkMoveSourceRequest,
   ): Promise<import('../../wire.generated.ts').WorkMoveSourceResult>;

@@ -22,6 +22,7 @@ import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
+import { live_command_run } from '../command_runs/home.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
 import { restart_worker } from './worker_restart.ts';
@@ -142,44 +143,19 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     Params: {
       ticket_id: string;
     };
-  }>('/tickets/:ticket_id', async (request, reply) => {
-    const query = new URL(request.url, 'http://panels.invalid').searchParams;
-    const raw_force = query.getAll('force').at(-1);
-    let force = false;
-    if (raw_force !== undefined) {
-      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw_force.toLowerCase())) force = true;
-      else if (!['false', 'f', 'no', 'n', 'off', '0'].includes(raw_force.toLowerCase())) {
-        reply.code(422).send({
-          detail: [
-            {
-              type: 'bool_parsing',
-              loc: ['query', 'force'],
-              msg: 'Input should be a valid boolean, unable to interpret input',
-              input: raw_force,
-            },
-          ],
-        });
-        return;
-      }
-    }
+  }>('/tickets/:ticket_id', async (request) => {
     const principal = services.identity(request).principal;
-    const even_while_running = force || principal.kind === 'manager';
     const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
-    if (ticket.conversation_id !== null) {
-      if (even_while_running) await conversations(services).kill(ticket.conversation_id);
-      else if (await conversations(services).is_running(ticket.conversation_id)) {
-        throw new PlannerError('already_running', 'ticket conversation is still running', {
-          ticket_id: ticket.id,
-        });
-      }
-    }
-    const deleted = services.database.write((tx) =>
-      apply(tx, 'delete', ticket.id, {
-        principal,
-        now: services.clock.nowUnix(),
-        even_while_running,
-      }),
-    );
+    // A delete goes ahead whatever the Worker is doing: it stops the Worker's conversation first.
+    if (ticket.conversation_id !== null) await conversations(services).kill(ticket.conversation_id);
+    // A running command never holds a delete up. The delete ends its step, and the mover stops
+    // the run on its machine. A result that comes after the delete changes nothing.
+    const deleted = services.database.write((tx) => {
+      const now = services.clock.nowUnix();
+      if (live_command_run(tx, ticket.id) !== null)
+        apply(tx, 'step_closed_for_delete', ticket.id, { now });
+      return apply(tx, 'delete', ticket.id, { principal, now });
+    });
     return { ok: true, ...deleted };
   });
   app.get('/chief/conversation', async () => ({

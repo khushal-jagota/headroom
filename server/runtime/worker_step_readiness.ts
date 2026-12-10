@@ -2,11 +2,17 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
-import { stage_definition, gating_field } from '../tickets/logic/rules/stages.ts';
+import {
+  stage_definition,
+  gating_field,
+  stage_ownership_mode,
+} from '../tickets/logic/rules/stages.ts';
+import { read_machine } from '../machines/data.ts';
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
 import { turn_is_stopping } from '../needs/data.ts';
+export const LAST_TURN_STOPPING = 'the last turn is still being stopped';
 export function worker_step_blocker(
   sql: ReadSql,
   ticket: Ticket,
@@ -27,12 +33,20 @@ export function worker_step_blocker(
   if (ticket.ticket_status !== 'empty') {
     return `the Ticket is at ${ticket.ticket_status}, so no worker step is due`;
   }
-  if (turn_is_stopping(sql, ticket.id)) return 'the last turn is still being stopped';
   if (ticket.step_attempt?.state === 'waiting')
-    return 'the user-owned Stage opener already ran for this Stage entry';
+    return 'the paired Stage opener already ran for this Stage entry';
   if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;
+  }
+  // A command stage needs no model or backend: machine code runs it. One run per attempt: a run
+  // waits until the stopped run reports. An agent stage does not wait for a stopped turn: the
+  // conversation holds its opener until that turn ends.
+  if (stage_ownership_mode(ticket.stage, options) === 'command') {
+    if (turn_is_stopping(sql, ticket.id)) return LAST_TURN_STOPPING;
+    return locale_configuration.machine_runs_commands(sql, ticket.machine_id)
+      ? null
+      : `the machine ${read_machine(sql, ticket.machine_id).name} needs an update before it runs commands`;
   }
   const model = ticket.employee_launch_model;
   const backend = ticket.employee_backend;

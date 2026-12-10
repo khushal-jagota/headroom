@@ -15,7 +15,7 @@
  * 5. "Jump to latest" never shows.
  *
  * One scripted host per test. The two lens tests share their cases: a Ticket opened from the
- * dock, by direct link and as a user-owned Ticket that opens itself, the Chief, a Manager, a
+ * dock, by direct link and as a paired Ticket that opens itself, the Chief, a Manager, a
  * 390 px phone, the desktop window, and Tickets whose newest reply is a chart, an image with no
  * dimensions, or 70 KB of Markdown, or the owner's own just-sent message, and in Full a running turn with live output. The third
  * test covers the ways back: a tab return at the bottom and scrolled up, a dock reopen, a lens

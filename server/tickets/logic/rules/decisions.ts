@@ -5,7 +5,7 @@
 import { run_proposal_checks } from './proposal_checks.ts';
 import { OWNER, legacyActor, PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
-import type { Ticket, TicketFieldApproval } from '../../contracts.ts';
+import type { ProposalCommandRun, Ticket, TicketFieldApproval } from '../../contracts.ts';
 import * as admission from '../admission.ts';
 import { same_principal } from '../review_transfer.ts';
 import * as stages from './stages.ts';
@@ -80,6 +80,7 @@ export function decide_file_proposal(
     principal: Principal;
     now: number;
     parked_destination: Principal | null;
+    command_run?: ProposalCommandRun;
   },
 ): Decision {
   const field = stages.gating_field(o.worker_type_definition, ticket.stage);
@@ -97,8 +98,10 @@ export function decide_file_proposal(
     pending_proposal: {
       field,
       body: o.body,
-      proposed_by: legacyActor(o.principal),
+      // A command's output is filed under the Ticket's identity, but the command proposed it.
+      proposed_by: o.command_run ? 'command' : legacyActor(o.principal),
       created_at: o.now,
+      ...(o.command_run ? { command_run: o.command_run } : {}),
     },
     ceiling_holder: o.parked_destination,
   };
@@ -181,7 +184,6 @@ export function decide_reject(
   ticket: Ticket,
   o: Definition & {
     principal: Principal;
-    has_guidance: boolean;
   },
 ): Decision {
   if (ticket.step_attempt?.state === 'active')
@@ -191,8 +193,6 @@ export function decide_reject(
     );
   if (stages.stage_definition(o.worker_type_definition, ticket.stage).is_terminal)
     throw new PlannerError('validation', 'terminal tickets cannot be rejected');
-  if (o.has_guidance && ticket.conversation_id === null)
-    throw new PlannerError('validation', 'ticket has no existing worker session');
   const field = stages.gating_field(o.worker_type_definition, ticket.stage);
   if (field === null) throw new PlannerError('validation', 'ticket has no approval item to reject');
   pending(ticket, field, o.worker_type_definition);

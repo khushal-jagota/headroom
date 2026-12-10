@@ -26,6 +26,7 @@ import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import * as worker_setups from '../data/worker_setups.ts';
+import { receive_command_result } from '../data/command_results.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import { read_ticket_image, type TicketImage } from '../data/images.ts';
 import * as decide from './decide.ts';
@@ -154,8 +155,18 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  // A command run's result, by its attempt: a proposal, a fail or a resume.
+  command_run_ended: intent(receive_command_result, ([attempt_id, , now], sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
   // Delivery proved that the old Worker stopped.
   worker_restarted: intent(data.restart_worker_step, ticket_and_options),
+  // A restart of a command stage runs the command again. It leaves the Worker's conversation be
+  // and stops a run that is still going.
+  command_restarted: intent(data.restart_worker_step, ticket_and_options),
+  // A delete during a command run ends the step, and the mover stops the run.
+  step_closed_for_delete: intent(data.close_step_for_delete, ticket_and_options),
   // The Worker setup that a machine declares, and its end.
   worker_setup_declared: intent(worker_setups.declare_worker_setup, ticket_and_options),
   worker_setup_closed: intent(worker_setups.close_worker_setup, ticket_and_options),
@@ -237,9 +248,13 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
 /**
  * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
  * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
- * conversation through their own paths, so the mover has nothing to carry for them.
+ * conversation through their own paths, so the mover has nothing to carry for them. A command
+ * stage's restart has no such path: the mover stops its run. A move refuses while a command runs.
+ * A delete ends the command's step, and the mover stops the run.
  */
 function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
+  if (intent === 'command_restarted') return 'restart_worker';
+  if (intent === 'step_closed_for_delete') return 'delete';
   if (intent !== 'decide') return null;
   const response = result as DecisionOperationResponse;
   const receipt = response.receipt;

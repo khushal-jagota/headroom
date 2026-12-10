@@ -4,9 +4,9 @@ import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { manual_start_exempt } from '../conversation/start_admission/index.ts';
 /**
- * The per-Ticket start of a Worker step: conversation busy check, one guarded write that makes the
- * queued Step Attempt active, start or reuse the Ticket's conversation, compose the opener with
- * the attempt's decision notes, send. The mover calls it for each open step opener, and an
+ * The per-Ticket start of a Worker step: one guarded write that makes the queued Step Attempt
+ * active, start or reuse the Ticket's conversation, compose the opener with the attempt's
+ * decision notes, send. The mover calls it for each open step opener, and an
  * explicit start calls it directly.
  */
 import { ConversationStartAborted, observe_conversation_operation } from './abort.ts';
@@ -42,6 +42,7 @@ import * as worker_memory from './worker_memory.ts';
 import * as needs from '../needs/data.ts';
 import { can_execute_machine } from '../tickets/locale_configuration.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
+import { latest_ended_stage_run } from '../command_runs/home.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
@@ -136,19 +137,9 @@ async function _admitted_start_ready_worker_step(
         database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
       )
         return new WorkerStepStartResult({ started: false });
+      // A busy conversation does not hold the step back. The opener goes in Queue mode, so the
+      // conversation holds it until the turn ends, and delivery drops it if its attempt ended.
       let conversation_id = ticket.conversation_id;
-      const conversation_is_running =
-        conversation_id !== null &&
-        (await observe_conversation_operation(
-          () => system.is_running(conversation_id!),
-          options.signal,
-        ));
-      // A step opener never waits behind a running turn: it would arrive stale, after the
-      // Worker has moved on. The turn's end wakes the loop again.
-      if (conversation_is_running) {
-        starts?.finish_unbound(`worker-preparation:${ticket.id}`);
-        return new WorkerStepStartResult({ started: false });
-      }
       if (
         database.read((sql) =>
           conversation_start.configured_ticket_execution_refusal(database, sql, ticket),
@@ -189,7 +180,7 @@ async function _admitted_start_ready_worker_step(
       const attempt_id = started.attempt_id;
       const paired_opener =
         stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
-        'user';
+        'paired';
       const sender_message_id = started.opener_message_id;
       let dispatch_admitted = true;
       if (starts && automatic_identity !== null) {
@@ -214,9 +205,15 @@ async function _admitted_start_ready_worker_step(
       try {
         const prompt = database.read((sql) => {
           const current_ticket = tickets_data.read_ticket(sql, ticket_id);
+          const stages = claimed.workflow.stages;
+          const before = stages[stages.findIndex((stage) => stage.id === current_ticket.stage) - 1];
           return compose_worker_step_prompt(current_ticket, {
             worker_type_definition: claimed.workflow,
             resume_reason: step_attempts.resume_reason(sql, attempt_id),
+            previous_command_run:
+              before?.ownership_mode === 'command'
+                ? latest_ended_stage_run(sql, ticket_id, before.id)
+                : null,
           });
         });
         database.write((sql) => {

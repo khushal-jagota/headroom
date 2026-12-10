@@ -43,6 +43,26 @@ import { manager_agent_key } from '../../managers/data.ts';
 import { createReadAccess, type ReadAccess } from '../../core/database/index.ts';
 import type { TestClock } from '../../core/clock.ts';
 import { fixture, fixture_path } from '../ticket_fixture.ts';
+import type {
+  CommandRunCredentialValue,
+  CommandRunEnded,
+  CommandRunRequest,
+  CommandRunStopRequest,
+} from '../../command_runs/contracts.ts';
+import {
+  CommandRunReceiverSlot,
+  end_command_run,
+  read_command_run_credential,
+  record_command_run,
+} from '../../command_runs/home.ts';
+import { OWNER } from '../../core/contracts.ts';
+import type { CredentialSecret } from '../../credentials/contracts.ts';
+import { create_credential_in_transaction } from '../../credentials/actions.ts';
+import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credentials/store.ts';
+import {
+  command_run_receiver,
+  type CommandRunTransport,
+} from '../../runtime/command_step_start.ts';
 
 /** The fake clock starts here and moves only when a case moves it. */
 export const START = '2026-12-01T09:00:00+00:00';
@@ -104,6 +124,10 @@ export interface Actor {
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
+  /** Clear the Ticket's conversation, as the workspace's reset does. */
+  reset_conversation(ticket: string): Promise<Response>;
+  /** `panels ticket delete`. */
+  delete(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
   /** The CLI's `send-message`: home answers `accepted` once it holds the message, as it does for
    * an agent's machine, and delivery goes on after the answer. */
@@ -118,6 +142,8 @@ export interface CreateOptions {
   worker_type?: string;
   blocked_by?: string[];
   title?: string;
+  /** A custom workflow, as `panels ticket create` takes it. */
+  workflow?: Body;
 }
 
 export interface Attention {
@@ -132,6 +158,23 @@ export interface World {
   refused_notice_starts(): number;
   /** The prompts delivered since the last call. */
   take(): Delivery[];
+  /** Every command run the home sent to the Ticket's machine, in order. */
+  readonly command_runs: readonly CommandRunRequest[];
+  /** Every stop the home sent to a running command. */
+  readonly command_stops: readonly CommandRunStopRequest[];
+  /** The machine reports how the Ticket's newest run ended. By default: exit 0 with output. */
+  end_command(ticket: string, ended?: Partial<CommandRunEnded>): void;
+  /** The owner saves a key in the home's credential store. */
+  save_credential(name: string, secret: CredentialSecret): void;
+  /**
+   * The Ticket's newest run asks the home for a key, as machine code relays it. By default the
+   * request comes from the home's own machine. Throws the home's refusal.
+   */
+  read_command_credential(
+    ticket: string,
+    name: string,
+    options?: { field?: string; machine_id?: string },
+  ): CommandRunCredentialValue;
   readonly owner: Actor;
   chief(): Actor;
   manager(id: string): Actor;
@@ -158,6 +201,10 @@ export interface World {
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  /** The messages that the Ticket's conversation holds behind its turn, as the owner sees them. */
+  held_prompts(ticket: string): Promise<number>;
+  /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
+  conversation_running(conversation_id: string): Promise<boolean>;
   /** Close the composition and open a new one on the same database. */
   restart(options?: { deploy?: boolean }): Promise<void>;
   machine_offline(): void;
@@ -166,6 +213,8 @@ export interface World {
   stop_steering(): void;
   /** The backend refuses the next prompt to this Ticket's conversation, even after a restart. */
   refuse_next_prompt(ticket: string): Promise<void>;
+  /** While on, every stop of a running turn fails, as one to a machine that does not answer. */
+  interrupts_fail(failing: boolean): void;
 }
 
 function holder_body(holder: Holder): Body {
@@ -220,6 +269,7 @@ async function compose(
   now: string,
   monotonic: () => number,
   steering: boolean,
+  command_runs: CommandRunTransport,
 ): Promise<Composition> {
   vi.stubEnv('PLAN_FAKE_NOW', now);
   const recovery: Promise<void>[] = [];
@@ -308,6 +358,7 @@ async function compose(
       now: () => context.clock.nowUnix(),
       message_files: new ConversationMessageFiles(context.config.db_path),
       upload_service: new VideoUploadService(context.database, context.config.db_path),
+      command_runs,
     },
   });
   return { server, context, registry, conversations: conversations!, mover, recovery };
@@ -359,7 +410,24 @@ export async function open_world(): Promise<World> {
   let monotonic_seconds = 1000;
   let now = START;
   let steering = true;
-  let current = await compose(path, now, () => monotonic_seconds, steering);
+  // The home's own command run records and receiver, with the Ticket's machine played by the
+  // case: `end_command` reports a run's ending as machine code's outbox would.
+  const command_runs: CommandRunRequest[] = [];
+  const credential_key = environment(path).PLAN_CREDENTIAL_KEY_PATH!;
+  const command_stops: CommandRunStopRequest[] = [];
+  const transport: CommandRunTransport = {
+    async send_command_run(machine_id, request, options = {}) {
+      current.context.database.write((tx) => {
+        record_command_run(tx, request, machine_id, randomUUID(), Date.now());
+        options.in_transaction?.(tx);
+      });
+      command_runs.push(request);
+    },
+    async stop_command_run(_machine_id, request) {
+      command_stops.push(request);
+    },
+  };
+  let current = await compose(path, now, () => monotonic_seconds, steering, transport);
   // A delivery can land while one composition closes and before the next opens, so the
   // recorder reads through its own connection.
   const reader = createReadAccess(path);
@@ -519,6 +587,8 @@ export async function open_world(): Promise<World> {
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
+      reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
+      delete: (ticket) => as('DELETE', `/tickets/${ticket}`),
       message(to, text) {
         // Without a message_id the route answers after delivery, with its fate.
         return as('POST', '/messages/send', { target: target_body(to), message: text });
@@ -601,6 +671,62 @@ export async function open_world(): Promise<World> {
 
   const world: World = {
     deliveries,
+    command_runs,
+    command_stops,
+    end_command(ticket, ended = {}) {
+      const request = command_runs.filter((run) => run.ticket_id === ticket).at(-1);
+      if (!request) throw new Error(`${ticket} has no command run`);
+      const slot = new CommandRunReceiverSlot();
+      slot.receiver = command_run_receiver(() => current.context.clock.nowUnix());
+      current.context.database.write((tx) =>
+        end_command_run(
+          tx,
+          HOME_MACHINE_ID,
+          {
+            attempt_id: request.attempt_id,
+            ticket_id: ticket,
+            ending: 'exited',
+            exit_status: 0,
+            output: 'All checks pass.\n',
+            output_too_large: false,
+            checkout_changed: false,
+            run_record: `command-runs/${request.attempt_id}`,
+            detail: null,
+            started_at_ms: 1,
+            ended_at_ms: 2,
+            ...ended,
+          },
+          slot,
+        ),
+      );
+    },
+    save_credential(name, secret) {
+      current.context.database.write((tx) =>
+        create_credential_in_transaction(
+          tx,
+          { reference: { scheme: 'local', name }, auth_kind: secret.kind, secret },
+          { principal: OWNER, now: current.context.clock.nowUnix(), key_path: credential_key },
+        ),
+      );
+    },
+    read_command_credential(ticket, name, options = {}) {
+      const request = command_runs.filter((run) => run.ticket_id === ticket).at(-1);
+      if (!request) throw new Error(`${ticket} has no command run`);
+      return current.context.database.read((sql) =>
+        read_command_run_credential(
+          sql,
+          options.machine_id ?? HOME_MACHINE_ID,
+          {
+            attempt_id: request.attempt_id,
+            ticket_id: ticket,
+            name,
+            field: options.field ?? null,
+          },
+          (scope) =>
+            new DatabaseCredentialResolver(scope, new FileCredentialCipher(credential_key, true)),
+        ),
+      );
+    },
     refused_notice_starts: () => refused_notice_starts,
     take() {
       const fresh = deliveries.slice(taken);
@@ -632,6 +758,7 @@ export async function open_world(): Promise<World> {
             title: options.title ?? 'Behavior Ticket',
             brief: 'Agreed brief.',
             worker_type: options.worker_type ?? 'coding',
+            ...(options.workflow ? { workflow: options.workflow } : {}),
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),
@@ -680,11 +807,18 @@ export async function open_world(): Promise<World> {
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
+    async held_prompts(ticket) {
+      const conversation_id = ticket_conversation(ticket);
+      return conversation_id === null
+        ? 0
+        : (await current.context.conversationSystem!.held_prompts(conversation_id)).length;
+    },
+    conversation_running: running,
     async restart(options = {}) {
       await stop(current);
       if (options.deploy)
         capture_stopped_database(path, 'behavior-deploy', `capture-${monotonic_seconds}`);
-      current = await compose(path, now, () => monotonic_seconds, steering);
+      current = await compose(path, now, () => monotonic_seconds, steering, transport);
     },
     machine_offline() {
       current.context.database.write((tx) =>
@@ -702,6 +836,12 @@ export async function open_world(): Promise<World> {
       const conversation_id = ticket_conversation(ticket);
       if (!conversation_id) throw new Error(`${ticket} has no conversation`);
       refusals.push(conversation_id);
+    },
+    interrupts_fail(failing) {
+      const system = current.context.conversationSystem!;
+      if (failing)
+        vi.spyOn(system, 'interrupt').mockRejectedValue(new Error('the machine did not answer'));
+      else vi.mocked(system.interrupt).mockRestore();
     },
   };
   return world;

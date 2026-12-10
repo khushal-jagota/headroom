@@ -4,6 +4,7 @@ import {
 } from '../message_delivery/data/lifecycles.ts';
 import { apply } from './core/apply.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
+import { live_command_run } from '../command_runs/home.ts';
 /**
  * Kill a Ticket's conversation and prove that it stopped, then report the restart through
  * `apply(worker_restarted)`. The core closes the old attempt whatever its state and queues a
@@ -38,11 +39,13 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
       ticket_id,
       worker_setup: setup,
     });
+  const ownership = stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow });
   if (
-    stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'worker' &&
+    ownership !== 'agent' &&
+    ownership !== 'command' &&
     !step_attempts.has_undelivered_notes(sql, ticket_id)
   ) {
-    throw new PlannerError('validation', 'only a Worker-owned Stage has a worker step to restart', {
+    throw new PlannerError('validation', 'only an agent or command Stage has a step to restart', {
       ticket_id,
       stage: ticket.stage,
     });
@@ -75,7 +78,26 @@ export async function restart_worker(
   let revision_restarted_in_fresh_conversation = false;
   let step_queued = false;
   // Refuse before the lock: a Home setup holds that lock until its Worker runs.
-  database.read((sql) => require_restartable(sql, principal, ticket_id));
+  const current = database.read((sql) => require_restartable(sql, principal, ticket_id));
+  // A command stage's restart runs the command again. The Worker's conversation stays, and the
+  // mover stops a run that is still going before the next one starts.
+  if (
+    stage_ownership_mode(current.stage, { worker_type_definition: current.workflow }) === 'command'
+  ) {
+    const step_queued = database.write((tx) => {
+      // A model or backend chosen with the restart is for the Worker's later agent stages.
+      options.write_employee_configuration?.(tx, options.now());
+      apply(tx, 'command_restarted', ticket_id, {
+        killed_conversation_id: null,
+        now: options.now(),
+      });
+      return step_attempts.read_open_attempt(tx, ticket_id)?.state === 'queued';
+    });
+    return database.read((sql) => ({
+      ..._restart_result(sql, ticket_id, null, false, false, step_queued),
+      reruns_command: true,
+    }));
+  }
   await conversation_start.run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
     const ticket = database.read((sql) => {
       const current = require_restartable(sql, principal, ticket_id);
@@ -219,6 +241,17 @@ export function _restart_result(
 ): Record<string, unknown> {
   const restarted = tickets_data.read_ticket(sql, ticket_id);
   const state = restarted.step_attempt?.state;
+  let step_waits_for =
+    state === 'queued'
+      ? worker_step_readiness.worker_step_blocker(sql, restarted, {
+          worker_type_definition: restarted.workflow,
+        })
+      : null;
+  // Only a command step waits for a stopped turn: its last run. When that run already ended, the
+  // mover clears the mark on its next pass, and nothing waits. A live run is the last run.
+  if (step_waits_for === worker_step_readiness.LAST_TURN_STOPPING)
+    step_waits_for =
+      live_command_run(sql, ticket_id) === null ? null : 'the last run is still being stopped';
   return {
     ticket_id,
     killed_conversation_id,
@@ -232,11 +265,6 @@ export function _restart_result(
     ticket_status: restarted.ticket_status,
     conversation_id: restarted.conversation_id,
     step_queued,
-    step_waits_for:
-      state === 'queued'
-        ? worker_step_readiness.worker_step_blocker(sql, restarted, {
-            worker_type_definition: restarted.workflow,
-          })
-        : null,
+    step_waits_for,
   };
 }

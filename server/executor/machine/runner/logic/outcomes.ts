@@ -169,6 +169,8 @@ export function owed_outputs(command: ChildCommand, value: CommandOutcome): read
 }
 /** Imported by the journal worker, using the same policy as live settlement. */
 export function command_owes_outputs(command: MailboxCommand, result: CommandResult): boolean {
+  // Every command run owes one result through the outbox, however its process ended.
+  if (command.command_run_request != null) return true;
   return (
     command.child_command != null &&
     result.child_outcome != null &&

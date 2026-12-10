@@ -156,7 +156,7 @@ struct TicketView: View {
                     }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
                         .systemCopyText("Approved until \(presentation.ceilingLabel), then \(presentation.holderLabel(presentation.ticket.ceilingHolder)) reviews")
                 }
-            if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "user", let field = presentation.currentField,
+            if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "paired", let field = presentation.currentField,
                presentation.ticket.pendingProposal?.field != field {
                 TicketExpandableText(text: presentation.ticket.fieldValues[field] ?? "", emptyText: "Not written yet.")
             }

@@ -28,6 +28,8 @@ export interface DecisionTransition {
   ceiling_holder: DecisionHolder;
   ticket_status: TicketStatus;
   proposal_id: number;
+  /** Where the approval's note went, when it went beyond the next opener. */
+  note_delivery?: string;
 }
 export interface DecisionReceipt {
   operation_id: string;
@@ -92,6 +94,13 @@ export interface PendingTicketProposal {
   body: string;
   proposed_by: string;
   created_at: number;
+  /** A command stage's proposal: its run record, and whether the checkout changed during it. */
+  command_run?: ProposalCommandRun;
+}
+export interface ProposalCommandRun {
+  /** Relative to the Ticket's artifacts folder. */
+  run_record: string;
+  checkout_changed: boolean;
 }
 export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {

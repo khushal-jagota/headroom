@@ -69,6 +69,7 @@ export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigat
   }
   return row.stage==='needs_brief' ? 'Waiting for'
     : facts.agent_state==='setting_up' ? 'Setting up'
+    : facts.agent_state==='running_command' ? 'Running command for'
     : facts.agent_state==='working' ? 'Currently working on'
     : facts.group==='agent' || row.gating_field==='consequences' ? 'At' : 'Waiting at';
 }

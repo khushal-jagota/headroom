@@ -20,7 +20,8 @@
   import {
     fieldLabelFor,
     buildLifecycle,
-    stageLabelFor
+    stageLabelFor,
+    canSendBack
   } from "../lib/lifecycle";
   import { holderLabelFor } from "../lib/ceilingHolder";
   import type { TicketDetail } from "../lib/types";
@@ -148,7 +149,7 @@
 
   /** How far open this page's conversation is.
    *
-   * The state a conversation opens in belongs to the page that shows it. A user-owned Ticket
+   * The state a conversation opens in belongs to the page that shows it. A paired Ticket
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */
@@ -398,7 +399,7 @@
                 {#if detail.pending_proposal?.field === currentField}
                   {#key pageProposalKey}
                     <WorkerProposalCard conversationId={detail.conversation_id} ticketId={stableId} proposal={detail.pending_proposal} lifecycle={lc} stage={detail.stage}
-                      ceiling={detail.ceiling} holder={detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(detail.conversation_id)}
+                      ceiling={detail.ceiling} holder={detail.ceiling_holder} manager={ticketManager} canReturn={canSendBack(detail)}
                       onAccept={async () => {}}
                       onScope={updateScope}
                       onReturn={async () => {}}
@@ -462,7 +463,7 @@
         {#if section && pageProposal}
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
-              ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
+              ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={canSendBack(section.detail)}
               bind:revisionText={proposalNote}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
               onScope={updateScope}

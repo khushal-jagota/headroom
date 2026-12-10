@@ -297,6 +297,11 @@ export class MachineCommandService implements MachineCommandServiceContract {
   ): Promise<void> {
     const command = decode_json(await borrowed_bytes(command_reader), 'MailboxCommand');
     const result = decode_json(await borrowed_bytes(result_reader), 'CommandResult');
+    // A run that this process holds sends its own result. Any other run reports itself here.
+    if (command.command_run_request != null) {
+      if (!this.dependencies.command_runs) throw new Error('This runner takes no command runs.');
+      return this.dependencies.command_runs.replay(command.command_id, command.command_run_request);
+    }
     if (command.child_command != null && result.child_outcome != null)
       for (const entry of owed_outputs(command.child_command, result.child_outcome))
         await this.dependencies.publication.add(entry);

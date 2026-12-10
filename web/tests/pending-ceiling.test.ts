@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { buildLifecycle } from "../src/lib/lifecycle";
 import { pendingCeilingApproves } from "../src/lib/pendingCeiling";
 const lifecycle = buildLifecycle({ worker_type:"coding", label:"Coding", stages:[
-  {id:"brief",label:"Brief",gating_field:"brief",is_terminal:false,ownership_mode:"worker"},
-  {id:"plan",label:"Plan",gating_field:"plan",is_terminal:false,ownership_mode:"worker"},
-  {id:"implementation",label:"Implementation",gating_field:"implementation",is_terminal:false,ownership_mode:"worker"},
+  {id:"brief",label:"Brief",gating_field:"brief",is_terminal:false,ownership_mode:"agent"},
+  {id:"plan",label:"Plan",gating_field:"plan",is_terminal:false,ownership_mode:"agent"},
+  {id:"implementation",label:"Implementation",gating_field:"implementation",is_terminal:false,ownership_mode:"agent"},
   {id:"done",label:"Done",gating_field:null,is_terminal:true,ownership_mode:null}
 ], fields:[], advance:{brief:"plan",plan:"implementation",implementation:"done"}, ceiling_range:["brief","plan","implementation","done"], default_ceiling:"plan",worker_profile_id:"coding",default_backend:"codex",default_model:null,default_reasoning_effort:null });
 describe("pending ceiling approval intent", () => {

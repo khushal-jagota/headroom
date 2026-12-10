@@ -42,12 +42,19 @@ import { manager_lifecycle_lock } from '../managers/service.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
+import * as step_attempts from '../tickets/data/step_attempts.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import {
   start_ready_worker_step,
   tell_a_worker_it_lost_its_memory,
   type WorkerStepStartOptions,
 } from '../runtime/worker_step_start.ts';
+import {
+  is_command_stage,
+  start_ready_command_step,
+  type CommandRunTransport,
+} from '../runtime/command_step_start.ts';
+import { read_command_run } from '../command_runs/home.ts';
 import { NOTICE_SUBMISSION_PREFIX } from './contracts.ts';
 import * as needs from './data.ts';
 
@@ -65,7 +72,12 @@ export interface MoverOptions {
     workspace_root: string | null;
   };
   /** Worker steps, when this mover starts them. Without it the mover sends notices only. */
-  steps?: Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> | null;
+  steps?:
+    | (Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> & {
+        /** Carries command stages to their machines. Without it a command stage never starts. */
+        command_runs?: CommandRunTransport | null;
+      })
+    | null;
   /** True holds every pass back, as an update in progress does. */
   before_poll?: () => boolean;
 }
@@ -287,6 +299,8 @@ export class Mover {
   private interval = 0;
   /** Deliveries in progress, by recipient. One recipient takes one message at a time. */
   private readonly in_flight = new Map<string, Promise<unknown>>();
+  /** Stops already sent to a running command, by step need. A home restart sends them again. */
+  private readonly command_stops_sent = new Set<string>();
   /** The machine the last step started on, so the next pass starts on another one first. */
   private last_destination: string | null = null;
   private readonly controllers = new Map<string, AbortController>();
@@ -330,6 +344,7 @@ export class Mover {
     const started: string[] = [];
     if (this.options.steps) {
       await this.stop_turns();
+      await this.drop_dead_held_openers();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -339,21 +354,76 @@ export class Mover {
     }
     return [...started, ...this.send_notices()];
   }
-  /** A change stopped a live turn: interrupt it if it still runs, then the stop is done. */
+  /**
+   * A change stopped a live turn: interrupt it if it still runs, then the stop is done. A command
+   * attempt's turn is its run: the mover asks its machine to stop it once, and the run's result
+   * ends the stop, so the next step never shares the checkout with it.
+   */
   private async stop_turns(): Promise<void> {
     const { database, conversation_system } = this.options;
-    for (const stop of database.read(needs.stopping_turns)) {
+    const stops = database.read(needs.stopping_turns);
+    const waiting = new Set(stops.map((stop) => stop.need_key));
+    for (const key of this.command_stops_sent)
+      if (!waiting.has(key)) this.command_stops_sent.delete(key);
+    for (const stop of stops) {
       if (this.stopped) return;
       // One stop that fails stays for the next pass, and holds up only its own Ticket.
       try {
+        const run = database.read((sql) => read_command_run(sql, String(stop.attempt_id)));
+        if (run !== null) {
+          if (run.ended_at_ms !== null)
+            database.write((tx) => needs.turn_stopped(tx, stop.need_key));
+          else if (!this.command_stops_sent.has(stop.need_key)) {
+            const transport = this.options.steps?.command_runs;
+            if (!transport) continue;
+            await transport.stop_command_run(run.machine_id, {
+              attempt_id: run.attempt_id,
+              ticket_id: run.ticket_id,
+            });
+            this.command_stops_sent.add(stop.need_key);
+          }
+          continue;
+        }
+        // A command attempt that never started has no run to stop, and the Worker's turn is not
+        // its turn.
+        if (database.read((sql) => step_attempts.is_command_attempt(sql, stop.attempt_id))) {
+          database.write((tx) => needs.turn_stopped(tx, stop.need_key));
+          continue;
+        }
+        // Only the stopped attempt's own turn ends. The next step's opener can go before the stop
+        // is done, and a turn that it started is left running. An attempt whose opener never
+        // started a turn has nothing to stop: delivery drops its held opener.
         if (
+          stop.turn_number !== null &&
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
-          await conversation_system.interrupt(stop.conversation_id);
+          await conversation_system.interrupt(stop.conversation_id, {
+            turn_number: stop.turn_number,
+          });
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
         console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);
+      }
+    }
+  }
+  /**
+   * A backlog, a block or an ended attempt drops a step opener that waits behind a turn, with the
+   * reason delivery would give. The attempt hears of it as it would at delivery.
+   */
+  private async drop_dead_held_openers(): Promise<void> {
+    const { database, conversation_system } = this.options;
+    for (const held of database.read(needs.dead_held_step_openers)) {
+      if (this.stopped) return;
+      try {
+        await conversation_system.discard_held_prompt(held.conversation_id, held.held_prompt_id, {
+          suppression_reason: held.reason,
+        });
+      } catch (error) {
+        console.error(
+          `a held step opener could not be dropped (conversation=${held.conversation_id})`,
+          error,
+        );
       }
     }
   }
@@ -454,7 +524,11 @@ export class Mover {
     const work = Promise.resolve().then<unknown>(() =>
       task === 'memory'
         ? tell_a_worker_it_lost_its_memory(ticket_id, options)
-        : start_ready_worker_step(ticket_id, options),
+        : this.options.database.read((sql) =>
+              is_command_stage(tickets_data.read_ticket(sql, ticket_id)),
+            )
+          ? start_ready_command_step(ticket_id, options)
+          : start_ready_worker_step(ticket_id, options),
     );
     this.in_flight.set(key, work);
     this.tasks.add(work);

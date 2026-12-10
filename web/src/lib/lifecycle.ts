@@ -254,3 +254,11 @@ export function lifecycleFor(
   byType.set(workerType, lc);
   return lc;
 }
+
+/**
+ * A send back needs somewhere to go: the Worker's conversation, or, on a command stage, the
+ * command's next run, which takes the note in its context.
+ */
+export function canSendBack(detail: Pick<TicketDetail, "conversation_id" | "stage" | "workflow">): boolean {
+  return Boolean(detail.conversation_id) || detail.workflow?.stages.find(stage => stage.id === detail.stage)?.ownership_mode === "command";
+}

@@ -31,8 +31,7 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
-import { read_ticket } from '../tickets/data/index.ts';
-import { readProject } from '../projects/data/index.ts';
+import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
 import { CommandSettlementReason } from './contracts.ts';
@@ -197,20 +196,7 @@ export class MachineRuns {
     const owner = this.require_current_owner(start);
     // Only a Ticket has a workspace repository.
     if (owner.kind !== 'ticket') return null;
-    return this.database.read((sql) => {
-      const ticket = read_ticket(sql, owner.id);
-      if (ticket.project_id === null) return { repository_url: null, default_branch: null };
-      const project = readProject(sql, ticket.project_id);
-      return {
-        repository_url: project.repository_url,
-        default_branch: project.default_branch,
-        starting_branch: ticket.starting_branch,
-        ...sql.get<{ published_branch: string | null; published_revision: string | null }>(
-          'SELECT published_branch,published_revision FROM tickets WHERE id=?',
-          [ticket.id],
-        ),
-      };
-    });
+    return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
   assign_child(start: ResolvedConversationStart): ChildReference {
     this.admit();

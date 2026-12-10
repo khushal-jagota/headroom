@@ -173,6 +173,26 @@ test('a send back returns the Ticket to the same step with the note', async () =
   expect(opener!.text).toContain('Redo it with more detail.');
 });
 
+// A send back with a note needs no Worker conversation: the note goes with the next opener, and
+// that opener starts the conversation through the normal start path.
+test('a send back with a note works on a Ticket whose conversation was reset', async () => {
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  await world.settle();
+  await world.work(ticket, 'First try.');
+  await world.settle();
+  world.take();
+  expect((await world.owner.reset_conversation(ticket)).status).toBe(200);
+  expect((await world.ticket(ticket)).conversation_id).toBeNull();
+  expect((await world.owner.send_back(ticket, 'Start from the note.')).status).toBe(200);
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener!.text).toContain('Start from the note.');
+  expect((await world.ticket(ticket)).conversation_id).not.toBeNull();
+});
+
 test('an edit of a settled field changes the value and starts no work', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_implementation', holder: 'owner' });

@@ -359,7 +359,7 @@ test('executor receipts announce committed shared effects, not receipt-only acce
   expect(observed).toEqual([1, 1]);
 });
 
-// Dispatch can follow a user-owned opener's claim release. Its durable intent still owns the wake.
+// Dispatch can follow a paired opener's claim release. Its durable intent still owns the wake.
 test('dispatch memory reads keep a current wake after its claim is released', () => {
   const database = fixture();
   const ticket = create(database);

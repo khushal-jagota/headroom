@@ -50,7 +50,7 @@ export function storedWorkflow(raw: string, context: DerivationContext): Workflo
       typeof stage.is_terminal !== 'boolean' ||
       (stage.gating_field !== null && typeof stage.gating_field !== 'string') ||
       (stage.ownership_mode !== null &&
-        !['worker', 'user', 'paired'].includes(stage.ownership_mode))
+        !['agent', 'paired', 'command'].includes(stage.ownership_mode))
     )
       throw new Error('saved Ticket workflow stage is malformed');
   }
@@ -64,7 +64,10 @@ export function proposal(raw: string | null): Row | null {
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    Object.keys(value).sort().join(',') !== 'body,created_at,field,proposed_by' ||
+    ![
+      'body,created_at,field,proposed_by',
+      'body,command_run,created_at,field,proposed_by',
+    ].includes(Object.keys(value).sort().join(',')) ||
     ['field', 'body', 'proposed_by'].some((key) => typeof value[key] !== 'string') ||
     !Number.isInteger(value.created_at)
   )

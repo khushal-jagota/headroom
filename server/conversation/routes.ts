@@ -605,11 +605,9 @@ export function createConversationRoutes(
       mutable_conversation(runtime, conversation_id);
       // ?for=edit: the person took the message back into the composer to edit it.
       return {
-        discarded: await runtime.core.discard_held_prompt(
-          conversation_id,
-          held_prompt_id,
-          request.query.for === 'edit',
-        ),
+        discarded: await runtime.core.discard_held_prompt(conversation_id, held_prompt_id, {
+          withdrawn_for_edit: request.query.for === 'edit',
+        }),
       };
     });
     app.post<{ Params: { conversation_id: string; held_prompt_id: string } }>(

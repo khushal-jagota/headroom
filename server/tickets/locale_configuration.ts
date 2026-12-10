@@ -77,3 +77,7 @@ export function machine_unavailable_reason(machine_id: string, connection: ReadS
   const refusal = read_presence(connection, machine_id)?.refusal;
   return refusal ? render_refusal(name, refusal) : `Waiting for ${name}`;
 }
+/** The machine's code runs command stages. Machine code from before command runs says nothing. */
+export function machine_runs_commands(sql: ReadSql, machine_id: string): boolean {
+  return read_presence(sql, machine_id)?.lease?.command_runs === true;
+}
