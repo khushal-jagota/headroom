@@ -51,15 +51,17 @@ final class ReviewFinalPageTests: XCTestCase {
                     && writes.filter { $0 == "approve" }.count == count
             }
         }
-        func openCard(_ kind: String) async throws {
+        @discardableResult func openCard(_ kind: String) async throws -> Int {
             if app.state != .notRunning { app.terminate() }
-            try await command("card/" + kind)
+            let card = try await data("approval/card/" + kind)
+            let proposal = try JSONDecoder().decode([String: Int].self, from: card)
             app.launch()
             app.openReviewCards()
             XCTAssertTrue(approve.waitForExistence(timeout: 8))
             let body = kind == "artifact" ? app.links["dock evidence"] : app.readableText("Displayed proposal \(kind).")
             XCTAssertTrue(body.waitForExistence(timeout: 8))
             XCTAssertTrue(approve.isEnabled)
+            return try XCTUnwrap(proposal["proposal_id"])
         }
 
         try await openCard("final")
@@ -94,18 +96,26 @@ final class ReviewFinalPageTests: XCTestCase {
         try await command("release/receipt")
         try await deliveryCount(1)
 
-        try await openCard("sheet")
+        let sheetProposalID = try await openCard("sheet")
+        let approvalNote = "Note shown in the sheet"
         note.tap()
-        note.typeText("Note shown in the sheet")
+        note.typeText(approvalNote)
+        XCTAssertEqual(note.value as? String, approvalNote)
         for point in ["draft", "commit", "dismissal", "receipt"] { try await command("arm/" + point) }
         approve.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.readableText("Note shown in the sheet").exists)
         let draftHeldBeforeConfirmation = try await held("draft")
         XCTAssertFalse(draftHeldBeforeConfirmation)
         let done = app.buttons["decision.stage.done"]
         XCTAssertTrue(waitForDecisionStage(done))
         done.tap()
+        // The toolbar can appear while the medium sheet still clips the note row.
+        let form = app.collectionViews.containing(.button, identifier: "decision.stage.done").element
+        form.swipeUp()
+        let sheetNote = form.descendants(matching: .any)["decision.note"]
+        XCTAssertTrue(sheetNote.waitForExistence(timeout: 5))
+        XCTAssertTrue(sheetNote.isHittable)
+        XCTAssertEqual(sheetNote.readableContent, approvalNote)
         capture(app, "first-tap-sheet-open")
         confirm.tap()
         try await waitForHold("draft")
@@ -126,6 +136,14 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(sheetReceiptHeld)
         try await command("release/receipt")
         try await deliveryCount(2)
+        let delivery = try await data("delivery")
+        let deliveryState = try XCTUnwrap(JSONSerialization.jsonObject(with: delivery) as? [String: Any])
+        let requests = try XCTUnwrap(deliveryState["approval_requests"] as? [[String: Any]])
+        let sheetRequests = requests.filter { $0["proposal_id"] as? Int == sheetProposalID }
+        XCTAssertEqual(sheetRequests.count, 1, "The sheet must send one request for the selected proposal")
+        let sheetRequest = try XCTUnwrap(sheetRequests.first)
+        XCTAssertEqual(sheetRequest["decision"] as? String, "approve")
+        XCTAssertEqual(sheetRequest["message"] as? String, approvalNote)
 
         try await openCard("changed")
         note.tap()

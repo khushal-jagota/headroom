@@ -587,6 +587,7 @@ def main() -> int:
     lock = threading.RLock()
 
     approval_gates: dict[str, dict[str, Any]] = {}
+    approval_requests: list[dict[str, Any]] = []
     approval_template = copy.deepcopy(tickets.get("offline-1")) if APPROVAL_FEEDBACK else None
     approval_revision = 10
 
@@ -1421,6 +1422,7 @@ def main() -> int:
                 "message_attempts": state["message_attempts"],
                 "refused_messages": state["refused_messages"],
                 "decision_posts": state["decision_posts"],
+                "approval_requests": approval_requests,
                 "decision_receipt_reads": state["decision_receipt_reads"],
                 "reads": state["reads"],
                 "read_attempts": state["read_attempts"],
@@ -1494,6 +1496,8 @@ def main() -> int:
                             tickets.clear()
                             tickets["offline-1"] = ticket
                             state.update(slow=False, read_through=3, historical_read=True)
+                            self.respond({"proposal_id": approval_revision})
+                            return
                         elif action == "replace":
                             approval_revision += 1
                             ticket = tickets["offline-1"]
@@ -2431,6 +2435,8 @@ def main() -> int:
                     }[kind]
                     attempt = identity_of[kind]()
                     attempts[attempt] = attempts.get(attempt, 0) + 1
+                    if APPROVAL_FEEDBACK and kind == "decision":
+                        approval_requests.append(body)
                     if kind in state["drop"]:
                         state["drop"].discard(kind)
                         state["dropped"].append({"kind": kind, "id": attempt})
