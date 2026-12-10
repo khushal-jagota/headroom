@@ -100,6 +100,44 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await expect(page.locator('[data-user-input-panel]')).toHaveCount(0);
 });
 
+test('test_a_listed_answer_keeps_the_unsent_follow_up_in_the_composer', async ({ signalServer, newContext }) => {
+  // The composer and the question panel share one text, and the draft lives in browser
+  // storage across a reload. Only a real browser on the real wire exercises both.
+  const server = signalServer;
+  const conversationId = 'e2e-ticket-listed-answer-draft';
+  const ticketId = await createTicketConversation(server, { conversationId, title: 'Keep the follow-up' });
+  const context = await newContext();
+  const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
+  const input = page.locator('[data-conversation-box] [data-conversation-input]');
+  const followUp = 'Also check the iPhone draft.';
+  await input.fill(followUp);
+  await post(server, `/api/test/signals/${conversationId}/backend-news`, {
+    events: [{
+      kind: 'UserInputRequested',
+      values: { request: { request_id: 'listed-1', questions: [{
+        question_id: 'lane', header: 'Lane', question: 'Which lane goes first?',
+        options: [{ label: 'Web', description: 'The browser app' }, { label: 'Phone', description: 'The iPhone app' }],
+        multi_select: false, allow_other: false,
+      }] } },
+    }],
+  });
+  await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  const answered = page.waitForResponse(
+    (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
+  );
+  await page.locator('[data-user-input-option="Web"]').click();
+  const response = await answered;
+  expect(response.request().postDataJSON().answers).toEqual({ lane: { answers: ['Web'] } });
+  expect(await response.json()).toEqual({ fate: 'applied' });
+  await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await captureSuccess(page, 'listed-answer-keeps-follow-up.png');
+  await page.reload();
+  await openConversationLayer(page);
+  await expect(page.locator('[data-conversation-box] [data-conversation-input]')).toHaveValue(followUp, { timeout: WAIT_MS });
+});
+
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {
   // Actual held IDs reach real writers and refresh the mounted pane.
   //
