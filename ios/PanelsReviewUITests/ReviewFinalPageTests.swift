@@ -117,6 +117,9 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(sheetNote.isHittable)
         XCTAssertEqual(sheetNote.readableContent, approvalNote)
         capture(app, "first-tap-sheet-open")
+        // Scrolling the form can tuck the toolbar away on compact displays.
+        if !confirm.isHittable { form.swipeDown() }
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         try await waitForHold("draft")
         XCTAssertTrue(progress.exists)
