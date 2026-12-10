@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson } from "../../lib/mutate";
+  import { PlannerFetchError } from "../../lib/api";
   import { copyWorkflow, workflowError, type WorkflowRecord } from "../../lib/workflow";
   import type { WorkerTypeRecord } from "../../lib/types";
   import { errorMessage } from "../../lib/ui";
@@ -13,7 +14,10 @@
 
   /* A Worker type's workflow preset: the stage editor, and while it holds edits, a bar
      that stays at the bottom of the page with Discard and Save. A save that is refused,
-     or a workflow that is not valid yet, says why in that bar. */
+     or a workflow that is not valid yet, says why in that bar.
+     `initial` is the workflow that the draft was edited from. Save sends it as
+     `edited_from`, so the server refuses a save made over a newer one. A newer read
+     replaces a draft that holds no edits. */
   let { workerType, name }: { workerType: string; name: string } = $props();
   const stableType = untrack(() => workerType);
   const record = createQuery(() => queries.workerTypeRecord(stableType));
@@ -22,10 +26,12 @@
   let saving = $state(false);
   let error = $state<unknown>(null);
   let dirty = $derived(draft !== null && JSON.stringify(draft) !== initial);
+  let loaded: WorkerTypeRecord | undefined;
 
   $effect(() => {
     const data = record.data;
-    if (data && !draft) {
+    if (data && data !== loaded && !untrack(() => dirty)) {
+      loaded = data;
       draft = copyWorkflow(data);
       initial = JSON.stringify(draft);
     }
@@ -38,11 +44,19 @@
     saving = true;
     try {
       const result = await mutateJson<WorkerTypeRecord>("/api/worker-types", {
-        method: "POST", body: { ...record.data, ...copyWorkflow($state.snapshot(draft)) }
+        method: "POST",
+        body: {
+          ...record.data,
+          ...copyWorkflow($state.snapshot(draft)),
+          edited_from: { ...record.data, ...JSON.parse(initial) }
+        }
       });
       draft = copyWorkflow(result);
       initial = JSON.stringify(draft);
-    } catch (caught) { error = caught; }
+    } catch (caught) {
+      error = caught;
+      if (caught instanceof PlannerFetchError && caught.code === "revision_conflict") void record.refetch();
+    }
     finally { saving = false; }
   }
 

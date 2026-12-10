@@ -14,7 +14,13 @@ import {
   configured_worker_type_registry,
   load_worker_runtime_definitions,
 } from '../worker_types/configuration.ts';
-import { read_definition, write_definition, delete_definition } from '../worker_types/store.ts';
+import {
+  read_definition,
+  write_definition,
+  delete_definition,
+  definition_from_json,
+  definition_to_json,
+} from '../worker_types/store.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
   read_skill,
@@ -213,10 +219,12 @@ export function save_worker_type_definition(
   definition: WorkerTypeDefinition,
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
+  edited_from: WorkerTypeDefinition | null = null,
 ): void {
   with_skill_publication_lock(options.database_parent, (root) => {
     const name = definition.worker_profile.specialist_skill;
     const rendered = database.write((tx) => {
+      if (edited_from) refuse_stale_worker_type_save(tx, definition.worker_type, edited_from);
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)
@@ -253,6 +261,27 @@ export function save_worker_type_definition(
       throw error;
     }
   });
+}
+/** A save made from an older read would write that read's stages over a newer save. */
+function refuse_stale_worker_type_save(
+  sql: ReadSql,
+  worker_type: string,
+  edited_from: WorkerTypeDefinition,
+): void {
+  const stored = sql.get<{ definition_json: string }>(
+    'SELECT definition_json FROM worker_types WHERE worker_type = ?',
+    [worker_type],
+  );
+  if (
+    !stored ||
+    definition_to_json(definition_from_json(stored.definition_json)) !==
+      definition_to_json(edited_from)
+  )
+    throw new PlannerError(
+      'revision_conflict',
+      'This workflow changed since you opened it. Reload it to see the saved version, then make your edit again.',
+      { worker_type },
+    );
 }
 export function delete_worker_type_definition(database: Database, worker_type: string): void {
   database.write((tx) => delete_definition(tx, worker_type));
