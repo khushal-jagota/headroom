@@ -1,9 +1,10 @@
 """Local stand-in for the GitHub release list, for the rehearsal copy only. It serves the payloads in
-FEED_JSON (re-read on every request) and logs every request. Usage: python3 -I feed.py PORT FEED_JSON LOG"""
-import json, sys, time
+FEED_JSON (re-read on every request) and logs every request. Usage: python3 -I feed.py PORT FEED_JSON LOG
+Set REHEARSAL_RELEASE_REPOSITORY to match release_publication.py."""
+import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 port, feed, logp = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-REPO = "/repos/khushal-jagota/panels/"
+REPO = f"/repos/{os.environ.get('REHEARSAL_RELEASE_REPOSITORY', 'khushal-jagota/panels')}/"
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive, as GitHub serves; HTTP/1.0 close-after-body crashed a copy home in undici (2 Dec)
     def log_message(self, *a): pass
@@ -22,7 +23,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {k: v for k, v in p["payload"].items() if k != "files"})
             for asset, file in p["payload"].get("files", {}).items():
                 if path == REPO + f"releases/assets/{asset}":
-                    size = __import__("os").path.getsize(file)
+                    size = os.path.getsize(file)
                     self.send_response(200); self.send_header("Content-Type", "application/octet-stream"); self.send_header("Content-Length", str(size)); self.end_headers()
                     with open(file, "rb") as f:
                         while chunk := f.read(1 << 20): self.wfile.write(chunk)
