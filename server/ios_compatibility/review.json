@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "d81770e1da6c17e72d05fdc6c9bd6aea9f190a78c16639a73916749df3658152",
-  "evidence": "The ticket adds only an optional iPhone home compatibility field to the existing server response. Native build 21 retains its request headers, accepted routes, socket protocol, and minimum build. Focused client-version tests check the existing server refusals. The release check accepts the existing floor and requires unexpired external TestFlight availability above it. Signed-device and distribution checks remain part of release preparation."
+  "contract_sha256": "a27e94238a69f3e4b30e42f460e14a6c8e2593ffcbf9d46a9f8ab1ed2eb6fd4a",
+  "evidence": "Compared installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main f16dc02b8fab789ff993da4b88e16356bd93d732 with staging cc165922a2c68d64faecebbff01d4350f7757faa. Both sources accept iPhone build 21 and preserve the native route and request shapes. GET /api/meta adds optional ios_home_compatibility_level 1. Build 23 also accepts the legacy level 1. Recorded conversation routes keep their normal-home behavior, and the demo-only live socket limits are opt-in. The iOS review, client version and repeated owner-send tests passed (5 tests). Release preparation checks builds 21 and 22 against both private servers and requires a valid TestFlight build 23 before a ready verdict."
 }
