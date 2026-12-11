@@ -6,7 +6,7 @@ A Panels home can run on Linux x86_64 or Apple Silicon. Each platform supports t
 
 Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
 
-The [Apple review demo](../ops/panels-demo/README.md) runs under a separate systemd account. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment.
+The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment.
 
 ```text
 ~/Deployments/Panels/current/{app,data,logs}   live: the installed release, no Git
