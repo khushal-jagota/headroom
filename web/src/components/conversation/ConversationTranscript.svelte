@@ -185,7 +185,8 @@
     {:else if item.row.kind === "background_task_ended"}
       <SystemLine data-conversation-row="background_task_ended">Background task {item.row.taskStatus} · {item.row.taskDescription}</SystemLine>
     {:else if item.row.kind === "agent_message"}
-      {@const isNarration = lens === "full" && (narration ?? !item.row.toOwner)}
+      <!-- A message written to the person is never narration, whenever in its turn it came. -->
+      {@const isNarration = lens === "full" && !item.row.toOwner && (narration ?? true)}
       <!-- In Full the agent's own narration sits beside what it said to the person. The
            narration steps back a tone and a size, so a message to the person reads as the
            turn's voice by tone and weight alone, with no rule or label beside it. -->

@@ -11,6 +11,8 @@ import type { MarkdownTreeNode, ParsedMarkdown } from "./markdown/contracts";
 import { observeVisibleContent, holdVisibleContentHeight, resetVisibleContentHeight } from "./visibleContent";
 import { registerMarkdownCopyRange } from "./markdown/copy";
 import { presentCodeBlock } from "./markdown/codeBlocks";
+import { prepareAgentText, presentAgentText } from "./markdown/agentText";
+import { repairStreamingText } from "./markdown/streamingText";
 
 export type ReadOnlyManagedMarkdownInput = Readonly<{
   source: unknown;
@@ -61,6 +63,20 @@ let nextChartIdentity = 0;
  *  previews and pages are out of the conversation's design and keep their own code. */
 export function presentsCodeBlocks(host: Pick<Element, "closest">): boolean {
   return host.closest(".chat-thread") !== null;
+}
+
+/** Whether Markdown drawn in `host` is an agent's words in the conversation, read as its writer
+ *  laid it out (see markdown/agentText). A person's messages, pages and artifacts are not. */
+export function presentsAgentText(host: Pick<Element, "closest">): boolean {
+  return host.closest(".chat-thread .chat-a") !== null;
+}
+
+/** The source as it is drawn in `host`: agent text as written, and text still arriving as it
+ *  will look once whole. */
+export function presentedSource(host: Pick<Element, "closest">, source: string): string {
+  if (!presentsAgentText(host)) return source;
+  const agent = prepareAgentText(source);
+  return host.closest(".c2-streaming") !== null ? repairStreamingText(agent) : agent;
 }
 
 export function createManagedMarkdownSurface(
@@ -126,6 +142,7 @@ export function createManagedMarkdownSurface(
         group.mounted = visible;
         if (visible) {
           const rendered = renderParsedMarkdown({ children: nodes, definitions: document.definitions }, options.presentation?.mapText, group.start, { fileReferences: presentsCodeBlocks(host) });
+          if (presentsAgentText(host)) presentAgentText(rendered);
           mountRenderedPreviews(rendered, presentation.depth, presentation.visited, presentation.baseHref);
           if (!element.hasAttribute("data-visible-content-restoring")) element.style.minHeight = "";
           element.replaceChildren(rendered);
@@ -158,7 +175,8 @@ export function createManagedMarkdownSurface(
     };
   }
 
-  function updateReadOnly(next: ReadOnlyRenderInput): void {
+  function updateReadOnly(input: ReadOnlyRenderInput): void {
+    const next = { ...input, source: presentedSource(host, input.source) };
     rendering = true;
     options.presentation?.begin();
     if (next.source.length < MARKDOWN_WORKER_THRESHOLD) {
@@ -401,6 +419,7 @@ export function createManagedMarkdownSurface(
 
     const rendered = renderMarkdownToElement(source, options.presentation?.mapText, { fileReferences: mode === "read-only" && presentsCodeBlocks(host) });
     rendered.classList.add("markdown-block");
+    if (mode === "read-only" && presentsAgentText(host)) presentAgentText(rendered);
     mountRenderedPreviews(
       rendered,
       presentation?.depth || 0,
