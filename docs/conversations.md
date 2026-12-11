@@ -2,6 +2,8 @@
 
 A conversation is one agent, working in one folder, with a permanent record of what was actually delivered to it and what it did. Every Ticket Worker, the Chief, and every Manager has one, and each stores its own conversation id. A person typing, an automatic Worker step, a Manager wake, and a recovery notice after a deploy all enter that same conversation. There is no second input path: an edited Ticket field or a parked proposal reaches an agent only when a later prompt carries it.
 
+Focus and Full are saved per conversation in the browser, Mac app, or iPhone app. A conversation opens in Focus until you choose Full there. The saved choice stays on that installation.
+
 ## What a conversation is made of
 
 - **The notebook.** The append-only record of finished facts: a delivered prompt, an agent's finished reply, a tool call, a permission ask and its answer, a model change, a turn ending, a message to the owner, a refusal, a discard, a backend's own reply to a slash command such as `/goal`, and a Ticket that the agent created from this chat. A row is written once. Private reasoning is dropped. A finished reply shows in the full conversation only. It is not addressed to anyone, so it raises no unread mark or notification.
