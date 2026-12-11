@@ -4,8 +4,9 @@
  * The rules that rewrite agent text are unit tested in web/tests/agent-text.test.ts. This test
  * proves what only the whole app in a real browser shows: that a message an agent sent reaches
  * the pane through the agent-text path and not the strict one, that the conversation stylesheet
- * draws it (line height, short table cells, quiet Ticket ids), that a file link in a sentence
- * adds no space before the full stop after it, and that in Full a message to the owner keeps
+ * draws it (line height, short table cells, quiet Ticket ids), that a bare file path stays a
+ * plain link and never a preview, even to a picture that is not there, that a file link in a
+ * sentence adds no space before the full stop after it, and that in Full a message to the owner keeps
  * its full colour while its turn is still running. It reuses the scripted Ticket conversation
  * host of the shared conversation tests: one host, one message, both lenses.
  */
@@ -17,6 +18,7 @@ const MESSAGE = [
   'Model: Codex, high.',
   'Frames:',
   '/files/tickets/t_dr3z8y22/artifacts/frames.html',
+  '/files/tickets/t_dr3z8y22/artifacts/kite.png',
   '',
   'After the paywall',
   '5. The kite is off-centre.',
@@ -60,6 +62,12 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
     // Links: a Ticket address and a Ticket id open the Ticket; the id is quiet.
     await expect(text.locator('a', { hasText: 'the brief' })).toHaveAttribute('href', '#/workspace/t_k8hwjfv9');
     await expect(text.locator('a.cv-ticket-ref')).toHaveText('t_k8hwjfv9');
+    // A bare path is a plain link in its line, even to a picture that is not there; only the
+    // written link to the design becomes a file preview.
+    for (const path of ['/files/tickets/t_dr3z8y22/artifacts/frames.html', '/files/tickets/t_dr3z8y22/artifacts/kite.png']) {
+      await expect(text.locator('a', { hasText: path })).toHaveAttribute('href', /^#\/preview\?source=ticket&/);
+    }
+    await expect(text.locator('.file-preview-slot')).toHaveCount(1);
 
     const drawn = await text.evaluate((root) => ({
       // The sentence as drawn: the full stop sits against the file link before it.

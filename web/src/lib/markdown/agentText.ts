@@ -19,6 +19,7 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import { isManagedFile, previewHashHref, targetFromHref } from "../filePreview";
 
 type Node = {
   type: string;
@@ -104,6 +105,18 @@ export function ticketAddress(id: string): string {
   return `#/workspace/${id}`;
 }
 
+/** A bare file path opens the file in Panels' viewer. The link names the viewer, not the
+ *  file, so the conversation leaves it a plain link in its line: a preview card for each
+ *  path would fill old messages, whose files are often gone, with cards. */
+function bareFileHref(path: string): string | null {
+  try {
+    const target = targetFromHref(path);
+    return isManagedFile(target) ? previewHashHref(target) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Step 2: links that open what they name. */
 export function linksThroughPanels(source: string): string {
   const edits: Edit[] = [];
@@ -137,7 +150,8 @@ export function linksThroughPanels(source: string): string {
     for (const match of raw.matchAll(BARE_FILE)) {
       const at = match.index ?? 0;
       taken.push([at, at + match[0].length]);
-      edits.push({ start: start + at, end: start + at + match[0].length, value: `[${match[0]}](${match[0]})` });
+      const href = bareFileHref(match[0]);
+      if (href) edits.push({ start: start + at, end: start + at + match[0].length, value: `[${match[0]}](${href})` });
     }
     for (const match of raw.matchAll(TICKET_IDS)) {
       const at = match.index ?? 0;

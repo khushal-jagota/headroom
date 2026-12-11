@@ -3,6 +3,7 @@ import { prepareAgentText } from "../src/lib/markdown/agentText";
 import { repairStreamingText } from "../src/lib/markdown/streamingText";
 import { parseMarkdown } from "../src/lib/markdownPipeline";
 import type { MarkdownTreeNode } from "../src/lib/markdown/contracts";
+import { isManagedFile, resolveMarkdownHref, targetFromHref } from "../src/lib/filePreview";
 
 /** The drawn blocks of agent text, as tag names with their text, after cleaning. */
 function blocks(source: string): MarkdownTreeNode[] {
@@ -84,7 +85,24 @@ describe("links in agent text", () => {
     expect(prepared).toContain("[How creators show apps](#/workspace/t_3jx9ezjx)");
     expect(prepared).toContain("[t_k8hwjfv9](#/workspace/t_k8hwjfv9)");
     expect(prepared).toContain("[t_f5u31k39](#/workspace/t_f5u31k39)");
-    expect(prepared).toContain("[/files/tickets/t_d8pebrx5/artifacts/what-changes.html](/files/tickets/t_d8pebrx5/artifacts/what-changes.html)");
+    expect(prepared).toContain("[/files/tickets/t_d8pebrx5/artifacts/what-changes.html](#/preview?");
+  });
+
+  it("makes a bare file path a plain link in its line, never a preview, whether the file is a picture or gone", () => {
+    // The conversation turns a link into a preview when it names a managed file. A bare path
+    // names the viewer instead, so it stays the link Markdown drew: the path as written.
+    const paths = ["/files/tickets/t_dr3z8y22/artifacts/kite.png", "/files/tickets/t_dr3z8y22/artifacts/deleted-long-ago.mov"];
+    const [paragraph] = blocks(`Frames:\n${paths.join("\n")}`);
+    const links = elements(paragraph, "a");
+    expect(links.map(text)).toEqual(paths);
+    for (const [index, link] of links.entries()) {
+      const href = String(link.properties?.href);
+      expect(href).toMatch(/^#\/preview\?source=ticket&/);
+      expect(href).toContain(encodeURIComponent(paths[index].split("/artifacts/")[1]));
+      expect(isManagedFile(targetFromHref(resolveMarkdownHref(href)))).toBe(false);
+    }
+    // A link the agent wrote keeps today's preview.
+    expect(prepareAgentText("[the kite](/files/tickets/t_dr3z8y22/artifacts/kite.png)")).toBe("[the kite](/files/tickets/t_dr3z8y22/artifacts/kite.png)");
   });
 
   it("reads a link to a file Panels cannot open as the file's name, and leaves ids inside paths and code alone", () => {
