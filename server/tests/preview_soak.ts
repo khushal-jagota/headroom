@@ -734,9 +734,31 @@ try {
       Array.from({ length: count }, (_, i) => createAppPreview(peer, 'steady-' + i)),
     ),
   );
-  const browserSockets = new Map<string, WebSocket>();
-  // Every steady sample must answer 200 and echo over its browser WebSocket.
+  // Every steady sample must answer 200 and echo over a fresh browser WebSocket. The home
+  // admits at most WEBSOCKET_GLOBAL (8) browser sockets, so at most 4 are open at once.
   const steadyMisses = new Map<Preview, number>();
+  let echoSlots = 4;
+  const echoWaiters: Array<() => void> = [];
+  async function echoOnce(preview: Preview) {
+    if (echoSlots === 0) await new Promise<void>((resolve) => echoWaiters.push(resolve));
+    else echoSlots--;
+    const socket = openBrowserSocket(preview);
+    try {
+      await once(socket, 'open', { signal: AbortSignal.timeout(2500) });
+      await echo(socket, preview);
+    } finally {
+      if (socket.readyState !== WebSocket.CLOSED) {
+        const closed = once(socket, 'close', { signal: AbortSignal.timeout(2500) }).catch(() =>
+          socket.terminate(),
+        );
+        socket.close();
+        await closed;
+      }
+      const next = echoWaiters.shift();
+      if (next) next();
+      else echoSlots++;
+    }
+  }
   const until = performance.now() + duration * 1000;
   while (performance.now() < until) {
     await Promise.all(
@@ -746,14 +768,7 @@ try {
           const { status } = await sample(preview);
           if (preview.terminal) return;
           assert.equal(status, 200, 'Steady preview sample');
-          let socket = browserSockets.get(preview.generation);
-          if (socket === undefined) {
-            socket = openBrowserSocket(preview);
-            browserSockets.set(preview.generation, socket);
-            await once(socket, 'open', { signal: AbortSignal.timeout(2500) });
-          }
-          assert.equal(socket.readyState, WebSocket.OPEN, 'Browser WebSocket is closed');
-          await echo(socket, preview);
+          await echoOnce(preview);
         } catch (error) {
           steadyMisses.set(preview, (steadyMisses.get(preview) ?? 0) + 1);
           trace('steady-read-error', { generation: preview.generation, error: String(error) });
@@ -775,7 +790,6 @@ try {
       );
     await stopPreview(preview);
   }
-  for (const socket of browserSockets.values()) socket.terminate();
   await Promise.all(
     peers.map(async (peer) => {
       const label = peer.machine.name;
