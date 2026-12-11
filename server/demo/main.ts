@@ -1,11 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { loadConfig } from '../core/config.ts';
-import { startServer } from '../core/start.ts';
-import { makeUsageService } from '../conversation/usage/composition.ts';
 import { run_application_process } from '../lifecycle/application.ts';
-import { demoExposure } from './exposure.ts';
-import { seedDemo } from './seed.ts';
+import { demoConfig, startDemoHome } from './home.ts';
 
 const [runtimeDirectory, port, revision] = process.argv.slice(2);
 if (
@@ -19,28 +15,10 @@ if (
   throw new Error('Expected an absolute demo runtime directory, a port, and a commit SHA');
 
 const instance = mkdtempSync(join(runtimeDirectory, 'home-'));
-const databasePath = join(instance, 'planning.db');
-const config = loadConfig(join(instance, 'config.yaml'), {
-  PLAN_DB_PATH: databasePath,
-  PLAN_PORT: port,
-  PLAN_APP_SHA: revision,
-  PLAN_DISPATCH_ENABLED: '0',
-  PLAN_NOTIFICATIONS_ENABLED: '0',
-});
+const config = demoConfig(instance, Number(port), revision);
 
 await run_application_process(
-  {
-    async start(onShutdownComplete) {
-      seedDemo(databasePath);
-      return startServer({
-        config,
-        httpExposure: demoExposure,
-        createUsageService: ({ config, clock }) =>
-          makeUsageService(config, { now: () => clock.now(), ratesFetcher: () => null }),
-        onShutdownComplete,
-      });
-    },
-  },
+  { start: (onShutdownComplete) => startDemoHome(config, onShutdownComplete) },
   (code) => {
     rmSync(instance, { recursive: true, force: true });
     process.exit(code);

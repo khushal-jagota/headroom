@@ -38,7 +38,12 @@ export interface Changes {
 /** A restricted entry point supplies its own HTTP surface. */
 export interface HttpExposure {
   allows(method: string, route: string): boolean;
+  allowsBody(method: string, route: string, body: unknown): boolean;
+  allowsResourceKey(key: string): boolean;
+  admitTraffic(): boolean;
   bodyLimit: number;
+  maxLiveConnections: number;
+  maxLiveSubscriptions: number;
   executorTransport: boolean;
 }
 export interface AppServices {
@@ -66,14 +71,21 @@ export async function createApp(config: Config, services: AppServices): Promise<
     logger: false,
     exposeHeadRoutes: false,
     bodyLimit: services.httpExposure?.bodyLimit ?? Number.MAX_SAFE_INTEGER,
+    ...(services.httpExposure ? { requestTimeout: 15_000 } : {}),
     forceCloseConnections: false,
   });
   services.own_app?.(app);
   const exposure = services.httpExposure;
   if (exposure) {
     app.addHook('onRequest', async (request, reply) => {
-      if (!exposure.allows(request.method, request.routeOptions.url ?? ''))
+      if (!exposure.admitTraffic())
+        await reply.code(429).header('retry-after', '1').send({ detail: 'Too many requests.' });
+      else if (!exposure.allows(request.method, request.routeOptions.url ?? ''))
         await reply.code(404).send({ detail: 'This route is unavailable in this home.' });
+    });
+    app.addHook('preValidation', async (request, reply) => {
+      if (!exposure.allowsBody(request.method, request.routeOptions.url ?? '', request.body))
+        await reply.code(403).send({ detail: 'This request body is unavailable in this home.' });
     });
   }
   install_slow_task_logging(app);
@@ -169,6 +181,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
     changes,
     subscriptions: live_subscriptions,
     stream_close_sink: services.streamCloseSink,
+    traffic: exposure,
   });
   if (exposure?.executorTransport === false) {
     app.server.on('upgrade', (request, socket) => {
@@ -185,6 +198,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       signalAuthority: services.signalAuthority,
       live_subscriptions,
       changes,
+      allowsResourceKey: exposure?.allowsResourceKey,
     });
   return app;
 }

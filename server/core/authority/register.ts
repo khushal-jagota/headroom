@@ -17,6 +17,7 @@ export interface AreaServices {
   signalAuthority?: SignalNavigationAuthority;
   /** Where each feed registers how the live socket opens it. */
   live_subscriptions?: LiveSubscriptions;
+  allowsResourceKey?: (key: string) => boolean;
   database: Database;
   config: Config;
   clock: Clock;

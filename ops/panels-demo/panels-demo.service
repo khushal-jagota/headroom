@@ -3,20 +3,28 @@ Description=Panels Apple review demo
 
 [Service]
 Type=simple
-DynamicUser=yes
-RuntimeDirectory=panels-demo
-RuntimeDirectoryMode=0700
+User=panels-demo
+Group=panels-demo
 WorkingDirectory=/opt/panels-demo
 EnvironmentFile=/opt/panels-demo/revision.env
-ExecStart=/usr/bin/env -i HOME=/run/panels-demo PATH=/usr/bin:/bin /usr/bin/node server/demo/main.ts /run/panels-demo 18867 ${PANELS_DEMO_REVISION}
+ExecStart=/usr/bin/env -i HOME=/var/lib/panels-demo TMPDIR=/var/lib/panels-demo PATH=/usr/bin:/bin /usr/bin/node server/demo/main.ts /var/lib/panels-demo 18867 ${PANELS_DEMO_REVISION}
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=90
 UMask=0077
 ProtectHome=yes
 ProtectSystem=strict
+ProtectProc=invisible
 PrivateTmp=yes
+PrivateDevices=yes
 NoNewPrivileges=yes
+TemporaryFileSystem=/var/lib/panels-demo:rw,size=64M,nr_inodes=4096,mode=1777
+ReadOnlyPaths=/tmp /var/tmp
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=64
+SystemCallArchitectures=native
+SystemCallFilter=~connect
 IPAddressDeny=any
 IPAddressAllow=localhost
 
