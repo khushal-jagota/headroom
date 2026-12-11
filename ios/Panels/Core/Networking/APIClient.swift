@@ -41,6 +41,18 @@ struct APIClient: MessageTransport {
     var serverConnection: ServerConnection? = nil
     /// The one live socket of this server. Nil where a client never follows live updates.
     var live: LiveSocket? = nil
+    var homeCompatibility = HomeCompatibility()
+
+    private func admit(_ request: URLRequest) async throws {
+        let path = request.url?.path
+        let write = request.httpMethod != "GET" && request.httpMethod != "HEAD"
+        // The metadata check and existing owner-authorized home recovery stay reachable.
+        if !write, path == "/api/meta" || path == "/api/updates" { return }
+        if request.httpMethod == "POST", let path,
+           path == "/api/updates/install" ||
+            path.wholeMatch(of: #/\/api\/updates\/attempts\/[^\/]+\/retry/#) != nil { return }
+        try await requireCompatibleHome(homeCompatibility, session: session, fresh: write)
+    }
 
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, url) = try await responseData(path, query: query)
@@ -56,6 +68,7 @@ struct APIClient: MessageTransport {
     func data(for request: URLRequest, navigation: Bool = false) async throws -> (Data, URLResponse) {
         let attempt = await serverConnection?.attempt(server: baseURL)
         do {
+            try await admit(request)
             let result = try await session.data(for: request)
             await serverConnection?.answered(attempt, response: result.1)
             return result
@@ -66,6 +79,7 @@ struct APIClient: MessageTransport {
     }
 
     func download(for request: URLRequest) async throws -> (URL, URLResponse) {
+        try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
         let result = try await session.download(for: request)
         await serverConnection?.answered(attempt, response: result.1)
@@ -73,6 +87,7 @@ struct APIClient: MessageTransport {
     }
 
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
+        try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
         let result = try await session.upload(for: request, fromFile: file)
         await serverConnection?.answered(attempt, response: result.1)
@@ -80,6 +95,7 @@ struct APIClient: MessageTransport {
     }
 
     func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse, ServerConnection.Attempt?) {
+        try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
         let (bytes, response) = try await session.bytes(for: request)
         await serverConnection?.answered(attempt, response: response)

@@ -113,6 +113,7 @@ actor LiveSocket {
     private var subscriptions: [String: Subscription] = [:]
     private var watchers: [Int: AsyncThrowingStream<Void, Error>.Continuation] = [:]
     private var nextID = 0
+    private var opening: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
 
     init(api: APIClient, transport: (any LiveSocketTransport)? = nil) {
@@ -151,19 +152,25 @@ actor LiveSocket {
     // MARK: Connection
 
     private func open() {
-        guard connection == nil else { return }
+        guard connection == nil, opening == nil else { return }
         generation += 1
         let generation = generation
         ready = false
         lastSequence = 0
-        let request: URLRequest
-        do {
-            request = try api.request(try api.url(Self.path))
-        } catch { return end(generation, error) }
-        let connection = transport.connect(request)
-        self.connection = connection
-        armSilence(generation)
-        Task { await self.run(connection, generation) }
+        opening = Task {
+            do {
+                try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
+                guard generation == self.generation, !Task.isCancelled else { return }
+                let request = try api.request(try api.url(Self.path))
+                let connection = transport.connect(request)
+                self.connection = connection
+                opening = nil
+                armSilence(generation)
+                await run(connection, generation)
+            } catch {
+                end(generation, error)
+            }
+        }
     }
 
     private func run(_ connection: any LiveSocketConnection, _ generation: Int) async {
@@ -227,6 +234,7 @@ actor LiveSocket {
     private func stop() {
         generation += 1
         ready = false
+        opening?.cancel(); opening = nil
         silenceTask?.cancel(); silenceTask = nil
         connection?.close(); connection = nil
     }

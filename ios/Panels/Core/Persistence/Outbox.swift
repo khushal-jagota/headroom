@@ -202,7 +202,7 @@ import os
         while !Task.isCancelled {
             await drain(api: api, wakeForeground: false)
             let timer: Task<Void, Never>?
-            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL), let delay = retryDelay(server: server) {
+            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL) && !api.homeCompatibility.requiresUpdate, let delay = retryDelay(server: server) {
                 timer = Task {
                     do { try await Task.sleep(for: .seconds(delay)); continuation.yield(()) } catch { }
                 }
@@ -320,12 +320,12 @@ import os
             try removeExpiredAudio(files)
         } catch { return }
         // Outside the foreground loop the flag can be stale, so a notification reply just tries.
-        guard !NativeBuildGate.requiresUpdate(api.baseURL), networkAvailable || foregroundWakes.isEmpty else { return }
+        guard !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate, networkAvailable || foregroundWakes.isEmpty else { return }
         var visited: Set<String> = []
         var activeLanes: Set<String> = []
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
-            while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL) {
+            while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
                 let rows = (try? store.outgoing.runnable(server: server)) ?? []
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
@@ -358,7 +358,7 @@ import os
         case unreadable
         /// The server refused it. The note shows on the item.
         case refused(String)
-        /// This build is too old for the server. The update screen covers the app.
+        /// The app or home needs an update. Leave the saved item queued.
         case updateRequired
     }
     private static func isRefusal(_ error: APIError) -> Bool {

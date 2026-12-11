@@ -3,7 +3,6 @@ import SwiftUI
 /// The server's update appears here until the owner confirms it or a restart starts.
 struct UpdatesView: View {
     @Environment(AppStore.self) private var store
-    @State private var offer: PanelsUpdateStatus?
 
     var body: some View {
         List {
@@ -17,10 +16,10 @@ struct UpdatesView: View {
                             Link(copy.phone.testflight, destination: URL(string: "itms-beta://")!)
                                 .accessibilityIdentifier("updates.testflight")
                         }
-                        else { updateButton(status) }
+                        else { HomeInstallButton(store: store, status: status) }
                     }.listRowBackground(PanelsTheme.raised)
                     if behind {
-                        Section { updateButton(status) }.listRowBackground(PanelsTheme.raised)
+                        Section { HomeInstallButton(store: store, status: status) }.listRowBackground(PanelsTheme.raised)
                     }
                 } else if status.state == "failed" {
                     Section {
@@ -61,14 +60,6 @@ struct UpdatesView: View {
         }
         .accessibilityIdentifier("updates.card")
         .panelsNavigationTitle("Updates").panelsScreen()
-        .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
-            get: { offer != nil }, set: { if !$0 { offer = nil } }
-        ), presenting: offer) { status in
-            Button(status.copy.confirm.cancel, role: .cancel) { offer = nil }
-            Button(status.copy.confirm.action) { store.runUpdate(.install, status: status) }
-        } message: { status in
-            Text(status.confirmationMessage)
-        }
     }
 
     private func summary(_ title: String, lead: String) -> some View {
@@ -85,16 +76,30 @@ struct UpdatesView: View {
         .padding(.vertical, PanelsTheme.Space.lg)
     }
 
-    private func updateButton(_ status: PanelsUpdateStatus) -> some View {
-        Button(status.copy.phone.update) { offer = status }
-            .accessibilityIdentifier("updates.install")
-            .disabled(!store.updateConnected || store.updateActions.busy(status))
-    }
-
     private func updateAction(_ title: String, id: String, action: PanelsUpdateAction, status: PanelsUpdateStatus) -> some View {
         Button(title) { store.runUpdate(action, status: status) }
             .accessibilityIdentifier(id)
             .disabled(!store.updateConnected || store.updateActions.busy(status))
+    }
+}
+
+struct HomeInstallButton: View {
+    let store: AppStore
+    let status: PanelsUpdateStatus
+    @State private var offer: PanelsUpdateStatus?
+
+    var body: some View {
+        Button(status.copy.phone.update) { offer = status }
+            .accessibilityIdentifier("updates.install")
+            .disabled(!store.updateConnected || store.updateActions.busy(status))
+            .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
+                get: { offer != nil }, set: { if !$0 { offer = nil } }
+            ), presenting: offer) { status in
+                Button(status.copy.confirm.cancel, role: .cancel) { offer = nil }
+                Button(status.copy.confirm.action) { store.runUpdate(.install, status: status) }
+            } message: { status in
+                Text(status.confirmationMessage)
+            }
     }
 }
 

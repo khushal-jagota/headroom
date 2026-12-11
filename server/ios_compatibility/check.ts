@@ -77,31 +77,90 @@ export async function contract_digest(root: string): Promise<string> {
   return digest.digest('hex');
 }
 
-/** Read only. Missing inputs or a missing review record cannot authorize publication. */
-export async function check(root: string, review_path = join(root, REVIEW_PATH)): Promise<void> {
-  const review = JSON.parse(
-    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await readFile(review_path)),
-  );
-  if (!is_object(review)) throw new Error('iOS compatibility review must be an object');
-  if (review.contract_sha256 !== (await contract_digest(root)))
-    throw new Error(
-      'Native-facing contracts changed. Review iOS compatibility and refresh the source-bound review.',
-    );
-  if (review.oldest_supported_build !== MINIMUM_SUPPORTED_BUILD)
-    throw new Error("Review must name the policy's oldest supported build.");
-  if (review.decision !== 'compatible' && review.decision !== 'minimum_raised')
-    throw new Error('Record compatible or minimum_raised after review.');
-  if (typeof review.evidence !== 'string' || Array.from(review.evidence.trim()).length < 40)
-    throw new Error(
-      'Record concrete check evidence, or the break that required a minimum increase.',
-    );
+interface ExternalTestFlight {
+  readonly group: string;
+  readonly build: number;
+  readonly expires_at: string;
 }
 
-export interface CommittedIosReview {
+interface IosReview {
   readonly contract_sha256: string;
   readonly oldest_supported_build: number;
   readonly decision: 'compatible' | 'minimum_raised';
   readonly evidence: string;
+  readonly external_testflight?: ExternalTestFlight;
+}
+
+// This floor predates the external group. It allows the first public beta to qualify.
+const PRE_EXTERNAL_TESTFLIGHT_BUILD = 21;
+
+export function check_external_testflight(
+  value: unknown,
+  required_build: number,
+  now = Date.now(),
+): ExternalTestFlight | undefined {
+  if (required_build <= PRE_EXTERNAL_TESTFLIGHT_BUILD && value === undefined) return;
+  if (
+    !is_object(value) ||
+    typeof value.group !== 'string' ||
+    !value.group.trim() ||
+    typeof value.build !== 'number' ||
+    !Number.isSafeInteger(value.build) ||
+    value.build < required_build
+  )
+    throw new Error(
+      `Record a build of ${required_build} or higher available to outside testers in TestFlight.`,
+    );
+  const { expires_at } = value;
+  const expires = typeof expires_at === 'string' ? Date.parse(expires_at) : NaN;
+  if (
+    typeof expires_at !== 'string' ||
+    !Number.isFinite(expires) ||
+    new Date(expires).toISOString().replace('.000Z', 'Z') !== expires_at
+  )
+    throw new Error('Record the external TestFlight build expiry in UTC (YYYY-MM-DDTHH:mm:ssZ).');
+  if (expires <= now) throw new Error('The recorded external TestFlight build has expired.');
+  return { group: value.group, build: value.build, expires_at };
+}
+
+async function validate_review(root: string, value: unknown): Promise<IosReview> {
+  if (!is_object(value)) throw new Error('iOS compatibility review must be an object');
+  const digest = await contract_digest(root);
+  if (value.contract_sha256 !== digest)
+    throw new Error(
+      'Native-facing contracts changed. Review iOS compatibility and refresh the source-bound review.',
+    );
+  if (value.oldest_supported_build !== MINIMUM_SUPPORTED_BUILD)
+    throw new Error("Review must name the policy's oldest supported build.");
+  if (value.decision !== 'compatible' && value.decision !== 'minimum_raised')
+    throw new Error('Record compatible or minimum_raised after review.');
+  if (typeof value.evidence !== 'string' || Array.from(value.evidence.trim()).length < 40)
+    throw new Error(
+      'Record concrete check evidence, or the break that required a minimum increase.',
+    );
+  const external = check_external_testflight(value.external_testflight, MINIMUM_SUPPORTED_BUILD);
+  return {
+    contract_sha256: digest,
+    oldest_supported_build: MINIMUM_SUPPORTED_BUILD,
+    decision: value.decision,
+    evidence: value.evidence,
+    ...(external ? { external_testflight: external } : {}),
+  };
+}
+
+/** Read only. Missing inputs or a missing review record cannot authorize publication. */
+export async function check(root: string, review_path = join(root, REVIEW_PATH)): Promise<void> {
+  await validate_review(
+    root,
+    JSON.parse(
+      new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+        await readFile(review_path),
+      ),
+    ),
+  );
+}
+
+export interface CommittedIosReview extends IosReview {
   readonly review_commit: string;
   readonly reviewer: { readonly name: string; readonly email: string };
 }
@@ -113,25 +172,10 @@ export async function check_head_review(
   execution: ReleaseExecution,
 ): Promise<CommittedIosReview> {
   await require_clean_publication_source(root, expected_sha, execution);
-  const review: unknown = JSON.parse(
-    await publication_git(root, ['show', `HEAD:${REVIEW_PATH}`], execution),
+  const review = await validate_review(
+    root,
+    JSON.parse(await publication_git(root, ['show', `HEAD:${REVIEW_PATH}`], execution)),
   );
-  if (review === null || typeof review !== 'object' || Array.isArray(review))
-    throw new Error('iOS compatibility review must be an object');
-  const value = review as Record<string, unknown>;
-  const digest = await contract_digest(root);
-  if (value.contract_sha256 !== digest)
-    throw new Error(
-      'Native-facing contracts changed. Review iOS compatibility and refresh the source-bound review.',
-    );
-  if (value.oldest_supported_build !== MINIMUM_SUPPORTED_BUILD)
-    throw new Error("Review must name the policy's oldest supported build.");
-  if (value.decision !== 'compatible' && value.decision !== 'minimum_raised')
-    throw new Error('Record compatible or minimum_raised after review.');
-  if (typeof value.evidence !== 'string' || value.evidence.trim().length < 40)
-    throw new Error(
-      'Record concrete check evidence, or the break that required a minimum increase.',
-    );
   const author = (
     await publication_git(
       root,
@@ -144,10 +188,7 @@ export async function check_head_review(
   const review_commit = validate_app_sha(author[0], 'review commit');
   await require_clean_publication_source(root, expected_sha, execution);
   return {
-    contract_sha256: digest,
-    oldest_supported_build: MINIMUM_SUPPORTED_BUILD,
-    decision: value.decision,
-    evidence: value.evidence,
+    ...review,
     review_commit,
     reviewer: { name: author[1], email: author[2] },
   };

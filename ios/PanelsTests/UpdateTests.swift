@@ -114,6 +114,63 @@ import XCTest
         XCTAssertTrue(encoded.absoluteString.contains("attempt%2Fa%3Fb/machines/machine%2Fa%3Fb/retry"))
         XCTAssertFalse(encoded.absoluteString.contains("%252F"))
     }
+    func testOlderHomeBlocksLiveReadsAndShareButTheUpdateCanRestoreAccess() async throws {
+        let gate = HomeCompatibility(minimum: 2)
+        var app = api
+        app.homeCompatibility = gate
+        let share = ShareClient(baseURL: app.baseURL, session: app.session, homeCompatibility: gate)
+        let socket = LiveSocket(api: app)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let local = LocalStore(url: directory.appendingPathComponent("test.store"))
+        let outbox = Outbox(store: local)
+        let server = LocalStore.server(app.baseURL)
+        let pending = ConversationSend(conversationId: nil, content: [.init(text: "Queued")],
+                                       senderMessageId: "queued-before-update", sentAtUnixMilliseconds: 0)
+        try outbox.save(PendingWork(id: pending.senderMessageId, created: .now, kind: .message,
+                                    owner: .chief, message: pending), server: server)
+
+        await outbox.drain(api: app)
+        let saved = try XCTUnwrap(outbox.entries(server).first)
+        XCTAssertEqual(saved.state, .waiting)
+        XCTAssertEqual(saved.message?.senderMessageId, pending.senderMessageId)
+
+        var changes = await socket.changes().makeAsyncIterator()
+        do {
+            _ = try await changes.next()
+            XCTFail("The legacy home must not open the live socket")
+        } catch let error as APIError {
+            XCTAssertEqual(error.message, HomeCompatibility.message)
+        }
+        XCTAssertTrue(gate.requiresUpdate)
+        do {
+            _ = try await app.responseData("/api/tickets")
+            XCTFail("The legacy home must not receive ordinary reads")
+        } catch let error as APIError {
+            XCTAssertTrue(error.isUpdateRequired)
+        }
+        let send = ConversationSend(conversationId: nil, content: [.init(text: "Draft")],
+                                    senderMessageId: "saved-share", sentAtUnixMilliseconds: 0)
+        do {
+            _ = try await share.sendConversation(.chief, message: send)
+            XCTFail("The legacy home must not receive a share")
+        } catch let error as APIError {
+            XCTAssertTrue(error.isUpdateRequired)
+        }
+
+        _ = try await app.responseData("/api/updates")
+        try await app.performUpdate(.install, status: status())
+        XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.compactMap { $0.url?.path } },
+                       ["/api/meta", "/api/meta", "/api/meta", "/api/updates", "/api/updates/install"])
+
+        UpdateProtocol.state.withLock { $0.metadata = Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        try await app.requireCompatibleHome(gate, session: app.session, fresh: true)
+        XCTAssertFalse(gate.requiresUpdate)
+        _ = try await app.responseData("/api/tickets")
+        XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.suffix(2).compactMap { $0.url?.path } },
+                       ["/api/meta", "/api/tickets"])
+    }
+
     func testDuplicatePressAndUncertainResultNeverReplayWriteAndOldServerCannotChangeNewState() async throws {
         let snapshot = try status()
         let actions = UpdateActionsState()
@@ -150,6 +207,7 @@ private struct UpdateFixture {
     var hold = false
     var failure = false
     var networkFailure = false
+    var metadata = Data("{}".utf8)
     var readData = Data("{}".utf8)
     var held: UpdateProtocol?
 }
@@ -191,7 +249,7 @@ private final class UpdateProtocol: URLProtocol, @unchecked Sendable {
         let failed = Self.state.withLock { $0.failure }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: failed ? 409 : 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         if request.httpMethod == "GET" {
-            client?.urlProtocol(self, didLoad: Self.state.withLock { $0.readData })
+            client?.urlProtocol(self, didLoad: Self.state.withLock { request.url?.path == "/api/meta" ? $0.metadata : $0.readData })
             client?.urlProtocolDidFinishLoading(self)
             return
         }
