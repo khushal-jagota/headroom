@@ -7,10 +7,8 @@ import type { Database } from '../../core/database/contracts.ts';
 import type { FastifyInstance } from 'fastify';
 import { expect, vi } from 'vitest';
 import { issue_launch_token } from '../../agent_identity/data.ts';
-import { create_commands } from '../../cli/commands.ts';
 import { CliFailure } from '../../cli/errors.ts';
-import { parse } from '../../cli/parser.ts';
-import { run_work_command } from '../../cli/work_commands.ts';
+import { run as run_cli } from '../../cli/main.ts';
 import { ConversationStartRequest } from '../../conversation/contracts.ts';
 import { ConversationStore } from '../../conversation/record/data/store.ts';
 import { SqliteProcessConversationSystem } from '../../conversation/system.ts';
@@ -147,40 +145,38 @@ export async function prove_message_attachment_delivery(
     PLAN_EXECUTOR_CHILD_ID: sender_child.child_id,
     PLAN_EXECUTOR_CAPABILITY: 'fixture-capability',
   };
-  const cli = (args: string[], environment: NodeJS.ProcessEnv) =>
-    run_work_command({
-      ...parse(args, create_commands, environment),
-      environment,
-      stdin: async () => Buffer.alloc(0),
-    });
+  const cli = async (args: string[], environment: NodeJS.ProcessEnv) => {
+    const result = await run_cli(args, environment, async () => Buffer.alloc(0));
+    if (result.exit_code !== 0) throw new CliFailure(result);
+    return result;
+  };
   const status = async (id: string, environment: NodeJS.ProcessEnv) =>
     JSON.parse((await cli(['message', 'status', id, '--json'], environment)).stdout);
+  const send_args = (target: string, text: string, paths: string[], mode: string) => [
+    'send-message',
+    '--ticket',
+    target,
+    '--mode',
+    mode,
+    '--message',
+    text,
+    ...paths.flatMap((path) => ['--file', path]),
+  ];
   const run = async (
     target: string,
     text: string,
     environment: NodeJS.ProcessEnv,
     paths: string[] = [],
     mode = 'queue',
-  ) => {
-    return JSON.parse(
-      (
-        await cli(
-          [
-            'send-message',
-            '--ticket',
-            target,
-            '--mode',
-            mode,
-            '--message',
-            text,
-            '--json',
-            ...paths.flatMap((path) => ['--file', path]),
-          ],
-          environment,
-        )
-      ).stdout,
+  ) =>
+    JSON.parse(
+      (await cli([...send_args(target, text, paths, mode), '--json'], environment)).stdout,
     );
-  };
+  const relay_text = (args: string[]) => cli(args, machine_environment);
+  const expect_relay_line = (output: Awaited<ReturnType<typeof relay_text>>, line: string) =>
+    expect(output).toMatchObject({ exit_code: 0, stdout: line + '\n', stderr: '' });
+  const expect_relay_status = async (id: string, line: string) =>
+    expect_relay_line(await relay_text(['message', 'status', id]), line);
   let target: { kind: 'ticket'; id: string };
   const deliveries = () =>
     database.read((sql) =>
@@ -315,10 +311,13 @@ export async function prove_message_attachment_delivery(
         return path;
       }),
     );
-    const three = await run(ticket.id, 'Manager files', machine_environment, paths, 'steer');
-    expect(three).toMatchObject({ fate: 'accepted', queue_reason: 'attachment' });
+    const file_send = await relay_text(send_args(ticket.id, 'Manager files', paths, 'steer'));
     const original = most_recent!;
-    expect(three.message_id).toBe(original.submission_id);
+    const file_message_id = original.submission_id;
+    expect_relay_line(
+      file_send,
+      `accepted for delivery · ${file_message_id} · Queued until the current turn ends because this message has attachments`,
+    );
     expect((await relay(original)).result).toMatchObject({
       fate: 'accepted',
       queue_reason: 'attachment',
@@ -341,18 +340,22 @@ export async function prove_message_attachment_delivery(
         ORIGINAL_MAC_MACHINE_ID,
       ]),
     );
-    const queued = await run(ticket.id, 'queued video', machine_environment, [video_path]);
-    expect(queued).toMatchObject({
-      fate: 'accepted',
-      machine_waiting_reason: expect.stringContaining('Waiting for'),
-    });
-    expect(await status(queued.message_id, machine_environment)).toMatchObject({
-      message_id: queued.message_id,
+    const machine_send = await relay_text(
+      send_args(ticket.id, 'queued video', [video_path], 'queue'),
+    );
+    const machine_message_id = most_recent!.submission_id;
+    const waiting = await status(machine_message_id, machine_environment);
+    expect(waiting).toMatchObject({
+      message_id: machine_message_id,
       outcome: 'waiting_for_machine',
-      machine_waiting_reason: queued.machine_waiting_reason,
+      machine_waiting_reason: expect.stringMatching(/^Waiting for .+/),
     });
-    expect((await cli(['message', 'status', queued.message_id], direct)).stdout).toContain(
-      queued.machine_waiting_reason,
+    expect_relay_line(
+      machine_send,
+      `accepted for delivery · ${machine_message_id} · ${waiting.machine_waiting_reason}`,
+    );
+    expect((await cli(['message', 'status', machine_message_id], direct)).stdout).toContain(
+      waiting.machine_waiting_reason,
     );
     expect('error' in (await receiver.lease(lease))).toBe(false);
     const plain = await run(ticket.id, 'plain HTTP file', direct, [paths[0]!], 'steer');
@@ -367,7 +370,7 @@ export async function prove_message_attachment_delivery(
     const pinned = database.read((sql) =>
       sql.all<{ upload_id: string; state: string }>(
         'SELECT upload_id,state FROM conversation_video_uploads WHERE sender_message_id=?',
-        [three.message_id],
+        [file_message_id],
       ),
     );
     expect(pinned.map((row) => row.state)).toEqual(['linked', 'linked', 'linked']);
@@ -376,8 +379,8 @@ export async function prove_message_attachment_delivery(
         .map((row) => row.submission_id)
         .slice(1),
     ).toEqual([
-      receiver_id + ':' + three.message_id,
-      receiver_id + ':' + queued.message_id,
+      receiver_id + ':' + file_message_id,
+      receiver_id + ':' + machine_message_id,
       receiver_id + ':' + plain.message_id,
     ]);
     await vi.waitFor(() =>
@@ -387,22 +390,21 @@ export async function prove_message_attachment_delivery(
           .map((row) => row.state),
       ).toEqual(['held', 'held', 'held']),
     );
-    for (const [sent, environment] of [
-      [three, machine_environment],
-      [plain, direct],
-    ] as const) {
-      expect(await status(sent.message_id, environment)).toMatchObject({
-        message_id: sent.message_id,
-        outcome: 'held',
-        queue_reason: 'attachment',
-      });
-    }
+    await expect_relay_status(
+      file_message_id,
+      `held for a later turn · ${file_message_id} · Queued until the current turn ends because this message has attachments`,
+    );
+    expect(await status(plain.message_id, direct)).toMatchObject({
+      message_id: plain.message_id,
+      outcome: 'held',
+      queue_reason: 'attachment',
+    });
     const other_sender = {
       ...direct,
       PLAN_LAUNCH_TOKEN: issue_launch_token(database, receiver_id),
     };
-    for (const sent of [three, plain]) {
-      await expect(status(sent.message_id, other_sender)).rejects.toThrow('No message receipt');
+    for (const id of [file_message_id, plain.message_id]) {
+      await expect(status(id, other_sender)).rejects.toThrow('No message receipt');
     }
 
     await end_turn(text_prompt);
@@ -434,10 +436,7 @@ export async function prove_message_attachment_delivery(
         'delivered',
       ]),
     );
-    expect(await status(three.message_id, machine_environment)).toEqual({
-      message_id: three.message_id,
-      outcome: 'delivered',
-    });
+    await expect_relay_status(file_message_id, `delivered · ${file_message_id}`);
     // The prompt receipt also scopes a direct HTTP send after journal retention ends.
     database.write((tx) =>
       tx.run('DELETE FROM recipient_deliveries WHERE submission_id=?', [
@@ -472,8 +471,12 @@ export async function prove_message_attachment_delivery(
         reason: expect.stringContaining('Fixture could not verify an attachment'),
       }),
     );
+    await expect_relay_status(
+      refused.message_id,
+      `delivery refused · ${refused.message_id} · Fixture could not verify an attachment`,
+    );
 
-    const uncertain = await run(ticket.id, 'Lose native acknowledgment', direct);
+    const uncertain = await run(ticket.id, 'Lose native acknowledgment', machine_environment);
     expect(uncertain.fate).toBe('accepted');
     const uncertain_command = await next_prompt();
     await report(uncertain_command, {
@@ -491,6 +494,7 @@ export async function prove_message_attachment_delivery(
         outcome: 'uncertain',
       }),
     );
+    await expect_relay_status(uncertain.message_id, `delivery uncertain · ${uncertain.message_id}`);
 
     const previous = most_recent!;
     const legacy = {
