@@ -193,6 +193,16 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
   }
 });
 
+test('the iPhone Manager screen can read its page and workspace', async () => {
+  const managers = await request('GET', '/api/managers?detail=summary');
+  const managerID = (await managers.json()).managers[0].id;
+  for (const path of ['page', 'workspace', 'workspace-content']) {
+    const response = await request('GET', `/api/managers/${managerID}/${path}`);
+    expect(response.status, path).toBe(200);
+    await response.body?.cancel();
+  }
+});
+
 test('resource reads cannot reopen credential or Measure Source routes', async () => {
   for (const key of [
     '/api/credentials',
