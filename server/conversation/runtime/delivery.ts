@@ -935,7 +935,11 @@ async function deliver_and_record(
           turn_fact(reservation.token, S.unavailable),
           prompt_fact(reservation.token, S.refused),
         ];
-        if (delivery.record_refusal || queued) {
+        if (
+          delivery.record_refusal ||
+          queued ||
+          survivors.some((message) => message.record_refusal)
+        ) {
           for (let index = 0; index < survivors.length; index += 1) {
             const message = survivors[index];
             const rows = await host.persist(state, () =>

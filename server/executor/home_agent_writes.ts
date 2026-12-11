@@ -34,8 +34,8 @@ import {
   message_text,
   message_delivery_mode,
   result_json,
-  machine_waiting_fields,
 } from '../message_delivery/routes.ts';
+import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
 import {
   write_create_ticket,
@@ -432,7 +432,7 @@ export class AgentWrites {
         {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
-          in_admission: (tx, conversation_id) => {
+          in_admission: (tx, conversation_id, queue_reason) => {
             // The core can still finish a raw operation after its observer is canceled.
             // Check before custody and its receipt commit in the same transaction.
             chief_admission?.signal.throwIfAborted();
@@ -459,7 +459,7 @@ export class AgentWrites {
                 conversation_id,
                 fate: 'accepted',
                 submission_id: envelope.submission_id,
-                ...machine_waiting_fields(tx, conversation_id),
+                ...acceptance_wait_fields(tx, conversation_id, queue_reason),
               },
             };
             write_agent_message_receipt(

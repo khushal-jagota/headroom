@@ -442,7 +442,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       text: 'keep these words',
       detail: null,
     });
-    // A plain-HTTP sender that names its message is answered at acceptance with that name.
+    // A plain-HTTP sender gets its own ID and a known queue reason at acceptance.
     const named = { target: { kind: 'manager', id: manager.id }, message: 'named', mode: 'queue' };
     expect(
       await call('POST', '/messages/send', JSON.stringify({ ...named, message_id: 'named-send' })),
@@ -453,6 +453,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: target,
         fate: 'accepted',
         message_id: 'named-send',
+        queue_reason: 'requested',
       },
     });
     expect(
