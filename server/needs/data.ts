@@ -148,10 +148,12 @@ export function reconcile_ticket_needs(
   const facts = ticket_need_facts(tx, ticket_id);
   const derived = facts === null ? [] : derive_ticket_needs(facts);
   const keys = new Set(derived.map((need) => need.need_key));
-  const placeholders = DERIVED_KINDS.map(() => '?').join(',');
+  // When the Ticket is deleted, stop its completion notice too. A held batch may still name it.
+  const kinds = facts === null ? [...DERIVED_KINDS, 'completion_notice'] : DERIVED_KINDS;
+  const placeholders = kinds.map(() => '?').join(',');
   const rows = tx.all<Pick<NeedRow, 'need_key' | 'kind' | 'state'>>(
     `SELECT need_key,kind,state FROM needs WHERE ticket_id=? AND kind IN (${placeholders})`,
-    [ticket_id, ...DERIVED_KINDS],
+    [ticket_id, ...kinds],
   );
   const stored = new Map(rows.map((row) => [row.need_key, row.state]));
   let turn_stopping = rows.some((row) => row.kind === 'step_opener' && row.state === 'stopping');
@@ -363,6 +365,38 @@ export function write_assignment_notice(
       summary: `${by} moved Ticket \`${move.ticket_id}\` (${title}) to you from ${principal_name(tx, move.from).replace(/^The /, 'the ')}.`,
     },
     move.now,
+  );
+}
+
+/** A Ticket finished. Its assignee hears once, unless it approved the final field itself. */
+export function write_completion_notice(
+  tx: TransactionSql,
+  completion: {
+    ticket_id: string;
+    title: string;
+    stage: string;
+    recipient: Principal;
+    actor: Principal | null;
+    body: string;
+    now: number;
+  },
+): void {
+  const { ticket_id, title, stage, recipient, actor, body, now } = completion;
+  if (actor?.kind === recipient.kind && actor.id === recipient.id) return;
+  const decision =
+    actor === null ? 'Panels accepted automatically' : `${principal_name(tx, actor)} approved`;
+  const line = body.trim().split(/\r?\n/, 1)[0]!;
+  const excerpt = line.length > 160 ? line.slice(0, 159).trimEnd() + '…' : line;
+  insert(
+    tx,
+    {
+      need_key: `completion_notice:${ticket_id}`,
+      kind: 'completion_notice',
+      ticket_id,
+      recipient,
+      summary: `Ticket \`${ticket_id}\` (${title}) reached ${stage}. ${decision}.${excerpt ? ` ${excerpt}` : ''}`,
+    },
+    now,
   );
 }
 

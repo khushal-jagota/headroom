@@ -18,11 +18,12 @@ The rule set derives:
 - an **error alert**, when a supervised Ticket's attempt errors;
 - a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.
 
-Three sources write their own notices, in the same write as the event:
+Some events write their notices in the same transaction:
 
 - a [measure source](measures.md) failure, to the Manager or the Chief that is responsible for it;
 - an agent's message that the recipient ledger settles as discarded or refused, to its sender, once. Owner messages and Panels' own notices have no such notice;
-- a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told.
+- a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
+- a Ticket that enters its final Stage, to its Manager or the Chief, unless that agent approved the final proposal.
 
 A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
 
@@ -44,7 +45,7 @@ For notices, it takes every open notice for one recipient and sends them as one 
 - refused or dropped: the notices open again after a short wait;
 - held behind a running turn or in a Mac mailbox: they stay in flight until the ledger settles.
 
-A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses review notices, but not error alerts.
+A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses review notices. Completion notices and error alerts can still go out.
 
 ## Decisions that shape it
 

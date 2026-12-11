@@ -103,7 +103,7 @@ test('backlog quiets a parked owner review, and resume asks again', async () => 
   });
 });
 
-test('the final approval reaches Done and starts no further turn (#23)', async () => {
+test('the final approval tells the Chief once and starts no further Worker turn (#23)', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_consequences' });
   await world.settle();
@@ -121,6 +121,13 @@ test('the final approval reaches Done and starts no further turn (#23)', async (
     needs: 'done',
     field_values: { consequences: 'Consequences.' },
   });
+  const notices = world.take();
+  expect(notices).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
+  expect(notices[0]!.text).toContain(
+    `Ticket \`${ticket}\` (Behavior Ticket) reached Done. The owner approved. Consequences.`,
+  );
+  expect((await world.owner.edit(ticket, { title: 'Finished Ticket' })).status).toBe(200);
+  await world.settle();
   expect(world.take()).toEqual([]);
 });
 
