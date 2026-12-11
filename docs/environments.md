@@ -1,10 +1,12 @@
 # Environments
 
-An environment is one running Panels server with its own state: a database, files, logs, locks, and a loopback port. Panels has three kinds on the VPS: live, staging, and Ticket servers. A local checkout on any machine is the same shape. This page says which servers exist, what separates them, and who runs what on the host.
+An environment is one running Panels server with its own state: a database, files, logs, locks, and a loopback port. The VPS hosts live, staging, Ticket servers, and the Apple review demo. A local checkout on any machine is the same shape. This page says which servers exist, what separates them, and who runs what on the host.
 
 A Panels home can run on Linux x86_64 or Apple Silicon. Each platform supports the complete home, including joined machines, attachments, conversations, and updates. The VPS layout below describes one installation.
 
-The environments on this VPS run as one Unix user, the existing `vps` account. They are separated by directories and by the environment they are launched with, not by Linux accounts. Provider logins stay in that user's real Codex, Claude and Antigravity homes. Panels does not copy them into role accounts.
+Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
+
+The [Apple review demo](../ops/panels-demo/README.md) runs under a separate systemd account. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment.
 
 ```text
 ~/Deployments/Panels/current/{app,data,logs}   live: the installed release, no Git
