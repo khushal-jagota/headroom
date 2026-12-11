@@ -396,7 +396,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const previews = createPreviewRoutes();
-  const attachment_core = attachment_test_core(database, registry.get(ORIGINAL_MAC_MACHINE_ID)!);
+  const attachment_core = attachment_test_core(database, registry);
   const app = await createApp(config, {
     database,
     executor: registry,

@@ -37,13 +37,18 @@ export class MachineCommandQueues {
       void this.lifetime.own(() => this.child_command(command));
       return;
     }
-    const queue = this.queues.get(child.child.child_id);
+    // Keep file transfers out of the native child queue.
+    const key =
+      child.operation === 'prepare_steer_files'
+        ? `prepare:${child.child.child_id}`
+        : child.child.child_id;
+    const queue = this.queues.get(key);
     if (queue) {
       queue.push(command);
       return;
     }
     const created = [command];
-    this.queues.set(child.child.child_id, created);
+    this.queues.set(key, created);
     void this.lifetime.own(async () => {
       try {
         while (this.lifetime.alive && created.length) {
@@ -51,8 +56,7 @@ export class MachineCommandQueues {
           created.shift();
         }
       } finally {
-        if (this.queues.get(child.child.child_id) === created)
-          this.queues.delete(child.child.child_id);
+        if (this.queues.get(key) === created) this.queues.delete(key);
       }
     });
   }

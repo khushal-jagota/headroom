@@ -37,7 +37,7 @@ export function link_recipient_command(
   command_id: string,
   operation: string,
 ): void {
-  if (!['start', 'write_prompt', 'steer'].includes(operation)) return;
+  if (!['start', 'write_prompt', 'steer', 'prepare_steer_files'].includes(operation)) return;
   for (const attempt of native_attempts.getStore() ?? []) {
     const current = tx.get<{ attempt_id: string; state: string }>(
       'SELECT attempt_id,state FROM recipient_deliveries WHERE submission_id=?',
@@ -458,8 +458,22 @@ export function recipient_messages_for_command(
   );
 }
 
+export function read_steer_file_preparation(sql: ReadSql, attempt: RecipientAttempt) {
+  return sql.get<{ state: string; command_json: string; outcome_json: string | null }>(
+    'SELECT e.state,e.command_json,e.outcome_json FROM recipient_delivery_commands c JOIN executor_commands e USING(command_id) ' +
+      "WHERE c.submission_id=? AND c.attempt_id=? AND e.operation='read_model_list' " +
+      "AND json_extract(e.command_json,'$.child_command.operation')='prepare_steer_files' " +
+      'ORDER BY e.command_sequence DESC LIMIT 1',
+    [attempt.submission_id, attempt.attempt_id],
+  );
+}
+
 /** A queued native command must still belong to its recorded target at machine fetch. */
-export function recipient_command_is_current(sql: ReadSql, command_id: string): boolean {
+export function recipient_command_is_current(
+  sql: ReadSql,
+  command_id: string,
+  prepares_files = false,
+): boolean {
   const links = sql.all<{
     submission_id: string;
     attempt_id: string;
@@ -470,14 +484,17 @@ export function recipient_command_is_current(sql: ReadSql, command_id: string): 
     'SELECT c.submission_id,c.attempt_id,r.attempt_id AS expected_attempt,r.state,e.operation FROM recipient_delivery_commands c JOIN recipient_deliveries r USING(submission_id) JOIN executor_commands e ON e.command_id=c.command_id WHERE c.command_id=?',
     [command_id],
   );
+  if (prepares_files && links.length === 0) return false;
   const shared_start = links[0]?.operation === 'start';
   const required = shared_start ? links.filter((link) => link.state !== 'discarded') : links;
   for (const link of required) {
     if (
       link.attempt_id !== link.expected_attempt ||
-      (link.operation === 'start'
-        ? !['pending', 'held', 'dispatching'].includes(link.state)
-        : link.state !== 'dispatching')
+      (prepares_files
+        ? !['pending', 'held'].includes(link.state)
+        : link.operation === 'start'
+          ? !['pending', 'held', 'dispatching'].includes(link.state)
+          : link.state !== 'dispatching')
     )
       return false;
     try {

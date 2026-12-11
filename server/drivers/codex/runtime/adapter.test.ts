@@ -1,3 +1,4 @@
+import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { expect, test, vi } from 'vitest';
@@ -98,6 +99,45 @@ async function setup(
   const reply = (id: number, result: unknown) => pending.get(id)!.resolve(result);
   return { child, client, handler, report, calls, token, prompt, reply, pending };
 }
+
+// The actual app-server payload must keep file paths and native image inputs in both modes.
+test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', async (shape) => {
+  const input = await attachment_inputs('conversation', shape);
+  const state = await setup(input.files);
+  try {
+    const options = { sender_label: 'Owner', sender_content: input.content };
+    const writing = state.child.write_prompt(state.token, input.content, {
+      ...options,
+      mode: PromptDeliveryMode.steer,
+      selection_change: null,
+    });
+    await vi.waitFor(() => expect(state.pending.has(1)).toBe(true));
+    state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
+    await writing;
+    const request = vi.spyOn(state.client, 'request').mockResolvedValueOnce({ turnId: 'native' });
+    await expect(state.child.steer(state.token, input.content, options)).resolves.toBeInstanceOf(
+      B.BackendSteerAccepted,
+    );
+    const pieces = [
+      { type: 'text', text: expect.stringContaining(input.text) },
+      ...(input.file_path
+        ? [{ type: 'text', text: expect.stringContaining(input.file_path) }]
+        : []),
+      ...(input.image_path ? [{ type: 'localImage', path: input.image_path }] : []),
+    ];
+    expect(state.calls.find(([method]) => method === 'turn/start')?.[1]).toMatchObject({
+      input: pieces,
+    });
+    expect(request).toHaveBeenCalledWith(
+      'turn/steer',
+      expect.objectContaining({ expectedTurnId: 'native', input: pieces }),
+      expect.anything(),
+    );
+  } finally {
+    await state.child.stop();
+    await input.close();
+  }
+});
 
 // Risk: a thread starts on Codex's default effort, which Codex pins, so the chosen effort only
 // reaches the model as a later "Juice" note (the "Why Codex Workers report juice 2" diagnosis).

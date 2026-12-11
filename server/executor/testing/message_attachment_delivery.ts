@@ -21,7 +21,10 @@ import {
   ORIGINAL_MAC_MACHINE_ID,
   type ExecutorIdentity,
 } from '../../execution_identity.ts';
-import { issue_home_machine_credential } from '../../machines/executor_credentials.ts';
+import {
+  issue_home_machine_credential,
+  register_machine,
+} from '../../machines/executor_credentials.ts';
 import { configure_conversation_start, worker_resolve } from '../../runtime/conversation_start.ts';
 import { create } from '../../tests/ticket_fixture.ts';
 import { write_credential } from '../credential_file.ts';
@@ -35,15 +38,21 @@ import { OutboxStore } from '../machine/storage/outbox.ts';
 import { MachineHttpClient } from '../machine/transport/http.ts';
 import { encode_bounded } from '../protocol.ts';
 import type { HomeExecutorRegistry } from '../registry.ts';
-import type { ChildCommand, LeaseRequest, QueuedEnvelope } from '../wire.generated.ts';
-import { prove_command_download } from './prompt_input_delivery.ts';
+import type {
+  ChildCommand,
+  CommandOutcome,
+  LeaseRequest,
+  QueuedEnvelope,
+} from '../wire.generated.ts';
+import { connected_input_commands, prove_command_download } from './prompt_input_delivery.ts';
 
-export function attachment_test_core(database: Database, endpoint: HomeExecutor) {
+export function attachment_test_core(database: Database, registry: HomeExecutorRegistry) {
+  const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['attachment-runtime']),
   );
   const store = new ConversationStore(database, { integer_now: () => 100 });
-  const remote = endpoint.runs.as_factory();
+  const remote = registry.as_factory();
   configure_conversation_start(database, {
     db_path: endpoint.db_path,
     workspace_root: dirname(endpoint.db_path),
@@ -495,6 +504,123 @@ export async function prove_message_attachment_delivery(
       }),
     );
     await expect_relay_status(uncertain.message_id, `delivery uncertain · ${uncertain.message_id}`);
+
+    const linux_started = performance.now();
+    const grant = database.write((tx) => register_machine(tx, 'Linux attachment fixture', 'linux'));
+    const linux = await registry.ensure(grant.machine_id);
+    const linux_identity = { ...lease.identity, executor_incarnation: randomUUID() };
+    const peer = new MachineHttpClient(receiver.server_url, grant.machine_id, linux_identity);
+    const linux_credential = join(sender_root, 'linux-credential.json');
+    await write_credential(linux_credential, grant.credential);
+    const linux_ticket = create(database, { machine_id: grant.machine_id });
+    const conversation_id = 'linux-attachment-worker';
+    let cursor = 0;
+    async function next_linux(operation: ChildCommand['operation']): Promise<ChildCommand> {
+      const deadline = performance.now() + 5000;
+      for (;;) {
+        expect(performance.now()).toBeLessThan(deadline);
+        const batch = await linux.mailbox.poll(linux_identity, cursor, 1);
+        for (const command of batch.commands) {
+          cursor = command.command_sequence;
+          if (command.child_command?.child.conversation_id !== conversation_id) continue;
+          if (command.child_command.operation === 'start')
+            await publish(command.child_command, {
+              command_id: command.command_id,
+              child: command.child_command.child,
+              disposition: 'succeeded',
+              result: {},
+            });
+          if (command.child_command.operation === operation) return command.child_command;
+        }
+      }
+    }
+    const publish = (command: ChildCommand, child_outcome: CommandOutcome) =>
+      linux.record_outcomes(linux_identity, {
+        outcomes: [{ command_id: command.command_id, child_outcome, model_list: null }],
+      });
+    try {
+      await peer.ensure_credential(linux_credential);
+      expect(
+        'error' in
+          (await peer.lease({ ...lease, identity: linux_identity, prepare_steer_files: true })),
+      ).toBe(false);
+      await core.start_conversation(
+        new ConversationStartRequest({
+          ...worker_resolve(database, linux_ticket),
+          conversation_id,
+        }),
+      );
+      database.write((tx) =>
+        tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [
+          conversation_id,
+          linux_ticket.id,
+        ]),
+      );
+      const idle = await run(linux_ticket.id, 'Linux idle file', direct, [paths[0]!], 'steer');
+      const prompt = await next_linux('write_prompt');
+      const native = connected_input_commands(
+        peer,
+        prompt.child,
+        root,
+        async (store, pieces, mode) => {
+          const expected = mode === 'prompt' ? [[...files][0]!] : [...files];
+          const attachments = pieces.filter((piece) => 'stored_file_id' in piece);
+          expect(attachments.map((piece) => piece.file_name)).toEqual(
+            expected.map(([name]) => name),
+          );
+          for (const [index, attachment] of attachments.entries())
+            expect(
+              await readFile(store.path_of(conversation_id, attachment.stored_file_id)),
+            ).toEqual(expected[index]![1]);
+        },
+      );
+      try {
+        await publish(prompt, await native.run(prompt));
+        await vi.waitFor(async () =>
+          expect(await status(idle.message_id, direct)).toMatchObject({ outcome: 'delivered' }),
+        );
+        const sent = await run(
+          linux_ticket.id,
+          'Linux active files',
+          machine_environment,
+          paths,
+          'steer',
+        );
+        const prepare = await next_linux('prepare_steer_files');
+        expect(await status(sent.message_id, machine_environment)).toMatchObject({
+          outcome: 'preparing_files',
+        });
+        await publish(prepare, await native.run(prepare));
+        const active = await next_linux('steer');
+        expect(active.turn).toEqual(prompt.turn);
+        expect(active.arguments).toMatchObject({ prepared_files_command_id: prepare.command_id });
+        const outcome = await native.run(active);
+        expect(outcome).toMatchObject({
+          disposition: 'succeeded',
+          result: { kind: 'steer_accepted' },
+        });
+        await publish(active, outcome);
+        expect(await native.run(active)).toEqual(outcome);
+        expect(native.steer).toHaveBeenCalledOnce();
+        expect(await relay(most_recent!)).toMatchObject({
+          submission_id: sent.message_id,
+          result: { fate: 'accepted' },
+        });
+        await vi.waitFor(async () =>
+          expect(await status(sent.message_id, machine_environment)).toMatchObject({
+            outcome: 'delivered',
+          }),
+        );
+      } finally {
+        await native.close();
+      }
+    } finally {
+      await peer.stop({ deadline: performance.now() / 1000 + 5 });
+      console.info('LINUX_ATTACHMENT_BOUNDARY', {
+        elapsed_ms: Math.round(performance.now() - linux_started),
+        extra_hosts: 0,
+      });
+    }
 
     const previous = most_recent!;
     const legacy = {
