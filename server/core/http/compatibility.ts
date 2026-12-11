@@ -89,6 +89,10 @@ export function installCompatibility(app: FastifyInstance): void {
       reply.code(413).send({ detail: 'a conversation send request is too large' });
       return;
     }
+    if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      reply.code(413).send({ detail: 'Request body is too large.' });
+      return;
+    }
     if (
       error.code === 'FST_ERR_CTP_INVALID_JSON_BODY' ||
       error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY'
