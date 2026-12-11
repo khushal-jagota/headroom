@@ -51,7 +51,7 @@ describe('one restoration phase per physical scroller',()=>{
 });
 
 /** Action/event admission is synthetic; actual DOM/layout is proved in the App. */
-function actionFixture() {
+function actionFixture(coordinated=true) {
   const frames=new Map<number,FrameRequestCallback>();let nextFrame=0;
   vi.stubGlobal('requestAnimationFrame',(cb:FrameRequestCallback)=>{frames.set(++nextFrame,cb);return nextFrame});
   vi.stubGlobal('cancelAnimationFrame',(id:number)=>frames.delete(id));
@@ -78,7 +78,7 @@ function actionFixture() {
   });
   const options=(publicationId=1,window=page(),members=window.members.map(key=>key.id)):ScrollWindowOptions=>({
     window,selector:'row',key:node=>(node as unknown as {id:string}).id,move,
-    pageRestoration:{coordinator,priority:'card',publicationId,members},
+    pageRestoration:coordinated?{coordinator,priority:'card',publicationId,members}:undefined,
   });
   const action=navigationScrollWindow(root as unknown as HTMLElement,options());
   const press=(key='End')=>{const e=new Event('keydown',{cancelable:true});Object.defineProperty(e,'key',{value:key});root.dispatchEvent(e);return e};
@@ -126,6 +126,7 @@ describe('pending page retains admitted user movement',()=>{
       f.surface.scrollHeight=200;f.surface.scrollTop=100;
       f.rows([{id:'a',top:110},{id:'b',top:140}]);f.press();
       f.coordinator.captureBeforePublication();f.surface.scrollHeight=100;f.surface.scrollTop=0;
+      f.rows([{id:'a',top:10},{id:'b',top:40}]);
       // Another publication leaves this action's request and intent pending.
       f.action.update(f.options(2));f.coordinator.flush();
       f.surface.scrollHeight=1000;f.surface.scrollTop=20;
@@ -146,10 +147,10 @@ describe('pending page retains admitted user movement',()=>{
       const next=f.options(2,f.page('next','after',['a','c']));
       f.action.update(next);parent.update({...next,pageRestoration:{...next.pageRestoration!,priority:'parent'}});
       expect(f.coordinator.flush()).toBe(true);expect(f.surface.scrollTop).toBe(100);
-      f.surface.scrollTop=130;f.surface.dispatchEvent(new Event('scroll'));
+      f.surface.scrollTop=115;f.surface.dispatchEvent(new Event('scroll'));
       f.coordinator.captureBeforePublication();
       f.rows([{id:'a',top:210},{id:'c',top:240}]);
-      expect(f.coordinator.flush()).toBe(false);expect(f.surface.scrollTop).toBe(230);
+      expect(f.coordinator.flush()).toBe(false);expect(f.surface.scrollTop).toBe(215);
     } finally {parent?.destroy();f.dispose()}
   });
   it('shares native anchoring ownership and restores its exact inline policy on retirement and disposal',()=>{
@@ -183,8 +184,8 @@ describe('explicit intent waits for the actual rendered page',()=>{
       f.action.update(f.options(2));f.coordinator.flush();f.frame();
       expect(f.surface.writes).toEqual([]);expect(f.move).not.toHaveBeenCalled();
       const root=f.newRoot(),siblingMove=vi.fn();
-      root.querySelectorAll=()=>[{id:'x',getBoundingClientRect:()=>({top:-f.surface.scrollTop,bottom:20-f.surface.scrollTop})},
-        {id:'y',getBoundingClientRect:()=>({top:20-f.surface.scrollTop,bottom:40-f.surface.scrollTop})}];
+      root.querySelectorAll=()=>[{id:'x',getBoundingClientRect:()=>({top:80-f.surface.scrollTop,bottom:100-f.surface.scrollTop})},
+        {id:'y',getBoundingClientRect:()=>({top:100-f.surface.scrollTop,bottom:120-f.surface.scrollTop})}];
       sibling=navigationScrollWindow(root as unknown as HTMLElement,{...f.options(2,f.page(null,'after',['x','y'])),move:siblingMove});
       f.press();f.surface.scrollHeight=1000;f.rows([{id:'a',top:110},{id:'c',top:140}]);
       f.action.update(f.options(3,f.page('next','after',['a','c'])));f.coordinator.flush();
@@ -192,8 +193,42 @@ describe('explicit intent waits for the actual rendered page',()=>{
       f.surface.dispatchEvent(new Event('scroll'));f.frame();
       expect(siblingMove).not.toHaveBeenCalled();
       f.surface.scrollTop=101;f.surface.dispatchEvent(new Event('scroll'));f.frame();
+      expect(siblingMove).not.toHaveBeenCalled();
+      f.surface.dispatchEvent(new Event('wheel'));
+      f.surface.scrollTop=102;f.surface.dispatchEvent(new Event('scroll'));f.frame();
       expect(siblingMove).toHaveBeenLastCalledWith('next','after');
     } finally {sibling?.destroy();f.dispose()}
+  });
+  it('lets ordinary live updates pass, then restores only for a matching page',()=>{
+    const f=actionFixture(false);
+    try {
+      f.frame();
+      f.rows([{id:'a',top:20},{id:'b',top:50}]);
+      f.action.update(f.options(2));f.frame();
+      expect(f.surface.writes).toEqual([]);
+      expect(f.press().defaultPrevented).toBe(true);
+      f.action.update(f.options(3));f.frame();
+      expect(f.surface.writes).toEqual([]);
+      f.surface.scrollHeight=300;
+      f.rows([{id:'a',top:120},{id:'c',top:150}]);
+      f.action.update(f.options(4,f.page('next','after',['a','c'])));f.frame();
+      expect(f.surface.writes).toEqual([100]);
+    } finally {f.dispose()}
+  });
+  it('drops a pending anchor that leaves view even if the same row returns before the result',()=>{
+    for(const coordinated of [false,true]) {
+      const f=actionFixture(coordinated);
+      try {
+        f.press();
+        f.surface.scrollHeight=300;
+        f.surface.scrollTop=40;f.surface.dispatchEvent(new Event('scroll'));
+        f.surface.scrollTop=5;f.surface.dispatchEvent(new Event('scroll'));
+        f.rows([{id:'a',top:110},{id:'c',top:140}]);
+        f.action.update(f.options(2,f.page('next','after',['a','c'])));
+        f.coordinator.flush();f.frame();
+        expect(f.surface.writes).toEqual([40,5]);
+      } finally {f.dispose()}
+    }
   });
   it('requires a newer publication and matching DOM membership',()=>{
     const f=actionFixture();const {action,coordinator,options,page,surface,press,move}=f;
