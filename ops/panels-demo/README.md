@@ -17,7 +17,7 @@ sudo useradd --system --user-group --no-create-home \
   --home-dir /var/lib/panels-demo --shell /usr/sbin/nologin panels-demo
 sudo install -d -o root -g root -m 0755 /opt/panels-demo /opt/panels-demo/web /var/lib/panels-demo
 sudo cp -a "$DEMO_BUILD"/{server,assets,static} /opt/panels-demo/
-sudo cp -a "$DEMO_BUILD/web/dist" /opt/panels-demo/web/
+sudo cp -a "$DEMO_BUILD/web"/{dist,src} /opt/panels-demo/web/
 sudo chown -R root:root /opt/panels-demo
 printf 'PANELS_DEMO_REVISION=%s\n' "$DEMO_REVISION" | sudo tee /opt/panels-demo/revision.env >/dev/null
 sudo install -m 0644 "$DEMO_BUILD"/ops/panels-demo/panels-demo.service \
