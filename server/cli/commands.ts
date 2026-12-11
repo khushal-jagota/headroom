@@ -13,7 +13,7 @@ import {
   type Audience,
 } from './declarations.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
-import { SEARCH_SENDER_KINDS } from '../conversation/search/contracts.ts';
+import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
 /** `--json` means one thing on every command. */
 const json_output = (key = 'as_json') =>
@@ -141,10 +141,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('conversation', 'Find messages in past conversations.', 'supervisor');
-  command('conversation search', 'Search past messages in conversations you supervise.', [
+  group('conversation', 'Find messages in past conversations.', 'everyone');
+  command('conversation search', 'Search past messages in conversations you can access.', [
     option('query', '--query <TEXT>', text, {
-      description: 'Literal text to find, ignoring case.',
+      description: 'Search words, quoted phrases, or prefixes ending in *.',
       required: true,
     }),
     option('from', '--from <ROLE>', choice([...SEARCH_SENDER_KINDS]), {
@@ -157,6 +157,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'First excluded UTC date (YYYY-MM-DD).',
     }),
     option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
+    option('sort', '--sort <ORDER>', choice([...SEARCH_SORTS]), {
+      description: 'Order by relevance (default) or newest.',
+    }),
     option('cursor', '--cursor <TOKEN>', text, { description: 'Continue the same search.' }),
     json_output(),
   ]);

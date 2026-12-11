@@ -13,7 +13,8 @@ import { installCompatibility } from '../../core/http/compatibility.ts';
 import { OneShotChildren } from '../../lifecycle/owned_processes.ts';
 import { launch_headers } from '../../testing/launch_identity.ts';
 import { createConversationSearchRoutes } from './routes.ts';
-import type { SearchResults } from './contracts.ts';
+import { search_query, type SearchResults } from './contracts.ts';
+import { search_messages } from './read.ts';
 
 function stored_prompt(
   text: string,
@@ -25,7 +26,7 @@ function stored_prompt(
 
 const DAY = Date.parse('2026-12-10T00:00:00Z') / 1000;
 
-async function fixture(deadline_ms?: number) {
+function indexed_fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'panels-search-'));
   const path = join(dir, 'database.sqlite');
   const setup = new BetterSqlite3(path);
@@ -101,6 +102,19 @@ async function fixture(deadline_ms?: number) {
 
   const database = createDatabase(path);
   database.write(conversation_message_search_step.apply);
+  return {
+    path,
+    database,
+    close() {
+      database.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function fixture(deadline_ms?: number) {
+  const indexed = indexed_fixture();
+  const { path, database } = indexed;
   const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
   const children = new OneShotChildren();
   const app = Fastify();
@@ -121,6 +135,7 @@ async function fixture(deadline_ms?: number) {
   const worker = launch_headers(database, 'ticket-new');
 
   return {
+    path,
     children,
     database,
     manager,
@@ -138,8 +153,7 @@ async function fixture(deadline_ms?: number) {
       children.seal();
       await app.close();
       await children.settled();
-      database.close();
-      rmSync(dir, { recursive: true, force: true });
+      indexed.close();
     },
   };
 }
@@ -153,7 +167,6 @@ function references(results: SearchResults): string[] {
 test('search resolves current scope before filtering and pages equal timestamps by event identity', async () => {
   const f = await fixture();
   try {
-    expect((await f.search(f.worker)).json().error.code).toBe('agent_forbidden');
     expect((await f.search({ authorization: 'Bearer invalid' })).json().error.code).toBe(
       'agent_forbidden',
     );
@@ -165,14 +178,17 @@ test('search resolves current scope before filtering and pages equal timestamps 
       'validation',
     );
 
-    const options = { since: '2026-12-10', before: '2026-12-11', from: 'owner' };
+    const options = { since: '2026-12-10', before: '2026-12-11', from: 'owner', sort: 'newest' };
+    const worker = (await f.search(f.worker, options)).json<SearchResults>();
+    expect(references(worker)).toEqual(['ticket-old:1', 'ticket-new:1']);
+    expect(worker.next_cursor).toBeNull();
     const first = (await f.search(f.manager, { ...options, limit: '2' })).json<SearchResults>();
     expect(references(first)).toEqual(['ticket-old:1', 'ticket-new:1']);
     expect(first.messages[1]).toMatchObject({
       title: 'Ticket A',
       sender_kind: 'owner',
       created_at: DAY,
-      excerpt: 'A NeEdLe%_ at the start',
+      excerpt: 'A ⟦NeEdLe⟧%_ at the start',
     });
     const next = (
       await f.search(f.manager, { ...options, cursor: first.next_cursor! })
@@ -180,8 +196,15 @@ test('search resolves current scope before filtering and pages equal timestamps 
     expect(references(next)).toEqual(['manager-old:1', 'manager-new:1']);
     expect(next.next_cursor).toBeNull();
 
-    const literal = (await f.search(f.manager, { query: 'NEEDLE%_' })).json<SearchResults>();
-    expect(references(literal)).toEqual(['ticket-new:1']);
+    expect(
+      (
+        await f.search(f.manager, {
+          ...options,
+          sort: 'relevance',
+          cursor: first.next_cursor!,
+        })
+      ).json().error.code,
+    ).toBe('validation');
     const managerReplies = (await f.search(f.manager, { from: 'manager' })).json<SearchResults>();
     expect(references(managerReplies)).toEqual(['manager-new:2']);
     const workerMessages = (await f.search(f.manager, { from: 'ticket' })).json<SearchResults>();
@@ -199,6 +222,120 @@ test('search resolves current scope before filtering and pages equal timestamps 
     expect(references(moved)).toEqual(['manager-old:1', 'manager-new:1']);
   } finally {
     await f.close();
+  }
+});
+
+// The timestamp and the exact/stem tier can disagree, and a message can match both indexes.
+test('both orders page the same exact and stemmed hits with original words in excerpts', () => {
+  const f = indexed_fixture();
+  try {
+    const caller = { kind: 'ticket', id: 't' } as const;
+    const search = (raw: Record<string, string> = {}) =>
+      search_messages(f.path, caller, search_query({ query: 'database repair', ...raw }))!;
+    f.database.write((tx) => {
+      const insert = 'INSERT INTO conversation_events VALUES (?,?,?,?,?)';
+      tx.run(insert, [
+        'ticket-old',
+        2,
+        'prompt',
+        stored_prompt('Database repair repair reference'),
+        DAY,
+      ]);
+      tx.run(insert, [
+        'ticket-new',
+        4,
+        'prompt',
+        stored_prompt('Repair guide database reference'),
+        DAY + 1,
+      ]);
+      tx.run(insert, [
+        'ticket-new',
+        5,
+        'prompt',
+        stored_prompt('Database repairs guide reference'),
+        DAY + 2,
+      ]);
+    });
+
+    expect(references(search({ query: 'repair' }))).toEqual([
+      'ticket-old:2',
+      'ticket-new:4',
+      'ticket-new:5',
+    ]);
+    for (const [sort, expected] of [
+      ['relevance', ['ticket-old:2', 'ticket-new:4', 'ticket-new:5']],
+      ['newest', ['ticket-new:5', 'ticket-new:4', 'ticket-old:2']],
+    ] as const) {
+      const first = search({ sort, limit: '1' });
+      const second = search({ sort, limit: '1', cursor: first.next_cursor! });
+      const third = search({ sort, limit: '1', cursor: second.next_cursor! });
+      expect([...references(first), ...references(second), ...references(third)]).toEqual(expected);
+      expect(third.next_cursor).toBeNull();
+      const stemmed = sort === 'newest' ? first : third;
+      expect(stemmed.messages[0]?.excerpt).toContain('repairs⟧');
+    }
+
+    expect(references(search({ query: '"database repair"' }))).toEqual(['ticket-old:2']);
+    expect(references(search({ query: 'database repa*' }))).toEqual([
+      'ticket-old:2',
+      'ticket-new:5',
+      'ticket-new:4',
+    ]);
+  } finally {
+    f.close();
+  }
+});
+
+// An edit or deletion must remove old postings in both indexes, including word forms.
+test('the search step indexes only text pieces and keeps postings current over event changes', () => {
+  const f = indexed_fixture();
+  try {
+    const lookup = (query: string) =>
+      search_messages(
+        f.path,
+        { kind: 'ticket', id: 't' },
+        search_query({ query, sort: 'newest' }),
+      )!;
+    const content = [
+      { piece: 'text', text: 'Corrected' },
+      { piece: 'file', file_name: 'hiddenlabel.txt' },
+      { piece: 'text', text: 'entries' },
+    ];
+    f.database.write((tx) => {
+      tx.run('INSERT INTO conversation_events VALUES (?,?,?,?,?)', [
+        'ticket-old',
+        2,
+        'prompt',
+        JSON.stringify({ content }),
+        DAY,
+      ]);
+      tx.run('INSERT INTO conversation_events VALUES (?,?,?,?,?)', [
+        'ticket-old',
+        3,
+        'tool_call',
+        JSON.stringify({ text: 'ignoredtool' }),
+        DAY,
+      ]);
+    });
+    expect(references(lookup('"corrected entries"'))).toEqual(['ticket-old:2']);
+    expect(references(lookup('correcting'))).toEqual(['ticket-old:2']);
+    expect(references(lookup('hiddenlabel'))).toEqual([]);
+    expect(references(lookup('ignoredtool'))).toEqual([]);
+
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE conversation_events SET payload=? WHERE conversation_id='ticket-old' AND sequence=2",
+        [JSON.stringify({ text: 'replacement body' })],
+      ),
+    );
+    expect(references(lookup('correcting'))).toEqual([]);
+    expect(references(lookup('replacement'))).toEqual(['ticket-old:2']);
+    f.database.write((tx) =>
+      tx.run("DELETE FROM conversation_events WHERE conversation_id='ticket-old' AND sequence=2"),
+    );
+    expect(references(lookup('replacement'))).toEqual([]);
+  } finally {
+    f.close();
   }
 });
 

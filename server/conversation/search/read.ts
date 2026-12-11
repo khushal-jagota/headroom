@@ -1,28 +1,25 @@
 import BetterSqlite3 from 'better-sqlite3';
 import { assert_test_database_path } from '../../core/test_paths.ts';
-import { message_content_from_stored, message_content_text } from '../message_content.ts';
 import {
-  MESSAGE_SEARCH_INDEX,
-  SEARCH_MESSAGE_KINDS,
   search_cursor,
   type SearchCaller,
   type SearchMessage,
   type SearchQuery,
   type SearchResults,
-  type SearchSenderKind,
 } from './contracts.ts';
+import { quote_search_term } from './match.ts';
+import { EXACT_MESSAGE_INDEX, STEMMED_MESSAGE_INDEX } from './storage.ts';
 
-type SourceKind = SearchMessage['source_kind'];
-type MessageKind = 'prompt' | 'agent_message' | 'message_to_owner';
-interface StoredMessage extends Record<string, unknown> {
-  sender?: { kind: SearchSenderKind };
-  recipient?: { kind: SearchSenderKind };
-  sender_label?: string;
-  system_generated?: boolean;
+type SearchIndex = typeof EXACT_MESSAGE_INDEX | typeof STEMMED_MESSAGE_INDEX;
+interface Hit extends Omit<SearchMessage, 'sender_label' | 'excerpt'> {
+  id: number;
+  kind: string;
 }
-interface MatchedEvent extends Omit<SearchMessage, 'sender_kind' | 'sender_label' | 'excerpt'> {
-  kind: MessageKind;
-  payload: string;
+interface RankedHit extends Hit {
+  score: number;
+}
+interface IndexedHit extends Hit {
+  index: SearchIndex;
 }
 
 const CHIEF_CONVERSATIONS = `
@@ -44,106 +41,238 @@ const MANAGER_CONVERSATIONS = `
     JOIN conversation_history_catalog h ON h.owner_kind='manager' AND h.owner_id=m.id
     WHERE m.id=@caller_id`;
 
-function search_sql(caller: SearchCaller, query: SearchQuery): string {
-  const chief = caller.kind === 'chief';
-  const assignment = chief ? '' : "AND t.manager_kind='manager' AND t.manager_id=@caller_id";
-  return `
-    WITH scope(conversation_id, source_kind, source_id, title) AS MATERIALIZED (
-      ${chief ? CHIEF_CONVERSATIONS : MANAGER_CONVERSATIONS}
-      UNION
-      SELECT t.conversation_id, 'ticket', t.id, t.title FROM tickets t
-        WHERE t.conversation_id IS NOT NULL ${assignment}
-      UNION
-      SELECT h.conversation_id, 'ticket', t.id, t.title FROM conversation_history_catalog h
-        JOIN tickets t ON h.owner_id=t.id
-        WHERE h.owner_kind='ticket' ${assignment}
-    )
-    SELECT e.conversation_id, e.sequence, e.created_at, s.source_kind, s.source_id, s.title,
-           e.kind, e.payload
-    FROM scope s CROSS JOIN conversation_events e INDEXED BY ${MESSAGE_SEARCH_INDEX}
-      ON e.conversation_id=s.conversation_id
-    WHERE e.kind IN ${SEARCH_MESSAGE_KINDS}
-      ${query.since === null ? '' : 'AND e.created_at>=@since'}
-      ${query.before === null ? '' : 'AND e.created_at<@before'}
-      ${query.cursor === null ? '' : 'AND (e.created_at,e.conversation_id,e.sequence)<(@cursor_time,@cursor_id,@cursor_sequence)'}
-      AND searchable_message(e.kind,e.payload,s.source_kind)
-    ORDER BY e.created_at DESC,e.conversation_id DESC,e.sequence DESC
+function scope_sql(caller: SearchCaller): string {
+  const personal =
+    caller.kind === 'chief'
+      ? CHIEF_CONVERSATIONS
+      : caller.kind === 'manager'
+        ? MANAGER_CONVERSATIONS
+        : '';
+  const ownership =
+    caller.kind === 'manager'
+      ? "AND t.manager_kind='manager' AND t.manager_id=@caller_id"
+      : caller.kind === 'ticket'
+        ? 'AND t.id=@caller_id'
+        : '';
+  return `scope(conversation_id,source_kind,source_id,title) AS MATERIALIZED (
+    ${personal ? personal + ' UNION' : ''}
+    SELECT t.conversation_id,'ticket',t.id,t.title FROM tickets t
+      WHERE t.conversation_id IS NOT NULL ${ownership}
+    UNION
+    SELECT h.conversation_id,'ticket',t.id,t.title FROM conversation_history_catalog h
+      JOIN tickets t ON h.owner_kind='ticket' AND h.owner_id=t.id ${ownership}
+  )`;
+}
+
+const sender_kind = "CASE WHEN d.kind='agent_message' THEN s.source_kind ELSE d.sender_kind END";
+const hit_columns = `d.id,d.conversation_id,d.sequence,d.created_at,s.source_kind,s.source_id,
+  s.title,d.kind,${sender_kind} AS sender_kind`;
+const by_date = 'd.created_at DESC,d.conversation_id DESC,d.sequence DESC';
+const before_cursor =
+  '(d.created_at,d.conversation_id,d.sequence)<(@cursor_time,@cursor_id,@cursor_sequence)';
+
+function search_filters(query: SearchQuery): string {
+  return `(s.source_kind='ticket' OR d.kind<>'prompt' OR d.sender_kind='owner')
+    ${query.since === null ? '' : 'AND d.created_at>=@since'}
+    ${query.before === null ? '' : 'AND d.created_at<@before'}
+    ${query.from === null ? '' : `AND (${sender_kind})=@from`}`;
+}
+
+function ranked_sql(
+  scope: string,
+  filters: string,
+  index: SearchIndex,
+  position: 'start' | 'anchor' | 'continue',
+): string {
+  return `WITH ${scope}
+    SELECT ${hit_columns},bm25(${index},1,0) AS score
+    FROM ${index}
+    CROSS JOIN conversation_search_documents d ON d.id=${index}.rowid
+    CROSS JOIN scope s ON s.conversation_id=d.conversation_id
+    WHERE ${index} MATCH @match AND ${filters}
+    ${
+      position === 'anchor'
+        ? `AND ${index}.rowid=(
+      SELECT id FROM conversation_search_documents
+      WHERE conversation_id=@cursor_id AND sequence=@cursor_sequence
+    ) AND d.created_at=@cursor_time`
+        : ''
+    }
+    ${position === 'continue' ? `AND (score>@score OR (score=@score AND ${before_cursor}))` : ''}
+    ${
+      index === STEMMED_MESSAGE_INDEX && position !== 'anchor'
+        ? `AND d.id NOT IN (
+      SELECT rowid FROM ${EXACT_MESSAGE_INDEX} WHERE ${EXACT_MESSAGE_INDEX} MATCH @match
+    )`
+        : ''
+    }
+    ORDER BY score ASC,${by_date}
     LIMIT @limit`;
 }
 
-function sender_kind(
-  kind: MessageKind,
-  message: StoredMessage,
-  source: SourceKind,
-): SearchSenderKind | null {
-  if (kind === 'agent_message') return source;
-  if (message.sender) return message.sender.kind;
-  // Older owner prompts predate stored principals. Use the same label as the conversation lens.
-  return !message.recipient && !message.system_generated && message.sender_label === 'owner'
-    ? 'owner'
-    : null;
+function newest_sql(scope: string, filters: string, query: SearchQuery): string {
+  const exact = `SELECT rowid,1 FROM ${EXACT_MESSAGE_INDEX} WHERE ${EXACT_MESSAGE_INDEX} MATCH @match`;
+  const hits = query.match.include_stems
+    ? `${exact} UNION ALL
+      SELECT rowid,0 FROM ${STEMMED_MESSAGE_INDEX} WHERE ${STEMMED_MESSAGE_INDEX} MATCH @match`
+    : exact;
+  return `WITH ${scope},
+    hits(id,exact_match) AS (${hits}),
+    matches(id,exact_match) AS (SELECT id,max(exact_match) FROM hits GROUP BY id)
+    SELECT ${hit_columns},matches.exact_match
+    FROM matches
+    CROSS JOIN conversation_search_documents d ON d.id=matches.id
+    CROSS JOIN scope s ON s.conversation_id=d.conversation_id
+    WHERE ${filters} ${query.cursor === null ? '' : `AND ${before_cursor}`}
+    ORDER BY ${by_date}
+    LIMIT @limit`;
 }
 
-function text(message: StoredMessage): string {
-  return message_content_text(message_content_from_stored(message));
+function search_hits(
+  database: BetterSqlite3.Database,
+  caller: SearchCaller,
+  query: SearchQuery,
+): IndexedHit[] | null {
+  const scope = scope_sql(caller);
+  let match = query.match.expression;
+  // Workers have a narrow scope. Intersect its postings before visiting the matches.
+  if (caller.kind === 'ticket') {
+    const keys = database
+      .prepare<unknown[], { key: string }>(
+        `WITH ${scope} SELECT DISTINCT hex(conversation_id) AS key FROM scope`,
+      )
+      .all({ caller_id: caller.id });
+    if (!keys.length) return [];
+    match +=
+      ' AND conversation : (' + keys.map(({ key }) => quote_search_term(key)).join(' OR ') + ')';
+  }
+  const [cursor_time, cursor_id, cursor_sequence] = query.cursor ?? [];
+  const parameters = {
+    match,
+    cursor_time,
+    cursor_id,
+    cursor_sequence,
+    caller_id: caller.id,
+    from: query.from,
+    since: query.since,
+    before: query.before,
+    limit: query.limit + 1,
+  };
+  const filters = search_filters(query);
+  if (query.sort === 'newest') {
+    return database
+      .prepare<unknown[], Hit & { exact_match: number }>(newest_sql(scope, filters, query))
+      .all(parameters)
+      .map(({ exact_match, ...hit }) => ({
+        ...hit,
+        index: exact_match ? EXACT_MESSAGE_INDEX : STEMMED_MESSAGE_INDEX,
+      }));
+  }
+
+  const indexes = query.match.include_stems
+    ? ([EXACT_MESSAGE_INDEX, STEMMED_MESSAGE_INDEX] as const)
+    : ([EXACT_MESSAGE_INDEX] as const);
+  let after: { score: number; index: SearchIndex } | undefined;
+  if (query.cursor !== null) {
+    // Recompute the anchor in this read snapshot to use the current BM25 statistics.
+    // The cursor carries an event reference, so it never supplies a score or scope.
+    for (const index of indexes) {
+      const row = database
+        .prepare<unknown[], RankedHit>(ranked_sql(scope, filters, index, 'anchor'))
+        .get(parameters);
+      if (row) {
+        after = { score: row.score, index };
+        break;
+      }
+    }
+    if (!after) return null;
+  }
+
+  const hits: IndexedHit[] = [];
+  for (const index of indexes) {
+    if (index === EXACT_MESSAGE_INDEX && after?.index === STEMMED_MESSAGE_INDEX) continue;
+    const position = after?.index === index ? 'continue' : 'start';
+    const rows = database
+      .prepare<unknown[], RankedHit>(ranked_sql(scope, filters, index, position))
+      .all({ ...parameters, score: after?.score, limit: parameters.limit - hits.length });
+    hits.push(...rows.map(({ score: _score, ...hit }) => ({ ...hit, index })));
+    if (hits.length === parameters.limit) break;
+  }
+  return hits;
 }
 
-function excerpt(body: string, query: string): string {
-  const position = body.toLowerCase().indexOf(query);
-  const start = Math.max(0, position - 45);
-  const end = Math.min(body.length, start + 180);
-  return (start === 0 ? '' : '…') + body.slice(start, end) + (end === body.length ? '' : '…');
+const excerpt_before = '⟦';
+const excerpt_after = '⟧';
+
+function short_excerpt(excerpt: string): string {
+  const limit = 320;
+  if (excerpt.length <= limit) return excerpt;
+  const first_match = excerpt.indexOf(excerpt_before);
+  const start = Math.max(0, first_match - 60);
+  const end = Math.min(excerpt.length, start + limit);
+  const frame = excerpt.slice(start, end);
+  const closes_match = frame.lastIndexOf(excerpt_after) >= frame.lastIndexOf(excerpt_before);
+  return (
+    (start ? '…' : '') +
+    frame +
+    (closes_match ? '' : excerpt_after) +
+    (end < excerpt.length ? '…' : '')
+  );
+}
+
+function search_page(
+  database: BetterSqlite3.Database,
+  caller: SearchCaller,
+  query: SearchQuery,
+): SearchResults | null {
+  const hits = search_hits(database, caller, query);
+  if (hits === null) return null;
+  const snippets = {
+    [EXACT_MESSAGE_INDEX]: database.prepare<[string, number], { rowid: number; excerpt: string }>(
+      snippet_sql(EXACT_MESSAGE_INDEX),
+    ),
+    [STEMMED_MESSAGE_INDEX]: database.prepare<[string, number], { rowid: number; excerpt: string }>(
+      snippet_sql(STEMMED_MESSAGE_INDEX),
+    ),
+  };
+  const sender_label = database.prepare<[string, number], { label: string | null }>(
+    "SELECT json_extract(payload,'$.sender_label') AS label FROM conversation_events WHERE conversation_id=? AND sequence=?",
+  );
+  const messages = hits.slice(0, query.limit).map(({ id, kind, index, ...hit }) => {
+    const snippet = snippets[index].get(query.match.expression, id);
+    if (snippet?.rowid !== id) throw new Error('Search excerpt does not belong to the result');
+    const label =
+      kind === 'agent_message'
+        ? hit.source_kind === 'ticket'
+          ? 'Worker'
+          : hit.title
+        : (sender_label.get(hit.conversation_id, hit.sequence)?.label ?? 'Unknown sender');
+    return { ...hit, sender_label: label, excerpt: short_excerpt(snippet.excerpt) };
+  });
+  return {
+    messages,
+    next_cursor:
+      hits.length > query.limit ? search_cursor(query.cursor_key, messages.at(-1)!) : null,
+  };
+}
+
+function snippet_sql(index: SearchIndex): string {
+  // The driver binds JS numbers as REAL. FTS5 only applies integer rowid constraints.
+  return `SELECT rowid,snippet(${index},0,'${excerpt_before}','${excerpt_after}','…',26) AS excerpt
+    FROM ${index} WHERE ${index} MATCH ? AND rowid=CAST(? AS INTEGER)`;
 }
 
 export function search_messages(
   database_path: string,
   caller: SearchCaller,
   query: SearchQuery,
-): SearchResults {
+): SearchResults | null {
   const database = new BetterSqlite3(assert_test_database_path(database_path), {
     readonly: true,
     fileMustExist: true,
   });
   try {
-    database.function(
-      'searchable_message',
-      (kind: MessageKind, payload: string, source_kind: SourceKind) => {
-        const message = JSON.parse(payload) as StoredMessage;
-        const sender = sender_kind(kind, message, source_kind);
-        if (query.from !== null && sender !== query.from) return 0;
-        if (source_kind !== 'ticket' && kind === 'prompt' && sender !== 'owner') return 0;
-        return text(message).toLowerCase().includes(query.query) ? 1 : 0;
-      },
-    );
-    // The limit plus one determines whether the next page exists without counting every hit.
-    const [cursor_time, cursor_id, cursor_sequence] = query.cursor ?? [null, null, null];
-    const rows = database.prepare<unknown[], MatchedEvent>(search_sql(caller, query)).all({
-      caller_id: caller.id,
-      since: query.since,
-      before: query.before,
-      cursor_time,
-      cursor_id,
-      cursor_sequence,
-      limit: query.limit + 1,
-    });
-    const messages = rows.slice(0, query.limit).map(({ payload, kind, ...row }) => {
-      const message = JSON.parse(payload) as StoredMessage;
-      return {
-        ...row,
-        sender_kind: sender_kind(kind, message, row.source_kind),
-        sender_label:
-          kind === 'agent_message'
-            ? row.source_kind === 'ticket'
-              ? 'Worker'
-              : row.title
-            : (message.sender_label ?? 'Unknown sender'),
-        excerpt: excerpt(text(message), query.query),
-      };
-    });
-    return {
-      messages,
-      next_cursor: rows.length > query.limit ? search_cursor(messages.at(-1)!) : null,
-    };
+    return database.transaction(() => search_page(database, caller, query))();
   } finally {
     database.close();
   }

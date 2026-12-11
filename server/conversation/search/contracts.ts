@@ -1,15 +1,19 @@
+import { createHash } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
+import { message_match, type MessageMatch } from './match.ts';
 
-export const MESSAGE_SEARCH_INDEX = 'conversation_message_search';
-export const SEARCH_MESSAGE_KINDS = "('prompt','agent_message','message_to_owner')";
 export const SEARCH_SENDER_KINDS = ['owner', 'chief', 'manager', 'ticket', 'unidentified'] as const;
 export type SearchSenderKind = (typeof SEARCH_SENDER_KINDS)[number];
 
-export type SearchCaller = { kind: 'chief' | 'manager'; id: string };
+export const SEARCH_SORTS = ['relevance', 'newest'] as const;
+export type SearchSort = (typeof SEARCH_SORTS)[number];
+export type SearchCaller = { kind: 'chief' | 'manager' | 'ticket'; id: string };
 export type SearchCursor = [created_at: number, conversation_id: string, sequence: number];
 export interface SearchQuery {
-  query: string;
+  match: MessageMatch;
+  sort: SearchSort;
+  cursor_key: string;
   from: SearchSenderKind | null;
   since: number | null;
   before: number | null;
@@ -44,37 +48,43 @@ function date_bound(value: string | undefined, field: 'since' | 'before'): numbe
   return time / 1000;
 }
 
-export function search_cursor(message: SearchMessage): string {
+type MessageReference = Pick<SearchMessage, 'created_at' | 'conversation_id' | 'sequence'>;
+
+export function search_cursor(key: string, message: MessageReference): string {
   return Buffer.from(
-    JSON.stringify([message.created_at, message.conversation_id, message.sequence]),
+    JSON.stringify([key, message.created_at, message.conversation_id, message.sequence]),
   ).toString('base64url');
 }
 
-function read_cursor(token: string | undefined): SearchCursor | null {
+function read_cursor(token: string | undefined, key: string): SearchCursor | null {
   if (token === undefined) return null;
   try {
     if (token.length > 1024 || !/^[\w-]+$/.test(token)) throw new Error();
     const cursor: unknown = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
     if (
       !Array.isArray(cursor) ||
-      cursor.length !== 3 ||
-      !Number.isSafeInteger(cursor[0]) ||
-      typeof cursor[1] !== 'string' ||
-      cursor[1].length === 0 ||
-      !Number.isSafeInteger(cursor[2]) ||
-      cursor[2] < 1
+      cursor.length !== 4 ||
+      cursor[0] !== key ||
+      !Number.isSafeInteger(cursor[1]) ||
+      typeof cursor[2] !== 'string' ||
+      cursor[2].length === 0 ||
+      !Number.isSafeInteger(cursor[3]) ||
+      cursor[3] < 1
     )
       throw new Error();
-    return [cursor[0], cursor[1], cursor[2]];
+    return [cursor[1], cursor[2], cursor[3]];
   } catch {
-    throw new PlannerError('validation', 'cursor must be a conversation search cursor');
+    throw new PlannerError('validation', 'cursor must match the search query, filters, and sort');
   }
 }
 
 export function search_query(raw: Record<string, string | undefined>): SearchQuery {
-  const { query, from } = raw;
-  if (!query?.trim()) throw new PlannerError('validation', 'query must contain the text to find');
-  if (from !== undefined && !SEARCH_SENDER_KINDS.some((kind) => kind === from))
+  const match = message_match(raw.query ?? '');
+  const from = raw.from ?? null;
+  const sort = raw.sort ?? 'relevance';
+  if (sort !== 'relevance' && sort !== 'newest')
+    throw new PlannerError('validation', 'sort must be relevance or newest');
+  if (from !== null && !SEARCH_SENDER_KINDS.some((kind) => kind === from))
     throw new PlannerError('validation', `from must be one of ${SEARCH_SENDER_KINDS.join(', ')}`);
   const since = date_bound(raw.since, 'since');
   const before = date_bound(raw.before, 'before');
@@ -89,12 +99,17 @@ export function search_query(raw: Record<string, string | undefined>): SearchQue
   }
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new PlannerError('validation', 'limit must be an integer from 1 to 100');
+  const cursor_key = createHash('sha256')
+    .update(JSON.stringify([match.expression, match.include_stems, from, since, before, sort]))
+    .digest('base64url');
   return {
-    query: query.toLowerCase(),
-    from: (from as SearchSenderKind | undefined) ?? null,
+    match,
+    from: from as SearchSenderKind | null,
+    sort,
+    cursor_key,
     since,
     before,
-    cursor: read_cursor(raw.cursor),
+    cursor: read_cursor(raw.cursor, cursor_key),
     limit,
   };
 }
