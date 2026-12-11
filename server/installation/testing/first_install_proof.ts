@@ -26,7 +26,6 @@ import { check_home_port } from '../home.ts';
 import {
   PREVIOUS_RELEASE_REPOSITORY,
   RELEASE_REPOSITORY,
-  RELEASE_REPOSITORY_API,
 } from '../../environments/release/source.ts';
 import { run_release_command } from '../../environments/release/process.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
@@ -361,18 +360,19 @@ try {
   const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
   assert.ok(command && credential, 'The actual join command must supply a private credential');
   const historical_api = qualifying && command.includes(' && gh api ');
-  const content_path = `contents/scripts/panels_install.py?ref=${revision}`;
-  const quoted_source = shell_quote(`${RELEASE_REPOSITORY_API}/${content_path}`);
-  const named_sources = [RELEASE_REPOSITORY, PREVIOUS_RELEASE_REPOSITORY].map((repository) =>
+  const repositories = qualifying
+    ? [RELEASE_REPOSITORY, PREVIOUS_RELEASE_REPOSITORY]
+    : [RELEASE_REPOSITORY];
+  const script_source = (repository: string) =>
     historical_api
-      ? shell_quote(`repos/${repository}/${content_path}`) + ' > '
-      : shell_quote(
-          `https://raw.githubusercontent.com/${repository}/${revision}/scripts/panels_install.py`,
-        ) + ' && python3 ',
-  );
+      ? `repos/${repository}/contents/scripts/panels_install.py?ref=${revision}`
+      : `https://raw.githubusercontent.com/${repository}/${revision}/scripts/panels_install.py`;
   assert.ok(
-    command.includes(quoted_source + ' && python3 ') ||
-      (qualifying && named_sources.some((source) => command.includes(source))),
+    repositories.some((repository) =>
+      command.includes(
+        shell_quote(script_source(repository)) + (historical_api ? ' > ' : ' && python3 '),
+      ),
+    ),
     'The join command must fetch the installer pinned to the installed revision',
   );
   if (!historical_api) assert.match(command, / && curl /);
