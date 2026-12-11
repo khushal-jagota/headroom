@@ -125,7 +125,9 @@
   let confirmDialog: UpdateConfirm;
   let macAvailable = $state(false);
   async function openUpdate(): Promise<void> {
-    if (await desktopBridge()?.macUpdateAvailable?.().catch(() => false)) {
+    const bridge = desktopBridge();
+    const nativeUpdate = await (bridge?.supportsDesktopUpdate?.() ?? bridge?.macUpdateAvailable?.())?.catch(() => false);
+    if (nativeUpdate) {
       if (await window.__panelsPrepareScreenReplacement?.() === false) {
         updateError = "Panels could not save the current screen for the update. Try again.";
         return;

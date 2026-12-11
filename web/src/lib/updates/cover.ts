@@ -4,7 +4,7 @@ import { updateWords, type UpdateSuccess } from "./logic/presentation";
 import type { UpdatePauseReason } from "./writePause";
 
 export type UpdateCoverView = {
-  phase: "updating" | "late" | "failed";
+  phase: "updating" | "late" | "failed" | "settled";
   title: string;
   lead: string;
   detail?: string | null;

@@ -1,24 +1,25 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { MachineUpdateState, UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
 import { UpdateConnectionError, type DesktopServerStatus, type DesktopUpdateRun,
-  type DesktopUpdateServer, type DesktopUpdateView } from './contracts';
+  type DesktopUpdateServer, type DesktopUpdateView, type MacUpdateOffer } from './contracts';
 import { RUN_POLL_MS } from './configuration';
 
 type Step = Extract<DesktopUpdateView, { phase: 'running' | 'late' }>['step'];
 
 export function desktopUpdateRun({
-  server, macAvailable, prepareMac, installMac, changed,
+  server, checkMac, installMac, changed,
   delay = (signal: AbortSignal) => wait(RUN_POLL_MS, undefined, { signal }),
 }: {
   server: () => DesktopUpdateServer | null;
-  macAvailable: () => boolean;
-  prepareMac: (requiredBridge?: number) => Promise<void>;
-  installMac: (requiredBridge?: number) => Promise<void>;
+  checkMac: () => Promise<boolean>;
+  installMac: (requiredBridge?: number) => Promise<boolean>;
   changed: () => void;
   delay?: (signal: AbortSignal) => Promise<void>;
 }): DesktopUpdateRun {
   let view: DesktopUpdateView = { phase: 'unavailable', status: null };
   let status: DesktopServerStatus | null = null;
+  let mac: MacUpdateOffer = 'current';
+  let offerRequest = 0;
   let serverForRun: DesktopUpdateServer | null = null;
   let selected: DesktopServerStatus | null = null;
   let attempt: UpdateAttemptView | null = null;
@@ -32,6 +33,9 @@ export function desktopUpdateRun({
   }
   function progress(step: Step, late = false): void {
     show({ phase: late ? 'late' : 'running', step, status });
+  }
+  function macCheckFailed(): void {
+    show({ phase: 'failed', status, restored: false, detail: 'The Mac app could not check for updates.', retry: true, mac: true });
   }
 
   async function reachableStatus(api: DesktopUpdateServer, signal: AbortSignal): Promise<DesktopServerStatus> {
@@ -98,18 +102,12 @@ export function desktopUpdateRun({
     const previous = retryAfter;
     retryAfter = null;
     const signal = operation.signal;
-    progress(selected ? 'server' : 'mac');
+    progress(serverForRun ? 'server' : 'mac');
     void (async () => {
       try {
         const api = serverForRun;
         if (api && selected) {
-          if (!attempt) {
-            progress('mac');
-            await prepareMac(selected.available?.compatibility?.desktop_shell.minimum_bridge_version);
-            signal.throwIfAborted();
-            progress('server');
-            attempt = await acceptAttempt(api, selected, signal);
-          } else if (retrying && previous === 'server') attempt = await acceptAttempt(api, selected, signal);
+          if (!attempt || previous === 'server') attempt = await acceptAttempt(api, selected, signal);
           else if (retrying && previous === 'machines') {
             const latest = await api.status(signal);
             const failed = latest.machines.filter(row => row.attempt_id === attempt?.attempt_id &&
@@ -118,15 +116,25 @@ export function desktopUpdateRun({
             await Promise.all(failed.map(machine => api.retryMachine(machine, signal)));
           }
           await followServer(api, signal);
+          signal.throwIfAborted();
+          serverForRun = null;
         }
         signal.throwIfAborted();
-        progress('mac');
-        await installMac(selected?.available?.compatibility?.desktop_shell.minimum_bridge_version);
+        if (mac === 'check_failed' && !retrying) {
+          macCheckFailed();
+          return;
+        }
+        if (mac !== 'current') {
+          progress('mac');
+          const restarting = await installMac(selected?.available?.compatibility?.desktop_shell.minimum_bridge_version);
+          if (signal.aborted || restarting) return;
+        }
+        show({ phase: 'done', status });
       } catch (error) {
         if (signal.aborted) return;
         const restored = attempt?.state === 'failed' && status?.card?.experience?.failure?.previous_version_available === true;
         show({
-          phase: 'failed', status, restored,
+          phase: 'failed', status, restored, mac: !serverForRun,
           detail: error instanceof Error ? error.message : 'Panels could not complete the update.',
           retry: attempt?.state !== 'failed' || retryAfter !== null,
         });
@@ -140,6 +148,7 @@ export function desktopUpdateRun({
     active = false;
     serverForRun = null;
     status = selected = attempt = null;
+    mac = 'current';
     machines = [];
     retryAfter = null;
     show({ phase: 'unavailable', status: null });
@@ -150,19 +159,23 @@ export function desktopUpdateRun({
     view: () => view,
     loadOffer: async () => {
       if (active) return;
+      const request = ++offerRequest;
       const signal = operation.signal;
       const api = server();
-      const latest = await api?.status(signal).catch(() => null) ?? null;
-      if (signal.aborted || active) return;
+      const [latest, macOffer] = await Promise.all([
+        api?.status(signal).catch(() => null) ?? null,
+        checkMac().then<MacUpdateOffer>(available => available ? 'available' : 'current')
+          .catch(() => 'check_failed' as const),
+      ]);
+      if (signal.aborted || active || request !== offerRequest) return;
       status = latest;
-      if (!macAvailable()) {
-        show({ phase: 'unavailable', status: null });
-        return;
-      }
+      mac = macOffer;
       const withServer = !!latest?.available && latest.allowed_actions.includes('update');
       serverForRun = withServer ? api : null;
       selected = withServer ? latest : null;
-      show({ phase: 'offer', status: latest, withServer });
+      if (withServer || mac === 'available') show({ phase: 'offer', status: latest, withServer, mac });
+      else if (mac === 'check_failed') macCheckFailed();
+      else show({ phase: 'unavailable', status: null });
     },
     confirm: () => {
       if (view.phase !== 'offer' || active) return;
@@ -172,7 +185,12 @@ export function desktopUpdateRun({
       begin(false);
     },
     retry: () => {
-      if (view.phase === 'failed' && view.retry) begin(true);
+      if (view.phase !== 'failed' || !view.retry) return;
+      if (!active) {
+        active = true;
+        changed();
+      }
+      begin(true);
     },
     dismiss: () => {
       if (view.phase === 'running' || view.phase === 'late') return false;

@@ -11,7 +11,6 @@ import { DesktopReleaseSource, prepareNativeInstall } from './package';
 export function startShellUpdates(
   serverAddress: () => string | null,
   runActive: () => boolean,
-  readinessChanged: () => void,
 ): ShellUpdates {
   const source = new DesktopReleaseSource();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -65,44 +64,43 @@ export function startShellUpdates(
       }
     })().finally(() => {
       checking = undefined;
-      readinessChanged();
       // Set the timer only after a successful check. A failed C never installs the retained B.
       if (ready()) lifecycle.downloaded();
       void offerCompatibility().catch(logError);
     });
-    readinessChanged();
     return checking;
   }
 
-  async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate> {
+  async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate | null> {
+    // Let an earlier background check finish before looking up the current release.
+    if (checking) await checking;
     await check();
     if (issue) throw issue;
     const candidate = verified;
-    if (!offered || !candidate) throw new Error('The Mac update is no longer available.');
+    if (!offered || !candidate) return null;
     if (candidate.bridgeVersion < Math.max(floor, requiredBridge))
       throw new Error('The available Mac update does not support this server yet.');
     return candidate;
   }
 
-  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number): Promise<void> {
-    if (stopped || quittingForInstall || (runActive() && !confirmedRun)) return;
+  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number): Promise<boolean> {
+    if (stopped || quittingForInstall || (runActive() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
     lifecycle.downloadPending();
-    readinessChanged();
     try {
       // Resolve a newer release even if this process already verified a previous one.
       const candidate = await latestVerified(requiredBridge);
-      if (stopped || (confirmedRun && !runActive())) return;
+      if (!candidate || stopped || (confirmedRun && !runActive())) return false;
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       await prepareNativeInstall(candidate);
       console.info(`Desktop update: macOS staged ${candidate.version}`);
       quittingForInstall = true;
       if (relaunch) autoUpdater.quitAndInstall();
       else app.quit();
+      return true;
     } finally {
       installing = false;
-      readinessChanged();
     }
   }
 
@@ -165,10 +163,16 @@ export function startShellUpdates(
   return {
     windowChanged: lifecycle.windowChanged,
     requireBridgeVersion,
-    readyToInstall: ready,
-    restartToUpdate: () => { if (ready()) void install(true, false).catch(logError); },
     available: () => !stopped && (!installing || runActive()) && (offered || runActive()),
-    prepareForUpdate: async requiredBridge => { await latestVerified(requiredBridge); },
+    // The offer reads metadata only. It must not wait for a background ZIP or
+    // replace the provider state used by its download.
+    checkForOffer: async () => {
+      try { return (await new DesktopReleaseSource().latest()) !== null; }
+      catch (error) {
+        logError(error);
+        throw error;
+      }
+    },
     installForUpdate: requiredBridge => install(true, true, requiredBridge),
     interceptQuit: () => {
       if (quittingForInstall) return false;

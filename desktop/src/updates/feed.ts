@@ -22,6 +22,7 @@ export async function updateFeed(): Promise<string> {
   for (let page = 1; ; page++) {
     const response = await net.fetch(`https://api.github.com/repos/${REPOSITORY}/releases?per_page=100&page=${page}`, {
       headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) throw new Error(`Desktop release lookup failed: ${response.status}`);
