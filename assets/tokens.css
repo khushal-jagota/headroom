@@ -210,6 +210,8 @@
   /* Gridlines a step firmer (10%) so the plot has an edge; axis labels 11px in the tertiary tone,
    * quieter than the card's text (round 17). */
   --chart-grid: #ffffff1a;
+  /* An empty plot's frame: the grid a step fainter, so it reads as room kept, not as a chart. */
+  --chart-grid-faint: #ffffff10;
   --chart-axis-size: 11px;
   --chart-border-strong: #ffffff24;
   /* Chart text: labels, captions, legends and axes are Small text in the tertiary tone. */

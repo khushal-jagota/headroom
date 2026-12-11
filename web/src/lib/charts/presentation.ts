@@ -70,6 +70,47 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
 }
 
+/** The readings a chart draws, without its target. */
+export function chartReadings(data: LineChartDatum[]): number[] {
+  return data.flatMap(datum => Object.entries(datum.values).flatMap(([key, reading]) => key !== 'target' && reading !== undefined ? [reading] : []));
+}
+
+/** Whole-number ticks: for a count field, or when every reading on show is a whole number. */
+export function hasWholeAxis(block: ChartBlock, data: LineChartDatum[], projection?: ChartProjection, range = 'all'): boolean {
+  const readings = chartReadings(data);
+  return hasCountAxis(block, projection, range) || (readings.length > 0 && readings.every(Number.isInteger));
+}
+
+/** What a measure chart's headline number is: the latest day ("Today so far" or its date), or the total of a summed chart. */
+export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHeadline, 'value' | 'label'>, today?: string): string | undefined {
+  if (!block.measure_id || headline.value === undefined) return undefined;
+  if (block.aggregate === 'sum' && headline.label === undefined) return 'Total';
+  if (!headline.label) return undefined;
+  if (headline.label === today) return 'Today so far';
+  const day = new Date(headline.label + 'T12:00:00Z');
+  return Number.isNaN(day.getTime()) ? headline.label : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * The two ends of an empty chart's frame: where its range starts, at the left, and where it ends,
+ * at the right. A measure's Week and Month end today; its All time has no start until it has a
+ * reading, so it shows only today. A dataset chart's range names both ends.
+ */
+export function frameDays(block: ChartBlock, data: LineChartDatum[], projection: ChartProjection | undefined, range: string, today?: string): LineChartDatum[] {
+  const day = (date: string, position: number): LineChartDatum => ({ key: date, label: date, position, values: {},
+    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : date });
+  const selected = categoryRange(projection, range);
+  let first = selected?.first_date ?? data[0]?.axisLabel ?? data[0]?.key, last = selected?.last_date ?? data.at(-1)?.axisLabel ?? data.at(-1)?.key;
+  if (block.measure_id && !selected) {
+    last = today ?? data.at(-1)?.key;
+    const back = range === 'week' ? 6 : range === 'month' ? 29 : undefined;
+    if (last && back !== undefined) { const start = new Date(last + 'T12:00:00Z'); start.setUTCDate(start.getUTCDate() - back); first = start.toISOString().slice(0, 10); }
+    else first = data[0]?.key ?? last;
+  }
+  if (!last) return [];
+  return first && first !== last ? [day(first, 0), day(last, 1)] : [day(last, 1)];
+}
+
 /** A saved range a charts read can name. Anything else is no choice. */
 export function shownRange(range: unknown): CategoryChartRange['id'] | undefined {
   return typeof range === 'string' && Object.hasOwn(RANGE_LABELS, range) ? range as CategoryChartRange['id'] : undefined;

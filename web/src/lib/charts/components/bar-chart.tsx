@@ -4,7 +4,7 @@ import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
 import type { ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
-import { chartHeadline, chartTone, formatReading, formatAxisTick, hasCountAxis, categoryRange, seriesKey } from '../presentation';
+import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
 import { seriesColor } from './indicators';
@@ -44,8 +44,8 @@ Chart.register({
   afterDatasetDraw(chart, args) { if (chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked && args.meta.type === 'bar') chart.ctx.restore(); },
 });
 
-export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false }: {
-  showLegend?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
+export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false, loading = false }: {
+  showLegend?: boolean; loading?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null), chart = useRef<Chart<'bar' | 'line'> | null>(null);
   const callback = useRef(onActive); callback.current = onActive;
@@ -65,6 +65,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     c.update('none');
   }
   const reduce = useReducedMotion();
+  // A plot with no readings keeps its frame: its gridlines stay, its numbers go.
+  const readingless = loading || chartReadings(data).length === 0;
   const plotted = series.length ? series : [{ name: block.title ?? 'Current', points: [] }];
   const latest = data.at(-1)?.values;
   const selectedRange = categoryRange(projection, range);
@@ -125,7 +127,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         },
         scales: {
           x: { stacked: block.stacked, border: { display: false }, grid: { display: false }, ticks: { ...axis, maxRotation: 0, maxTicksLimit: dateAxis ? 4 : undefined } },
-          y: { stacked: block.stacked, position: showLegend ? 'left' : 'right', beginAtZero: true, min: block.domain?.[0], max: block.domain?.[1], border: { display: false }, grid: { color: color('--chart-grid') }, ticks: { ...axis, maxTicksLimit: 5, precision: hasCountAxis(block, projection, range) ? 0 : undefined, callback: v => formatAxisTick(block, Number(v)) } },
+          y: { stacked: block.stacked, position: showLegend ? 'left' : 'right', beginAtZero: true, min: block.domain?.[0], max: block.domain?.[1], border: { display: false }, grid: { color: color('--chart-grid') }, ticks: { ...axis, display: !readingless, maxTicksLimit: 5, precision: hasWholeAxis(block, data, projection, range) ? 0 : undefined, callback: v => formatAxisTick(block, Number(v)) } },
         },
         onHover: (event, elements) => {
           const i = elements[0]?.index ?? null;
@@ -156,7 +158,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     } else chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     // v5.2: a chat snapshot's key starts on the plot area's left edge (past the y-axis numbers).
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend]);
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless]);
 
   useEffect(repaint, [index]);
 
@@ -184,7 +186,9 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     {(showLegend || block.stacked) && <SeriesLegend series={entries} inset={legendInset} />}
     {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
         whole of it, axis labels included, reads in one glance with the words around it. */}
-    <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 176 : 242) }}>
+    {/* A page chart's bars stand as tall as a line chart's plot and date axis together
+        (120 + 26 compact, 216 + 26 full), so line and bar cards in one row line up. */}
+    <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 146 : 242) }}>
       <canvas ref={ref} role="slider" tabIndex={data.length ? 0 : -1} aria-label={`${block.title ?? 'Chart'}, explore observations`}
         aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={Math.max(1, (index ?? data.length - 1) + 1)}
         aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : formatReading(block, reading)}`}
@@ -200,6 +204,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
           const next = event.key === 'Escape' ? null : event.key === 'Home' ? 0 : event.key === 'End' ? data.length - 1 : Math.max(0, Math.min(data.length - 1, (index ?? data.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1)));
           inspect(next, 'keyboard');
         }} />
+      {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
     </div>
   </>;
 }
