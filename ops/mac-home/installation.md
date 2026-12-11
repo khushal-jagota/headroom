@@ -157,6 +157,12 @@ Run the printed command on the other machine. The same command supports Linux x8
 See the [Linux installation notes](../linux-executor/installation.md) or [Apple Silicon installation notes](../mac-executor/typescript-installation.md).
 The new machine signs in to its own providers, as in step 1.
 
+## Panels for iPhone
+
+The native app requires iOS 18 or later. The public TestFlight invitation will appear here when the beta opens.
+
+Set up [remote access](#4-reach-the-home-from-a-different-device) for your Panels home first. Sign in to Tailscale on your iPhone with the allowed login. In Panels, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
+
 ## Stop, restart, and backup
 
 Set the installation's root and label. These are the defaults:
