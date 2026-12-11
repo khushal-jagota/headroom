@@ -1,6 +1,5 @@
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { RETIRED_WORKER_TYPES, type WorkflowDefinition } from '../../worker_types/contracts.ts';
-export const REVISION_GUIDANCE_MAX_CHARACTERS = 10000;
 export const TICKET_FIELDS_ONLY_FROM_ABOVE = new Set([
   'title',
   'project_id',
@@ -78,8 +77,4 @@ export function validate_body(body: string, what: string): void {
 }
 export function validate_revision_guidance(message: string): void {
   validate_body(message, 'revision guidance');
-  if (Array.from(message).length > 10000)
-    throw new PlannerError('validation', 'revision guidance must be at most 10000 characters', {
-      maximum_characters: 10000,
-    });
 }
