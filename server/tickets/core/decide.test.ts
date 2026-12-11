@@ -130,8 +130,8 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   },
 );
 
-// Exact JSON numeric kinds and codepoint bounds precede every write and retry.
-test('command admission preserves integer digits, holder kinds, and Unicode bounds', () => {
+// Exact JSON numeric kinds precede every write and retry.
+test('command admission preserves integer digits and holder kinds', () => {
   const base = command(1, 'approve');
   for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
     expect(() => parse_command({ ...base, proposal_id })).toThrow('positive integer');
@@ -141,8 +141,6 @@ test('command admission preserves integer digits, holder kinds, and Unicode boun
   expect(() => parse_command({ ...base, edited_body: 'Edited proposal' })).toThrow(
     'unknown decision command fields',
   );
-  expect(() => parse_command({ ...base, message: '🧭'.repeat(10001) })).toThrow('10000');
-  expect(parse_command({ ...base, message: '🧭'.repeat(10000) }).message).toHaveLength(20000);
   const revision = 900719925474099312345n;
   const db = fixture(),
     original = propose(db, create(db), 'Original');

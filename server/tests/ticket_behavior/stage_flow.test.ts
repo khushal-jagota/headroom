@@ -153,14 +153,15 @@ test('an approval opens the next step with the decision in one prompt (#23)', as
   expect(opener!.text).toContain('Keep it small.');
 });
 
-test('a send back returns the Ticket to the same step with the note', async () => {
+test('a send back returns the Ticket to the same step with the full long note', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
   await world.work(ticket, 'First try.');
   await world.settle();
   world.take();
-  expect((await world.owner.send_back(ticket, 'Redo it with more detail.')).status).toBe(200);
+  const guidance = 'Redo it with more detail. 🧭\n'.repeat(1000);
+  expect((await world.owner.send_back(ticket, guidance)).status).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
     stage: 'needs_what_changes',
@@ -170,7 +171,7 @@ test('a send back returns the Ticket to the same step with the note', async () =
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
   expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_what_changes' });
-  expect(opener!.text).toContain('Redo it with more detail.');
+  expect(opener!.text).toContain(guidance);
 });
 
 test('an edit of a settled field changes the value and starts no work', async () => {
