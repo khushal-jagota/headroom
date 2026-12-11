@@ -6,7 +6,7 @@ import BetterSqlite3 from 'better-sqlite3';
 import WebSocket from 'ws';
 import type { StartedServer } from '../core/start.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { DEMO_REQUEST_BURST } from './exposure.ts';
+import { DEMO_REFUSAL_MESSAGE, DEMO_REQUEST_BURST } from './exposure.ts';
 import { demoConfig, startDemoHome } from './home.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'panels-demo-'));
@@ -166,7 +166,7 @@ test.each(Object.entries(refused))('anonymous owner cannot use %s', async (_labe
     const response = await request(method, path.replace('{ticket}', ticketID), body);
     expect(response.status, `${method} ${path}`).toBe(404);
     expect(await response.json(), `${method} ${path}`).toEqual({
-      detail: 'This route is unavailable in this home.',
+      error: { code: 'unavailable_in_this_home', message: DEMO_REFUSAL_MESSAGE },
     });
   }
 });
@@ -190,6 +190,23 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
     expect((await status.json()).machines).toMatchObject([{ is_home: true, available: false }]);
   } finally {
     vi.unstubAllEnvs();
+  }
+});
+
+test('the iPhone Manager screen can read its page and workspace', async () => {
+  const managers = await request('GET', '/api/managers?detail=summary');
+  const managerID = (await managers.json()).managers[0].id;
+  for (const path of [
+    `/api/managers/${managerID}/page`,
+    `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
+    `/api/managers/${managerID}/workspace`,
+    `/api/managers/${managerID}/workspace-content`,
+    '/api/headlines',
+    '/api/resource-body?key=%2Fapi%2Fheadlines',
+  ]) {
+    const response = await request('GET', path);
+    expect(response.status, path).toBe(200);
+    await response.body?.cancel();
   }
 });
 

@@ -1,0 +1,8 @@
+[Unit]
+Description=Listener for the Panels Apple review demo
+
+[Socket]
+ListenStream=127.0.0.1:18867
+
+[Install]
+WantedBy=sockets.target

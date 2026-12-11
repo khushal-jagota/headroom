@@ -76,6 +76,8 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 export interface ServerOptions {
   config?: Config;
   httpExposure?: HttpExposure;
+  /** A socket opened by the entry's own launcher. An exposed home adopts no other listener. */
+  listenerFd?: number;
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;

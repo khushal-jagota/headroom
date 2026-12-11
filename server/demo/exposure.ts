@@ -26,6 +26,10 @@ const reads = new Set([
   '/api/tickets/:ticket_id/workspace/fields/:field',
   '/api/managers',
   '/api/managers/:item_id/workspace',
+  '/api/managers/:item_id/workspace-content',
+  '/api/managers/:item_id/page',
+  '/api/managers/:item_id/page/readings',
+  '/api/headlines',
   '/api/chief/conversation',
   '/api/chief/page',
   '/api/workers/chief-of-staff/settings',
@@ -47,6 +51,7 @@ const reads = new Set([
 ]);
 const writes = new Set([decision, '/api/review-skips', conversation + '/owner-read']);
 const resources = new Set([
+  '/api/headlines',
   '/api/chief/page',
   '/api/chief/conversation/start-values',
   '/api/workers/chief-of-staff/settings',
@@ -60,6 +65,9 @@ const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
 
 export const DEMO_REQUEST_BURST = 240;
+// Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
+export const DEMO_REFUSAL_MESSAGE =
+  'This sample home shows sample work only. It does not send messages or run agents.';
 const REQUESTS_PER_SECOND = 20;
 
 export function createDemoExposure(now = () => performance.now()): HttpExposure {
@@ -95,5 +103,6 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
     maxLiveConnections: 16,
     maxLiveSubscriptions: 16,
     executorTransport: false,
+    refusalMessage: DEMO_REFUSAL_MESSAGE,
   };
 }

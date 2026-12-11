@@ -20,11 +20,13 @@ export function startDemoHome(
   config: ReturnType<typeof demoConfig>,
   onShutdownComplete?: ShutdownCompletion,
   now?: () => number,
+  listenerFd?: number,
 ) {
   seedDemo(config.db_path);
   return startServer({
     config,
     httpExposure: createDemoExposure(now),
+    listenerFd,
     createUsageService: ({ config, clock }) =>
       makeUsageService(config, { now: () => clock.now(), ratesFetcher: () => null }),
     onShutdownComplete,
