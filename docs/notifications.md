@@ -1,6 +1,6 @@
 # Notifications
 
-A notification is a phone or desktop push for a kind of attention the owner selected, sent at the moment that attention newly becomes true. Notifications exist so the owner can see when something needs attention while Headroom is closed.
+A notification is a phone or desktop push for a kind of attention the owner selected, sent at the moment that attention newly becomes true. Notifications exist so the owner can see when something needs attention while Panels is closed.
 
 ## What it is made of
 
@@ -33,11 +33,11 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. A conversation event updates the flags of its Ticket, Manager or Chief by the same rule.
 
-A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Headroom checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
+A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Panels checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
 Backlog suppresses Ticket approval, assignment, and pending-answer alerts, including queued delivery. Resume restores eligibility for the current obligation. Unread-message and failure alerts still describe real events.
 
-A conversation's flags come from its whole history of events. Headroom keeps each conversation's current answer, with the last event it covers, and writes it in the same transaction as each new event. A start reads that kept answer and applies only the newer events, so the start does not grow with history. A kept answer made under older rules, or one that no longer fits its conversation, is computed again from the history. After each start, a background pass also replays every conversation and compares. A difference is corrected and logged.
+A conversation's flags come from its whole history of events. Panels keeps each conversation's current answer, with the last event it covers, and writes it in the same transaction as each new event. A start reads that kept answer and applies only the newer events, so the start does not grow with history. A kept answer made under older rules, or one that no longer fits its conversation, is computed again from the history. After each start, a background pass also replays every conversation and compares. A difference is corrected and logged.
 
 The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. An ask awaits an answer only while its turn is open. When the turn ends, its unanswered asks clear, so the next ask can raise a new edge.
 
@@ -45,7 +45,7 @@ A message push names its sender and shows a short plain-text preview. An approva
 
 The browser and iPhone Settings change the same preferences. A failed save keeps the confirmed value and shows an error. A preference change affects future edges and does not replay the past.
 
-Headroom can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker only handles pushes. It does not cache the app, and there is no offline copy.
+Panels can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker only handles pushes. It does not cache the app, and there is no offline copy.
 
 ## Decisions that shape it
 

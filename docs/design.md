@@ -1,6 +1,6 @@
 # Design
 
-Headroom's interface is meant to feel like a quiet desktop: near-black surfaces, almost no chrome, and content that is the thing itself. The owner built the tool, so the screen does not explain it back to him. [`DESIGN.md`](../DESIGN.md) holds the principles and `assets/tokens.css` the values. This page is how they show up in the product and how screens are assembled.
+Panels's interface is meant to feel like a quiet desktop: near-black surfaces, almost no chrome, and content that is the thing itself. The owner built the tool, so the screen does not explain it back to him. [`DESIGN.md`](../DESIGN.md) holds the principles and `assets/tokens.css` the values. This page is how they show up in the product and how screens are assembled.
 
 ## How the principles show up
 

@@ -25,7 +25,7 @@
   const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
   // The guide ships offline. Supporting pages open from the official public product repository.
   const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
-    `](${new URL(relative, "https://github.com/khushal-jagota/headroom/blob/main/ops/mac-home/installation.md").href})`);
+    `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
   const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
 
   onMount(async () => {

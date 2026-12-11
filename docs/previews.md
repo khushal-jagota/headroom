@@ -5,7 +5,7 @@ A preview lets the owner open a running application from a Ticket. The applicati
 ## What it is made of
 
 - **A registry.** One preview per Ticket, each with a fresh generation in its address: `/dev/tickets/<ticket-id>/<generation>/` on the existing tailnet HTTPS origin.
-- **A proxy inside Headroom.** It routes that generation to the assigned machine. Machine code forwards requests to the Worker's dev server on loopback. It does not rewrite pages or strip the prefix, so the app must serve under that exact base path.
+- **A proxy inside Panels.** It routes that generation to the assigned machine. Machine code forwards requests to the Worker's dev server on loopback. It does not rewrite pages or strip the prefix, so the app must serve under that exact base path.
 - **The preview commands.** `panels preview prepare`, `register`, `show`, and `stop`. Only the Chief runs them, and each names the Ticket with `--ticket`. Workers and Managers do not publish previews: the CLI refuses them, and the server admits only the Chief. A Worker sends its port to the Chief. The steps are in [ops/runbooks/application-preview.md](../ops/runbooks/application-preview.md).
 
 ```
@@ -38,20 +38,20 @@ The lifecycle checks active previews once per second and after record changes. M
 
 ## Why the content has to be trusted
 
-Preview pages run in Headroom's own browser origin. Their scripts can call Headroom's APIs and read its storage. The app runs under the same account as machine code. The registration check proves where a process runs from. It does not prove who wrote it or contain it. Never put a vendor demo, a downloaded sample, or a page with third-party scripts behind a preview.
+Preview pages run in Panels's own browser origin. Their scripts can call Panels's APIs and read its storage. The app runs under the same account as machine code. The registration check proves where a process runs from. It does not prove who wrote it or contain it. Never put a vendor demo, a downloaded sample, or a page with third-party scripts behind a preview.
 
 The tailnet is the gate: only tailnet members reach the origin. It is not local authentication. Any process on the host can reach a loopback port.
 
-## The load it places on Headroom
+## The load it places on Panels
 
-Preview traffic passes through the server and machine code. Headroom caps concurrent requests and WebSockets, globally and per preview, and limits transfer. Streams share the transfer limit in the order they ask, so a busy preview cannot starve one of its own requests. Excess gets a busy response at once, with no queue. These bounds protect ordinary Headroom work from the proxy. They do not limit the app's own CPU or memory.
+Preview traffic passes through the server and machine code. Panels caps concurrent requests and WebSockets, globally and per preview, and limits transfer. Streams share the transfer limit in the order they ask, so a busy preview cannot starve one of its own requests. Excess gets a busy response at once, with no queue. These bounds protect ordinary Panels work from the proxy. They do not limit the app's own CPU or memory.
 
 ## Decisions that shape it
 
-- Previews run in the same origin as Headroom. Use them only for trusted content.
+- Previews run in the same origin as Panels. Use them only for trusted content.
 - One fixed worktree and port per generation. A replacement listener must prove the same ownership.
 - No rewriting. The app adapts to the base path, which keeps the proxy simple and honest.
-- Bounded inside Headroom so a busy preview cannot starve the workspace.
+- Bounded inside Panels so a busy preview cannot starve the workspace.
 
 ## Code
 

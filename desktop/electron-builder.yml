@@ -6,7 +6,7 @@ files:
 publish:
   - provider: github
     owner: khushal-jagota
-    repo: headroom
+    repo: panels
 mac:
   icon: resources/icon.icns
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.

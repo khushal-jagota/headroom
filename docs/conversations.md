@@ -94,10 +94,10 @@ Every send returns a fate. An accepted message's ID also names its later outcome
 | --- | --- |
 | accepted | Home holds the message and owns its delivery. Its outcome comes later. |
 | started | The prompt reached a live backend. |
-| queued | Headroom is holding it until the agent is free. |
+| queued | Panels is holding it until the agent is free. |
 | injected | A steer was admitted into the running turn. |
 | refused | Delivery did not happen, and the reason says why. |
-| uncertain | The prompt may have crossed the wire. Headroom does not retry it. |
+| uncertain | The prompt may have crossed the wire. Panels does not retry it. |
 | suppressed | Dropped on purpose before the wire, usually because a notice went stale. |
 | recorded | A message to the owner was written. No backend was called. |
 
@@ -137,13 +137,13 @@ An executor agent can keep its process, turn, open asks and capability across a 
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.
 
-An agent can start a background task, such as a long test run, that outlives its turn. Headroom records task starts and ends in history and names live tasks after the turn. A live task keeps the child active. Stop and the composer still follow the turn alone. If the child goes away first, Headroom asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
+An agent can start a background task, such as a long test run, that outlives its turn. Panels records task starts and ends in history and names live tasks after the turn. A live task keeps the child active. Stop and the composer still follow the turn alone. If the child goes away first, Panels asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
 
 Claude startup and settings notices appear as persistent system lines, even outside a turn. A storage warning distinguishes missing Claude history from an unsaved global configuration. The response remains in Panels, but a resume can miss Claude history that it could not save. Panels accepts Claude’s automatic compaction window without an override.
 
-Each driver declares whether background completion wakes its agent. Claude wakes itself. Codex uses a completion notice from Headroom to resume and read background results. Its experimental native wake setting stays off. Its driver reports the turn and its reason, which appears where a prompt normally goes. Headroom records that turn's text, tools, usage, and ending. The status and spinner show that it works. Queue waits, Steer joins the turn, and Send now interrupts it. For a driver that needs a prompt, Headroom sends a short completion notice through the same route as lost-task notices.
+Each driver declares whether background completion wakes its agent. Claude wakes itself. Codex uses a completion notice from Panels to resume and read background results. Its experimental native wake setting stays off. Its driver reports the turn and its reason, which appears where a prompt normally goes. Panels records that turn's text, tools, usage, and ending. The status and spinner show that it works. Queue waits, Steer joins the turn, and Send now interrupts it. For a driver that needs a prompt, Panels sends a short completion notice through the same route as lost-task notices.
 
-Headroom can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
+Panels can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
 
 Delivery never reads Ticket state. Two read-only hooks, set at server start, answer for the Ticket core. `may_start_turn` decides whether a direct message or an idle compaction may start a turn: the owner always gets through, and anyone else, an idle compaction included, is refused while the Ticket is Done or backlogged, or when the conversation is no longer the Ticket's current one. A block stops new work, not a message sent on purpose: while the Ticket is blocked, the Chief and Managers get through, and other Tickets and idle compaction do not. A notice from Panels itself has no sender, and the hook does not ask about it. `pre_dispatch_validate` runs just before a held message is sent, and drops it when the need that it carries has ended. A refused message is suppressed with its reason, such as `ticket_is_done`. Home asks the turn rule once more before it accepts a message to a Ticket, so a sender that the rule refuses gets the refusal and its reason instead of `accepted`. An agent's message that is accepted and then discarded or refused settles in the recipient ledger, and the ledger tells its sender once, through a [notice](needs.md).
 
@@ -153,7 +153,7 @@ A save that fails for a passing reason, such as contention, retries until it suc
 
 New conversation ends the running turn, discards held work, and links a fresh conversation. The old notebook stays as history, and only the active conversation accepts sends.
 
-After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
+After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Panels never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
 
 Startup uses retained conversation and workspace records to recognize deleted Tickets and close their open interruptions. Their conversation history and delivery outcomes remain available. A repeat of the same recovery send reuses its queue position or recorded outcome.
 
@@ -183,7 +183,7 @@ A choice of backend, model and reasoning effort is always whole, and one functio
 
 Claude tool refusals appear as a system line in Full, with the reason when Claude supplies one. Focus hides these lines.
 
-Permission asks are always shown and always wait for an answer. Headroom does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
+Permission asks are always shown and always wait for an answer. Panels does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
 
 ## The workspace for an agent
 
@@ -205,15 +205,15 @@ Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goa
 
 The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
 
-After each application save, Headroom updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
+After each application save, Panels updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
 The pane reads a stored view that is built from the notebook. When the app connection returns, an open, visible pane catches up from that record without another send. A hidden or collapsed pane still reconciles sends with unknown outcomes. During an update, the new server rebuilds stale views for the Chief, active Managers and unfinished Tickets before it accepts connections. Other conversations rebuild in the background, one at a time. Opening a waiting conversation moves it ahead of unopened ones. Its pane retries until the whole history is ready.
 
 ## Decisions that shape it
 
-- One input path, so whatever an agent knows from Headroom can be read in its notebook.
+- One input path, so whatever an agent knows from Panels can be read in its notebook.
 - The fate reports delivery honestly, and nothing that may have reached the agent is retried automatically.
-- Each real agent identity has one home and one login. Headroom launches children against those homes and keeps no copy of a credential.
+- Each real agent identity has one home and one login. Panels launches children against those homes and keeps no copy of a credential.
 
 ## Code
 

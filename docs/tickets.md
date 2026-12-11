@@ -1,6 +1,6 @@
 # Ticket lifecycle
 
-A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Headroom can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
+A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Panels can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
 
 A new or changed Ticket title can have at most six words, split on spaces. Existing longer titles stay in place and do not prevent other edits.
 
@@ -31,7 +31,7 @@ Worker files a proposal for the current stage
                   next stage
 ```
 
-A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Headroom never repeats a proposal commit after an uncertain result.
+A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Panels never repeats a proposal commit after an uncertain result.
 
 Only the Ticket's own Worker files proposals. The owner, Chief, and Managers decide them, and never write them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
 
