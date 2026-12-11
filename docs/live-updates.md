@@ -1,6 +1,6 @@
 # Live screens
 
-An open Headroom screen moves when the record moves, without a manual refresh. This page covers how the browser and the phone read, how they write, how they learn about changes, and what a busy mark means. The server never pushes a copy of the changed data inside the wake-up. It says only that something was written, and each screen re-reads what it shows.
+An open Panels screen moves when the record moves, without a manual refresh. This page covers how the browser and the phone read, how they write, how they learn about changes, and what a busy mark means. The server never pushes a copy of the changed data inside the wake-up. It says only that something was written, and each screen re-reads what it shows.
 
 ## What it is made of
 

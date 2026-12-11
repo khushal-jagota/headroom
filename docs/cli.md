@@ -1,12 +1,12 @@
 # The command line
 
-`panels` is Headroom's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
+`panels` is Panels's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
 
 Agents use it for three jobs. They talk to someone. They work on their own record: a Worker reads its Ticket, files its proposal, and writes its recap. And the Chief and Managers supervise what is below them: they see what needs whom, decide proposals, and create and steer Tickets. The rest of the tree serves pages and data, owner configuration, and the host.
 
 ## Who is calling
 
-The command name grants nothing. Headroom gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
+The command name grants nothing. Panels gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
 
 Role and workspace variables, such as `PLAN_ACTOR`, `PLAN_TICKET_ID`, and `PLAN_MANAGER_ID`, are context, not credentials. The CLI uses them to choose the caller's own record and the caller's help.
 
@@ -73,7 +73,7 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 
 - One set of writers. The CLI adds no rule of its own, so the browser and the command cannot disagree.
 - The command line shows what the browser shows: the same need word and the same Review.
-- Identity comes from the environment Headroom set, not from a flag the caller chooses.
+- Identity comes from the environment Panels set, not from a flag the caller chooses.
 - Old names fail loudly with their replacement instead of living on as aliases.
 
 ## Code

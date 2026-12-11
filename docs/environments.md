@@ -1,10 +1,10 @@
 # Environments
 
-An environment is one running Headroom server with its own state: a database, files, logs, locks, and a loopback port. Headroom has three kinds on the VPS: live, staging, and Ticket servers. A local checkout on any machine is the same shape. This page says which servers exist, what separates them, and who runs what on the host.
+An environment is one running Panels server with its own state: a database, files, logs, locks, and a loopback port. Panels has three kinds on the VPS: live, staging, and Ticket servers. A local checkout on any machine is the same shape. This page says which servers exist, what separates them, and who runs what on the host.
 
 A Panels home can run on Linux x86_64 or Apple Silicon. Each platform supports the complete home, including joined machines, attachments, conversations, and updates. The VPS layout below describes one installation.
 
-The environments on this VPS run as one Unix user, the existing `vps` account. They are separated by directories and by the environment they are launched with, not by Linux accounts. Provider logins stay in that user's real Codex, Claude and Antigravity homes. Headroom does not copy them into role accounts.
+The environments on this VPS run as one Unix user, the existing `vps` account. They are separated by directories and by the environment they are launched with, not by Linux accounts. Provider logins stay in that user's real Codex, Claude and Antigravity homes. Panels does not copy them into role accounts.
 
 ```text
 ~/Deployments/Panels/current/{app,data,logs}   live: the installed release, no Git
@@ -17,10 +17,10 @@ The environments on this VPS run as one Unix user, the existing `vps` account. T
 
 - **Live.** The installed release from [Deployment](deployment.md), run by a systemd user service on loopback port 8767 behind the existing Tailscale Serve route. Only the verified service manager can stop it by signal. Workers never stop the server that hosts them. The interactive `panels` command on the host follows the installed app.
 - **Staging.** A foreground server from the source checkout with fake data that persists between runs. It runs only while someone needs it and has no service. `panels environment prepare`, `run`, and `reset` manage it.
-- **Ticket servers.** A Worker runs its own server from its isolated git worktree with private runtime state. The TypeScript test server uses the private temporary directory described below. Headroom never publishes one through the live app. Work the owner must see is a file in the live Ticket tree or a [preview](previews.md). The Worker stops its server when active work ends. Panels owns the worktree and its later removal, as [Ticket scratch](#ticket-scratch) describes.
+- **Ticket servers.** A Worker runs its own server from its isolated git worktree with private runtime state. The TypeScript test server uses the private temporary directory described below. Panels never publishes one through the live app. Work the owner must see is a file in the live Ticket tree or a [preview](previews.md). The Worker stops its server when active work ends. Panels owns the worktree and its later removal, as [Ticket scratch](#ticket-scratch) describes.
 - **A local checkout.** One source checkout with its own Node dependencies, one loopback server, and one SQLite file under `data/`. It runs the source, not a sealed release. The install steps are in the repository README.
 
-Live and staging are registered environments. Headroom validates them together: one live environment, distinct ports, and no staging root inside the live tree. Ticket servers and local checkouts are outside that registry. Their isolation is the checkout and their private `PLAN_*` paths. [`AGENTS.md`](../AGENTS.md) holds the setup rules agents follow. A second isolated server on one machine is set up with [ops/runbooks/isolated-server.md](../ops/runbooks/isolated-server.md).
+Live and staging are registered environments. Panels validates them together: one live environment, distinct ports, and no staging root inside the live tree. Ticket servers and local checkouts are outside that registry. Their isolation is the checkout and their private `PLAN_*` paths. [`AGENTS.md`](../AGENTS.md) holds the setup rules agents follow. A second isolated server on one machine is set up with [ops/runbooks/isolated-server.md](../ops/runbooks/isolated-server.md).
 
 Each development checkout installs its own Node dependencies with `npm ci`, separate from the installed release. A Worker's `npm ci` goes through a small wrapper that Panels puts first on the Worker's PATH. It keys the install by the lockfile, `package.json`, `.npmrc`, `patches/`, the flags, and the Node and npm versions. When another checkout on the machine already installed the same inputs, the wrapper hard-links that `node_modules` into this checkout instead of installing again. Otherwise it runs the real `npm ci` and adds the result to the cache. Shared files are read-only, so a tool that edits one in place fails instead of changing other checkouts. Other npm commands, `--dry-run`, npm workspaces, packages with root install scripts other than `patch-package`, and `PANELS_NPM_DEPENDENCY_CACHE=off` run the real npm unchanged. The cache sits in `<executor root>/cache/npm-dependencies`, and workspace cleanup removes entries unused for 30 days. Packaged backend CLIs use the checked-in lockfile.
 
@@ -62,7 +62,7 @@ Defaults live in `config.yaml`. Every value there can be overridden by the match
 
 A server can record a default workspace path for new conversations. Machine code checks that path on the execution machine. How a conversation picks its folder is in [Conversations](conversations.md).
 
-Agent backends need their CLIs installed and logged in outside Headroom. On the VPS, the sealed release carries the Claude Code and Codex CLIs; Antigravity runs the host's own `agy`.
+Agent backends need their CLIs installed and logged in outside Panels. On the VPS, the sealed release carries the Claude Code and Codex CLIs; Antigravity runs the host's own `agy`.
 
 Live and staging launches rebuild the process environment from a fixed allowlist instead of inheriting the caller's. Each backend driver's manifest contributes its own variables, home folder, and skills folder to that list. Live passes only named settings and provider keys from its service environment. Staging keeps the user's home, locale, terminal, and path, drops stray `PLAN_*` values, adds validated credentials from its own file, and sets the paths it owns. Credentials are never written into a manifest or printed.
 

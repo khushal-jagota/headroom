@@ -30,7 +30,7 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 
 <!-- panels-desktop-install-command -->
 ```sh
-(panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$panels_setup" 'https://raw.githubusercontent.com/khushal-jagota/headroom/main/scripts/panels_install.py' && python3 "$panels_setup" home)
+(panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header 'Accept: application/vnd.github.raw+json' --output "$panels_setup" 'https://api.github.com/repositories/1308911820/contents/scripts/panels_install.py?ref=main' && python3 "$panels_setup" home)
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.

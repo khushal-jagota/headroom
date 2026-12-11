@@ -567,7 +567,7 @@ export class ConversationStore
       );
     });
     return needs_reboot
-      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Headroom, select Stop, then send your message again. A restart of Headroom alone does not clear this block."
+      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Panels, select Stop, then send your message again. A restart of Panels alone does not clear this block."
       : 'The home stopped during agent startup. A second agent cannot start. Select Stop to end the previous agent before another can start. If Stop fails, the previous process still needs cleanup.';
   }
   settled_recorded_turn(conversation_id: string): TurnToken | null {

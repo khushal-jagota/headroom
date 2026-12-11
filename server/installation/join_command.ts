@@ -1,6 +1,6 @@
 /** One install command for Settings and the CLI; the credential stays outside the shell. */
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
-import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
+import { RELEASE_REPOSITORY_API } from '../environments/release/source.ts';
 
 export function require_released_revision(revision: unknown): string {
   if (typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision))
@@ -19,7 +19,7 @@ export function join_command(
     throw new Error('The home returned an invalid machine credential');
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(machine_id))
     throw new Error('The home returned an invalid machine identity');
-  const script = `https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_install.py`;
+  const script = `${RELEASE_REPOSITORY_API}/contents/scripts/panels_install.py?ref=${revision}`;
   const arguments_ = [
     'join',
     '--home',
@@ -31,7 +31,7 @@ export function join_command(
   ];
   return (
     'panels_join_script=$(mktemp) && curl --disable --fail --silent --show-error ' +
-    "--location --proto '=https' --proto-redir '=https' --output " +
+    "--location --proto '=https' --proto-redir '=https' --header 'Accept: application/vnd.github.raw+json' --output " +
     '"$panels_join_script" ' +
     shell_quote(script) +
     ' && python3 "$panels_join_script" ' +

@@ -4,7 +4,7 @@ Only the Chief publishes previews. `panels preview` refuses Workers and Managers
 machine, and the server admits only the Chief. Every command names the Ticket with
 `--ticket <ticket-id>`. The design, the trust boundary, and the limits are in
 [docs/previews.md](../../docs/previews.md).
-Only put code you trust behind a preview: it runs in Headroom's own browser origin.
+Only put code you trust behind a preview: it runs in Panels's own browser origin.
 
 The server reserves the address. The Ticket's machine code checks the application
 locally and relays it through the server. The Ticket can run on a different machine

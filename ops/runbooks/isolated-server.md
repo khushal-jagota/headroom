@@ -1,6 +1,6 @@
 # Run an isolated server with an explicit workspace
 
-Use this to run a second Headroom server on one machine with its own state and its
+Use this to run a second Panels server on one machine with its own state and its
 own default workspace for new agent conversations. The design is in
 [docs/environments.md](../../docs/environments.md). Worktree setup for agents is in
 the root `AGENTS.md`.

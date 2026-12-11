@@ -1,16 +1,16 @@
-# Headroom
+# Panels
 
 **An agent harness designed to reduce mental load.**
 
 Run agents on your computer or server. Give them work, review what they produce, and talk to them from your phone.
 
-Headroom keeps the priorities, plans, conversations, and approvals together. You choose what matters and where you want to be involved.
+Panels keeps the priorities, plans, conversations, and approvals together. You choose what matters and where you want to be involved.
 
 ## Use the agents you already use
 
 Codex and Claude Code are supported today. Choose the agent, model, and reasoning level for each task. You can have different tasks running with different agents. The Backends screen shows the remaining allowance and reset times reported by Codex and Claude.
 
-Use your existing Codex or Claude login, including subscription access where your plan supports it. Headroom runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
+Use your existing Codex or Claude login, including subscription access where your plan supports it. Panels runs the agents themselves and uses their existing authentication. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
 ## Work from your phone
 
@@ -30,7 +30,7 @@ Set this boundary for each task. Straightforward work can move ahead; work with 
 
 Open a plan, document, image, or HTML prototype alongside the conversation. Read it and tell the agent what to change without losing the task you're discussing.
 
-For coding tasks, links to supported local development servers can open through Headroom. You can look at the running work from the same interface you use to direct it.
+For coding tasks, links to supported local development servers can open through Panels. You can look at the running work from the same interface you use to direct it.
 
 ## Get help choosing the work
 
@@ -42,7 +42,7 @@ The point is to spend less attention remembering what needs doing, and more on d
 
 ## Give different work a different process
 
-Coding, research, debugging, product design, and exploring an unclear idea need different kinds of attention. Headroom has workflows for each, with their own stages and instructions.
+Coding, research, debugging, product design, and exploring an unclear idea need different kinds of attention. Panels has workflows for each, with their own stages and instructions.
 
 A research task can work through a defined question. An exploration task can pause to think with you. A design task can bring you in for the wireframe and design. You can also define new kinds of worker.
 
@@ -50,9 +50,7 @@ Each task keeps its context, decisions, results, and conversation. Come back lat
 
 ## Run it yourself
 
-Headroom runs on one host with a SQLite database. The work record stays on that host; agents connect to their configured model providers.
-
-Formerly **Panels**. The app and command-line tool still use the `panels` name.
+Panels runs on one host with a SQLite database. The work record stays on that host; agents connect to their configured model providers.
 
 ## Run locally
 
@@ -64,8 +62,8 @@ For a source checkout, follow the commands below.
 Requires **Node.js 22.18+ or 24+** and npm. Run these commands from a source checkout:
 
 ```sh
-git clone https://github.com/khushal-jagota/headroom.git
-cd headroom
+git clone https://github.com/khushal-jagota/panels.git
+cd panels
 
 npm ci --prefix server
 npm ci --prefix web
@@ -88,13 +86,13 @@ Voice input uses Groq transcription; set `PLAN_GROQ_API_KEY` to enable it. This 
 
 Choose the appropriate Worker, Model, and Reasoning settings before approving a new Ticket's kickoff. Provider authentication and access are separate from this repository's installation. See [Conversations](docs/conversations.md) and [Worker types](docs/worker-types.md) for details.
 
-Headroom runs on one host and stores its work record there. Agents still use their configured model providers. Ticket gates govern workflow progression; they are not an operating-system sandbox.
+Panels runs on one host and stores its work record there. Agents still use their configured model providers. Ticket gates govern workflow progression; they are not an operating-system sandbox.
 
 ## Documentation
 
 The map, with one line for each page, is [docs/README.md](docs/README.md).
 
-- [The product](docs/product.md) — what Headroom is for, and how a piece of work moves.
+- [The product](docs/product.md) — what Panels is for, and how a piece of work moves.
 - [Ticket lifecycle](docs/tickets.md) — stages, ceilings, and the single approval door.
 - [Conversations](docs/conversations.md) — the only path into an agent.
 - [Environments](docs/environments.md) — what the server above actually is. The commands in this file are the install.

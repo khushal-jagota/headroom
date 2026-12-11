@@ -1,11 +1,11 @@
 # Backups
 
-A backup is a small verified snapshot of Headroom's record, taken so an operator can return it to a recent state. It holds the database, the worker-settings folder, and the managed skill copies. It runs while Headroom is serving, using SQLite's online backup.
+A backup is a small verified snapshot of Panels's record, taken so an operator can return it to a recent state. It holds the database, the worker-settings folder, and the managed skill copies. It runs while Panels is serving, using SQLite's online backup.
 
 ## What a snapshot holds
 
 - **The database.** Everything canonical, including the skill history, notification choices, registered devices, and the Web Push identity. Restoring the database keeps registered devices working.
-- **Worker settings and managed skills.** Copied beside the database. Headroom could rebuild the skill files from the database, but the snapshot keeps them anyway.
+- **Worker settings and managed skills.** Copied beside the database. Panels could rebuild the skill files from the database, but the snapshot keeps them anyway.
 
 It leaves out Ticket files and uploads under `files/`, agent homes, and anything off the host. On a fresh machine those artifacts are simply absent, and the app still starts from the restored database. Off-host copies are not part of this system.
 

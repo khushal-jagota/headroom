@@ -4,7 +4,7 @@ Rules for agents who edit `docs/`. `docs/CLAUDE.md` points to this file, so Clau
 
 ## What the docs are for
 
-`docs/` is a top-level view of Headroom's systems. A reader with a question starts here. They learn what a system is for, what it is made of, what it can do, and roughly how. Then they go to the code for the details.
+`docs/` is a top-level view of Panels's systems. A reader with a question starts here. They learn what a system is for, what it is made of, what it can do, and roughly how. Then they go to the code for the details.
 
 A page is detailed enough to sense-check the design, and no more. A reader never needs the code to understand a page. A page is not an explanation of the code. `docs/README.md` is the map of pages.
 
