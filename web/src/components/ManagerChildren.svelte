@@ -5,7 +5,7 @@
      motion. See lib/ticketsCard.ts for its rules. */
   import { onDestroy, tick, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
-  import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardRowApproval, ticketsCardRows, type TicketsCardGroup } from "../lib/ticketsCard";
+  import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardRowApproval, ticketsCardRows, ticketsCardWindow, type TicketsCardGroup } from "../lib/ticketsCard";
   import { workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { railPreview } from "../lib/workspaceRailInteraction";
@@ -41,10 +41,9 @@
   let pages = $state<Record<string, Page>>({});
   const isOpen = (key: string) => ticketsCardGroupOpen(key, opened);
 
-  let activeWindow = $derived(navigationWindow(shared, "children", owner, "active"));
   let backlogWindow = $derived(navigationWindow(shared, "children", owner, "backlogged"));
   let doneWindow = $derived(navigationWindow(shared, "children", owner, "done"));
-  // Each active group reads its own window, so a closed group has the rows that need the owner.
+  // Each active group has its own total and requests its page when opened.
   let groupWindows = $derived(TICKETS_CARD_ACTIVE_GROUPS.map(({ key }) => ({ key, window: navigationWindow(shared, "children", owner, "active", key) })));
   const windowRows = (window: ViewWindow | undefined) => window?.members.flatMap(({ id }) => { const row = shared?.ticketsById.get(id); return row ? [row] : []; }) ?? [];
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
@@ -58,20 +57,20 @@
   });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
     groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow), unreadTickets));
-  // The card first draws when its own windows have all answered, and never goes back to loading.
+  // The card draws as soon as its group counts arrive. Open groups can load their rows separately.
   let settled = $derived(backlogWindow !== undefined && doneWindow !== undefined
-    && activeWindow !== undefined && groupWindows.every(({ window }) => answered(window)));
+    && groupWindows.every(({ window }) => window !== undefined));
   let drawn = $state(false);
   $effect(() => { if (settled) drawn = true; });
 
   const demand = `children:${crypto.randomUUID()}`;
   $effect(() => {
-    const rows = chief ? 30 : 60;
-    const windows = [viewWindow("children", owner, { child_filter: "active", limit: 0 }), viewWindow("unread", owner, { limit: 60 })];
-    for (const [filter, key] of [["backlogged", "backlog"], ["done", "done"]] as const)
-      windows.push(viewWindow("children", owner, { child_filter: filter, limit: isOpen(key) ? rows : 0, ...pages[key] }));
-    for (const { key, window } of groupWindows)
-      windows.push(viewWindow("children", owner, { child_filter: "active", group: key, limit: window?.total ? 60 : 0, ...pages[key] }));
+    const windows = [
+      viewWindow("unread", owner, { limit: 60 }),
+      ...groupWindows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, isOpen(key), pages[key])),
+      ticketsCardWindow(owner, "backlog", backlogWindow?.total ?? 0, isOpen("backlog"), pages.backlog),
+      ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isOpen("done"), pages.done),
+    ];
     navigation?.owner.setDemand(demand, { windows });
   });
   onDestroy(() => navigation?.owner.setDemand(demand, undefined));
@@ -79,7 +78,8 @@
   const ticketHref = (ticket: WorkItemTicketFacts) => workspaceAddress(principal.kind === "manager"
     ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
   const isFolder = (group: Group) => group.key === "backlog" || group.key === "done";
-  const folderLoading = (group: Group) => isFolder(group) && !answered(group.window);
+  const groupLoading = (group: Group, open: boolean) => open && !answered(group.window);
+  const shownRows = (group: Group, open: boolean) => ticketsCardRows(group, open && !groupLoading(group, open));
 
   /* ── Motion ─────────────────────────────────────────────────────────────────────────────
      The card draws `presented`, not `groups` directly. A change that adds, removes or moves a
@@ -102,7 +102,8 @@
     if (!value.length) return ["empty"];
     return value.flatMap((group) => {
       const shown = open(group.key);
-      const body = shown && folderLoading(group) ? [`loading:${group.key}`] : ticketsCardRows(group, shown).map((ticket) => `row:${ticket.id}`);
+      const rows = shownRows(group, shown);
+      const body = groupLoading(group, shown) && !rows.length ? [`loading:${group.key}`] : rows.map((ticket) => `row:${ticket.id}`);
       return [`head:${group.key}`, ...(shown ? [] : [`count:${group.key}:${group.total}`]), ...body];
     });
   }
@@ -250,7 +251,7 @@
     {:else}
       {#each presented as group (group.key)}
         {@const open = isOpen(group.key)}
-        {@const rows = ticketsCardRows(group, open)}
+        {@const rows = shownRows(group, open)}
         <div class="group" data-workspace-group={group.key} data-tone={group.attention ? "attention" : "quiet"}>
           <h3 class="group-heading"><button type="button" class="group-head" data-m={`head:${group.key}`} aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key)}>
             <span class="group-label">{group.label}</span>
@@ -258,7 +259,7 @@
           </button></h3>
           {#if open || rows.length}
             <div class="group-body" id={`tickets-${scope}-${group.key}`} use:navigationScrollWindow={paging(group, open)}>
-              {#if folderLoading(group)}
+              {#if groupLoading(group, open) && !rows.length}
                 <div class="skeleton" data-m={`loading:${group.key}`} aria-busy="true">
                   {#each { length: Math.min(group.total, 3) } as _}<div class="skeleton-row"><span class="skeleton-line"></span></div>{/each}
                 </div>

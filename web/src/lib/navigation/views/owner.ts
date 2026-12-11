@@ -10,6 +10,26 @@ import {NavigationRequestError} from '../transport';
 import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 
 const SCOPE_RESPONSE_TIMEOUT_MS=15_000;
+const VIEW_ROW_BUDGET=256;
+
+/** Give each window one row before a second round, up to its requested limit. */
+function allocateRows(windows:ViewWindowRequest[],budget:number):number {
+  const desired=windows.map(window=>window.limit);
+  for(const window of windows)window.limit=0;
+  let remaining=budget;
+  for(let position=0;remaining>0&&position<60;position++) {
+    let allocated=false;
+    for(const [index,window] of windows.entries()) {
+      if(remaining>0&&position<desired[index]) {
+        window.limit++;
+        remaining--;
+        allocated=true;
+      }
+    }
+    if(!allocated)break;
+  }
+  return budget-remaining;
+}
 
 export type ViewDemand={selected?:ViewOwner|null;selected_conversation_id?:string|null;windows:readonly ViewWindowRequest[]};
 export function viewWindow(section:ViewWindowRequest['section'],owner:ViewOwner|null=null,options:Partial<Omit<ViewWindowRequest,'section'|'owner'>>={}):ViewWindowRequest {
@@ -243,32 +263,17 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
     base.windows=[...windows.values()];
-    // Parent pages define the visible child surfaces. Shrinking these in response
-    // to child demand would repeatedly mount/unmount that same demand. Keep them
-    // stable, and preserve Chief's existing pages and unread list; allocate other bodies fairly.
-    const stable=(window:ViewWindowRequest)=>window.section==='rail_parents'||window.section==='settled'||((window.section==='children'||window.section==='rail_tickets'||window.section==='unread')&&window.owner?.kind==='chief');
-    const stableWindows=base.windows.filter(stable);
-    let fixed=stableWindows.reduce((sum,window)=>sum+window.limit,0);
-    if(fixed>256) {
-      const desiredStable=new Map(stableWindows.map(window=>[window,window.limit]));
-      for(const window of stableWindows)window.limit=0;
-      let available=256;
-      for(let position=0;available>0&&position<60;position++)for(const window of stableWindows) {
-        if(available>0 && window.limit<(desiredStable.get(window) ?? 0)){window.limit++;available--;}
-      }
-      fixed=stableWindows.reduce((sum,window)=>sum+window.limit,0);
-    }
-    const elastic=base.windows.filter(window=>!stable(window)&&window.limit>0);
-    const desired=new Map(elastic.map(window=>[window,window.limit]));
-    elastic.sort((a,b)=>Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow));
-    for(const window of elastic)window.limit=0;
-    let remaining=Math.max(0,256-fixed);
-    // One row per nonempty intent before another round; no two-row floor can
-    // overrun the global budget. Count-only identities are never discarded.
-    for(let position=0;remaining>0&&position<60;position++)for(const window of elastic){
-      if(remaining>0&&window.limit<(desired.get(window)??0)){window.limit++;remaining--;}
-    }
-    if(priorityWindow)base.windows.sort((a,b)=>Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow));
+    // Parent windows decide which sidebar cards get Ticket windows. Keep both
+    // independent of the selected page, so a rescope keeps the same rail rows.
+    const parents=base.windows.filter(window=>window.section==='rail_parents'||window.section==='settled');
+    const sidebar=base.windows.filter(window=>window.section==='rail_tickets');
+    const page=base.windows.filter(window=>window.section==='children'||window.section==='unread');
+    const priority=(a:ViewWindowRequest,b:ViewWindowRequest)=>
+      Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow);
+    const remaining=VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET);
+    const sidebarRows=allocateRows(sidebar,Math.ceil(remaining/2));
+    allocateRows(page.sort(priority),remaining-sidebarRows);
+    if(priorityWindow)base.windows.sort(priority);
     // Demand is metadata only. Pages never accumulate when a surface replaces its window.
     if(JSON.stringify({...base,scope_generation:0})===JSON.stringify({...request,scope_generation:0}))return;
     const next={...base,scope_generation:request.scope_generation+1};
