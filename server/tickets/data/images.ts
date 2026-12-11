@@ -13,6 +13,8 @@ export interface TicketImage {
   readonly linked_conversation_ids: readonly string[];
   readonly field_values: string;
   readonly pending_proposal: string | null;
+  readonly ceiling_holder: string;
+  readonly proposal_id: number;
   readonly stage: string;
   readonly workflow_json: string;
   readonly updated_at: number;
@@ -23,7 +25,7 @@ export interface TicketImage {
 /** The Ticket as stored now, or null when it does not exist. */
 export function read_ticket_image(sql: ReadSql, ticket_id: string): TicketImage | null {
   const row = sql.get<Omit<TicketImage, 'linked_conversation_ids'>>(
-    'SELECT manager_kind,manager_id,conversation_id,field_values,pending_proposal,stage,workflow_json,updated_at,integrity_error_reason FROM tickets WHERE id=?',
+    'SELECT manager_kind,manager_id,conversation_id,field_values,pending_proposal,ceiling_holder,proposal_id,stage,workflow_json,updated_at,integrity_error_reason FROM tickets WHERE id=?',
     [ticket_id],
   );
   if (row === undefined) return null;
