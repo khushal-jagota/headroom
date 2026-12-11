@@ -17,6 +17,8 @@ export interface PreviewMachine {
   readonly incarnation: string;
   readonly protocol: string;
   readonly require_current: () => void;
+  /** Whether the machine's presence still holds it present. */
+  readonly present: () => boolean;
 }
 interface Entry {
   record: PreviewRecord;
@@ -180,10 +182,31 @@ export class RemotePreviews {
       }
       entry.record.target_port = port;
       entry.record.state = 'active';
-      entry.relay = new PreviewRelay(ws);
-      ws.once('close', (code, reason) =>
-        this.end(entry, preview_end_reason(code, reason) ?? 'The preview machine disconnected.'),
-      );
+      const relay = new PreviewRelay(ws);
+      entry.relay = relay;
+      ws.once('close', (code, reason) => {
+        const stated = preview_end_reason(code, reason) ?? relay.local_reason;
+        if (stated) return this.end(entry, stated);
+        let present: boolean;
+        try {
+          entry.machine.require_current();
+          present = entry.machine.present();
+        } catch {
+          present = false;
+        }
+        console.info(
+          'Preview channel closed without a reason on home',
+          entry.record.ticket_id,
+          entry.record.generation,
+          { code, machine_present: present },
+        );
+        this.end(
+          entry,
+          present
+            ? `The preview channel closed with code ${code} while the machine stayed connected.`
+            : 'The preview machine disconnected.',
+        );
+      });
     });
   }
   recheck(): string[] {

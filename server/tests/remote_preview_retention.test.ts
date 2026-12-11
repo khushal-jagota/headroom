@@ -40,7 +40,8 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
   const database = fixture();
   const ticket = create(database, { machine_id: HOME_MACHINE_ID });
   const other_ticket = create(database, { machine_id: HOME_MACHINE_ID });
-  let current = true;
+  let current = true,
+    present = true;
   const machine: PreviewMachine = {
     machine_id: HOME_MACHINE_ID,
     incarnation: 'machine-process',
@@ -48,6 +49,7 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     require_current() {
       if (!current) throw new Error('replaced machine');
     },
+    present: () => present,
   };
   const previews = new RemotePreviews(database, 'https://preview.test');
   // Inspect storage itself: filtering ended records in has() must not hide retention.
@@ -105,8 +107,18 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     expect(stopped_socket.close).toHaveBeenCalledExactlyOnceWith(4000, 'The preview was stopped.');
     expired(previews, stopped, 'The preview was stopped.');
     expect(retained.size).toBe(2);
+    // A dropped channel blames the machine only when the machine is really gone.
+    const dropped = prepare();
+    register(dropped).terminate();
+    expired(
+      previews,
+      dropped,
+      'The preview channel closed with code 1006 while the machine stayed connected.',
+    );
     const older_machine = prepare();
+    present = false;
     register(older_machine).terminate();
+    present = true;
     expired(previews, older_machine, 'The preview machine disconnected.');
     const invalidated = prepare();
     register(invalidated);
@@ -130,6 +142,7 @@ test('a delayed upgrade callback cannot restore a replaced preview or replace it
     incarnation: 'machine-process',
     protocol: '27',
     require_current() {},
+    present: () => true,
   };
   const previews = new RemotePreviews(database, 'https://preview.test');
   const callbacks: Array<(socket: WebSocket) => void> = [];
@@ -173,6 +186,7 @@ test('a registration the machine cannot answer ends its generation', async () =>
     incarnation: 'machine-process',
     protocol: '28',
     require_current() {},
+    present: () => true,
   };
   const register_preview = vi
     .fn()

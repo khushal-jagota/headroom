@@ -20,6 +20,25 @@ export function preview_end_reason(code: number, reason: Buffer): string | undef
   return code === PREVIEW_ENDED && reason.length ? reason.toString() : undefined;
 }
 
+/** Send the end reason in a close frame. The socket is cut if the peer does not answer. */
+export function close_preview_channel(socket: WebSocket, reason: string): void {
+  if (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED) return;
+  if (socket.readyState !== WebSocket.OPEN) {
+    socket.terminate();
+    return;
+  }
+  // A close reason must fit in one WebSocket control frame and contain valid UTF-8.
+  const bytes = Buffer.from(reason);
+  const bounded =
+    bytes.length <= CLOSE_REASON_BYTES
+      ? reason
+      : new TextDecoder().decode(bytes.subarray(0, CLOSE_REASON_BYTES - 3));
+  const timeout = setTimeout(() => socket.terminate(), CLOSE_SECONDS * 1000);
+  timeout.unref();
+  socket.once('close', () => clearTimeout(timeout));
+  socket.close(PREVIEW_ENDED, bounded);
+}
+
 function bytes(data: RawData): Buffer {
   return Array.isArray(data)
     ? Buffer.concat(data)
@@ -70,6 +89,8 @@ export class PreviewRelay {
   readonly streams = new Map<number, RelayStream>();
   private next = 0;
   private closed = false;
+  /** Why this side ended the channel, when it did. The peer may never hear it. */
+  local_reason?: string;
   private heartbeat: ReturnType<typeof setInterval>;
   private alive = true;
   readonly socket: WebSocket;
@@ -77,16 +98,19 @@ export class PreviewRelay {
   constructor(socket: WebSocket, accept?: (stream: Duplex) => Promise<void>) {
     this.socket = socket;
     this.accept = accept;
-    socket.on('error', () => this.close());
+    socket.on('error', (error) => this.fail(`The preview channel failed: ${error.message}`));
     socket.once('close', () => this.close());
     socket.on('message', (data, binary) => {
-      void this.receive(data, binary).catch(() => this.close());
+      void this.receive(data, binary).catch((error: Error) =>
+        this.fail(`The preview channel received an invalid message: ${error.message}`),
+      );
     });
     socket.on('pong', () => {
       this.alive = true;
     });
     this.heartbeat = setInterval(() => {
-      if (!this.alive || socket.readyState !== WebSocket.OPEN) return this.close();
+      if (!this.alive) return this.fail('The preview channel missed its heartbeat.');
+      if (socket.readyState !== WebSocket.OPEN) return this.close();
       this.alive = false;
       socket.ping();
     }, WEBSOCKET_PING_SECONDS * 1000);
@@ -165,24 +189,20 @@ export class PreviewRelay {
     else if (value.type === 'close') stream.destroy();
     else throw new Error('Invalid preview control');
   }
+  /** Close with a reason the peer receives, or cut the socket without one. */
   close(reason?: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.local_reason ??= reason;
     clearInterval(this.heartbeat);
     for (const stream of this.streams.values()) stream.destroy();
-    if (!reason || this.socket.readyState !== WebSocket.OPEN) {
-      this.socket.terminate();
-      return;
-    }
-    // A close reason must fit in one WebSocket control frame and contain valid UTF-8.
-    const bytes = Buffer.from(reason);
-    const bounded =
-      bytes.length <= CLOSE_REASON_BYTES
-        ? reason
-        : new TextDecoder().decode(bytes.subarray(0, CLOSE_REASON_BYTES - 3));
-    const timeout = setTimeout(() => this.socket.terminate(), CLOSE_SECONDS * 1000);
-    timeout.unref();
-    this.socket.once('close', () => clearTimeout(timeout));
-    this.socket.close(PREVIEW_ENDED, bounded);
+    if (reason && this.socket.readyState === WebSocket.OPEN)
+      close_preview_channel(this.socket, reason);
+    else this.socket.terminate();
+  }
+  /** A broken channel is cut at once. Its cause stays on this side for the end reason. */
+  private fail(cause: string): void {
+    if (!this.closed) this.local_reason = cause;
+    this.close();
   }
 }
