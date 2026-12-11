@@ -22,20 +22,22 @@ export function preview_end_reason(code: number, reason: Buffer): string | undef
 
 /** Send the end reason in a close frame. The socket is cut if the peer does not answer. */
 export function close_preview_channel(socket: WebSocket, reason: string): void {
-  if (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED) return;
-  if (socket.readyState !== WebSocket.OPEN) {
+  if (socket.readyState === WebSocket.CLOSED) return;
+  if (socket.readyState === WebSocket.CONNECTING) {
     socket.terminate();
     return;
   }
+  const timeout = setTimeout(() => socket.terminate(), CLOSE_SECONDS * 1000);
+  timeout.unref();
+  socket.once('close', () => clearTimeout(timeout));
+  // A channel already closing keeps the reason it was given, under the same deadline.
+  if (socket.readyState === WebSocket.CLOSING) return;
   // A close reason must fit in one WebSocket control frame and contain valid UTF-8.
   const bytes = Buffer.from(reason);
   const bounded =
     bytes.length <= CLOSE_REASON_BYTES
       ? reason
       : new TextDecoder().decode(bytes.subarray(0, CLOSE_REASON_BYTES - 3));
-  const timeout = setTimeout(() => socket.terminate(), CLOSE_SECONDS * 1000);
-  timeout.unref();
-  socket.once('close', () => clearTimeout(timeout));
   socket.close(PREVIEW_ENDED, bounded);
 }
 

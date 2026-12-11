@@ -110,11 +110,7 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     // A dropped channel blames the machine only when the machine is really gone.
     const dropped = prepare();
     register(dropped).terminate();
-    expired(
-      previews,
-      dropped,
-      'The preview channel closed with code 1006 while the machine stayed connected.',
-    );
+    expired(previews, dropped, 'The preview channel closed without a reason (code 1006).');
     const older_machine = prepare();
     present = false;
     register(older_machine).terminate();

@@ -202,8 +202,9 @@ export class RemotePreviews {
         );
         this.end(
           entry,
+          // A crashed machine can still look present until its lease expires, so claim only the code.
           present
-            ? `The preview channel closed with code ${code} while the machine stayed connected.`
+            ? `The preview channel closed without a reason (code ${code}).`
             : 'The preview machine disconnected.',
         );
       });
