@@ -66,10 +66,13 @@ import { VideoUploadService } from './video_uploads/service.ts';
 import { VideoUploadError } from './video_uploads/contracts.ts';
 import { video_send_admission } from './video_send_admission.ts';
 
-export interface ConversationHttpRuntime {
-  readonly core: SqliteProcessConversationSystem;
+interface RecordedConversationHttpRuntime {
+  readonly core?: SqliteProcessConversationSystem;
   readonly record: ConversationViewRuntime;
   readonly writes: ConversationHttpWriteScope;
+}
+export interface ConversationHttpRuntime extends RecordedConversationHttpRuntime {
+  readonly core: SqliteProcessConversationSystem;
 }
 function start_request(raw: unknown): ConversationStartRequest {
   const fields = body_fields(raw);
@@ -172,31 +175,30 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
 async function state_json(
-  runtime: ConversationHttpRuntime,
+  runtime: RecordedConversationHttpRuntime,
   conversation_id: string,
 ): Promise<Record<string, unknown>> {
   const record = runtime.record.store.read_conversation(conversation_id);
   if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
-  const is_running = await runtime.core.is_running(conversation_id);
-  const held_prompts = await runtime.core.held_prompts(conversation_id);
-  const permissions = await runtime.core.pending_permission_ask_ids(conversation_id);
-  const permission_events =
-    permissions.size > 0
-      ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-      : [];
+  const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
+  const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
+  const permissions = await runtime.core?.pending_permission_ask_ids(conversation_id);
+  const permission_events = permissions?.size
+    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
+    : [];
   const permission = permission_events.find(
     (event) =>
-      event.payload instanceof PermissionAskedEventPayload && permissions.has(event.payload.ask_id),
+      event.payload instanceof PermissionAskedEventPayload &&
+      permissions?.has(event.payload.ask_id),
   )?.payload;
-  const inputs = await runtime.core.pending_user_input_request_ids(conversation_id);
-  const input_events =
-    inputs.size > 0
-      ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-      : [];
+  const inputs = await runtime.core?.pending_user_input_request_ids(conversation_id);
+  const input_events = inputs?.size
+    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
+    : [];
   const input = input_events.find(
     (event) =>
       event.payload instanceof UserInputRequestedEventPayload &&
-      inputs.has(event.payload.request_id),
+      inputs?.has(event.payload.request_id),
   )?.payload;
   return {
     conversation_id: record.conversation_id,
@@ -208,7 +210,7 @@ async function state_json(
         )?.machine_id,
     ),
     backend_key: record.backend_key,
-    supports_steer: runtime.core.supports_active_steering(record.backend_key),
+    supports_steer: runtime.core?.supports_active_steering(record.backend_key) ?? false,
     model: record.model,
     reasoning_effort: record.reasoning_effort,
     workspace_folder:
@@ -355,10 +357,40 @@ async function answer_error<T>(answer: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
+export function createRecordedConversationRoutes(
+  runtime: RecordedConversationHttpRuntime,
+): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id',
+      async (request) => state_json(runtime, request.params.conversation_id),
+    );
+    app.post<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/owner-read',
+      async (request) => {
+        const fields = body_fields(request.body);
+        const through = fields.integer('through_sequence');
+        fields.finish();
+        requireOwner(services.identity(request));
+        if (through! < 0) throw new HttpError(422, 'through_sequence must be non-negative');
+        const record = await runtime.writes.run(() =>
+          runtime.record.store.advance_owner_read_through_sequence(
+            request.params.conversation_id,
+            through!,
+          ),
+        );
+        if (record === null)
+          throw new HttpError(404, `no conversation ${request.params.conversation_id}`);
+        return { owner_read_through_sequence: record.owner_read_through_sequence };
+      },
+    );
+  };
+}
 export function createConversationRoutes(
   runtime: ConversationHttpRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    await createRecordedConversationRoutes(runtime)(app, services);
     services.live_subscriptions?.register('conversation_events', (request, sink) => {
       if (request.conversation_id === null) throw new HttpError(422, 'conversation_id is required');
       const { after } = integer_queries(request.params, ['after']);
@@ -407,29 +439,6 @@ export function createConversationRoutes(
       reply.code(201);
       return state_json(runtime, start.conversation_id);
     });
-    app.get<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id',
-      async (request) => state_json(runtime, request.params.conversation_id),
-    );
-    app.post<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/owner-read',
-      async (request) => {
-        const fields = body_fields(request.body);
-        const through = fields.integer('through_sequence');
-        fields.finish();
-        requireOwner(services.identity(request));
-        if (through! < 0) throw new HttpError(422, 'through_sequence must be non-negative');
-        const record = await runtime.writes.run(() =>
-          runtime.record.store.advance_owner_read_through_sequence(
-            request.params.conversation_id,
-            through!,
-          ),
-        );
-        if (record === null)
-          throw new HttpError(404, `no conversation ${request.params.conversation_id}`);
-        return { owner_read_through_sequence: record.owner_read_through_sequence };
-      },
-    );
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/composer-catalog',
       async (request) => ({

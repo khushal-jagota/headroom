@@ -40,6 +40,7 @@ export type {
 import { assert_test_database_path } from './test_paths.ts';
 import { ServerServices } from './server_services.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import type { HttpExposure } from '../app.ts';
 
 export interface ExecutorCompositionContext {
   readonly database: Database;
@@ -73,6 +74,8 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 }
 /** Shared process lifecycle for the normal entry point and comparison host. */
 export interface ServerOptions {
+  config?: Config;
+  httpExposure?: HttpExposure;
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
@@ -116,7 +119,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
   const request_lifetime = new HttpRequestScope();
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);
-  const config = loadConfig();
+  const config = options.config ?? loadConfig();
   config.db_path = assert_test_database_path(config.db_path);
   const ownership = acquireRuntimeOwnership(config.db_path);
   let stop_options: StopOptions | undefined;
