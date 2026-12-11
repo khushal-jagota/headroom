@@ -105,8 +105,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Hover never pulses; a move does.** Hover is a faded glow round the hovered sidebar card. A
   move pulses every seam in full colour, then settles to a tint (`--seam-tint`) that stays.
 - **Reward on action.** In Review each move flashes the seams full blue and the count of cards
-  left, which then rests grey. The final page holds full blue seams and a cut-out square in one of
-  five designed spots, the next each visit.
+  left, which then rests grey. The final page holds blue seams, full while new cards wait and
+  dimmed (`--seam-final-idle`) when nothing is new, and a cut-out square in one of five designed
+  spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are pink, and a cobalt block with
   white words on hover.

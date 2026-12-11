@@ -2,13 +2,13 @@
   /** The seams' colour (lib/stage/seams.ts): a layer inside the Stage's ground, under every card
    *  and the page, so it shows only in the gaps. Four layers, bottom to top:
    *    - the tint that stays on the place you are on;
-   *    - Review's final page, full blue;
+   *    - Review's final page: full blue while new cards wait, dimmed when nothing is new;
    *    - the faded glow round a hovered sidebar card;
    *    - the one pulse, full colour, on every move.
    *  Hover never pulses. A move pulses, then settles to the tint. */
   import { onMount, untrack } from "svelte";
   import { ARRIVAL_DELAY_MS } from "../../lib/review/deckMotion";
-  import { pulseKeyframes, pulseTiming, receiveSeamMoments, reducedMotion, SEAM_REVIEW, tokenMilliseconds, type SeamPlace } from "../../lib/stage/seams";
+  import { pulseKeyframes, pulseTiming, receiveSeamMoments, reducedMotion, SEAM_REVIEW, tokenMilliseconds, type FinalSeams, type SeamPlace } from "../../lib/stage/seams";
 
   let { place, placeOwner, rail, cardColour }: {
     /** Where you are; null for a page that leaves the ground as it is. */
@@ -175,10 +175,10 @@
 
   // ---------------------------------------------------------------- Review's final page and moves
   let finalSheet: HTMLElement | null = null;
-  function finalPage(shown: boolean, animate: boolean): void {
+  function finalPage(state: FinalSeams, animate: boolean): void {
     if (!finalLayer) return;
     const motion = animate && !reducedMotion();
-    if (!shown) {
+    if (!state) {
       const leaving = finalSheet;
       finalSheet = null;
       if (!leaving) return;
@@ -187,10 +187,19 @@
       goUnderPulse(leaving, motion);
       return;
     }
-    if (finalSheet) return;
-    finalSheet = sheet(finalLayer, SEAM_REVIEW, 1);
+    // Full blue while new cards wait; dimmed when there is nothing new.
+    const opacity = state === "new" ? 1 : strength("--seam-final-idle");
+    if (finalSheet) {
+      // New cards arriving, or the last one going: an ease, never a flash.
+      const from = getComputedStyle(finalSheet).opacity;
+      finalSheet.getAnimations().forEach((animation) => animation.cancel());
+      finalSheet.style.opacity = String(opacity);
+      if (!reducedMotion()) finalSheet.animate([{ opacity: from }, { opacity }], { duration: pulseTiming(host!).out, easing: "ease-in-out" });
+      return;
+    }
+    finalSheet = sheet(finalLayer, SEAM_REVIEW, opacity);
     // In like the pulse comes in, landing with the page; then it stays.
-    if (motion) finalSheet.animate([{ opacity: 0 }, { opacity: 1 }], { duration: pulseTiming(host!).in, delay: ARRIVAL_DELAY_MS, easing: "ease-out", fill: "backwards" });
+    if (motion) finalSheet.animate([{ opacity: 0 }, { opacity }], { duration: pulseTiming(host!).in, delay: ARRIVAL_DELAY_MS, easing: "ease-out", fill: "backwards" });
   }
 
   onMount(() => {
