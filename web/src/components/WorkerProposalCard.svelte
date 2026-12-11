@@ -326,6 +326,8 @@
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
+  /* Approve and Send it back turn cobalt on hover; at rest both keep the secondary fill. */
+  .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }

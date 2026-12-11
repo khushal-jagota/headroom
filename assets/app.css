@@ -4466,8 +4466,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-foot > span.chat-submit { margin-inline-start: auto; }
 .chat-foot > [data-conversation-model-picker] + .chat-submit { margin-inline-start: 0; }
 /* Send and Stop: one 32px round at the row's end. Send is the inverse primary when there is
- * something to send and a quiet control fill when there is not; Stop is the one white control
- * while the agent works, a small rounded square inside it. */
+ * something to send, cobalt on hover, and a quiet control fill when there is not; Stop is the
+ * one white control while the agent works, a small rounded square inside it, pink on hover. */
 .chat-send {
   width: 32px;
   height: 32px;
@@ -4494,9 +4494,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   stroke-linejoin: round;
 }
 .chat-send.on { background: #f2f2f2; color: #121212; }
-.chat-send.on:hover:not(:disabled) { background: #ffffff; }
+.chat-send.on:hover:not(:disabled) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
 .chat-send.stop { background: var(--cv-ink); color: #141414; }
-.chat-send.stop:hover { background: #ffffff; }
+.chat-send.stop:hover { background: var(--control-stop-fill-hover); color: var(--control-lit-ink); }
 /* The stop square: the voice take's stop draws it at 2.5px round, the turn's Stop at 2px. */
 .chat-send-fill {
   display: block;
