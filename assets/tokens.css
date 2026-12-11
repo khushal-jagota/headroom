@@ -272,10 +272,12 @@
   --pulse-in: 120ms;
   --pulse-hold: 140ms;
   --pulse-out: 740ms;
-  /* The seams' strengths: the tint that stays on the page you are on, and the glow round a
-   * hovered sidebar card. A pulse is the full colour. */
+  /* The seams' strengths: the tint that stays on the page you are on, the glow round a
+   * hovered sidebar card, and Review's final page with nothing new (with new cards it is full).
+   * A pulse is the full colour. */
   --seam-tint: .24;
   --seam-hover: .4;
+  --seam-final-idle: .6;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
    * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),

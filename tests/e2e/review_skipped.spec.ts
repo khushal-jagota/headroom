@@ -16,6 +16,14 @@ const CARD = `${FRONT} [data-review-ticket-card]`;
 const TOP_LINE = '[data-stage-top-line]';
 const SHOTS = process.env.REVIEW_SKIPPED_SHOTS;
 
+/** The opacity of the final page's blue in the seams, or null when it is not drawn. */
+function finalBlue(page: Page): Promise<number | null> {
+  return page.evaluate(() => {
+    const sheet = document.querySelector('[data-seams-layer="final"] .stage-seam-sheet');
+    return sheet ? Number(getComputedStyle(sheet).opacity) : null;
+  });
+}
+
 async function waitingMessages(server: ServerHandle, count: number): Promise<string[]> {
   const project = await api.post(server, '/api/projects', { name: 'Skipped' });
   const principals: string[] = [];
@@ -68,6 +76,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-return="skipped"]')).toBeVisible();
   await expect(page.locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(page.locator('[data-review-return="new"]')).toHaveCount(0);
+  // Only skipped cards: the final page's blue is dimmed.
+  await expect.poll(() => finalBlue(page)).toBeCloseTo(0.6, 2);
   await shot('2-final-only-skipped');
 
   // The skipped pass holds the three, and "Review new" is not offered while nothing is new.
@@ -99,6 +109,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
   await expect(page.locator('[data-review-return="new"]')).toHaveText('Review new');
   await expect(page.locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
+  // A new card waits: the blue is full.
+  await expect.poll(() => finalBlue(page)).toBe(1);
   await shot('6-final-both-buttons');
   await page.locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);

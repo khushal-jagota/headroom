@@ -373,7 +373,8 @@
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
   // Character (DESIGN.md): the count of cards left, top right; on each move the seams flash full
-  // blue as the next card lands; the final page holds full blue seams and the cut-out square.
+  // blue as the next card lands; the final page holds blue seams (full while new cards wait,
+  // dimmed when nothing is new) and the cut-out square.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   let moved = $state(false);
   let seenView: string | null = null;
@@ -389,10 +390,10 @@
     });
   });
   $effect(() => {
-    const final = opened && showFinal;
+    const final = !opened || !showFinal ? null : finalSummary?.new ? "new" : "quiet";
     untrack(() => seamMoments.finalPage(final, moved));
   });
-  $effect(() => () => seamMoments.finalPage(false, true));
+  $effect(() => () => seamMoments.finalPage(null, true));
   $effect.pre(() => {
     const view = viewKey;
     if (!opened) return;

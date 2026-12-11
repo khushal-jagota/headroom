@@ -64,29 +64,33 @@ export function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** What Review asks of the seams: a pulse as each card lands, and full blue on its final page.
+/** Review's final page in the seams: not shown, shown with nothing new (dimmed blue), or shown
+ *  with new cards waiting (full blue). Skipped cards are not new. */
+export type FinalSeams = null | "quiet" | "new";
+
+/** What Review asks of the seams: a pulse as each card lands, and blue on its final page.
  *  The Stage's StageSeams registers itself as the one receiver; with no Stage (a phone), the
  *  calls do nothing. */
 export type SeamMoments = {
   pulse(colour: string, delayMs: number): void;
-  finalPage(shown: boolean, animate: boolean): void;
+  finalPage(state: FinalSeams, animate: boolean): void;
 };
 
 let receiver: SeamMoments | null = null;
-// Whether the final page shows, kept here so a Stage that arrives later still draws it.
-let finalPageShown = false;
+// The final page's state, kept here so a Stage that arrives later still draws it.
+let finalPageState: FinalSeams = null;
 
 export function receiveSeamMoments(moments: SeamMoments): () => void {
   receiver = moments;
-  if (finalPageShown) moments.finalPage(true, false);
+  if (finalPageState) moments.finalPage(finalPageState, false);
   return () => { if (receiver === moments) receiver = null; };
 }
 
 export const seamMoments: SeamMoments = {
   pulse: (colour, delayMs) => receiver?.pulse(colour, delayMs),
-  finalPage: (shown, animate) => {
-    if (shown === finalPageShown) return;
-    finalPageShown = shown;
-    receiver?.finalPage(shown, animate);
+  finalPage: (state, animate) => {
+    if (state === finalPageState) return;
+    finalPageState = state;
+    receiver?.finalPage(state, animate);
   },
 };
