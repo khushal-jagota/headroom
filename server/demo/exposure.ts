@@ -60,6 +60,9 @@ const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
 
 export const DEMO_REQUEST_BURST = 240;
+// Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
+export const DEMO_REFUSAL_MESSAGE =
+  'This sample home shows sample work only. It does not send messages or run agents.';
 const REQUESTS_PER_SECOND = 20;
 
 export function createDemoExposure(now = () => performance.now()): HttpExposure {
@@ -95,5 +98,6 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
     maxLiveConnections: 16,
     maxLiveSubscriptions: 16,
     executorTransport: false,
+    refusalMessage: DEMO_REFUSAL_MESSAGE,
   };
 }

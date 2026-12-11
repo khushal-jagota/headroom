@@ -6,7 +6,7 @@ import BetterSqlite3 from 'better-sqlite3';
 import WebSocket from 'ws';
 import type { StartedServer } from '../core/start.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { DEMO_REQUEST_BURST } from './exposure.ts';
+import { DEMO_REFUSAL_MESSAGE, DEMO_REQUEST_BURST } from './exposure.ts';
 import { demoConfig, startDemoHome } from './home.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'panels-demo-'));
@@ -166,7 +166,7 @@ test.each(Object.entries(refused))('anonymous owner cannot use %s', async (_labe
     const response = await request(method, path.replace('{ticket}', ticketID), body);
     expect(response.status, `${method} ${path}`).toBe(404);
     expect(await response.json(), `${method} ${path}`).toEqual({
-      detail: 'This route is unavailable in this home.',
+      error: { code: 'unavailable_in_this_home', message: DEMO_REFUSAL_MESSAGE },
     });
   }
 });
