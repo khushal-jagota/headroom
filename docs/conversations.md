@@ -113,6 +113,10 @@ The phone keeps at most 300 transcript items and 512 KiB of inline and ordinary 
 
 The collapsed phone dock requests status only. The full conversation acquires transcript demand and a fresh stream snapshot. The reader saves bounded display through the background cache writer. Saved rows start stale and supply neither stream coverage nor read credit. Only visible decoded remote rows from the current reader can mark messages read. Drafts and audio keep their separate owners.
 
+## Agent text
+
+An agent's words are read the way the agent laid them out, not as strict Markdown. A line that ends a sentence starts a new paragraph, and any other line keeps its own row. A numbered list keeps its first number, starts under a label whatever that number is, holds the bullets written right under an item, and ends at a line back at the margin. A link to a file in a Ticket's folder on disk, or to a Ticket's address, opens it in Panels. A bare file path becomes a plain link in its line that opens the file, never a preview. A Ticket id becomes a link to its Ticket, and a link to a file on another computer reads as the file's name. Text still arriving shows as it will once whole: in its final colour, with half-written bold, code, links and table rows held until they are complete. In Full, a message to the owner keeps its full colour, and only the agent's other words step back as narration. A person's own messages, pages and artifacts keep strict Markdown. Copy gives the words as the agent wrote them.
+
 ## Charts in messages
 
 Chief, Manager, and Worker messages use the same Markdown surface. Ordinary Markdown tables already work. Every Markdown table in Panels keeps each word whole and wraps long text between words. A table wider than its space scrolls sideways in its own box. A closed `panels-chart` fence draws an inline bar or line chart with the shared page chart plots. Chat charts omit range controls and the headline number. Charts with multiple series show a compact legend in the plot colors. The message supplies snapshot numbers, without a saved page or a live measurement binding.
