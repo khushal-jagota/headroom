@@ -5,9 +5,9 @@ import { type NumericJSON, numeric_value } from '../../core/http/numeric_json.ts
 import type { SearchResults } from './contracts.ts';
 
 export async function run_conversation_search(inv: Invocation): Promise<CommandResult> {
-  const { query, from, since, before, limit, cursor, as_json } = inv.values;
+  const { query, from, since, before, limit, sort, cursor, as_json } = inv.values;
   const params = Object.fromEntries(
-    Object.entries({ query, from, since, before, limit, cursor }).filter(
+    Object.entries({ query, from, since, before, limit, sort, cursor }).filter(
       ([, value]) => value != null,
     ),
   );

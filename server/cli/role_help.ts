@@ -3,7 +3,7 @@ import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
-  ['Your Ticket', ['ticket show', 'ticket propose', 'recap']],
+  ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
   ['Talk', ['send-message']],
   ['Look around', ['ticket list', 'ticket history', 'manager list', 'manager show']],
 ];

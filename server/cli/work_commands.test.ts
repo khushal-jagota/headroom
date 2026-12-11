@@ -39,13 +39,32 @@ test('conversation search prints a usable message reference and continuation', a
   );
   try {
     const output = await run(
-      ['conversation', 'search', '--query', 'release', '--from', 'owner', '--cursor', 'prior-page'],
+      [
+        'conversation',
+        'search',
+        '--query',
+        'release',
+        '--from',
+        'owner',
+        '--sort',
+        'newest',
+        '--cursor',
+        'prior-page',
+      ],
       SERVER,
     );
     expect(request.mock.lastCall?.slice(1)).toEqual([
       'GET',
       '/api/conversation/search',
-      { params: { query: 'release', from: 'owner', cursor: 'prior-page', limit: 30 } },
+      {
+        params: {
+          query: 'release',
+          from: 'owner',
+          sort: 'newest',
+          cursor: 'prior-page',
+          limit: 30,
+        },
+      },
     ]);
     expect(output).toMatchObject({ exit_code: 0, stderr: '' });
     expect(output.stdout).toContain('1970-01-02T00:00:00.000Z  Release notes  ·  owner');
