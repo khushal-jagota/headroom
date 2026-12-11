@@ -25,14 +25,20 @@ test('chart cards hold their space and read whole-number scales in every state',
   const waiting = await context.newPage();
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
-  await waiting.route(/\/readings/, async route => { await held; await route.continue(); });
-  await waiting.goto(`${server.base}/#/workspace/manager/${manager}`);
-  for (const id of ['empty', 'sparse', 'busy', 'sparse-bars', 'empty-bars', 'zeros'])
-    await expect(card(waiting, id)).toBeVisible({ timeout: WAIT_MS });
-  await expect(card(waiting, 'sparse').locator('[data-current="loading"]')).toHaveCount(1);
-  const loadingRows = await rowHeights(waiting);
-  await captureSuccess(waiting, 'chart-states-loading.png');
-  release();
+  // A page read travels as a resource body whose key names the readings path.
+  await waiting.route(url => decodeURIComponent(url.href).includes('/page/readings'), async route => { await held; await route.continue(); });
+  // Teardown waits for route handlers, so the readings are let go even when a check fails.
+  let loadingRows: number[][];
+  try {
+    await waiting.goto(`${server.base}/#/workspace/manager/${manager}`);
+    for (const id of ['empty', 'sparse', 'busy', 'sparse-bars', 'empty-bars', 'zeros'])
+      await expect(card(waiting, id)).toBeVisible({ timeout: WAIT_MS });
+    await expect(card(waiting, 'sparse').locator('[data-current="loading"]')).toHaveCount(1);
+    loadingRows = await rowHeights(waiting);
+    await captureSuccess(waiting, 'chart-states-loading.png');
+  } finally {
+    release();
+  }
   await expect(card(waiting, 'sparse').locator('[data-current="0"]')).toHaveCount(1, { timeout: WAIT_MS });
   // The cards keep the size they had while loading.
   expect(await rowHeights(waiting)).toEqual(loadingRows);
