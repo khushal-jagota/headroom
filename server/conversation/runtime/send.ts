@@ -73,7 +73,7 @@ async function record_send_refusal(
   state: ConversationState,
   message: Message,
   reason: R,
-  detail?: string,
+  detail: string | null = null,
 ): Promise<void> {
   await state.lock.run(async () => {
     const rows = await host.persist(state, () =>
@@ -141,10 +141,11 @@ async function send_owned(
     return duplicate;
   }
   try {
-    const follows_queue =
-      mode === PromptDeliveryMode.queue ||
-      (mode === PromptDeliveryMode.steer &&
-        controls.active_steer_hold_reason(host, state, message) !== null);
+    const steer_hold_reason =
+      mode === PromptDeliveryMode.steer
+        ? controls.active_steer_hold_reason(host, state, message)
+        : null;
+    const follows_queue = mode === PromptDeliveryMode.queue || steer_hold_reason !== null;
     const model =
       message.selection_change?.model ??
       (follows_queue
@@ -173,6 +174,11 @@ async function send_owned(
       host.options.store.start_admission_database,
       state.record.conversation_id,
       message,
+      state.running_turn === null || mode === PromptDeliveryMode.send_now
+        ? undefined
+        : mode === PromptDeliveryMode.queue
+          ? PromptQueueReason.requested
+          : (steer_hold_reason ?? undefined),
     );
     state.admitted_sender_messages.get(message.sender_message_id!)?.admitted?.resolve();
     // A reader lists the accepted message until its conversation places it.
@@ -198,7 +204,7 @@ async function send_owned(
         message.sender_message_id,
       ) === null
     ) {
-      await record_send_refusal(host, state, message, fate.refusal_reason);
+      await record_send_refusal(host, state, message, fate.refusal_reason, fate.refusal_detail);
     }
     if (
       !message.acknowledge_owner_on_failure &&

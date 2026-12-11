@@ -784,6 +784,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('restart', 'Ask the foreground Panels supervisor to replace its application.', [], {
     audience: 'host',
   });
+  group('message', 'Check the delivery of a message you sent.');
+  command(
+    'message status',
+    'Show delivery status for a message ID from send-message.',
+    [argument('message_id', '<MESSAGE_ID>', text, {}), json_output()],
+    { audience: 'everyone' },
+  );
   command(
     'send-message',
     'Send one message to the owner, the Chief, a Ticket, or a Manager.',

@@ -975,7 +975,10 @@ async function deliver_and_record(
           survivors.map((message) => message.sender_message_id),
         );
         set_phase(state, queued && !promoted ? 'draining' : 'idle');
-        return new PromptDeliveryRefused({ refusal_reason: delivery.refusal_reason });
+        return new PromptDeliveryRefused({
+          refusal_reason: delivery.refusal_reason,
+          refusal_detail: delivery.refusal_detail,
+        });
       }
       const first = survivors[0];
       const change =

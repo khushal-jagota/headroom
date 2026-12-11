@@ -215,8 +215,13 @@ export class PromptDeliveryInjected {
 }
 export class PromptDeliveryRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
-  constructor(values: { refusal_reason: PromptDeliveryRefusalReason }) {
+  readonly refusal_detail: string | null;
+  constructor(values: {
+    refusal_reason: PromptDeliveryRefusalReason;
+    refusal_detail?: string | null;
+  }) {
     this.refusal_reason = values.refusal_reason;
+    this.refusal_detail = values.refusal_detail ?? null;
   }
 }
 export class PromptDeliveryUncertain {
@@ -298,7 +303,11 @@ export type PromptDeliveryFate =
   | PromptDeliverySuppressed;
 export type HeldPromptPromotionFate = PromptDeliveryFate;
 export interface NativeMessageOperation {
-  in_admission?: (transaction: TransactionSql, conversation_id: string) => void;
+  in_admission?: (
+    transaction: TransactionSql,
+    conversation_id: string,
+    queue_reason?: PromptQueueReason,
+  ) => void;
   admitted?: () => void;
   sender_id: string;
   submission_id: string;

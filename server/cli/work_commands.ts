@@ -18,6 +18,7 @@ import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import type {
   WorkMoveRequest,
   WorkMoveResult,
@@ -42,6 +43,34 @@ const drop_none = (body: Body): Body =>
 const lines = (rows: any[], format: (row: any) => string): string =>
   rows.length ? rows.map(format).join('\n') : '(none)';
 const raw = (stdout: string): CommandResult => ({ exit_code: 0, stdout, stderr: '' });
+const queue_reasons: Readonly<Record<string, string>> = {
+  requested: 'Queued until the recipient is free',
+  attachment: 'Queued until the current turn ends because this message has attachments',
+  run_change: 'Queued until the recipient can change models',
+  steer_refused: 'Queued because the active turn did not accept the message',
+  command_needs_its_own_turn: 'Queued because the command needs its own turn',
+};
+const message_outcomes: Readonly<Record<MessageStatusOutcome, string>> = {
+  pending: 'accepted for delivery',
+  held: 'held for a later turn',
+  waiting_for_machine: 'waiting for the recipient machine',
+  preparing_files: 'preparing files on the recipient machine',
+  delivered: 'delivered',
+  refused: 'delivery refused',
+  uncertain: 'delivery uncertain',
+  discarded: 'discarded',
+  recorded: 'recorded',
+};
+function message_status_text(data: Body, status: string, message_id: string): string {
+  const reason =
+    data.machine_waiting_reason ??
+    (typeof data.queue_reason === 'string' ? queue_reasons[data.queue_reason] : undefined) ??
+    data.reason ??
+    (typeof data.refusal_reason === 'string'
+      ? data.refusal_reason.replaceAll('_', ' ')
+      : undefined);
+  return `${status} · ${message_id}` + (typeof reason === 'string' ? ` · ${reason}` : '');
+}
 const now_seconds = () => Math.trunc(Date.now() / 1000);
 /** `45s`, `20m`, `5h`, `3d`. */
 function age_text(since: unknown): string {
@@ -609,6 +638,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
   const as_json = v.as_json;
   let data: Body;
   switch (path) {
+    case 'message status':
+      data = await send(inv, 'GET', `/api/messages/${quote(v.message_id)}/status`);
+      return emit(
+        data,
+        as_json,
+        message_status_text(
+          data,
+          message_outcomes[data.outcome as MessageStatusOutcome],
+          data.message_id,
+        ),
+      );
     case 'send-message': {
       const selected =
         Number(!!v.owner) +
@@ -650,10 +690,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         { ...data, message_id },
         as_json,
         data.fate === 'accepted'
-          ? `accepted for delivery · ${message_id}` +
-              (typeof data.machine_waiting_reason === 'string'
-                ? ` · ${data.machine_waiting_reason}`
-                : '')
+          ? message_status_text(data, 'accepted for delivery', message_id)
           : data.fate === 'recorded'
             ? `recorded · ${message_id}`
             : `message ${scalar(data.fate)}` +
