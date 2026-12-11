@@ -15,7 +15,14 @@ import UniformTypeIdentifiers
     var machineId: String?
     var conversationMachineId: String?
     var presentedMachineId: String? { conversationMachineId ?? machineId }
-    var conversationID: String? { didSet { if oldValue != conversationID { credentialDrafts.removeAll(); invalidateReader() } } }
+    var conversationID: String? {
+        didSet {
+            guard oldValue != conversationID else { return }
+            credentialDrafts.removeAll()
+            restoreLens()
+            invalidateReader()
+        }
+    }
     private var composerRevision = 0
     private var composerConfigurationGeneration = 0
     private var clearedPhotoDrafts: [String: (revision: Int, draftKey: String)] = [:]
@@ -39,6 +46,7 @@ import UniformTypeIdentifiers
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         defer { restoring = false }
+        restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
         visibleRows = []; rowOrder = []; liveRow = nil; liveReference = nil; liveTurnKey = nil
@@ -360,6 +368,26 @@ import UniformTypeIdentifiers
         rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
     }
     var lens: ConversationLens = .focus { didSet { if oldValue != lens { projectionRevision += 1; invalidateReader() } } }
+
+    private var lensPreferenceKey: String? {
+        guard let api = persistenceAPI, let id = conversationID else { return nil }
+        return "panels.conversation.lens.\(LocalStore.server(api.baseURL))|\(id)"
+    }
+
+    private func restoreLens() {
+        lens = lensPreferenceKey
+            .flatMap { UserDefaults.standard.string(forKey: $0) }
+            .flatMap(ConversationLens.init(rawValue:)) ?? .focus
+    }
+
+    func selectLens(_ choice: ConversationLens) {
+        lens = choice
+        if let key = lensPreferenceKey {
+            if choice == .focus { UserDefaults.standard.removeObject(forKey: key) }
+            else { UserDefaults.standard.set(choice.rawValue, forKey: key) }
+        }
+    }
+
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]

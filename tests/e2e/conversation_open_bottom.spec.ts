@@ -76,7 +76,6 @@ declare global {
 
 const PROBE: ProbeOptions = { windowMs: 1500, waitMs: 15_000, trackKey: null, readyWhen: null };
 const LATENCY_MS = 80;
-const LENS_STORAGE_KEY = 'panels.conversation.lens';
 /** No image extension, so the Markdown image stays unclaimed: a bare `<img>` with no size. */
 const IMAGE_URL = 'http://images.example.test/render?frame=1';
 
@@ -172,11 +171,14 @@ function installInstruments(setup: PageSetup): void {
 async function measuredContext(
   newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>,
   lens: Lens,
+  conversations: readonly Host[],
   options: BrowserContextOptions & { desktopWindow?: boolean } = {},
 ): Promise<BrowserContext> {
   const { desktopWindow = false, ...contextOptions } = options;
   const context = await newContext({ viewport: { width: 1280, height: 800 }, ...contextOptions });
-  await context.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [LENS_STORAGE_KEY, lens] as const);
+  await context.addInitScript(({ ids, lens }) => {
+    for (const id of ids) window.localStorage.setItem(`panels.conversation.lens.${id}`, lens);
+  }, { ids: conversations.map((host) => host.conversation), lens });
   if (desktopWindow) {
     // What the desktop app's preload does on macOS (desktop/src/preload.ts).
     await context.addInitScript(() => {
@@ -446,9 +448,10 @@ for (const lens of ['full', 'focus'] as const) {
     // A Ticket waiting on its owner opens its conversation when the Ticket opens.
     await bindConversation(server, 'feedback', owned.id);
 
-    const desktop = await measuredContext(newContext, lens);
-    const phone = await measuredContext(newContext, lens, { viewport: { width: 390, height: 844 } });
-    const appWindow = await measuredContext(newContext, lens, { desktopWindow: true });
+    const hosts = [work, owned, chief, manager, chart, image, big, justSent];
+    const desktop = await measuredContext(newContext, lens, hosts);
+    const phone = await measuredContext(newContext, lens, hosts, { viewport: { width: 390, height: 844 } });
+    const appWindow = await measuredContext(newContext, lens, hosts, { desktopWindow: true });
 
     type Case = { name: string; open: () => Promise<{ page: Page; state: ProbeState }> };
     const fromDock = (context: BrowserContext, route: string, ready: string) => async () => {
@@ -496,6 +499,7 @@ for (const lens of ['full', 'focus'] as const) {
       const watcher = await openScreen(desktop, server, `#/workspace/${live.id}`, ticketScreen(live.id));
       await dockReady(watcher);
       await expand(watcher);
+      await watcher.locator('[data-conversation-lens-choice="full"]').click({ timeout: WAIT_MS });
       await threadShown(watcher);
       await watcher.waitForTimeout(500);
       for (let part = 1; part <= 6; part++) {
@@ -527,7 +531,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
     await post(server, `/api/test/signals/${long.conversation}/message`, { kind: 'ticket', id: long.id, label: long.label, text: `Message ${message}. ` + 'A line of the long record. '.repeat(6) });
   await post(server, `/api/test/signals/${long.conversation}/finish`);
 
-  const context = await measuredContext(newContext, 'full');
+  const context = await measuredContext(newContext, 'full', [work, long]);
   const thread = (page: Page) => page.locator('[data-conversation-thread]');
   const atBottom = (page: Page) =>
     page

@@ -306,7 +306,6 @@ test('a send from a dock that was never opened starts at the newest line', async
  */
 test('a send right after opening from another page slides up once (Full)', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
-  await context.addInitScript(() => window.localStorage.setItem('panels.conversation.lens', 'full'));
   const long = await createTicketConversation(signalServer, { conversationId: 'send-motion-full-long', title: 'Long Full thread' });
   const other = await createTicketConversation(signalServer, { conversationId: 'send-motion-full-other', title: 'Another page' });
   for (let turn = 1; turn <= 12; turn++) {
@@ -318,10 +317,13 @@ test('a send right after opening from another page slides up once (Full)', async
   await post(signalServer, '/api/test/signals/send-motion-full-other/finish');
   const page = await openPage(context, signalServer, `#/workspace/${long}`, `[data-screen="ticket"][data-ticket-id="${long}"]`);
   await openConversationLayer(page);
+  await page.locator('[data-conversation-lens-choice="full"]').click();
   for (const ticket of [other, long]) {
     await page.evaluate((id) => { location.hash = `#/workspace/${id}`; }, ticket);
     await page.waitForSelector(`[data-screen="ticket"][data-ticket-id="${ticket}"]`, { timeout: WAIT_MS });
     if (await page.locator('[data-conversation-state="rest"]').count()) await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
+    const choice = ticket === other ? 'focus' : 'full';
+    await expect(page.locator(`[data-conversation-lens-choice="${choice}"]`)).toHaveAttribute('aria-pressed', 'true');
     await page.waitForTimeout(1200);
   }
   await startReadingFrames(page);
