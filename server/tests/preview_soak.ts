@@ -405,7 +405,9 @@ class Companion {
             script +
             ' ' +
             macRoot +
-            '/m ' +
+            '/m' +
+            process.pid +
+            ' ' +
             machine.id +
             ' ' +
             origin +
