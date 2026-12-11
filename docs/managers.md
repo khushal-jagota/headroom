@@ -48,7 +48,8 @@ The owner, Chief, Managers, and Workers talk through Send Message, which deliver
 
 Some events become **notices**, real prompts sent to the responsible Chief or Manager conversation:
 
-- a Ticket proposal parked for that Manager or for Chief;
+- a Ticket proposal parked for that Manager or for Chief, with the mover's name if the review changed hands;
+- a review that someone other than either holder moves away from that Manager or Chief;
 - a worker step erroring on an ordinary Manager's child Ticket;
 - a Ticket turn failing when an agent holds that Ticket's review;
 - a [measure source](measures.md) failing when that Manager or Chief is responsible for it;

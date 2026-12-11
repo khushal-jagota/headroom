@@ -14,7 +14,7 @@ Every change to a Ticket goes through the core door, `apply()`, in one SQLite tr
 The rule set derives:
 
 - a **step opener**, for each open attempt. It is open while the attempt is queued, in flight while the attempt is active, and done once a user-owned stage's opener ran;
-- a **review notice**, when a Manager or the Chief holds a parked proposal;
+- a **review notice**, when a Manager or the Chief holds a parked proposal. If the approval moved, this notice says who moved it;
 - an **error alert**, when a supervised Ticket's attempt errors;
 - a **memory notice**, when a turn of the open attempt compacted the Worker's conversation. It is keyed by the attempt and the compaction. The mover sends it once, into a running turn of the step, and holds it while the Ticket is in the backlog.
 
@@ -23,6 +23,7 @@ Some events write their notices in the same transaction:
 - a [measure source](measures.md) failure, to the Manager or the Chief that is responsible for it;
 - an agent's message that the recipient ledger settles as discarded or refused, to its sender, once. Owner messages and Panels' own notices have no such notice;
 - a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
+- a parked approval that changes hands, to the previous holder if someone other than either holder made the move. If the user was the previous holder, the line appears in the Ticket conversation;
 - a Ticket that enters its final Stage, to its Manager or the Chief, unless that agent approved the final proposal.
 
 A Ticket turn that fails errors its attempt, so its supervisor hears of it through the error alert.
@@ -39,13 +40,13 @@ The mover wakes on the [change signal](live-updates.md) and on a slow timer. Out
 
 For steps, it starts each ready Ticket's queued attempt and sends its opener, with the decision notes stored on that attempt. See [Worker steps](worker-steps.md). Before that, it interrupts every turn that a change asked to stop.
 
-For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. A Manager or the Chief hears every kind. A Ticket's Worker hears only that its own message did not arrive, and not while its Ticket is backlogged or blocked. A Done Ticket's notice goes unsent. The [recipient ledger](conversations.md) records that message like any other, and its settle point settles every need in it, in the same write. A step opener settles the same way: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
+For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. A Manager or the Chief hears every kind. A Ticket's Worker hears only that its own message did not arrive, and not while its Ticket is backlogged or blocked. A Done Ticket's Worker does not hear it. The [recipient ledger](conversations.md) settles the needs in an agent prompt in the same write. A handoff line for the user settles when Panels records it in the Ticket conversation. A step opener settles through the ledger too: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
 
 - delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
 - refused or dropped: the notices open again after a short wait;
 - held behind a running turn or in a Mac mailbox: they stay in flight until the ledger settles.
 
-A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses review notices. Completion notices and error alerts can still go out.
+A start that start admission refuses returns the notices to open, and the next pass offers them again. When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. Former-holder notices, completion notices and error alerts can still go out.
 
 ## Decisions that shape it
 

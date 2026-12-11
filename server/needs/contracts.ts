@@ -8,8 +8,8 @@ export type NeedKind =
   /** A Ticket's attempt needs its opener: the stage's instruction and any decision notes. Keyed
    * by attempt id. In flight while the attempt is active, done once a paired stage's opener ran. */
   | 'step_opener'
-  /** A Manager or the Chief holds a parked proposal. Keyed by its field and holder, so a refile
-   * over the parked proposal keeps the notice. */
+  /** A Manager or the Chief holds a parked proposal, or a previous holder hears where a review
+   * went. The current notice is keyed by field and holder, so a refile keeps that notice. */
   | 'review_notice'
   /** A supervised Ticket's attempt errored. Keyed by attempt id. */
   | 'error_alert'
@@ -49,6 +49,12 @@ export interface DerivedNeed {
   readonly recipient: Principal;
   /** A notice's line. Null for a step opener or a memory notice, which the mover composes. */
   readonly summary: string | null;
+}
+
+/** An owner notice names the Ticket where the owner reads it. Other notices name their agent. */
+export interface NoticeRecipient {
+  readonly kind: 'owner' | 'chief' | 'manager' | 'ticket';
+  readonly id: string;
 }
 
 /** The submission identity of a notice message. Delivery recognises notices by it. */
