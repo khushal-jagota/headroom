@@ -245,9 +245,16 @@ Export with automatic signing and `method=app-store-connect`. Before upload,
 inspect both the archive and exported IPA with `codesign -d --entitlements :-`:
 the distribution app and embedded profile must contain production APNs and the
 expected application/team identifiers. Verify the exported signature and version
-and build number, then upload. App Store Connect processing and internal tester access
-must be confirmed separately; signing configuration alone does not establish
-TestFlight availability.
+and build number, then upload. Check App Store Connect processing and internal
+tester access separately.
+
+Once external TestFlight is open, add every uploaded build to the external
+group after Apple processes it. Enter the build's **What to Test** notes.
+If App Store Connect asks for review, submit the build and wait for approval.
+Confirm that the external group lists the build as available for testing.
+Follow the [iOS compatibility review](../ops/ios/compatibility.md) for the
+server's iPhone version floor and the required TestFlight evidence. See
+[Apple's external testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
 
 ## Small verification target
 

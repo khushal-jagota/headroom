@@ -17,6 +17,9 @@
       </a>
     {/each}
   {/each}
+  <a class="settings-sections-item settings-iphone-link" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md#panels-for-iphone" target="_blank" rel="noreferrer">
+    Panels for iPhone
+  </a>
 </nav>
 
 <style>
@@ -24,6 +27,7 @@
   .settings-sections-group { padding:var(--space-2) 9px 3px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); }
   .settings-sections-item { display:flex; align-items:center; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); }
+  .settings-iphone-link { margin-top:var(--space-3); }
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
   .settings-sections-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); }
   /* A phone's first Settings screen: the page title, then the sections as a list of rows. */
