@@ -70,6 +70,27 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
 }
 
+/** The readings a chart draws, without its target. */
+export function chartReadings(data: LineChartDatum[]): number[] {
+  return data.flatMap(datum => Object.entries(datum.values).flatMap(([key, reading]) => key !== 'target' && reading !== undefined ? [reading] : []));
+}
+
+/** Whole-number ticks: for a count field, or when every reading on show is a whole number. */
+export function hasWholeAxis(block: ChartBlock, data: LineChartDatum[], projection?: ChartProjection, range = 'all'): boolean {
+  const readings = chartReadings(data);
+  return hasCountAxis(block, projection, range) || (readings.length > 0 && readings.every(Number.isInteger));
+}
+
+/** What a measure chart's headline number is: the latest day ("Today so far" or its date), or the total of a summed chart. */
+export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHeadline, 'value' | 'label'>, today?: string): string | undefined {
+  if (!block.measure_id || headline.value === undefined) return undefined;
+  if (block.aggregate === 'sum' && headline.label === undefined) return 'Total';
+  if (!headline.label) return undefined;
+  if (headline.label === today) return 'Today so far';
+  const day = new Date(headline.label + 'T12:00:00Z');
+  return Number.isNaN(day.getTime()) ? headline.label : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
 /** A saved range a charts read can name. Anything else is no choice. */
 export function shownRange(range: unknown): CategoryChartRange['id'] | undefined {
   return typeof range === 'string' && Object.hasOwn(RANGE_LABELS, range) ? range as CategoryChartRange['id'] : undefined;

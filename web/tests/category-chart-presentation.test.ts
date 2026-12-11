@@ -111,7 +111,7 @@ describe('category chart projection adapters', () => {
     }
   });
 
-  it('uses whole count ticks and preserves distinct fractional ticks for amounts and ratios', () => {
+  it('uses whole ticks for counts and whole readings, and keeps fractional ticks for fractional readings', () => {
     const source = projection(dateRange);
     source.dataset_results = [retainedResult()];
     const countChart: ChartBlock = { ...chart, binding: { kind: 'dataset', dataset_id: 'sales', group_by: 'team', filters: [], aggregation: 'sum', metric: { field: 'won' } } };
@@ -126,8 +126,12 @@ describe('category chart projection adapters', () => {
     expect([...countMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
     source.dataset_results[0].output.fields[0].kind = 'amount';
     expect(hasCountAxis(countChart, source)).toBe(false);
+    // An amount whose readings on show are all whole still reads in whole steps.
+    const wholeAmountMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'whole-amount-axis' }));
+    expect([...wholeAmountMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
+    source.ranges[0].series[0].points[1].actual = reading(1.5);
     const fractionalMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'amount-axis' }));
-    expect([...fractionalMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '0.5', '1', '1.5', '2']);
+    expect([...fractionalMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '0.5', '1', '1.5']);
     expect([0, 0.25, 0.5, 0.75, 1].map(value => formatAxisTick(chart, value))).toEqual(['0', '0.25', '0.5', '0.75', '1']);
     expect(formatAxisTick({ ...chart, unit: '%' }, 0.025)).toBe('0.025%');
     expect(formatAxisTick({ ...chart, format: { prefix: '€' }, stacked: true }, 0.25)).toBe('€0.25');

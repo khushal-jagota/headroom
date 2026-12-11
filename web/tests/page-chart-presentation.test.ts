@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading} from '../src/lib/charts/presentation';
+import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel} from '../src/lib/charts/presentation';
 import {updatePageBlock,deadlineTone,deadlineColor} from '../src/lib/pageKit/presentation';
 import type {ChartBlock,MeasureValue,Block} from '../src/lib/pageKit/contracts';
 const chart:ChartBlock={type:'chart',id:'balance',kind:'line',placement:'primary',measure_id:'balance',target:0,direction:'atleast',format:{prefix:'€',decimals:2}};
@@ -282,18 +282,40 @@ it('gives the sidebar tag and tint from a holder headline, and none for a neutra
  expect(headlineTag(null)).toBeNull();
 });
 
-it('draws a chart with no readings or only zeros as one line and names the parts of a stacked chart',()=>{
+it('keeps the whole card for a chart with no readings or only zeros, and names the parts of a stacked chart',()=>{
  const authored=(values:(number|null)[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
- const draw=(block:ChartBlock)=>renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`}));
- const cases:[ChartBlock,string][]=[[authored([[0,0],[0,0]]),'0 in this range'],[{...authored([[0,null]]),kind:'line',stacked:false},'0 in this range'],[{...authored([[null,null]]),kind:'line',stacked:false},'No data yet'],[{...chart,measure_id:undefined,series:[]},'No data yet']];
- for(const [block,line] of cases){
+ const draw=(block:ChartBlock,props:{loading?:boolean}={})=>renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`,...props}));
+ // Each card keeps its headline row and its plot. No readings says so inside the plot; zeros are a reading.
+ const cases:[ChartBlock,RegExp,boolean][]=[[authored([[0,0],[0,0]]),/<canvas/,false],[{...authored([[0,null]]),kind:'line',stacked:false},/<svg/,false],[{...authored([[null,null]]),kind:'line',stacked:false},/<svg/,true],[{...chart,measure_id:undefined,series:[]},/<svg/,true],[authored([[null,null]]),/<canvas/,true]];
+ for(const [block,plot,empty] of cases){
   const markup=draw(block);
-  expect(markup).toContain(line);
-  expect(markup).not.toMatch(/<canvas|<svg|class="headline"/);
+  expect(markup).toMatch(plot);
+  expect(markup).toContain('class="headline"');
+  expect(markup.includes('No data yet')).toBe(empty);
+  expect(markup).not.toContain('0 in this range');
  }
+ // Readings still on their way draw the same frame, with no number and no message.
+ const waiting=draw({...chart,title:'First opens'},{loading:true});
+ expect(waiting).toMatch(/First opens[\s\S]*class="headline"[\s\S]*<svg/);
+ expect(waiting).toContain('data-current="loading"');
+ expect(waiting).not.toMatch(/No data yet|missing-value/);
  const filled=draw(authored([[3,0],[1,2]]));
- expect(filled).not.toMatch(/No data yet|0 in this range/);
+ expect(filled).not.toMatch(/No data yet/);
  expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
+});
+
+it('gives whole-number axes to whole readings and says what a measure headline is',()=>{
+ const days=(...readings:(number|undefined)[])=>readings.map((reading,at)=>({key:`2026-12-0${at+1}`,label:`2026-12-0${at+1}`,values:{actual:reading,target:.5}}));
+ expect(hasWholeAxis(chart,days(0,1,2,undefined))).toBe(true);
+ expect(hasWholeAxis(chart,days(0,1.5))).toBe(false);
+ expect(hasWholeAxis(chart,days(undefined))).toBe(false);
+ expect(measureHeadlineLabel(chart,{value:0,label:'2026-12-11'},'2026-12-11')).toBe('Today so far');
+ expect(measureHeadlineLabel(chart,{value:3,label:'2026-12-10'},'2026-12-11')).toBe('Dec 10');
+ expect(measureHeadlineLabel({...chart,aggregate:'sum'},{value:9,label:undefined},'2026-12-11')).toBe('Total');
+ expect(measureHeadlineLabel(chart,{value:undefined,label:'2026-12-10'},'2026-12-11')).toBeUndefined();
+ expect(measureHeadlineLabel({...chart,measure_id:undefined},{value:3,label:'R2'},'2026-12-11')).toBeUndefined();
+ const markup=renderToStaticMarkup(createElement(ChartView,{block:{...chart,target:undefined,format:undefined},values:[value('2026-12-10',2),value('2026-12-11',0)],narrow:false,preferenceKey:'today',today:'2026-12-11'}));
+ expect(markup).toMatch(/class="comparison"[^>]*><span>Today so far<\/span>/);
 });
 
 it('gives a legend line chart one hue per line and restores the lines this tab turned off',()=>{

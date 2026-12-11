@@ -75,8 +75,10 @@ export interface LineChartProps {
   emptyLabel?: string;
   /** Header of the first column in the data table read by screen readers. */
   categoryLabel?: string;
-  /** Smooth monotone curves that never swing past the data, or straight segments. */
+  /** Straight segments between readings by default, so the line never shows a value between two of them. Smooth curves are opt-in. */
   curve?: "smooth" | "linear";
+  /** Marks every reading with a dot, for a short run where each one counts. */
+  markers?: boolean;
   ref?: Ref<HTMLElement>;
   className?: string;
 }
@@ -167,7 +169,7 @@ function axisPicks(data: LineChartDatum[], width: number) {
   return Array.from({ length: steps + 1 }, (_, rank) => labeled[Math.round(rank * run / steps)]!);
 }
 
-export function LineChart({ data, series, label, unit = "", height = 220, domain, formatValue, formatTick = value => compact.format(value), integerTicks = false, hiddenSeries, onActiveChange, onSelect, loading = false, emptyLabel = "No data for this range", categoryLabel = "Date", curve = "smooth", ref, className }: LineChartProps) {
+export function LineChart({ data, series, label, unit = "", height = 220, domain, formatValue, formatTick = value => compact.format(value), integerTicks = false, hiddenSeries, onActiveChange, onSelect, loading = false, emptyLabel = "No data for this range", categoryLabel = "Date", curve = "linear", markers = false, ref, className }: LineChartProps) {
   const reduced = useReducedMotionSafe();
   const figure = useRef<HTMLElement>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -177,6 +179,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const lines = useRef(new Map<string, SVGPathElement>());
   const areas = useRef(new Map<string, SVGPathElement>());
   const dots = useRef(new Map<string, SVGCircleElement>());
+  const marks = useRef(new Map<string, SVGGElement>());
   const groups = useRef(new Map<string, SVGGElement>());
   useImperativeHandle(ref, () => figure.current as HTMLElement);
   const inView = useInView(figure, { once: true, amount: .3 });
@@ -198,7 +201,11 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const [steady, setSteady] = useState(() => range ?? niceScale(0, 100));
   if (range && (range.min !== steady.min || range.max !== steady.max)) setSteady(range);
   const scale = { min: useMotionValue(steady.min), max: useMotionValue(steady.max) };
-  const ticks = integerTicks ? steady.ticks.filter(Number.isInteger) : steady.ticks;
+  // A plot with no readings keeps its frame: its gridlines stay, its numbers go. A dashed
+  // reference, such as a target, is not a reading.
+  const readingless = !data.some(item => series.some(line => !line.dashed && Number.isFinite(item.values[line.key] ?? NaN)));
+  const ticks = readingless ? [steady.min, clean((steady.min + steady.max) / 2), steady.max] : integerTicks ? steady.ticks.filter(Number.isInteger) : steady.ticks;
+  const tickLabels = readingless ? [] : ticks;
 
   // Scrubbing: a new range lets go of the crosshair.
   // Native edit focus can blur the plot while the mouse still owns inspection.
@@ -265,6 +272,18 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
       }
       const group = groups.current.get(line.key);
       if (group) group.style.opacity = String(p);
+      const marked = marks.current.get(line.key);
+      if (marked) Array.from(marked.children).forEach((mark, index) => {
+        const x = live.current.positions[index], value = live.current.data[index]?.values[line.key];
+        const cy = x === undefined || value === undefined || !Number.isFinite(value) ? NaN : y(valueAt(track.shape, x));
+        (mark as SVGCircleElement).style.display = Number.isFinite(cy) ? "" : "none";
+        if (!Number.isFinite(cy)) return;
+        mark.setAttribute("cx", (x! * w).toFixed(1)); mark.setAttribute("cy", cy.toFixed(1));
+        // A dot takes the colour its line has at that reading.
+        const other = line.compareTo ? tracks.current.get(line.compareTo) : undefined;
+        if (line.datedComparisons) (mark as SVGCircleElement).style.fill = datedColor(x!);
+        else if (other) { const reached = line.higherIsBetter === false ? value! <= valueAt(other.shape, x!) : value! >= valueAt(other.shape, x!); (mark as SVGCircleElement).style.fill = reached ? line.goodColor ?? '#7fa564' : line.badColor ?? '#d85d5d'; }
+      });
       const dot = dots.current.get(line.key);
       if (dot && track.shape.length) {
         const cy = y(valueAt(track.shape, at));
@@ -406,8 +425,9 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
 
   const format = (value: number, line: LineChartSeries) => !Number.isFinite(value) ? "No reading" : `${formatValue ? formatValue(value, line) : grouped.format(value)}${unit ? ` ${unit}` : ""}`;
   const reading = index === null ? null : data[index];
-  const valueText = reading ? `${reading.label}: ${visible.map(line => `${line.label} ${format(reading.values[line.key] ?? NaN, line)}`).join(", ")}` : empty ? emptyLabel : `${visible.length} of ${series.length} series shown`;
-  const summary = empty ? `${label}. ${emptyLabel}.` : `${label}, ${data[0]!.label} to ${data[last]!.label}. ${visible.map(line => `${line.label}, latest ${format(data[last]!.values[line.key] ?? NaN, line)}`).join(". ")}.`;
+  const emptyText = loading ? "Loading" : emptyLabel;
+  const valueText = reading ? `${reading.label}: ${visible.map(line => `${line.label} ${format(reading.values[line.key] ?? NaN, line)}`).join(", ")}` : empty ? emptyText : `${visible.length} of ${series.length} series shown`;
+  const summary = empty ? `${label}. ${emptyText}.` : `${label}, ${data[0]!.label} to ${data[last]!.label}. ${visible.map(line => `${line.label}, latest ${format(data[last]!.values[line.key] ?? NaN, line)}`).join(". ")}.`;
   const picks = axisPicks(data, plotWidth);
   const allHidden = !empty && visible.length === 0;
   const tipX = reduced ? tipTargetX : tipSpringX, tipY = reduced ? tipTargetY : tipSpringY;
@@ -427,6 +447,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
             {series.map((line, at) => <g key={line.key} ref={node => { if (node) groups.current.set(line.key, node); else groups.current.delete(line.key); }} style={{ "--series": colorOf(line, at) } as CSSProperties}>
               {(line.area ?? at === 0) && <path ref={node => { if (node) areas.current.set(line.key, node); else areas.current.delete(line.key); }} className={styles.area} style={{ fill: `url(#${uid}-${line.key}-area)` }} />}
               <path ref={node => { if (node) lines.current.set(line.key, node); else lines.current.delete(line.key); }} data-line={line.key} className={styles.line} data-dashed={line.dashed || undefined} />
+              {markers && !line.dashed && <g data-markers={line.key} ref={node => { if (node) marks.current.set(line.key, node); else marks.current.delete(line.key); }}>{data.map(item => <circle key={item.key} className={styles.marker} r={2.5} />)}</g>}
             </g>)}
           </g>
           {series.map((line, at) => <circle key={line.key} ref={node => { if (node) dots.current.set(line.key, node); else dots.current.delete(line.key); }} data-dot={line.key} className={styles.dot} r={4} data-hidden={hidden.includes(line.key) || undefined} style={{ "--series": colorOf(line, at) } as CSSProperties} />)}
@@ -438,15 +459,15 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
           }))} />
         </motion.div>
         <AnimatePresence initial={false}>
-          {(empty || allHidden) && !loading && <motion.p key={empty ? "empty" : "hidden"} className={styles.message} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }}>{empty ? emptyLabel : "Choose a series to show"}</motion.p>}
+          {(readingless || allHidden) && !loading && <motion.p key={readingless ? "empty" : "hidden"} className={styles.message} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }}>{readingless ? emptyLabel : "Choose a series to show"}</motion.p>}
           {loading && empty && <motion.span key="skeleton" className={styles.skeleton} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} aria-hidden="true" />}
         </AnimatePresence>
       </div>
       <div className={styles.gutter} aria-hidden="true">
         {/* The widest tick, in flow and invisible, gives the column its width. The labels
             themselves are placed against the scale, so none of them can measure it. */}
-        <span className={styles.gutterWidth}>{ticks.map(value => <b key={value}>{formatTick(value)}</b>)}</span>
-        <AnimatePresence initial={false}>{ticks.map(value => <TickLabel key={value} value={value} scale={scale} height={height} format={formatTick} />)}</AnimatePresence>
+        <span className={styles.gutterWidth}>{tickLabels.map(value => <b key={value}>{formatTick(value)}</b>)}</span>
+        <AnimatePresence initial={false}>{tickLabels.map(value => <TickLabel key={value} value={value} scale={scale} height={height} format={formatTick} />)}</AnimatePresence>
       </div>
       <div className={styles.axis} aria-hidden="true">
         <AnimatePresence initial={false}>
