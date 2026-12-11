@@ -152,6 +152,18 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     private func attributedText() -> NSAttributedString {
+        let alignment: NSTextAlignment
+        switch multilineTextAlignment {
+        case .center: alignment = .center
+        case .trailing: alignment = layoutDirection == .rightToLeft ? .left : .right
+        case .leading: alignment = layoutDirection == .rightToLeft ? .right : .left
+        }
+        return Self.nativeText(text, font: font, color: color, lineSpacing: lineSpacing, tracking: tracking, alignment: alignment)
+    }
+
+    /// The text exactly as the view draws it, so a caller can measure it before it is drawn.
+    static func nativeText(_ text: AttributedString, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0,
+                           tracking: CGFloat = 0, alignment: NSTextAlignment = .natural) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
         for run in text.runs {
             let part = AttributedString(text[run.range])
@@ -175,11 +187,7 @@ struct PanelsSelectableText: UIViewRepresentable {
             if tracking != 0 { value.addAttribute(.kern, value: tracking, range: range) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = lineSpacing
-            switch multilineTextAlignment {
-            case .center: paragraph.alignment = .center
-            case .trailing: paragraph.alignment = layoutDirection == .rightToLeft ? .left : .right
-            case .leading: paragraph.alignment = layoutDirection == .rightToLeft ? .right : .left
-            }
+            paragraph.alignment = alignment
             value.addAttribute(.paragraphStyle, value: paragraph, range: range)
             result.append(value)
         }
