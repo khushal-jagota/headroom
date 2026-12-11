@@ -66,3 +66,36 @@ test('a gated event enum can widen at the same protocol but cannot lose old valu
   Object.assign(candidate.$defs, { Method: { type: 'string', enum: ['agent_turn_started'] } });
   expect(() => check_machine_wire(before, candidate, 1)).toThrow('protocol increase');
 });
+
+// A peer opts into the new command. The gate still rejects ambiguous or removed variants.
+test('a discriminated command union can add a distinct tagged branch at the same protocol', () => {
+  const command = (kind: string) => ({
+    type: 'object',
+    properties: { kind: { const: kind, type: 'string' } },
+  });
+  const start = { $ref: '#/$defs/Start' };
+  const prepare = { $ref: '#/$defs/Prepare' };
+  const union = (oneOf: (typeof start)[]) => ({
+    type: 'object',
+    discriminator: { propertyName: 'kind' },
+    properties: { kind: { type: 'string' } },
+    required: ['kind'],
+    oneOf,
+  });
+  const before = schema(),
+    candidate = schema();
+  Object.assign(before.$defs, { Command: union([start]), Start: command('start') });
+  const command_union = union([start, prepare]);
+  const preparation = command('prepare_files');
+  Object.assign(candidate.$defs, {
+    Command: command_union,
+    Start: command('start'),
+    Prepare: preparation,
+  });
+  expect(() => check_machine_wire(before, candidate, 1)).not.toThrow();
+  preparation.properties.kind.const = 'start';
+  expect(() => check_machine_wire(before, candidate, 1)).toThrow('protocol increase');
+  preparation.properties.kind.const = 'prepare_files';
+  command_union.oneOf = [prepare];
+  expect(() => check_machine_wire(before, candidate, 1)).toThrow('protocol increase');
+});

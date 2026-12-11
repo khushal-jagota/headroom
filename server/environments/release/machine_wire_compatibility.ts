@@ -2,7 +2,58 @@
 import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../core/records.ts';
 
-function additive(old: unknown, next: unknown): boolean {
+type Definitions = Record<string, unknown>;
+
+/** A required string tag with unique values keeps oneOf branches disjoint. */
+function tagged_branches(schema: Definitions, defs: Definitions): Map<string, string> | null {
+  const tag = is_record(schema.discriminator) ? schema.discriminator.propertyName : null;
+  if (
+    typeof tag !== 'string' ||
+    !Array.isArray(schema.required) ||
+    !schema.required.includes(tag) ||
+    !Array.isArray(schema.oneOf)
+  )
+    return null;
+  const branches = new Map<string, string>();
+  const tags = new Set<string>();
+  for (const arm of schema.oneOf) {
+    if (
+      !is_record(arm) ||
+      Object.keys(arm).length !== 1 ||
+      typeof arm.$ref !== 'string' ||
+      !arm.$ref.startsWith('#/$defs/')
+    )
+      return null;
+    const branch = defs[arm.$ref.slice(8)];
+    const property =
+      is_record(branch) && is_record(branch.properties) ? branch.properties[tag] : null;
+    const value = is_record(property) ? property.const : null;
+    if (typeof value !== 'string' || tags.has(value)) return null;
+    tags.add(value);
+    branches.set(arm.$ref, value);
+  }
+  return branches;
+}
+
+function preserves_tagged_branches(
+  old: Definitions,
+  next: Definitions,
+  defs: { old: Definitions; next: Definitions },
+): boolean {
+  const before = tagged_branches(old, defs.old);
+  const after = tagged_branches(next, defs.next);
+  return (
+    before !== null &&
+    after !== null &&
+    [...before].every(([ref, value]) => after.get(ref) === value)
+  );
+}
+
+function additive(
+  old: unknown,
+  next: unknown,
+  defs?: { old: Definitions; next: Definitions },
+): boolean {
   if (isDeepStrictEqual(old, next)) return true;
   if (!is_record(old) || !is_record(next)) return false;
   for (const [name, value] of Object.entries(old)) {
@@ -17,11 +68,14 @@ function additive(old: unknown, next: unknown): boolean {
         )
       )
         return false;
+    } else if (name === 'oneOf' && defs && preserves_tagged_branches(old, next, defs)) {
+      // A new command with its own tag cannot overlap older commands. Its sender still needs opt-in.
+      continue;
     } else if (name === 'properties' || name === '$defs') {
       if (!is_record(value) || !is_record(next[name])) return false;
       for (const [field, schema] of Object.entries(value))
-        if (!(field in next[name]) || !additive(schema, next[name][field])) return false;
-    } else if (!additive(value, next[name])) return false;
+        if (!(field in next[name]) || !additive(schema, next[name][field], defs)) return false;
+    } else if (!additive(value, next[name], defs)) return false;
   }
   // A new constraint can reject old data. Only annotations and optional properties are additions.
   return Object.keys(next).every(
@@ -122,9 +176,9 @@ export function check_machine_wire(
       previous.roots.some((root) => !(candidate.roots as unknown[]).includes(root)))
   )
     throw new Error('Machine wire roots changed without a protocol increase');
-  if (
-    after === before &&
-    !additive({ $defs: definitions(previous) }, { $defs: definitions(candidate) })
-  )
-    throw new Error('Non-additive machine wire change requires a protocol increase');
+  if (after === before) {
+    const defs = { old: definitions(previous), next: definitions(candidate) };
+    if (!additive({ $defs: defs.old }, { $defs: defs.next }, defs))
+      throw new Error('Non-additive machine wire change requires a protocol increase');
+  }
 }
