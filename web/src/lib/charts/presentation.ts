@@ -91,6 +91,26 @@ export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHead
   return Number.isNaN(day.getTime()) ? headline.label : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
+/**
+ * The two ends of an empty chart's frame: where its range starts, at the left, and where it ends,
+ * at the right. A measure's Week and Month end today; its All time has no start until it has a
+ * reading, so it shows only today. A dataset chart's range names both ends.
+ */
+export function frameDays(block: ChartBlock, data: LineChartDatum[], projection: ChartProjection | undefined, range: string, today?: string): LineChartDatum[] {
+  const day = (date: string, position: number): LineChartDatum => ({ key: date, label: date, position, values: {},
+    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : date });
+  const selected = categoryRange(projection, range);
+  let first = selected?.first_date ?? data[0]?.axisLabel ?? data[0]?.key, last = selected?.last_date ?? data.at(-1)?.axisLabel ?? data.at(-1)?.key;
+  if (block.measure_id && !selected) {
+    last = today ?? data.at(-1)?.key;
+    const back = range === 'week' ? 6 : range === 'month' ? 29 : undefined;
+    if (last && back !== undefined) { const start = new Date(last + 'T12:00:00Z'); start.setUTCDate(start.getUTCDate() - back); first = start.toISOString().slice(0, 10); }
+    else first = data[0]?.key ?? last;
+  }
+  if (!last) return [];
+  return first && first !== last ? [day(first, 0), day(last, 1)] : [day(last, 1)];
+}
+
 /** A saved range a charts read can name. Anything else is no choice. */
 export function shownRange(range: unknown): CategoryChartRange['id'] | undefined {
   return typeof range === 'string' && Object.hasOwn(RANGE_LABELS, range) ? range as CategoryChartRange['id'] : undefined;

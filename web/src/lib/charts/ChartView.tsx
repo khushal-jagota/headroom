@@ -8,7 +8,7 @@ import { Gauge } from './components/gauge';
 import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor, lineColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars, comparisonColor } from './components/bar-chart';
-import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
 import './theme.css';
 
 const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--text-muted)' };
@@ -127,6 +127,8 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
       { from: Math.min(0, value), tone: block.direction === 'atmost' ? 'success' : 'danger', label: block.direction === 'atmost' ? 'Within limit' : 'Below target' },
       { from: displayBlock.target! + (block.direction === 'atmost' ? .00001 : 0), tone: block.direction === 'atmost' ? 'danger' : 'success', label: block.direction === 'atmost' ? 'Above limit' : 'On target' },
     ]} />;
+  // An empty line or bar chart draws one frame: faint lines, its range's two ends, and the message.
+  else if (readingless && !chatSnapshot) chart = <LineChart data={loading ? [] : frameDays(block, data, projection, drawn, today)} series={[]} label={title} height={block.kind === 'bar' ? (compact ? PLOT_HEIGHT.compact : PLOT_HEIGHT.regular) : block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} loading={loading} emptyLabel="No data yet" />;
   else if (block.kind === 'bar') chart = <Bars loading={loading} showLegend={chatSnapshot} block={barBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
   else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasWholeAxis(block, data, projection, drawn)} markers={data.length <= 14} loading={loading} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No data yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;

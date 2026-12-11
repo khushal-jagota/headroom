@@ -186,7 +186,9 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const uid = `line${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const last = data.length - 1;
   const positions = data.map((item,i)=>item.position ?? (last>0?i/last:.5));
-  const empty = data.length === 0;
+  // No readings to draw, even where the frame has days: a dashed reference, such as a target,
+  // is not a reading. The plot keeps its frame: its lines stay faint and its numbers go.
+  const empty = !data.some(item => series.some(line => !line.dashed && Number.isFinite(item.values[line.key] ?? NaN)));
 
   // Hidden series stay a caller's decision. The chart carries no series key of its own.
   const hidden = hiddenSeries ?? [];
@@ -201,11 +203,9 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const [steady, setSteady] = useState(() => range ?? niceScale(0, 100));
   if (range && (range.min !== steady.min || range.max !== steady.max)) setSteady(range);
   const scale = { min: useMotionValue(steady.min), max: useMotionValue(steady.max) };
-  // A plot with no readings keeps its frame: its gridlines stay, its numbers go. A dashed
-  // reference, such as a target, is not a reading.
-  const readingless = !data.some(item => series.some(line => !line.dashed && Number.isFinite(item.values[line.key] ?? NaN)));
-  const ticks = readingless ? [steady.min, clean((steady.min + steady.max) / 2), steady.max] : integerTicks ? steady.ticks.filter(Number.isInteger) : steady.ticks;
-  const tickLabels = readingless ? [] : ticks;
+  // An empty plot keeps faint lines at thirds, so the message in its middle sits clear of every line.
+  const ticks = empty ? [0, 1, 2, 3].map(third => clean(steady.min + (steady.max - steady.min) * third / 3)) : integerTicks ? steady.ticks.filter(Number.isInteger) : steady.ticks;
+  const tickLabels = empty ? [] : ticks;
 
   // Scrubbing: a new range lets go of the crosshair.
   // Native edit focus can blur the plot while the mouse still owns inspection.
@@ -433,7 +433,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const tipX = reduced ? tipTargetX : tipSpringX, tipY = reduced ? tipTargetY : tipSpringY;
 
   return <figure ref={figure} className={[styles.figure, className].filter(Boolean).join(" ")} aria-label={label} aria-busy={loading || undefined}>
-    <div className={styles.chart} data-scrubbing={scrubbing || undefined} data-loading={loading || undefined}>
+    <div className={styles.chart} data-scrubbing={scrubbing || undefined} data-loading={loading || undefined} data-empty={empty || undefined}>
       <div ref={plot} className={styles.plot} style={{ height }} role="slider" tabIndex={empty ? -1 : 0} aria-label={`${label}, explore by ${categoryLabel.toLowerCase()}`} aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={(index ?? last) + 1} aria-valuetext={valueText}
         onClick={event => { if (!empty) onSelect?.(pointAt(event.clientX)); }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={event => { if (event.pointerType !== "mouse") setInspection(current => current?.source === "touch" ? null : current); }} onPointerCancel={event => { if (event.pointerType !== "mouse") setInspection(current => current?.source === "touch" ? null : current); }} onPointerLeave={event => { if (event.pointerType === "mouse") setInspection(current => current?.source === "mouse" ? null : current); }} onKeyDown={onKeyDown}
         onBlur={() => { pointerOrigin.current = null; setInspection(current => current?.source === "mouse" ? current : null); }}
@@ -459,7 +459,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
           }))} />
         </motion.div>
         <AnimatePresence initial={false}>
-          {(readingless || allHidden) && !loading && <motion.p key={readingless ? "empty" : "hidden"} className={styles.message} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }}>{readingless ? emptyLabel : "Choose a series to show"}</motion.p>}
+          {(empty || allHidden) && !loading && <motion.p key={empty ? "empty" : "hidden"} className={styles.message} style={empty ? { top: TOP } : undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }}>{empty ? emptyLabel : "Choose a series to show"}</motion.p>}
           {loading && empty && <motion.span key="skeleton" className={styles.skeleton} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} aria-hidden="true" />}
         </AnimatePresence>
       </div>

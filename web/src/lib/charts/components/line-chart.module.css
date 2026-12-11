@@ -6,6 +6,8 @@
 .svg { display: block; overflow: visible; }
 .grid { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
 .baseline { stroke: var(--border-color); stroke-width: 1; shape-rendering: crispEdges; }
+/* A plot with no readings is a frame only: its lines a step fainter than a drawn chart's. */
+.chart[data-empty] .grid, .chart[data-empty] .baseline { stroke: var(--chart-grid-faint); }
 .crosshair { stroke: var(--border-color); stroke-width: 1; shape-rendering: crispEdges; opacity: 0; transition: opacity var(--duration-instant) var(--ease-standard); }
 .chart[data-scrubbing] .crosshair { opacity: 1; }
 

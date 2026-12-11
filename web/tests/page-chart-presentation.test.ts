@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel} from '../src/lib/charts/presentation';
+import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays} from '../src/lib/charts/presentation';
 import {updatePageBlock,deadlineTone,deadlineColor} from '../src/lib/pageKit/presentation';
 import type {ChartBlock,MeasureValue,Block} from '../src/lib/pageKit/contracts';
 const chart:ChartBlock={type:'chart',id:'balance',kind:'line',placement:'primary',measure_id:'balance',target:0,direction:'atleast',format:{prefix:'€',decimals:2}};
@@ -286,7 +286,7 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
  const authored=(values:(number|null)[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
  const draw=(block:ChartBlock,props:{loading?:boolean}={})=>renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`,...props}));
  // Each card keeps its headline row and its plot. No readings says so inside the plot; zeros are a reading.
- const cases:[ChartBlock,RegExp,boolean][]=[[authored([[0,0],[0,0]]),/<canvas/,false],[{...authored([[0,null]]),kind:'line',stacked:false},/<svg/,false],[{...authored([[null,null]]),kind:'line',stacked:false},/<svg/,true],[{...chart,measure_id:undefined,series:[]},/<svg/,true],[authored([[null,null]]),/<canvas/,true]];
+ const cases:[ChartBlock,RegExp,boolean][]=[[authored([[0,0],[0,0]]),/<canvas/,false],[{...authored([[0,null]]),kind:'line',stacked:false},/<svg/,false],[{...authored([[null,null]]),kind:'line',stacked:false},/<svg/,true],[{...chart,measure_id:undefined,series:[]},/<svg/,true],[authored([[null,null]]),/<svg/,true]];
  for(const [block,plot,empty] of cases){
   const markup=draw(block);
   expect(markup).toMatch(plot);
@@ -294,6 +294,11 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
   expect(markup.includes('No data yet')).toBe(empty);
   expect(markup).not.toContain('0 in this range');
  }
+ // An empty frame is dated from its range's start, at the left, to today, at the right.
+ const ends=(range:string)=>frameDays(chart,[],undefined,range,'2026-12-11').map(day=>[day.axisLabel,day.position]);
+ expect(ends('month')).toEqual([['Nov 12',0],['Dec 11',1]]);
+ expect(ends('week')).toEqual([['Dec 5',0],['Dec 11',1]]);
+ expect(ends('all')).toEqual([['Dec 11',1]]);
  // Readings still on their way draw the same frame, with no number and no message.
  const waiting=draw({...chart,title:'First opens'},{loading:true});
  expect(waiting).toMatch(/First opens[\s\S]*class="headline"[\s\S]*<svg/);

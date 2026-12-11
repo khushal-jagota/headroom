@@ -10,6 +10,18 @@ import type { Page } from '@playwright/test';
 
 const card = (page: Page, id: string) => page.locator(`[data-chart-id="${id}"] .metric-card`);
 
+/** An empty plot's message text and its lines: how far the nearest line is from the text. */
+async function messageClearance(page: Page, id: string): Promise<number> {
+  return card(page, id).locator('figure').evaluate(figure => {
+    const message = [...figure.querySelectorAll('p')].find(item => item.textContent === 'No data yet')!;
+    const range = document.createRange();
+    range.selectNodeContents(message);
+    const text = range.getBoundingClientRect();
+    return Math.min(...[...figure.querySelectorAll('svg line')].filter(line => getComputedStyle(line).opacity !== '0')
+      .map(line => line.getBoundingClientRect().y).map(y => y < text.top ? text.top - y : y > text.bottom ? y - text.bottom : -1));
+  });
+}
+
 /** Each row of the two-column grid: the heights of its two cards. */
 async function rowHeights(page: Page): Promise<number[][]> {
   const heights = await page.locator('[data-block="grid"] .chart-host .metric-card').evaluateAll(cards =>
@@ -54,6 +66,9 @@ test('chart cards hold their space and read whole-number scales in every state',
     for (const id of ['empty', 'empty-bars']) {
       await expect(card(page, id)).toContainText('No data yet');
       await expect(card(page, id).locator('.missing-value')).toHaveText('—');
+      // The frame runs from the range's start to today, and its message stands clear of every line.
+      await expect(card(page, id).locator('[class*="axisLabel"]')).toHaveText(({ Week: ['Jun 28', 'Jul 4'], Month: ['Jun 5', 'Jul 4'], 'All time': ['Jul 4'] } as Record<string, string[]>)[range]!);
+      expect(await messageClearance(page, id)).toBeGreaterThanOrEqual(4);
     }
     // Both cards in each row stand the same height, the empty ones included.
     for (const [left, right] of await rowHeights(page)) expect(left).toBe(right);
