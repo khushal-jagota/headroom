@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "a27e94238a69f3e4b30e42f460e14a6c8e2593ffcbf9d46a9f8ab1ed2eb6fd4a",
-  "evidence": "Compared installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main f16dc02b8fab789ff993da4b88e16356bd93d732 with staging cc165922a2c68d64faecebbff01d4350f7757faa. Both sources accept iPhone build 21 and preserve the native route and request shapes. GET /api/meta adds optional ios_home_compatibility_level 1. Build 23 also accepts the legacy level 1. Recorded conversation routes keep their normal-home behavior, and the demo-only live socket limits are opt-in. The iOS review, client version and repeated owner-send tests passed (5 tests). Release preparation checks builds 21 and 22 against both private servers and requires a valid TestFlight build 23 before a ready verdict."
+  "contract_sha256": "2651ec0d8bc737f9c8378c547c06d4b28fa89ceec3c81d285a87d41970278fa5",
+  "evidence": "Compared installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main f16dc02b8fab789ff993da4b88e16356bd93d732 with staging 66d2f7dea0bd4caae8813bc162f612dd131891e3. The server keeps floor 21 and preserves native routes and request shapes. GET /api/meta adds optional ios_home_compatibility_level 1. Build 23 also accepts the legacy level 1. Recorded conversation routes keep normal home behavior. PR #1681 changes active-turn file preparation and recipient delivery without requiring new native requests. The focused review, client version, owner-send, recipient delivery, machine acceptance and wire compatibility suites passed (44 tests). Release preparation compares builds 21 and 22 against both private servers and requires a valid TestFlight build 23 before a ready verdict."
 }
