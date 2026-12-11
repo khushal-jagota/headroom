@@ -21,7 +21,7 @@ const MESSAGE = [
   'After the paywall',
   '5. The kite is off-centre.',
   '6. The placeholder.',
-  '',
+  'Options:',
   '1. New Ticket ([the brief](/tickets/t_k8hwjfv9)), made as t_k8hwjfv9.',
   '- Recording at normal speed.',
   '- Review after.',
