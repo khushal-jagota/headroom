@@ -143,3 +143,26 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
   observeUpdateAdmission(status(), false);
 });
+
+// Distinct gap: POST snapshots must reach the server even when the browser holds writes.
+it("dispatches navigation body reads while writes and renderer replacement are paused", async () => {
+  const { clientFetch } = await import("../src/lib/clientIdentity");
+  const { noteUpdateRefusal, observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
+  const { isUpdateScreenReplacement, retainRefusedWrite } = await import("../src/lib/updates/handoff");
+  noteUpdateRefusal("screens_outdated");
+  vi.mocked(isUpdateScreenReplacement).mockReturnValue(true);
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1000);
+  try {
+    await clientFetch("/api/navigation/view/snapshot", { method: "POST", body: "{}", signal: controller.signal });
+    expect(request).toHaveBeenCalledOnce();
+    expect(retainRefusedWrite).not.toHaveBeenCalled();
+    expect(get(updatePause).blocked).toBe(true);
+  } finally {
+    clearTimeout(timeout);
+    vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
+    observeUpdateAdmission(status(), false);
+  }
+});

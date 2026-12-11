@@ -1,3 +1,6 @@
+import { installMiddleware } from '../core/http/middleware.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
+import { createDemoExposure } from '../demo/exposure.ts';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
 import { advance, create, fixture, now, propose } from './ticket_fixture.ts';
@@ -91,6 +94,9 @@ async function setup(
   navigation.attach();
   attached = true;
   const app = Fastify({ forceCloseConnections: true });
+  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1' });
+  const admission = new WriteAdmission(null);
+  installMiddleware(app, config, admission);
   let revokeSnapshot = false;
   app.addHook('onSend', async (_request, _reply, payload) => {
     if (revokeSnapshot) {
@@ -99,7 +105,6 @@ async function setup(
     }
     return payload;
   });
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1' });
   registerArea(
     app,
     { prefix: '/api/navigation/view', routes: navigation.routes },
@@ -116,6 +121,7 @@ async function setup(
     app,
     database,
     ticketId,
+    admission,
     producer,
     navigation,
     revokeSnapshot: () => {
@@ -146,6 +152,57 @@ test('navigation_snapshot_admission', async () => {
     expect(response.statusCode).toBe(503);
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.json()).toEqual({ detail: 'navigation publication is not ready' });
+  } finally {
+    await f.app.close();
+    f.navigation.close();
+  }
+});
+
+// Distinct risk: inject bypasses Node's header parser. Reuse this fixture over loopback
+// to prove a large body survives the real HTTP boundary and both read admission gates.
+test('large POST snapshots remain reads during an update pause and stale screens', async () => {
+  const f = await setup();
+  const scope = {
+    ...JSON.parse(decodeURIComponent(view)),
+    windows: Array.from({ length: 60 }, (_, index) => ({
+      section: 'rail_tickets',
+      owner: { kind: 'manager', id: `${index}-${'m'.repeat(200)}` },
+      group: 'all',
+      child_filter: 'all',
+      anchor: null,
+      direction: 'after',
+      limit: 0,
+    })),
+  };
+  const body = JSON.stringify(scope);
+  expect(Buffer.byteLength(body)).toBeGreaterThan(16 * 1024);
+  expect(createDemoExposure().allows('POST', '/api/navigation/view/snapshot')).toBe(true);
+  try {
+    const base = await f.app.listen({ host: '127.0.0.1', port: 0 });
+    const read = () =>
+      fetch(`${base}/api/navigation/view/snapshot`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-panels-app-sha': 'stale' },
+        body,
+      });
+    const response = await read();
+    expect(response.status).toBe(200);
+    expect((await response.json()).content.windows).toHaveLength(60);
+    f.admission.close('update', 'sealed');
+    const paused = await read();
+    expect(paused.status).toBe(200);
+    expect(paused.headers.get('cache-control')).toBe('no-store');
+    expect(await paused.json()).toMatchObject({ event: 'snapshot', scope_generation: 1 });
+    const invalid = await f.app.inject({
+      method: 'POST',
+      url: '/api/navigation/view/snapshot',
+      payload: {},
+    });
+    expect(invalid.statusCode).toBe(400);
+    f.revokeSnapshot();
+    const revoked = await read();
+    expect(revoked.status).toBe(503);
+    expect(await revoked.json()).toEqual({ detail: 'navigation publication is not ready' });
   } finally {
     await f.app.close();
     f.navigation.close();

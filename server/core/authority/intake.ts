@@ -1,3 +1,4 @@
+import { is_body_read } from '../http/body_reads.ts';
 import { is_record } from '../records.ts';
 import type { FastifyRequest } from 'fastify';
 import { PlannerError } from '../contracts.ts';
@@ -231,11 +232,7 @@ export function unidentifiedWriteRefusal(
   sql?: AuthoritySql,
 ): PlannerError | null {
   const route = request.url.split('?')[0]!;
-  if (
-    ['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
-    route === '/api/measures/read' ||
-    route === '/api/datasets/read'
-  )
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method) || is_body_read(request.method, route))
     return null;
   let caller: Principal;
   try {
@@ -275,7 +272,7 @@ export function requestAdmission(
       params.kind === 'manager';
     if (!protectedRead) return;
   }
-  if (route === '/api/measures/read' || route === '/api/datasets/read') return;
+  if (is_body_read(request.method, route)) return;
   const unidentified = unidentifiedWriteRefusal(request, sql);
   if (unidentified) throw unidentified;
   const caller = requestContext(request, sql).principal;

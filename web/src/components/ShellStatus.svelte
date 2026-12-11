@@ -153,7 +153,7 @@
     if (word !== null) {
       // A swap between two open occupants owns its own distance. An entrance does not:
       // the row glide already carries it.
-      const replacing = untrack(() => open && displayedWord !== null && (displayedWord !== word || displayedHealth !== health));
+      const replacing = untrack(() => open && displayedWord !== null && (displayedWord !== word || displayedHealth?.state !== health?.state));
       const previousHeight = replacing && slot ? slot.getBoundingClientRect().height : null;
       // A return during the collapse keeps the size the collapse had reached.
       const returningHeight = untrack(() =>
