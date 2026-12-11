@@ -87,7 +87,7 @@
      preview starts 8 under the status words, and ends 8 over the composer. */
   .c2-rest:has(> .c2-rest-preview) { gap:0; }
   .c2-rest:has(> .c2-rest-preview) .c2-rest-row { min-height:36px; }
-  /* Open and Close are a quiet text control: no fill and no edge at rest, a fill on hover.
+  /* Open and Close are a quiet text control: no fill and no edge at rest, pink on hover.
      Its label keeps one width, so the control does not move when it changes. */
   .c2-rest-control { flex:none; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px 0 14px;
     border:0; border-radius:999px; background:transparent; color:#d0d0d0; cursor:pointer;
@@ -101,7 +101,7 @@
      anywhere (dock.ts marks it), the open row away from Focus / Full. */
   .c2-rest:not(.c2-rest--opened):hover .c2-rest-control, .c2-rest--opened:hover:not(:has(.c2-rest-lens:hover)) .c2-rest-control,
   :global([data-conversation-dock-hover]:not([data-conversation-dock-state="opened"])) .c2-rest-control, .c2-rest-control:hover, .c2-rest-control:focus-visible {
-    color:var(--cv-ink); background-color:var(--cv-control); }
+    color:var(--control-lit-ink); background-color:var(--control-open-fill-hover); }
   .c2-rest-control:focus-visible { outline:var(--cv-focus-width) solid var(--cv-accent); outline-offset:var(--cv-focus-offset); }
   /* The unread message keeps the prose measure, never the pane's width. */
   .c2-rest-preview { max-width:var(--page-prose-measure); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden;

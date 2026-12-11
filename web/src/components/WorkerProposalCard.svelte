@@ -326,6 +326,9 @@
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
+  /* Approve lights green on hover and Send it back red; at rest both keep the secondary fill. */
+  .decision :global(.button[data-accept]:hover:not(:disabled)) { background:var(--control-approve-fill-hover); color:var(--control-lit-ink); }
+  .decision :global(.button[data-send-back]:hover:not(:disabled)) { background:var(--control-send-back-fill-hover); color:var(--control-lit-ink); }
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
