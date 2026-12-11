@@ -63,7 +63,7 @@ test('a download needs ten continuous windowless minutes, reopening resets them,
 
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(setImmediate); };
 
-function nativeHarness() {
+function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }) {
   const Module = require('node:module');
   const indexPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/index.js');
   const originalLoad = Module._load;
@@ -73,7 +73,8 @@ function nativeHarness() {
   let restartCount = 0;
   let active = false;
   let floor = 1;
-  let release = { version: '0.0.2', bridgeVersion: 1 };
+  let release = initialRelease;
+  let failFeed = false;
   let failVerification = false;
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === indexPath) {
@@ -91,7 +92,10 @@ function nativeHarness() {
       };
       if (request === './package') return {
         DesktopReleaseSource: class {
-          async latest() { return release; }
+          async latest() {
+            if (failFeed) throw new Error('Feed unavailable');
+            return release;
+          }
           async prepare() {
             if (failVerification) throw new Error('Invalid signature');
             candidates.push(release);
@@ -107,7 +111,7 @@ function nativeHarness() {
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', () => active, () => {});
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active));
   } finally {
     Module._load = originalLoad;
   }
@@ -117,6 +121,7 @@ function nativeHarness() {
       release = { version, bridgeVersion };
       failVerification = fails;
     },
+    feedFails: (fails) => { failFeed = fails; },
     activate: () => { active = true; },
     floor: (version) => { floor = version; return updater.requireBridgeVersion(version); },
     restarts: () => restartCount,
@@ -127,11 +132,10 @@ test('a confirmed Mac install checks again and hands macOS only the verified rep
   const harness = nativeHarness();
   try {
     await settle();
-    assert.equal(harness.updater.readyToInstall(), true);
     assert.equal(harness.candidates[0].version, '0.0.2');
     harness.activate();
     harness.releases('0.0.3', 1, true);
-    harness.updater.restartToUpdate();
+    assert.equal(harness.updater.interceptQuit(), false);
     await assert.rejects(harness.updater.installForUpdate(), /could not download or verify/);
     assert.deepEqual(harness.requests, []);
     assert.equal(harness.restarts(), 0);
@@ -190,9 +194,8 @@ test('one confirmed run waits for its server and selected machine, including acr
         status = { ...status, machines: [machine] };
       },
     }),
-    macAvailable: () => true,
-    prepareMac: async () => {},
-    installMac: async () => { installs++; },
+    checkMac: async () => true,
+    installMac: async () => { installs++; return true; },
     changed: () => {},
     delay: () => new Promise(resolve => polls.push(resolve)),
   });
@@ -234,9 +237,11 @@ test('a Mac-only offer confirms and retries without a server write', async () =>
       status: async () => ({ available: null, allowed_actions: [] }),
       install: async () => assert.fail('Mac-only updates do not start a server attempt'),
     }),
-    macAvailable: () => true,
-    prepareMac: async () => {},
-    installMac: async () => { if (++installs === 1) throw new Error('Invalid signature'); },
+    checkMac: async () => true,
+    installMac: async () => {
+      if (++installs === 1) throw new Error('Invalid signature');
+      return true;
+    },
     changed: () => {},
   });
   await run.loadOffer();
@@ -250,4 +255,72 @@ test('a Mac-only offer confirms and retries without a server write', async () =>
   assert.equal(run.view().step, 'mac');
   assert.equal(installs, 2);
   run.stop();
+});
+
+test('Update selects the Mac part from a fresh feed check and keeps the server update independent', async (t) => {
+  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
+  const offer = { available: { app_sha: 'next' }, app_sha: 'old', allowed_actions: ['update'] };
+  const receipt = { attempt_id: 'accepted', state: 'done', to_sha: 'next' };
+  for (const [mac, name] of [
+    ['available', 'one Update includes a Mac release published after the last check'],
+    ['current', 'one Update finishes with the server when the Mac app is current'],
+    ['check_failed', 'a feed failure allows the server update and retries only the Mac'],
+  ]) {
+    await t.test(name, async () => {
+      let run;
+      const harness = nativeHarness(() => run?.current() ?? false, null);
+      let status = offer;
+      let serverInstalls = 0;
+      let statusReads = 0;
+      run = desktopUpdateRun({
+        server: () => ({
+          status: async () => { statusReads++; return status; },
+          install: async () => {
+            serverInstalls++;
+            status = { app_sha: 'next', writes_admitted: true, attempt: receipt, machines: [] };
+            return receipt;
+          },
+        }),
+        checkMac: harness.updater.checkForOffer,
+        installMac: harness.updater.installForUpdate,
+        changed: () => {},
+      });
+      try {
+        await settle();
+        assert.equal(harness.updater.available(), false);
+        if (mac === 'available') harness.releases('0.0.3', 1);
+        if (mac === 'check_failed') harness.feedFails(true);
+        await run.loadOffer();
+        assert.deepEqual(run.view(), { phase: 'offer', status: offer, withServer: true, mac });
+        assert.equal(serverInstalls, 0);
+        run.confirm();
+        await settle();
+        assert.equal(serverInstalls, 1);
+        if (mac === 'check_failed') {
+          assert.equal(run.view().phase, 'failed');
+          assert.match(run.view().detail, /Mac app could not check/);
+          assert.equal(run.view().retry, true);
+          assert.equal(harness.restarts(), 0);
+          assert.equal(run.view().status, status);
+          const readsAfterServer = statusReads;
+          harness.feedFails(false);
+          harness.releases('0.0.3', 1);
+          run.retry();
+          await settle();
+          assert.equal(serverInstalls, 1);
+          assert.equal(statusReads, readsAfterServer);
+        }
+        if (mac === 'current') {
+          assert.equal(run.view().phase, 'done');
+          assert.equal(harness.restarts(), 0);
+        } else {
+          assert.deepEqual(harness.requests.map(candidate => candidate.version), ['0.0.3']);
+          assert.equal(harness.restarts(), 1);
+        }
+      } finally {
+        run.stop();
+        harness.updater.stop();
+      }
+    });
+  }
 });

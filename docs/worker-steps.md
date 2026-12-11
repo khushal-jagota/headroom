@@ -59,7 +59,7 @@ One guarded write repeats every readiness check and moves the queued attempt to 
 | started, queued, or injected, user-owned opener | The attempt waits, so no second automatic opener is sent. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
 | any other refusal, or suppressed | The attempt closes and a new queued one opens, so a later pass can try again. |
-| uncertain | The attempt becomes errored. Headroom does not resend a prompt that may have arrived. |
+| uncertain | The attempt becomes errored. Panels does not resend a prompt that may have arrived. |
 | dropped because its need ended | Nothing. Done or a send back already ended the step. |
 
 An outcome that settles later, for example after a restart, reaches the step owner from the recipient ledger in the same write, through the step-opener need that sent it. It changes only the attempt that sent the opener, so a late outcome never touches a newer step.

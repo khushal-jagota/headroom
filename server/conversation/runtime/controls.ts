@@ -564,6 +564,25 @@ async function record_steer_outcome(
   }
   return fate;
 }
+export function active_steer_hold_reason(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+): PromptQueueReason | null {
+  if (message.content.some((piece) => !(piece instanceof MessageText)))
+    return PromptQueueReason.attachment;
+  if (message.selection_change !== null) return PromptQueueReason.run_change;
+  if (
+    state.child_is_quarantined ||
+    state.held_prompts.some((entry) => entry.delivery_uncertain) ||
+    state.running_turn === null ||
+    state.child === null ||
+    !backend_supports_active_steering(host.options.backend_registry, state.record.backend_key)
+  )
+    return PromptQueueReason.steer_refused;
+  return null;
+}
+
 export async function steer(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -589,21 +608,10 @@ export async function steer(
       if (host.start_admission.begin_queued([message.sender_message_id]))
         reservation = await host.reserve_turn(state, false, [message.sender_message_id]);
       else queued = host.hold_prompt(state, message);
-    } else if (message.content.some((piece) => !(piece instanceof MessageText)))
-      queued = host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.attachment });
-    else if (message.selection_change !== null)
-      queued = host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.run_change });
-    else if (
-      state.child_is_quarantined ||
-      state.held_prompts.some((entry) => entry.delivery_uncertain) ||
-      state.running_turn === null ||
-      state.child === null ||
-      !backend_supports_active_steering(host.options.backend_registry, state.record.backend_key)
-    )
-      queued = host.hold_prompt(state, {
-        ...message,
-        queue_reason: PromptQueueReason.steer_refused,
-      });
+    } else {
+      const reason = active_steer_hold_reason(host, state, message);
+      if (reason !== null) queued = host.hold_prompt(state, { ...message, queue_reason: reason });
+    }
     if (!reservation && !queued) {
       child = state.child;
       token = state.running_turn!.token;

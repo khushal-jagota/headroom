@@ -210,6 +210,8 @@
   /* Gridlines a step firmer (10%) so the plot has an edge; axis labels 11px in the tertiary tone,
    * quieter than the card's text (round 17). */
   --chart-grid: #ffffff1a;
+  /* An empty plot's frame: the grid a step fainter, so it reads as room kept, not as a chart. */
+  --chart-grid-faint: #ffffff10;
   --chart-axis-size: 11px;
   --chart-border-strong: #ffffff24;
   /* Chart text: labels, captions, legends and axes are Small text in the tertiary tone. */
@@ -272,10 +274,12 @@
   --pulse-in: 120ms;
   --pulse-hold: 140ms;
   --pulse-out: 740ms;
-  /* The seams' strengths: the tint that stays on the page you are on, and the glow round a
-   * hovered sidebar card. A pulse is the full colour. */
+  /* The seams' strengths: the tint that stays on the page you are on, the glow round a
+   * hovered sidebar card, and Review's final page with nothing new (with new cards it is full).
+   * A pulse is the full colour. */
   --seam-tint: .24;
   --seam-hover: .4;
+  --seam-final-idle: .6;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
    * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),
@@ -311,6 +315,14 @@
   --link-underline: color-mix(in srgb, #ff5fa2 55%, transparent);
   --link-hover-block: #1c48ff;
   --link-hover-ink: #fff;
+  /* Controls that take the new colours on hover (owner, 11 Dec). Each is a colour above, named
+   * for its control. At rest each control keeps its own look. */
+  --control-send-fill-hover: var(--seam-project-6); /* cobalt: a ready send arrow under the pointer */
+  --control-stop-fill-hover: var(--seam-project-1); /* pink: Stop */
+  --control-open-fill-hover: var(--seam-project-1); /* pink: the dock's Open and Close */
+  --control-sidebar-fill-hover: var(--seam-project-7); /* violet: show or hide the sidebar */
+  --control-decision-fill-hover: var(--seam-project-6); /* cobalt: Approve and Send it back */
+  --control-lit-ink: #fff;
   /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
   --review-count-rest: #2a2a2a;
   --review-count-flash: var(--accent-bright);

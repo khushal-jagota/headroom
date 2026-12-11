@@ -8,6 +8,7 @@ import type { StartedServer } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { BackendStateStore } from '../conversation/backend_state.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
@@ -42,10 +43,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
-    tx.run(
-      `INSERT INTO manager_launch_defaults SELECT 1,employee_backend,employee_launch_model,
-        employee_launch_reasoning_effort FROM chief_settings`,
-    );
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','gpt-5.3-codex-spark','high')");
     return create_manager(tx, {
       title: 'Repeat Manager',
       project_id: 'project_other',
@@ -245,6 +243,76 @@ test('a repeated first message reaches each owner once and the repeat is answere
       const children = await registry.inspect(id);
       expect(children, owner.kind).toHaveLength(1);
     }
+    // A catalog update can retire the saved model after the conversation already exists.
+    // Observe both HTTP acceptance and the persisted receipt for each owner route.
+    for (const owner of owners) {
+      const child = registry.child(owner.link()!);
+      await child.finish();
+      await child.flush_events();
+    }
+    const supported_model = 'gpt-6.2-sol';
+    database.write((tx) =>
+      tx.run(
+        'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
+        [
+          HOME_MACHINE_ID,
+          'codex',
+          JSON.stringify({
+            models_complete: true,
+            available_models: [{ model_id: supported_model }],
+          }),
+        ],
+      ),
+    );
+    for (const owner of owners) {
+      const conversation_id = owner.link()!;
+      const text = `Retry these same words to ${owner.kind}`;
+      const submission = {
+        conversation_id,
+        content: [{ piece: 'text', text }],
+        sender_label: 'You',
+        mode: 'queue',
+        sender_message_id: `retired-${owner.kind}-model`,
+      };
+      const response = await call('POST', owner.base + '/send', JSON.stringify(submission));
+      const result = await settled(owner.kind, owner.id, submission.sender_message_id);
+      const saved_model = JSON.parse(first_bodies.get(owner.kind)!).model;
+      const reason = `Model "${saved_model}" is not offered by codex on Home. Choose one of: ${supported_model}.`;
+      expect.soft({ response, result }, owner.kind).toMatchObject({
+        response: { status: 400, body: { error: { message: reason } } },
+        result: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },
+      });
+      expect
+        .soft(
+          database.read((sql) =>
+            sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
+              `${conversation_id}:${submission.sender_message_id}`,
+            ]),
+          ),
+          owner.kind,
+        )
+        .toBeUndefined();
+      const retry_id = `retry-${owner.kind}-model`;
+      const retry = await call(
+        'POST',
+        owner.base + '/send',
+        JSON.stringify({
+          ...submission,
+          model: supported_model,
+          sender_message_id: retry_id,
+        }),
+      );
+      expect(retry).toMatchObject({ status: 200, body: { conversation_id, fate: 'accepted' } });
+      expect(await settled(owner.kind, owner.id, retry_id)).toMatchObject({
+        conversation_id,
+        outcome: 'delivered',
+      });
+      expect(await registry.child(conversation_id).inspect()).toMatchObject({
+        delivered_text: expect.arrayContaining([text]),
+      });
+      expect(owner.link()).toBe(conversation_id);
+      expect(prompts(`repeat-${owner.kind}`)).toEqual([{ conversation_id, kind: 'prompt' }]);
+    }
     // Native builds use these same routes without a sender ID. Reuse the three linked owners
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
     for (const owner of owners) {
@@ -374,7 +442,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       text: 'keep these words',
       detail: null,
     });
-    // A plain-HTTP sender that names its message is answered at acceptance with that name.
+    // A plain-HTTP sender gets its own ID and a known queue reason at acceptance.
     const named = { target: { kind: 'manager', id: manager.id }, message: 'named', mode: 'queue' };
     expect(
       await call('POST', '/messages/send', JSON.stringify({ ...named, message_id: 'named-send' })),
@@ -385,6 +453,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: target,
         fate: 'accepted',
         message_id: 'named-send',
+        queue_reason: 'requested',
       },
     });
     expect(

@@ -55,6 +55,8 @@
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
   // Embedded, an HTML or Markdown artifact is a link in its sentence. The full preview
   // is one press away, so nothing is fetched or framed here.
+  // Drawn in a line of text. The template puts nothing between its tags, so the link adds no
+  // space of its own: "open the design." keeps its full stop against the link.
   let artifactLink = $derived(mode === "embedded" && (resolved.kind === "html" || resolved.kind === "markdown"));
   let shouldFetchText = $derived(
     (resolved.kind === "markdown" && expansion.expandable && !artifactLink)
@@ -154,10 +156,7 @@
   {#if mode === "embedded" && showsMedia && resolved.kind === "audio"}
     {@render nameLink(resolved.previewHref ?? resolved.href)}
     {#if download}<a class="pv-act file-preview-media-download" href={download.href} download={download.fileName}>Download</a>{/if}
-  {/if}
-  {#if artifactLink}
-    <a class="file-preview-artifact-link" href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
-    {#if download}{" "}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
+  {/if}{#if artifactLink}<a class="file-preview-artifact-link" href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{#if download}{" "}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
   {:else if isCard}
     <article class="file-preview-card" class:file-preview-card--live={resolved.kind === "pdf"}>
       <div class="file-preview-content">

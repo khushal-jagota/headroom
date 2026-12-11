@@ -170,3 +170,17 @@ export function ticketPageArtifactItems(
 export function artifactPreviewLabel(target: ManagedFileTarget): string {
   return resolvePreview(target).label;
 }
+
+/** One read of an owner's artifact total, with the time its response arrived. */
+export type ArtifactTotalReading = { total: number; readAtMs: number };
+
+/**
+ * The Artifacts heading has two reads of one total: a small summary while the band is
+ * closed, and the list's own page while it is open. The newer response is the true one.
+ * A summary from before the band opened must not hide the list it opened onto.
+ */
+export function newestArtifactTotal(...readings: (ArtifactTotalReading | null)[]): number | null {
+  let newest: ArtifactTotalReading | null = null;
+  for (const reading of readings) if (reading && (!newest || reading.readAtMs > newest.readAtMs)) newest = reading;
+  return newest?.total ?? null;
+}

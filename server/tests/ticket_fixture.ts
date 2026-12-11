@@ -153,10 +153,11 @@ export function row(db: Database, id: string): unknown {
   return db.read((sql) => sql.get('SELECT * FROM tickets WHERE id=?', [id]));
 }
 export function dump(db: Database): unknown {
+  // Compare application rows. Virtual tables and their shadow tables are derived storage.
   return db.read((sql) =>
     sql
       .all<{ name: string }>(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
       .map((r) => [r.name, sql.all(`SELECT * FROM "${r.name}" ORDER BY rowid`)]),
   );

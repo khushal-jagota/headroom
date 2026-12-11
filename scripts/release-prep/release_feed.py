@@ -3,7 +3,7 @@ FEED_JSON (re-read on every request) and logs every request. Usage: python3 -I f
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 port, feed, logp = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-REPO = "/repos/khushal-jagota/headroom/"
+REPO = "/repos/khushal-jagota/panels/"
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive, as GitHub serves; HTTP/1.0 close-after-body crashed a copy home in undici (2 Dec)
     def log_message(self, *a): pass

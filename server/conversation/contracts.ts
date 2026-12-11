@@ -298,7 +298,11 @@ export type PromptDeliveryFate =
   | PromptDeliverySuppressed;
 export type HeldPromptPromotionFate = PromptDeliveryFate;
 export interface NativeMessageOperation {
-  in_admission?: (transaction: TransactionSql, conversation_id: string) => void;
+  in_admission?: (
+    transaction: TransactionSql,
+    conversation_id: string,
+    queue_reason?: PromptQueueReason,
+  ) => void;
   admitted?: () => void;
   sender_id: string;
   submission_id: string;

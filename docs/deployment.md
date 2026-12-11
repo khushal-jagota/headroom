@@ -107,7 +107,7 @@ Publication never changes Tailscale Serve. A separate manual workflow restores t
 - Build once, prove those bytes, install the same bytes.
 - A push publishes. Only the owner's press installs.
 - Running work never blocks, pauses, or delays an update. An update is a restart, and restart recovery resumes the work.
-- Do the slow work before the press: download, check, and unpack while Headroom keeps working.
+- Do the slow work before the press: download, check, and unpack while Panels keeps working.
 - The installer depends on nothing it replaces: host Node, its own copy of its code, and its own service job.
 - Data is restorable only until the new app is proven.
 - Every attempt ends, and nothing waits for another machine.

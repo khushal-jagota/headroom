@@ -1,6 +1,6 @@
 # The product
 
-Headroom is a workspace for owners who direct agents. The owner gives work, answers questions, and approves results from a browser or an app. Priorities, conversations, plans, and approvals are available in one place. The installation and its command still carry the old name, Panels.
+Panels is a workspace for owners who direct agents. The owner gives work, answers questions, and approves results from a browser or an app. Priorities, conversations, plans, and approvals are available in one place. The installation and its command still carry the old name, Panels.
 
 ## Who is in it
 
@@ -43,7 +43,7 @@ The browser is the main surface: the Workspace with Chief, Managers, and Tickets
 
 - **The person's involvement is an explicit setting on each Ticket.** The ceiling says how far the work may go before someone looks, so different kinds of work stop at different points. See [Ticket lifecycle](tickets.md).
 - **Gates are workflow, not a sandbox.** They govern the work record. They do not confine an agent's process, files, network, or credentials.
-- **Headroom uses existing subscriptions.** It runs the agents' own command-line tools under the logins already on the machine. It does not replace them.
+- **Panels uses existing subscriptions.** It runs the agents' own command-line tools under the logins already on the machine. It does not replace them.
 
 The cross-cutting rules are listed in [Decisions that must stay put](invariants.md).
 

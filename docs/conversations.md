@@ -2,6 +2,8 @@
 
 A conversation is one agent, working in one folder, with a permanent record of what was actually delivered to it and what it did. Every Ticket Worker, the Chief, and every Manager has one, and each stores its own conversation id. A person typing, an automatic Worker step, a Manager wake, and a recovery notice after a deploy all enter that same conversation. There is no second input path: an edited Ticket field or a parked proposal reaches an agent only when a later prompt carries it.
 
+Focus and Full are saved per conversation in the browser, Mac app, or iPhone app. A conversation opens in Focus until you choose Full there. The saved choice stays on that installation.
+
 ## What a conversation is made of
 
 - **The notebook.** The append-only record of finished facts: a delivered prompt, an agent's finished reply, a tool call, a permission ask and its answer, a model change, a turn ending, a message to the owner, a refusal, a discard, a backend's own reply to a slash command such as `/goal`, and a Ticket that the agent created from this chat. A row is written once. Private reasoning is dropped. A finished reply shows in the full conversation only. It is not addressed to anyone, so it raises no unread mark or notification.
@@ -56,13 +58,17 @@ Every web composer accepts files through one picker, file paste, and a drop onto
 
 A Manager can give one Worker a readable copy with `panels send-message --ticket <ticket-id> --message "Review these files" --file report.html --file screenshot.png`. Home accepts the message when it holds all the files and saves the delivery. Each file can be up to 250 MiB. The Worker's prompt lists local paths that the machine downloads before delivery.
 
+The CLI returns the message ID and any wait reason that Home knows at acceptance. The sender can run `panels message status MESSAGE_ID` to see the current wait or outcome. Use `--json` for structured output.
+
 A Home artifact link such as `/files/managers/<manager-id>/artifacts/report.html` points to the served copy. Paste the link for someone who needs to open the artifact in Panels. Use `--file` when the Worker needs a local copy. During a Home-first update, an older sending machine can return an update error for attachments. Text sends still work.
 
-Claude and Codex free-text question answers can carry attachments. The files reach the agent's machine before the answer supplies their readable references. They belong to that answer and do not become a separate queued message. Questions that accept only listed choices retain that restriction and explain it beside the answer controls. Antigravity's current integration has no structured-question channel; its ordinary messages accept attachments.
+Claude and Codex free-text question answers can carry attachments. The files reach the agent's machine before the answer supplies their readable references. They belong to that answer and do not become a separate queued message. Questions that accept only listed choices retain that restriction and explain it beside the answer controls. While a question waits, the conversation composer is its typed-answer field. An unsent follow-up in the composer, its words and its files, is offered as the first question's answer when that question takes typed answers. A listed choice sends only the choice, in every question, and leaves the follow-up in the composer. After the answer, the follow-up comes back, except typed words that went out as the first answer and files that went out with any answer. Antigravity's current integration has no structured-question channel; its ordinary messages accept attachments.
 
 ## How a send works
 
 A send that names its message answers at acceptance: once home saves the complete input and its delivery obligation. Agent messages, the owner's composers, and a terminal send that names its message all work this way. The recipient owns delivery after that commit, so a slow launch or a stalled file download holds no sender, and the next send to the same recipient does not wait behind it. Acceptance does not claim that the backend received the prompt. A message to the owner needs only its local event and receipt.
+
+If the conversation machine's catalog shows that the model is unavailable, Panels refuses the send before it accepts the message. The refusal shows the available models. The owner can choose one and send the draft in the same conversation.
 
 An absent machine does not refuse a send. A message to a conversation whose machine never joined, is away, is restarting, or runs code this home refuses is accepted the same way. It waits in the queue in order, whatever its mode. A recipient without a conversation gets one at once, and its agent starts when the machine returns. The conversation read names the wait, for example "Waiting for Build host", and the composer's queue and the CLI answer show it. When the machine leases again, its waiting messages drain in order. A machine that can never join again refuses instead: one with no machine credential, other than the home machine and the original Mac before its legacy access closed. A replaced credential still waits, because its join is pending.
 
@@ -88,10 +94,10 @@ Every send returns a fate. An accepted message's ID also names its later outcome
 | --- | --- |
 | accepted | Home holds the message and owns its delivery. Its outcome comes later. |
 | started | The prompt reached a live backend. |
-| queued | Headroom is holding it until the agent is free. |
+| queued | Panels is holding it until the agent is free. |
 | injected | A steer was admitted into the running turn. |
 | refused | Delivery did not happen, and the reason says why. |
-| uncertain | The prompt may have crossed the wire. Headroom does not retry it. |
+| uncertain | The prompt may have crossed the wire. Panels does not retry it. |
 | suppressed | Dropped on purpose before the wire, usually because a notice went stale. |
 | recorded | A message to the owner was written. No backend was called. |
 
@@ -107,9 +113,13 @@ The phone keeps at most 300 transcript items and 512 KiB of inline and ordinary 
 
 The collapsed phone dock requests status only. The full conversation acquires transcript demand and a fresh stream snapshot. The reader saves bounded display through the background cache writer. Saved rows start stale and supply neither stream coverage nor read credit. Only visible decoded remote rows from the current reader can mark messages read. Drafts and audio keep their separate owners.
 
+## Agent text
+
+An agent's words are read the way the agent laid them out, not as strict Markdown. A line that ends a sentence starts a new paragraph, and any other line keeps its own row. A numbered list keeps its first number, starts under a label whatever that number is, holds the bullets written right under an item, and ends at a line back at the margin. A link to a file in a Ticket's folder on disk, or to a Ticket's address, opens it in Panels. A bare file path becomes a plain link in its line that opens the file, never a preview. A Ticket id becomes a link to its Ticket, and a link to a file on another computer reads as the file's name. Text still arriving shows as it will once whole: in its final colour, with half-written bold, code, links and table rows held until they are complete. In Full, a message to the owner keeps its full colour, and only the agent's other words step back as narration. A person's own messages, pages and artifacts keep strict Markdown. Copy gives the words as the agent wrote them.
+
 ## Charts in messages
 
-Chief, Manager, and Worker messages use the same Markdown surface. Ordinary Markdown tables already work. A closed `panels-chart` fence draws an inline bar or line chart with the shared page chart plots. Chat charts omit range controls and the headline number. Charts with multiple series show a compact legend in the plot colors. The message supplies snapshot numbers, without a saved page or a live measurement binding.
+Chief, Manager, and Worker messages use the same Markdown surface. Ordinary Markdown tables already work. Every Markdown table in Panels keeps each word whole and wraps long text between words. A table wider than its space scrolls sideways in its own box. A closed `panels-chart` fence draws an inline bar or line chart with the shared page chart plots. Chat charts omit range controls and the headline number. Charts with multiple series show a compact legend in the plot colors. The message supplies snapshot numbers, without a saved page or a live measurement binding.
 
 For example, this message compares two repositories:
 
@@ -131,13 +141,13 @@ An executor agent can keep its process, turn, open asks and capability across a 
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.
 
-An agent can start a background task, such as a long test run, that outlives its turn. Headroom records task starts and ends in history and names live tasks after the turn. A live task keeps the child active. Stop and the composer still follow the turn alone. If the child goes away first, Headroom asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
+An agent can start a background task, such as a long test run, that outlives its turn. Panels records task starts and ends in history and names live tasks after the turn. A live task keeps the child active. Stop and the composer still follow the turn alone. If the child goes away first, Panels asks the agent to read each lost task's output and restart it or report. A killed conversation drops its tasks without a prompt.
 
 Claude startup and settings notices appear as persistent system lines, even outside a turn. A storage warning distinguishes missing Claude history from an unsaved global configuration. The response remains in Panels, but a resume can miss Claude history that it could not save. Panels accepts Claude’s automatic compaction window without an override.
 
-Each driver declares whether background completion wakes its agent. Claude wakes itself. Codex uses a completion notice from Headroom to resume and read background results. Its experimental native wake setting stays off. Its driver reports the turn and its reason, which appears where a prompt normally goes. Headroom records that turn's text, tools, usage, and ending. The status and spinner show that it works. Queue waits, Steer joins the turn, and Send now interrupts it. For a driver that needs a prompt, Headroom sends a short completion notice through the same route as lost-task notices.
+Each driver declares whether background completion wakes its agent. Claude wakes itself. Codex uses a completion notice from Panels to resume and read background results. Its experimental native wake setting stays off. Its driver reports the turn and its reason, which appears where a prompt normally goes. Panels records that turn's text, tools, usage, and ending. The status and spinner show that it works. Queue waits, Steer joins the turn, and Send now interrupts it. For a driver that needs a prompt, Panels sends a short completion notice through the same route as lost-task notices.
 
-Headroom can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
+Panels can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
 
 Delivery never reads Ticket state. Two read-only hooks, set at server start, answer for the Ticket core. `may_start_turn` decides whether a direct message or an idle compaction may start a turn: the owner always gets through, and anyone else, an idle compaction included, is refused while the Ticket is Done or backlogged, or when the conversation is no longer the Ticket's current one. A block stops new work, not a message sent on purpose: while the Ticket is blocked, the Chief and Managers get through, and other Tickets and idle compaction do not. A notice from Panels itself has no sender, and the hook does not ask about it. `pre_dispatch_validate` runs just before a held message is sent, and drops it when the need that it carries has ended. A refused message is suppressed with its reason, such as `ticket_is_done`. Home asks the turn rule once more before it accepts a message to a Ticket, so a sender that the rule refuses gets the refusal and its reason instead of `accepted`. An agent's message that is accepted and then discarded or refused settles in the recipient ledger, and the ledger tells its sender once, through a [notice](needs.md).
 
@@ -147,7 +157,7 @@ A save that fails for a passing reason, such as contention, retries until it suc
 
 New conversation ends the running turn, discards held work, and links a fresh conversation. The old notebook stays as history, and only the active conversation accepts sends.
 
-After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Headroom never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
+After a deploy or ordinary crash interrupts a session, an eligible Chief or Manager conversation gets one inspection prompt through the ordinary send path. Panels never replays uncertain actions. A Ticket's conversation gets no inspection prompt: its Ticket resumes the step with a resume opener ([Worker steps](worker-steps.md)), and the interruption's account rides on that next prompt as context. Recovery requires proof that the exact previous child stopped: machine code records its identity before dispatch and proves retirement from its local process evidence. If a machine is unavailable, recovery retries with a capped delay, and the next startup resumes whatever remains.
 
 Startup uses retained conversation and workspace records to recognize deleted Tickets and close their open interruptions. Their conversation history and delivery outcomes remain available. A repeat of the same recovery send reuses its queue position or recorded outcome.
 
@@ -177,7 +187,7 @@ A choice of backend, model and reasoning effort is always whole, and one functio
 
 Claude tool refusals appear as a system line in Full, with the reason when Claude supplies one. Focus hides these lines.
 
-Permission asks are always shown and always wait for an answer. Headroom does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
+Permission asks are always shown and always wait for an answer. Panels does not auto-approve and does not remember a grant. Claude and Codex can also ask structured questions. Production agents run with full tool access, but native restrictions and explicit ask rules can still require approval. An answer can carry an `operation_id`, which a phone with a bad connection sends so it can send the same answer again safely. The answer's notebook row keeps that ID as its receipt. A repeat with the same ID returns the saved fate even after the ask stopped waiting or a Worker restart gave the Ticket a new conversation, the same ID with a different answer is refused with 422, and `GET /api/conversation/conversations/<id>/answer-receipts/<operation_id>` returns the saved fate or `null`. A refused answer leaves no receipt. Answers without an ID work as before.
 
 ## The workspace for an agent
 
@@ -199,15 +209,15 @@ Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its goa
 
 The notebook feeds attention: messages to the owner, open asks, and failures become the marks the rail, [Review](review.md), and [notifications](notifications.md) read. Unread dots and working marks are per conversation, so a child Ticket's dot is not its Manager's. Each conversation has one activity value, decided once on the server and published with its attention: starting, working, waiting for you, background, idle or failed. A running turn with an open ask is waiting for you, never working. Every screen draws that value and only picks its words. A Ticket that is setting up shows the working mark, labelled Setting up. A failed Ticket turn notifies the agent who holds the Ticket's ceiling, or reaches the owner through Review when the owner holds it. Gated Ticket text changes only through [proposals](tickets.md#how-a-stage-advances). Files an agent writes are artifacts on disk, not notebook rows. Usage rows feed the cost lines on [Usage](usage.md). An agent asking for an API key is covered by [Credentials](credentials.md).
 
-After each application save, Headroom updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
+After each application save, Panels updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
 The pane reads a stored view that is built from the notebook. When the app connection returns, an open, visible pane catches up from that record without another send. A hidden or collapsed pane still reconciles sends with unknown outcomes. During an update, the new server rebuilds stale views for the Chief, active Managers and unfinished Tickets before it accepts connections. Other conversations rebuild in the background, one at a time. Opening a waiting conversation moves it ahead of unopened ones. Its pane retries until the whole history is ready.
 
 ## Decisions that shape it
 
-- One input path, so whatever an agent knows from Headroom can be read in its notebook.
+- One input path, so whatever an agent knows from Panels can be read in its notebook.
 - The fate reports delivery honestly, and nothing that may have reached the agent is retried automatically.
-- Each real agent identity has one home and one login. Headroom launches children against those homes and keeps no copy of a credential.
+- Each real agent identity has one home and one login. Panels launches children against those homes and keeps no copy of a credential.
 
 ## Code
 

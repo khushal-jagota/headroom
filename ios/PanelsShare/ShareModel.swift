@@ -38,6 +38,7 @@ import Observation
         async let loadedManagers = client.activeManagers()
         items = await ShareItems.load(providers)
         do { managers = try await loadedManagers }
+        catch let error as APIError where error.isUpdateRequired { managersError = error.message }
         catch { managersError = "Managers could not load. You can still send to the Chief." }
         phase = .ready
     }

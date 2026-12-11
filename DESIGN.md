@@ -44,8 +44,8 @@ bubble-less assistant, recessed composer).
 4. **One accent, one meaning.** `--accent-bright` means *needs the human* — a pending
    approval, a required action. Never decorative. If the accent is everywhere it says nothing; that
    is why it stays out of ordinary agent prose and shows up on the gate and on the enabled Send control.
-   The deep colours of "Character in the frame" below are not accents: they live only in the frame
-   and in short moments, never on a working surface.
+   The deep colours of "Character in the frame" below are not accents: they live in the frame, in
+   short moments and on a few controls under the pointer, never on a working surface.
 
 5. **Asymmetry carries meaning.** Different things look different. The human's message is a
    contained pill; the agent's is bare prose. The gate is the accent; settled state is quiet. Don't
@@ -105,11 +105,15 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Hover never pulses; a move does.** Hover is a faded glow round the hovered sidebar card. A
   move pulses every seam in full colour, then settles to a tint (`--seam-tint`) that stays.
 - **Reward on action.** In Review each move flashes the seams full blue and the count of cards
-  left, which then rests grey. The final page holds full blue seams and a cut-out square in one of
-  five designed spots, the next each visit.
+  left, which then rests grey. The final page holds blue seams, full while new cards wait and
+  dimmed (`--seam-final-idle`) when nothing is new, and a cut-out square in one of five designed
+  spots, the next each visit.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch pulses its colour and goes back; links in text are pink, and a cobalt block with
   white words on hover.
+- **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
+  white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
+  button violet, and Approve and Send it back cobalt. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops the pulses.
 
 ## Applied so far

@@ -248,6 +248,21 @@ describe('bounded navigation owner',()=>{
   });
 });
 
+// The Chief's groups alone can ask for more than the budget. Its unread list must still get rows,
+// or a closed group loses the unread Tickets past its loaded rows.
+describe('Chief unread list under a full budget',()=>{
+  it('keeps rows for the Chief unread list when the Chief groups fill the budget',()=>{
+    const {owner}=fixture();
+    try{
+      const chief={kind:'chief' as const,id:'chief'};
+      owner.setDemand('chief',{windows:[...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',chief,{child_filter:'active',group:g.key,limit:60})),viewWindow('unread',chief,{limit:60})]});
+      const windows=owner.getRequest().windows;
+      expect(windows.reduce((n,w)=>n+w.limit,0)).toBeLessThanOrEqual(256);
+      expect(windows.find(w=>w.section==='unread'&&w.owner?.kind==='chief')!.limit).toBeGreaterThan(0);
+    }finally{owner.dispose();}
+  });
+});
+
 // Page previews answer scope changes from HTTP snapshots. A frame the page refuses leaves the Tickets box empty.
 describe('rescope from two snapshots',()=>{
   it('moves the page to the new view and holds exactly the new rows',()=>{

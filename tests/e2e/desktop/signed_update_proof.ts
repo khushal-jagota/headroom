@@ -51,7 +51,7 @@ if (scenario === 'failed-signature') {
   badRelease = { ...releases.c, archive, manifest };
 }
 
-let feed = releases.b;
+let feed = combined ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
 const runningVersions = new Set<string>();
@@ -80,6 +80,8 @@ const peer = createServer((request, response) => {
         log(`running Mac reported ${identity.version}`);
       }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
+        // A server whose screen package cannot be read leaves the bundled sidebar in place.
+        screens: combined ? { sha256: 'f'.repeat(64) } : undefined,
         compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
       break;
     }
@@ -95,6 +97,8 @@ const peer = createServer((request, response) => {
           build_id: stage === 'done' ? machine.target_build_id : 'old' }] : [],
         available_machines: offered ? [{ ...machine, state: 'available' }] : [],
         writes_admitted: stage !== 'server', interruption: { stops_agents: offered },
+        card: offered ? { title: 'Update available', tone: 'settled', warnings: [], machines: [],
+          action: { label: 'Update', does: 'install' } } : undefined,
       });
       break;
     }
@@ -162,14 +166,31 @@ try {
   const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
   const context = browser.contexts()[0]!;
   const page = context.pages()[0] ?? await context.waitForEvent('page');
-  await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
+  if (combined) {
+    await page.routeWebSocket('**/api/live', socket => {
+      socket.onMessage(message => {
+        if (JSON.parse(String(message)).op === 'hello')
+          socket.send(JSON.stringify({ kind: 'ready', sub: null, seq: 1, data: { heartbeat_ms: 60_000 } }));
+      });
+    });
+    await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
+  } else {
+    await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
+  }
   assertStillA();
   feed = badRelease ?? releases.c;
   log(`offered ${feed.version} while A remained open`);
   await page.reload();
+  if (combined) {
+    await page.locator('html[data-panels-ready]').waitFor();
+    const cachedOffer = await page.evaluate(() =>
+      (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
+    assert.equal(cachedOffer, false);
+  }
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
   await dialog.waitFor();
+  await dialog.getByText('The Mac app restarts after the update.', { exact: false }).waitFor();
   await page.screenshot({ path: join(evidence, 'confirmation.png') });
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();
   if (combined) {

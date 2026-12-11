@@ -175,6 +175,23 @@ import UniformTypeIdentifiers
         XCTAssertEqual(row.body?.kind, "system_notice")
     }
 
+    func testConversationRestoresItsOwnLensInANewModel() {
+        let api = APIClient(baseURL: URL(string: "https://lens.\(UUID().uuidString).example")!)
+        let model = ConversationModel()
+        model.selectConversation("first")
+        model.restore(owner: .chief, api: api, recoverConversationID: false)
+        defer { model.selectConversation("first"); model.selectLens(.focus) }
+        XCTAssertEqual(model.lens, .focus)
+        model.selectLens(.full)
+        model.selectConversation("second")
+        XCTAssertEqual(model.lens, .focus)
+
+        let reopened = ConversationModel()
+        reopened.selectConversation("first")
+        reopened.restore(owner: .chief, api: api, recoverConversationID: false)
+        XCTAssertEqual(reopened.lens, .full)
+    }
+
     func testCreatedTicketRowKeepsItsTicketInFocusAndFull() throws {
         let json = #"{"kind":"row","key":"created","body":{"kind":"inline","value":{"kind":"ticket_created","ticket_id":"t_synthetic","title":"Synthetic Ticket"}}}"#
         let model = ConversationModel()

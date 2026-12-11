@@ -27,6 +27,7 @@ import type { Message } from './contracts.ts';
 import * as controls from './controls.ts';
 import { refused_row, uncertain_row, same_message, outcome_fate } from './messages.ts';
 import { ConversationRecord } from '../record/contracts.ts';
+import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
 import { leading_run_that_can_share_a_turn } from '../logic/held_line.ts';
@@ -67,6 +68,30 @@ export async function send(
   });
 }
 
+async function record_send_refusal(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  reason: R,
+  detail?: string,
+): Promise<void> {
+  await state.lock.run(async () => {
+    const rows = await host.persist(state, () =>
+      host.options.store.append_events(
+        state.record.conversation_id,
+        [refused_row(message, message.requested_mode ?? PromptDeliveryMode.queue, reason, detail)],
+        {
+          recording_receipt: message.recording_receipt,
+          owner_read_through_sequence: message.acknowledge_owner_on_failure
+            ? message.owner_read_through_sequence
+            : null,
+        },
+      ),
+    );
+    host.note_written(state, rows);
+  });
+}
+
 async function send_owned(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -103,6 +128,7 @@ async function send_owned(
       options.acknowledge_owner_on_failure ?? options.owner_read_through_sequence == null,
     recovery_references: options.recovery_references ?? [],
     recording_receipt: options.recording_receipt ?? null,
+    record_refusal: options.record_refusal,
     queue_reason: PromptQueueReason.requested,
     delivery_uncertain: false,
     system_generated: options.sender == null,
@@ -116,10 +142,44 @@ async function send_owned(
     return duplicate;
   }
   try {
+    const steer_hold_reason =
+      mode === PromptDeliveryMode.steer
+        ? controls.active_steer_hold_reason(host, state, message)
+        : null;
+    const follows_queue = mode === PromptDeliveryMode.queue || steer_hold_reason !== null;
+    const model =
+      message.selection_change?.model ??
+      (follows_queue
+        ? host.options.store.start_admission_database.read(
+            (sql) => read_next_run_choice(sql, state.record.conversation_id)?.model,
+          )
+        : null) ??
+      state.record.model;
+    const refusal =
+      model === null
+        ? null
+        : host.options.delivery_model_refusal(
+            state.record.backend_key,
+            model,
+            state.record.conversation_id,
+          );
+    if (refusal !== null) {
+      if (message.sender !== null || message.recipient !== null)
+        throw new PlannerError('validation', refusal);
+      // Automatic prompts report a typed refusal to the flow that owns their outcome.
+      await record_send_refusal(host, state, message, R.model_resolution_failed, refusal);
+      await host.settle_automatic_ids(state, [message.sender_message_id]);
+      return new PromptDeliveryRefused({ refusal_reason: R.model_resolution_failed });
+    }
     const recipient_attempt = admit_recipient_delivery(
       host.options.store.start_admission_database,
       state.record.conversation_id,
       message,
+      state.running_turn === null || mode === PromptDeliveryMode.send_now
+        ? undefined
+        : mode === PromptDeliveryMode.queue
+          ? PromptQueueReason.requested
+          : (steer_hold_reason ?? undefined),
     );
     state.admitted_sender_messages.get(message.sender_message_id!)?.admitted?.resolve();
     // A reader lists the accepted message until its conversation places it.
@@ -145,19 +205,7 @@ async function send_owned(
         message.sender_message_id,
       ) === null
     ) {
-      await state.lock.run(async () => {
-        const rows = await host.persist(state, () =>
-          host.options.store.append_events(
-            state.record.conversation_id,
-            [refused_row(message, mode, fate.refusal_reason)],
-            {
-              recording_receipt: message.recording_receipt,
-              owner_read_through_sequence: message.acknowledge_owner_on_failure ? boundary : null,
-            },
-          ),
-        );
-        host.note_written(state, rows);
-      });
+      await record_send_refusal(host, state, message, fate.refusal_reason);
     }
     if (
       !message.acknowledge_owner_on_failure &&

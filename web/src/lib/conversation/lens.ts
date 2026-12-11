@@ -5,26 +5,27 @@ import type { HeldPrompt } from "./wire";
 
 export type ConversationLens = "focus" | "full";
 
-const CONVERSATION_LENS_STORAGE_KEY = "panels.conversation.lens";
+export function conversationLensStorageKey(conversationId: string): string {
+  return `panels.conversation.lens.${conversationId}`;
+}
 
-/** Read the browser-wide reading preference. Missing, malformed, and unavailable storage
- * all use Focus, which is the safe first-use view. */
-export function conversationLensPreference(): ConversationLens {
+export function conversationLensPreference(conversationId: string | null): ConversationLens {
+  if (conversationId === null) return "focus";
   try {
     const stored = typeof window === "undefined"
       ? null
-      : window.localStorage.getItem(CONVERSATION_LENS_STORAGE_KEY);
+      : window.localStorage.getItem(conversationLensStorageKey(conversationId));
     return stored === "full" || stored === "focus" ? stored : "focus";
   } catch {
     return "focus";
   }
 }
 
-/** Keep one lens preference for this browser, independent of conversation identity. */
-export function rememberConversationLensPreference(lens: ConversationLens): void {
+export function rememberConversationLensPreference(conversationId: string | null, lens: ConversationLens): void {
+  if (conversationId === null) return;
   try {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(CONVERSATION_LENS_STORAGE_KEY, lens);
+      window.localStorage.setItem(conversationLensStorageKey(conversationId), lens);
     }
   } catch {
     // A private or restricted browser can still use the lens for this mounted pane.

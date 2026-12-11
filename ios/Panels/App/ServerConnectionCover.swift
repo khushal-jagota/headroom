@@ -9,7 +9,7 @@ import UIKit
     let update: PanelsUpdateCover?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var shown: Bool { updateRequired || update != nil || store.serverConnection.isCovered }
+    private var shown: Bool { updateRequired || update != nil || store.homeCompatibility.requiresUpdate || store.serverConnection.isCovered }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -161,6 +161,8 @@ private struct ServerConnectionCoverRoot: View {
                         .accessibilityIdentifier("ios-update-required")
                     } else if let update {
                         NativeUpdateCover(store: store, update: update)
+                    } else if store.homeCompatibility.requiresUpdate {
+                        HomeCompatibilityCover(store: store)
                     } else {
                         ServerUnreachableView(retry: { await store.pull() }, continueOffline: store.serverConnection.continueOffline)
                     }
@@ -172,6 +174,42 @@ private struct ServerConnectionCoverRoot: View {
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         .preferredColorScheme(.dark)
+    }
+}
+
+private struct HomeCompatibilityCover: View {
+    let store: AppStore
+    @State private var editingAddress = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(HomeCompatibility.message, systemImage: "arrow.down.circle")
+        } description: {
+            MoreUnavailableText(text: "This iPhone app needs a newer home. Your drafts and pending messages stay on this device.", secondary: true)
+        } actions: {
+            VStack(spacing: 12) {
+                if let status = store.updateStatus, status.isOffered, store.updateConnected {
+                    if status.phoneIsBehind(Int(NativeBuildGate.build)) {
+                        Link(status.copy.phone.testflight, destination: URL(string: "itms-beta://")!)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    HomeInstallButton(store: store, status: status)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Check for an update") { Task { await store.pull() } }
+                        .buttonStyle(.borderedProminent)
+                }
+                if let error = store.updateActions.error ?? store.updateResource.error {
+                    MoreUnavailableText(text: error, secondary: true)
+                }
+                Button("Change home address") { editingAddress = true }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .accessibilityIdentifier("home-update-required")
+        .sheet(isPresented: $editingAddress) {
+            ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
+        }
     }
 }
 

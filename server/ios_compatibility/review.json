@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "6fc3e46f3a958fad533d8639df208cd9be3c3d0773dce99a5436855216d260c3",
-  "evidence": "Compared live 3db10c66321c620ef6cf7ffbe1a7a8d880452b05 and production main 229ce46e7ef5e80b81ea3a7a2509a010aef72dbc with staging 404c549bfe75c330e50fd29e662ad1b69e212481. Client policy and the build 21 floor are identical. The Review queue, proposal ID decisions, and native route definitions and response contracts have no source changes. The digest changes for stored conversation recovery, HTTP gzip and shutdown cleanup, live navigation lifetime accounting, previews, and executor changes. The approved release plan checks build 21 native requests on both private servers and qualifies build 22 separately in TestFlight."
+  "contract_sha256": "a27e94238a69f3e4b30e42f460e14a6c8e2593ffcbf9d46a9f8ab1ed2eb6fd4a",
+  "evidence": "Compared installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main f16dc02b8fab789ff993da4b88e16356bd93d732 with staging cc165922a2c68d64faecebbff01d4350f7757faa. Both sources accept iPhone build 21 and preserve the native route and request shapes. GET /api/meta adds optional ios_home_compatibility_level 1. Build 23 also accepts the legacy level 1. Recorded conversation routes keep their normal-home behavior, and the demo-only live socket limits are opt-in. The iOS review, client version and repeated owner-send tests passed (5 tests). Release preparation checks builds 21 and 22 against both private servers and requires a valid TestFlight build 23 before a ready verdict."
 }

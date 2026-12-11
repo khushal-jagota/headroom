@@ -99,7 +99,7 @@
   let pendingDecision = $state<SavedDecision | null>(null);
   $effect(() => {
     const key = decisionKey;
-    busy;
+    busy; terminalRefusal;
     untrack(() => { try { pendingDecision = recallReviewDecision(key); } catch (problem) { error = problem; } });
   });
   async function checkDecision(): Promise<void> {
@@ -109,7 +109,7 @@
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      await recoverReviewDecision(saved);
+      if (!await recoverReviewDecision(saved)) return;
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
       if (!mounted) return;
       revisionText = ""; clearAttachments(); resolved = true;
@@ -137,7 +137,7 @@
   ]));
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
-  let visibleError = $derived(error ?? decisionFailures.get(decisionKey) ?? terminalRefusal);
+  let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
   $effect(() => {
     const nextIdentity = identity;
     const nextDecisionKey = decisionKey;
@@ -262,7 +262,7 @@
   </div>
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
-  <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)} data-asking-for-note={askingForNote || undefined}>
+  <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
         placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
@@ -326,6 +326,8 @@
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
+  /* Approve and Send it back turn cobalt on hover; at rest both keep the secondary fill. */
+  .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }

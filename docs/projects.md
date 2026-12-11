@@ -4,7 +4,7 @@ A Project is a named catalog entry that classifies work and points at a folder. 
 
 ## What it is made of
 
-A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Headroom stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
+A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Panels stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
 
 ## How work is classified
 

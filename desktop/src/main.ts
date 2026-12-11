@@ -74,9 +74,8 @@ const updateRun = desktopUpdateRun({
     const address = serverAddress();
     return address ? desktopUpdateServer(address) : null;
   },
-  macAvailable: () => shellUpdates?.available() ?? false,
-  prepareMac: async requiredBridge => { await shellUpdates!.prepareForUpdate(requiredBridge); },
-  installMac: async requiredBridge => { await shellUpdates!.installForUpdate(requiredBridge); },
+  checkMac: async () => shellUpdates?.checkForOffer() ?? false,
+  installMac: async requiredBridge => shellUpdates!.installForUpdate(requiredBridge),
   changed: () => Menu.setApplicationMenu(applicationMenu()),
 });
 
@@ -148,6 +147,22 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
     void window.loadURL(screenRecovery ? SCREEN_RECOVERY_URL : url);
     return window;
   } finally { preparingScreens--; }
+}
+
+async function prepareScreenReplacement(): Promise<boolean> {
+  const window = mainWindow;
+  if (!window || !isScreensDocument(window.webContents.getURL())) return true;
+  try {
+    return await window.webContents.executeJavaScript('window.__panelsPrepareScreenReplacement?.()') !== false;
+  } catch (error) {
+    console.warn('Desktop screen handoff:', error);
+    return false;
+  }
+}
+
+function returnFromUpdate(): void {
+  if (serverAddress()) void openScreensWindow(lastScreenUrl());
+  else openWindow(ADDRESS_PAGE_URL);
 }
 
 /** A click on a notification opens its link in the screens, and brings the window forward. */
@@ -287,6 +302,8 @@ function answerBridgeCalls(): void {
     if (!fromAppOrAddressPage(event)) return false;
     return shellUpdates?.available() ?? false;
   });
+  ipcMain.handle(bridgeChannel('supportsDesktopUpdate'), (event) =>
+    fromAppOrAddressPage(event) && shellUpdates !== undefined);
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
@@ -300,11 +317,13 @@ function answerBridgeCalls(): void {
       case 'confirm': updateRun.confirm(); break;
       case 'retry': updateRun.retry(); break;
       case 'dismiss':
-        if (updateRun.dismiss()) void openScreensWindow(lastScreenUrl());
+        if (updateRun.dismiss()) returnFromUpdate();
         break;
       default: throw new Error('Unknown Mac update action.');
     }
-    return updateRun.view();
+    const view = updateRun.view();
+    if (view.phase === 'done' && updateRun.dismiss()) returnFromUpdate();
+    return view;
   });
   ipcMain.handle(bridgeChannel('retryScreens'), async (event) => {
     const frame = event.senderFrame;
@@ -402,10 +421,17 @@ function applicationMenu(): Menu {
     enabled: !updateRun.current(),
     click: () => openWindow(ADDRESS_PAGE_URL),
   };
-  const restartToUpdate: MenuItemConstructorOptions = {
-    label: 'Restart to Update',
-    visible: shellUpdates?.readyToInstall() ?? false,
-    click: () => shellUpdates?.restartToUpdate(),
+  const checkForUpdates: MenuItemConstructorOptions = {
+    label: 'Check for Updates…',
+    visible: shellUpdates !== undefined,
+    enabled: !updateRun.current(),
+    click: async () => {
+      if (await prepareScreenReplacement()) openWindow(DESKTOP_UPDATE_URL);
+      else void dialog.showMessageBox({
+        type: 'warning',
+        message: 'Panels could not save the current screen for the update. Try again.',
+      });
+    },
   };
   const retryScreens: MenuItemConstructorOptions = {
     label: 'Try Screens Again',
@@ -427,7 +453,7 @@ function applicationMenu(): Menu {
             label: app.name,
             submenu: [
               { role: 'about' },
-              restartToUpdate,
+              checkForUpdates,
               { type: 'separator' },
               changeServer,
               retryScreens,
@@ -448,7 +474,7 @@ function applicationMenu(): Menu {
           { role: 'windowMenu' },
         ]
       : [
-          { label: 'File', submenu: [restartToUpdate, changeServer, retryScreens, netLogSwitch, { type: 'separator' }, { role: 'quit' }] },
+          { label: 'File', submenu: [changeServer, retryScreens, netLogSwitch, { type: 'separator' }, { role: 'quit' }] },
           { role: 'editMenu' },
           { role: 'viewMenu' },
           { role: 'windowMenu' },
@@ -462,20 +488,11 @@ void app.whenReady().then(async () => {
   answerPermissionRequests();
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
-  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => Menu.setApplicationMenu(applicationMenu()));
+  if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, updateRun.current);
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
     canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),
-    prepareActivation: async () => {
-      const window = mainWindow;
-      if (!window || !isScreensDocument(window.webContents.getURL())) return true;
-      try {
-        return await window.webContents.executeJavaScript('window.__panelsPrepareScreenReplacement?.()') !== false;
-      } catch (error) {
-        console.warn('Desktop screen handoff:', error);
-        return false;
-      }
-    },
+    prepareActivation: prepareScreenReplacement,
     cancelActivation: async () => {
       const window = mainWindow;
       if (!window || !isScreensDocument(window.webContents.getURL())) return;

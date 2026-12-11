@@ -5,11 +5,12 @@
   import { jsonQuery } from '../lib/queryCatalogue';
   import { CATALOG_PAGE_SIZE, CATALOG_ROW_HEIGHT, CATALOG_OVERSCAN_ROWS, CATALOG_WINDOW_STEP } from '../lib/catalogs/config';
   import type { ArtifactOwnerKind, ArtifactDirectoryPage } from '../lib/catalogs/artifacts';
+  import type { ArtifactTotalReading } from '../lib/artifactStrip';
   import { managedFileTargetFromLinkHref } from '../lib/artifactStrip';
   import { previewHashHref } from '../lib/filePreview';
   import PagedArtifacts from './PagedArtifacts.svelte';
   let { owner, directory = '', onCount }: {
-    owner: { kind: ArtifactOwnerKind; id: string }; directory?: string; onCount?: (count: number) => void;
+    owner: { kind: ArtifactOwnerKind; id: string }; directory?: string; onCount?: (reading: ArtifactTotalReading) => void;
   } = $props();
   let requestedPage = $state({ identity: "", offset: 0 });
   const identity = $derived(`${owner.kind}/${owner.id}/${directory}`);
@@ -52,7 +53,7 @@
   });
   $effect(() => {
     if (!page.data) return;
-    heldPage = { identity, page: page.data }; onCount?.(page.data.total);
+    heldPage = { identity, page: page.data }; onCount?.({ total: page.data.total, readAtMs: page.dataUpdatedAt });
     if (offset >= page.data.total && offset > 0) requestedPage = { identity, offset: Math.max(0,Math.floor((page.data.total-1)/CATALOG_PAGE_SIZE)*CATALOG_PAGE_SIZE) };
   });
   function scroll() {

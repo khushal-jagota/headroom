@@ -200,10 +200,17 @@ test('the old-server page retries discovery and posts the server API update with
   let refused = false;
   let failedAttempt = false;
   let card;
+  let supportsDesktopUpdate = false;
+  const navigations = [];
   const script = readFileSync(join(__dirname, '../../server_update_page/server-update.js'), 'utf8');
   const refreshPage = runInNewContext(`${script}\nrefresh;`, {
     document: { getElementById: find, createElement: element, createTextNode: text => text },
-    window: { panels: { storedServerAddress: async () => 'https://panels.example.ts.net' } },
+    window: { panels: {
+      storedServerAddress: async () => 'https://panels.example.ts.net',
+      macUpdateAvailable: async () => false,
+      supportsDesktopUpdate: async () => supportsDesktopUpdate,
+    } },
+    location: { assign: url => navigations.push(url) },
     fetch: async (path, options) => {
       calls.push({ path, options });
       if (options?.method === 'POST') return { ok: !refused, status: 409, json: async () => ({ detail: 'Release changed' }) };
@@ -248,4 +255,10 @@ test('the old-server page retries discovery and posts the server API update with
   assert.equal(find('update').textContent, 'Update');
   find('update').handlers.click(); await settle();
   assert.equal(calls.at(-1).path, '/api/updates/install');
+  supportsDesktopUpdate = true;
+  await refreshPage();
+  const priorCalls = calls.length;
+  find('update').handlers.click(); await settle();
+  assert.deepEqual(navigations, ['panels://update/']);
+  assert.equal(calls.length, priorCalls);
 });

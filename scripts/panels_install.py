@@ -169,7 +169,10 @@ def preflight(args: argparse.Namespace, target: str) -> None:
 # The only part of this script that knows where releases come from: the official
 # public GitHub Releases. The rest of the script uses find_release() and download_release().
 
-REPOSITORY = "khushal-jagota/headroom"
+REPOSITORY = "khushal-jagota/panels"
+PREVIOUS_REPOSITORY = "khushal-jagota/headroom"
+# The repository ID is the same before and after the rename.
+REPOSITORY_API = "https://api.github.com/repositories/1308911820"
 PUBLICATION_WORKFLOW = "publish-typescript-release.yml"
 
 
@@ -195,7 +198,7 @@ def _api(
 ) -> Any:
     headers = {"Accept": accept, "User-Agent": "panels-install"}
     request = urllib.request.Request(
-        f"https://api.github.com/repos/{REPOSITORY}/{path}", headers=headers
+        f"{REPOSITORY_API}/{path}", headers=headers
     )
     opener = urllib.request.build_opener(DownloadRedirect())
     try:
@@ -230,15 +233,16 @@ def find_release(target: str, command: str, revision: str | None, work: Path) ->
                 accept="application/octet-stream",
             )
             source = original.get("source_run", {})
+            repository = source.get("repository")
             sha = source.get("source_sha")
             run_id, attempt = source.get("run_id"), source.get("run_attempt")
             workflow_path = f".github/workflows/{PUBLICATION_WORKFLOW}"
             if (
-                source.get("repository") != REPOSITORY
+                repository not in (REPOSITORY, PREVIOUS_REPOSITORY)
                 or source.get("event") != "push"
                 or source.get("ref") != "refs/heads/main"
                 or source.get("workflow_path") != workflow_path
-                or source.get("workflow_ref") != f"{REPOSITORY}/{workflow_path}@refs/heads/main"
+                or source.get("workflow_ref") != f"{repository}/{workflow_path}@refs/heads/main"
                 or not isinstance(sha, str)
                 or re.fullmatch(r"[0-9a-f]{40}", sha) is None
                 or not isinstance(run_id, str)

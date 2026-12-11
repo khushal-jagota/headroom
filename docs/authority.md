@@ -1,6 +1,6 @@
 # Who may act
 
-One sentence decides almost every guarded write in Headroom: you may act on anything strictly below you.
+One sentence decides almost every guarded write in Panels: you may act on anything strictly below you.
 
 The owner, Chief, Managers, and Workers all call the same routes. There is no separate interface for agents. Who the caller is, and where the target sits, decides whether the call is admitted.
 

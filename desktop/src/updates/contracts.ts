@@ -10,10 +10,13 @@ export interface VerifiedDesktopUpdate {
   bridgeVersion: number;
 }
 
+export type MacUpdateOffer = 'available' | 'current' | 'check_failed';
+
 export type DesktopUpdateView =
-  | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean }
+  | { phase: 'offer'; status: DesktopServerStatus | null; withServer: boolean; mac: MacUpdateOffer }
   | { phase: 'running' | 'late'; status: DesktopServerStatus | null; step: 'mac' | 'server' | 'machines' }
-  | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean }
+  | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean; mac: boolean }
+  | { phase: 'done'; status: DesktopServerStatus | null }
   | { phase: 'unavailable'; status: null };
 
 export interface DesktopUpdateRun {
@@ -40,12 +43,9 @@ export interface ShellUpdates {
   windowChanged(): void;
   serverChanged(): void;
   requireBridgeVersion(required: number): Promise<boolean>;
-  /** A verified update is ready, so the app menu can offer Restart to Update. */
-  readyToInstall(): boolean;
-  restartToUpdate(): void;
   available(): boolean;
-  prepareForUpdate(requiredBridge?: number): Promise<void>;
-  installForUpdate(requiredBridge?: number): Promise<void>;
+  checkForOffer(): Promise<boolean>;
+  installForUpdate(requiredBridge?: number): Promise<boolean>;
   interceptQuit(): boolean;
   stop(): void;
 }

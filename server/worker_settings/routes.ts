@@ -136,8 +136,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post('/worker-types', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const { skill = null, ...record } = request.body;
+    // `edited_from` is the record this save was edited from. When it is present, the
+    // save is refused if the stored record no longer matches it.
+    const { skill = null, edited_from = null, ...record } = request.body;
     const definition = definition_from_json(JSON.stringify(record));
+    if (edited_from !== null && (typeof edited_from !== 'object' || Array.isArray(edited_from)))
+      throw new PlannerError('validation', 'edited_from must be a Worker type record', {});
     const profile = definition.worker_profile;
     database.read((sql) =>
       require_usable_model(
@@ -154,6 +158,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       definition,
       skill as Record<string, unknown> | null,
       options(),
+      edited_from === null ? null : definition_from_json(JSON.stringify(edited_from)),
     );
     return JSON.parse(definition_to_json(definition));
   });

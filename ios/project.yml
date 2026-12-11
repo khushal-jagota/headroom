@@ -93,13 +93,15 @@ targets:
   PanelsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [PanelsTests]
+    sources: [PanelsTests, PanelsShare/ShareClient.swift, PanelsShare/ShareItems.swift]
     dependencies:
       - target: Panels
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # The share extension sources use app types when built into this test bundle.
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -testable-import-module -Xfrontend Panels
   PanelsNotificationUITests:
     type: bundle.ui-testing
     platform: iOS

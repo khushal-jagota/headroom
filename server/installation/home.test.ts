@@ -598,7 +598,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
-        assert(content.includes('Environment="PLAN_UPDATE_REPOSITORY=khushal-jagota/headroom"'));
+        assert(content.includes('Environment="PLAN_UPDATE_REPOSITORY=khushal-jagota/panels"'));
         assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }

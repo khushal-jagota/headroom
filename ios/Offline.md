@@ -136,8 +136,7 @@ and only it offers Try Again:
   never settled, because the server may hold it and only Try Again keeps its ID.
   Remove deletes it. Try Again sends the same words in the same place: with a new ID
   after a refusal, naming the refused row so the view folds it, with its own ID otherwise. A Review reply's Try Again does the
-  same; after a refusal it sends the card's corrected words. A refused photo message puts its draft
-  back in the composer.
+  same; after a refusal it sends the card's corrected words. A refused message puts its draft back in the composer if it has no newer draft.
 - A refused approval or send-back brings its proposal card back to the front of
   Review with the server's note and the saved note, even when the proposal now
   waits for someone else.

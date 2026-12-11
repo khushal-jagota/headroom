@@ -22,7 +22,7 @@
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
-  import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, type WebReviewCard } from "../lib/review/queue";
+  import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassAction } from "../lib/review/pass";
@@ -54,6 +54,14 @@
   let answeredAsks = $state<Record<string, boolean>>({});
   let readMessages = $state<Record<string, number>>({});
   let busyConversations = $state<Record<string, boolean>>({});
+  // The newest message each message card on screen showed. Skip and the bar under a file act
+  // only on what the card showed, though the queue can already hold a newer message.
+  let shownThrough = $state<Record<string, number>>({});
+  function messageShown(conversationId: string, through: number | null): void {
+    if (through === null) {
+      if (conversationId in shownThrough) shownThrough = Object.fromEntries(Object.entries(shownThrough).filter(([id]) => id !== conversationId));
+    } else if (shownThrough[conversationId] !== through) shownThrough = { ...shownThrough, [conversationId]: through };
+  }
 
   let screenElement = $state<HTMLElement | null>(null);
   let returning = $state(false);
@@ -231,8 +239,10 @@
     if (messageBusy || landing) return;
     const key = itemKey(item);
     const card = cardsByKey.get(key);
+    // Taken at the press: closing a file mounts the card again, and it reads its messages anew.
+    const target = card ? skipTargetShown(card.skipTarget, shownThrough) : null;
     void afterTheFile(() => {
-      if (skipScope !== null && card) reviewSkips.skip(skipScope, card.skipTarget);
+      if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
     }, 'left');
@@ -363,7 +373,8 @@
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
   // Character (DESIGN.md): the count of cards left, top right; on each move the seams flash full
-  // blue as the next card lands; the final page holds full blue seams and the cut-out square.
+  // blue as the next card lands; the final page holds blue seams (full while new cards wait,
+  // dimmed when nothing is new) and the cut-out square.
   const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
   let moved = $state(false);
   let seenView: string | null = null;
@@ -379,10 +390,10 @@
     });
   });
   $effect(() => {
-    const final = opened && showFinal;
+    const final = !opened || !showFinal ? null : finalSummary?.new ? "new" : "quiet";
     untrack(() => seamMoments.finalPage(final, moved));
   });
-  $effect(() => () => seamMoments.finalPage(false, true));
+  $effect(() => () => seamMoments.finalPage(null, true));
   $effect.pre(() => {
     const view = viewKey;
     if (!opened) return;
@@ -540,7 +551,7 @@
   {#if barMessage}
     {@const message = barMessage}
     {#key message.conversation_id}
-      <ReviewMessageCard item={message} embedded replyOnly onSkip={() => { if (currentItem) skip(currentItem); }}
+      <ReviewMessageCard item={message} embedded replyOnly shownThrough={shownThrough[message.conversation_id]} onSkip={() => { if (currentItem) skip(currentItem); }}
         onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
     {/key}
   {:else if currentItem?.review_item_type === "ticket" && currentItem.proposal}
@@ -570,6 +581,7 @@
               {@const message = currentItem}
               {#key itemKey(message)}
                 <ReviewMessageCard item={message} onSkip={()=>skip(message)} onResolved={through=>messageResolved(message.conversation_id,through)}
+                  onShown={through=>messageShown(message.conversation_id,through)}
                   onBusy={messageBusyChanged} footer={messageKeys}/>
               {/key}
             {:else if currentItem.review_item_type === "ask"}
@@ -594,9 +606,10 @@
                     {@const proposal = ticket.proposal}
                     <div data-deck-part out:deckPartOut={{ deck }}>{@render proposalCard(proposal, false)}</div>
                   {/if}
-                  {#each ticket.messages as message (message.conversation_id)}
+                  <!-- A part that was read stays when a newer message waits: it reads again and shows it. -->
+                  {#each ticket.messages as message (`${message.conversation_id}:${readMessages[message.conversation_id] ?? ""}`)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
-                      <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)}
+                      <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)} onShown={through=>messageShown(message.conversation_id,through)}
                         onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
                     </div>
                   {/each}

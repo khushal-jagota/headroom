@@ -814,7 +814,8 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       }),
     );
   }
-});
+  // The full composition includes real startup, HTTP requests, child I/O, and shutdown.
+}, 15_000);
 
 // Existing update-barrier tests still compose the record. A moved server must skip it entirely.
 test('moved startup only answers with its address and never constructs record or work services', async () => {

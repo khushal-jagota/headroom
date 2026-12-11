@@ -1,12 +1,12 @@
 # The command line
 
-`panels` is Headroom's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
+`panels` is Panels's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
 
 Agents use it for three jobs. They talk to someone. They work on their own record: a Worker reads its Ticket, files its proposal, and writes its recap. And the Chief and Managers supervise what is below them: they see what needs whom, decide proposals, and create and steer Tickets. The rest of the tree serves pages and data, owner configuration, and the host.
 
 ## Who is calling
 
-The command name grants nothing. Headroom gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
+The command name grants nothing. Panels gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
 
 Role and workspace variables, such as `PLAN_ACTOR`, `PLAN_TICKET_ID`, and `PLAN_MANAGER_ID`, are context, not credentials. The CLI uses them to choose the caller's own record and the caller's help.
 
@@ -34,6 +34,14 @@ A command is `panels <thing> <action>`. The things are the things in the product
 **Review is one read.** `review` returns the cards that wait on the owner, oldest first, from the same source as the browser and iPhone [Review](review.md). Each card says why it waits: a proposal, a message, or a question. If the source is not yet trustworthy, the command says Review is unavailable rather than showing an empty queue.
 
 **A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `ticket history` prints the conversation's messages as text, oldest first, and counts other events. With `--previous` it reads the conversation before the current one, such as the one a restart replaced. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
+
+**Find a message across conversations.** A Worker searches its own Ticket. The Chief searches its own exchanges with the owner and all Tickets. A Manager searches its own exchanges and the Tickets currently assigned to it. Search includes earlier linked conversations and finished Tickets. Deleted Tickets are outside its scope.
+
+`panels conversation search --query 'release notes'` finds messages with both words and gives adjacent matches extra weight. Search ignores case. Use `--query '"release notes"'` to require the phrase or `--query 'relea*'` to match a prefix of at least three letters or digits. Plain English word queries also find other forms of a word. Relevance is the default and places exact word matches first. Use `--sort newest` to see the same matches by date.
+
+Use `--from owner` to filter by sender role. Dates use UTC. `--since` includes the given date and `--before` excludes it. Repeat the query, filters, and sort with the returned `--cursor` to continue. `--limit` defaults to 30 and accepts 1 through 100. Each result starts with the UTC timestamp and shows an excerpt with the matching words marked.
+
+Each result names the conversation and event sequence. For example, read sequence 25 with `panels api GET '/api/conversation/conversations/CONVERSATION_ID/events?before=26&limit=1' --json`. A busy response means another search is active. If a search reaches its eight-second limit, try a narrower date range.
 
 **Decisions pin what was read.** `ticket approve` needs the new ceiling, and `--holder` names who supervises next: `owner`, `chief`, or a Manager. Without it, the holder is the caller. `ticket send-back` carries the guidance into the Worker's prompt. A separate message does not replace that guidance. Both are the decide command. They name the proposal id from their own read, or from `--proposal-id` for a proposal the caller inspected earlier. `ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
@@ -65,7 +73,7 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 
 - One set of writers. The CLI adds no rule of its own, so the browser and the command cannot disagree.
 - The command line shows what the browser shows: the same need word and the same Review.
-- Identity comes from the environment Headroom set, not from a flag the caller chooses.
+- Identity comes from the environment Panels set, not from a flag the caller chooses.
 - Old names fail loudly with their replacement instead of living on as aliases.
 
 ## Code

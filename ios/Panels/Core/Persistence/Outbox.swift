@@ -152,13 +152,17 @@ import os
     }
     /// The outbox entry point for an answer to an agent's ask. Returns the answer's operation ID.
     @discardableResult
-    func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient) throws -> String {
+    func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
+                          reviewAskWaitingSince: Double? = nil) throws -> String {
         // The question and the chosen labels are what a late answer says.
         guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.prompt.isEmpty && !$0.labels.isEmpty }) else {
             throw OutgoingStore.StoreError.invalidTransition
         }
-        let work = PendingWork(id: UUID().uuidString, created: now(), kind: .askAnswer, owner: owner, askAnswer: answer)
-        try store.outgoing.enqueue(work, server: LocalStore.server(api.baseURL))
+        let server = LocalStore.server(api.baseURL)
+        var work = PendingWork(id: UUID().uuidString, created: now(), kind: .askAnswer, owner: owner, draftID: draftID, askAnswer: answer)
+        work.reviewAskWaitingSince = reviewAskWaitingSince
+        if let draftID { work.answerDraftUpdatedAt = try store.outgoing.captureDraft(server: server, id: draftID).text?.updated }
+        try store.outgoing.enqueue(work, server: server)
         Task { await drain(api: api) }
         return work.id
     }
@@ -198,7 +202,7 @@ import os
         while !Task.isCancelled {
             await drain(api: api, wakeForeground: false)
             let timer: Task<Void, Never>?
-            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL), let delay = retryDelay(server: server) {
+            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL) && !api.homeCompatibility.requiresUpdate, let delay = retryDelay(server: server) {
                 timer = Task {
                     do { try await Task.sleep(for: .seconds(delay)); continuation.yield(()) } catch { }
                 }
@@ -316,12 +320,12 @@ import os
             try removeExpiredAudio(files)
         } catch { return }
         // Outside the foreground loop the flag can be stale, so a notification reply just tries.
-        guard !NativeBuildGate.requiresUpdate(api.baseURL), networkAvailable || foregroundWakes.isEmpty else { return }
+        guard !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate, networkAvailable || foregroundWakes.isEmpty else { return }
         var visited: Set<String> = []
         var activeLanes: Set<String> = []
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
-            while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL) {
+            while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
                 let rows = (try? store.outgoing.runnable(server: server)) ?? []
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
@@ -354,7 +358,7 @@ import os
         case unreadable
         /// The server refused it. The note shows on the item.
         case refused(String)
-        /// This build is too old for the server. The update screen covers the app.
+        /// The app or home needs an update. Leave the saved item queued.
         case updateRequired
     }
     private static func isRefusal(_ error: APIError) -> Bool {
@@ -382,7 +386,7 @@ import os
         }
         return classify(error)
     }
-    private func settleFailure(_ failure: Failure, id: String, server: String, restorePhotoDraft: Bool = false) async {
+    private func settleFailure(_ failure: Failure, id: String, server: String, restoreMessageDraft: Bool = false) async {
         switch failure {
         case .later: deferAttempt(server: server, id: id)
         case .updateRequired: break
@@ -394,7 +398,7 @@ import os
             _ = try? await store.writeOutgoing(server: server) { try $0.countUnsettledAttempt(server: server, id: id, bound: 1,
                 note: "Not sent · the server's reply could not be read.") }
         case .refused(let note):
-            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: id, state: .failed, note: note, restoreRejectedPhotoDraft: restorePhotoDraft) }
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: id, state: .failed, note: note, restoreRejectedMessageDraft: restoreMessageDraft) }
         }
     }
 
@@ -459,10 +463,10 @@ import os
             switch result.fate {
             case "refused":
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
-                    note: "Not delivered · " + ConversationDelivery.refusalText(result.refusalReason), conversationID: conversationID) }
+                    note: "Not delivered · " + ConversationDelivery.refusalText(result.refusalReason), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case "suppressed":
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
-                    note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID) }
+                    note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case "accepted", "recorded", "started", "injected", "queued":
                 // Home holds the message. A later refusal arrives with its transcript row and receipt.
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
@@ -473,7 +477,7 @@ import os
             }
         } catch {
             await settleFailure(Self.classifyMessageFailure(error, original: work.message), id: work.id, server: server,
-                restorePhotoDraft: (error as? APIError)?.status == 422 && message.content.contains(where: { $0.piece == "image" }))
+                restoreMessageDraft: true)
         }
     }
 
@@ -579,8 +583,12 @@ import os
             }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
+            var refusalReason = "The agent did not take the answer. The question still waits."
             do { fate = try await api.answerAsk(answer, operationID: work.id) }
-            catch let error as APIError where Self.isRefusal(error) { fate = "refused" }
+            catch let error as APIError where Self.isRefusal(error) {
+                fate = "refused"
+                refusalReason = error.message
+            }
             guard fate == "refused" else {
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
@@ -598,7 +606,7 @@ import os
                 return
             }
             if waits {
-                await settleFailure(.unsettled("Not sent · the question still waits for this answer."), id: work.id, server: server)
+                await settleFailure(.refused("Not sent · " + refusalReason), id: work.id, server: server)
                 return
             }
             let messageID = Self.lateAnswerMessageID(operationID: work.id)

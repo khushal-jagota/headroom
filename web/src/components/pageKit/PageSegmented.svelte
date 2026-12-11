@@ -16,6 +16,7 @@
 
   const id = $props.id();
   let current = $derived(views.find((item) => item.id === selected) ?? views[0]);
+  let currentId = $derived(current?.id);
   let currentIndex = $derived(views.indexOf(current));
   let strip: HTMLDivElement;
   let scroller: HTMLDivElement;
@@ -46,9 +47,19 @@
     // Labels and view order can change without a change to the selected index.
     views.map((item) => item.label);
     const frame = requestAnimationFrame(() => {
-      const first = !positioned;
-      placeUnderline(index, !first);
-      scrollTabIntoView(index, first);
+      placeUnderline(index, true);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  let revealedId: string | undefined;
+  $effect(() => {
+    const viewId = currentId;
+    const frame = requestAnimationFrame(() => {
+      if (viewId === revealedId) return;
+      const initial = revealedId === undefined;
+      revealedId = viewId;
+      if (viewId !== undefined) revealTab(currentIndex, initial);
     });
     return () => cancelAnimationFrame(frame);
   });
@@ -60,9 +71,15 @@
     return () => observer.disconnect();
   });
 
-  function scrollTabIntoView(index: number, initial = false): void {
-    tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.scrollIntoView({
-      inline: "nearest", block: "nearest",
+  function revealTab(index: number, initial: boolean): void {
+    const tab = tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index];
+    if (!tab) return;
+    const bounds = tab.getBoundingClientRect();
+    const left = scroller.getBoundingClientRect().left + scroller.clientLeft;
+    const right = left + scroller.clientWidth;
+    const delta = bounds.left < left ? bounds.left - left : Math.max(0, bounds.right - right);
+    if (delta) scroller.scrollBy({
+      left: delta,
       behavior: initial || matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
     });
   }
@@ -70,7 +87,6 @@
   function select(index: number): void {
     const view = views[index];
     if (!view) return;
-    if (view.id === current?.id) scrollTabIntoView(index);
     selected = view.id;
     tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus({ preventScroll: true });
   }

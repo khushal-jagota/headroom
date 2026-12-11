@@ -5,7 +5,14 @@ import { UPDATE_AVAILABILITY_REFRESH_SECONDS } from './configuration.ts';
 import { is_object, parse_release } from './codec.ts';
 import { LINUX_HOME } from '../release/contracts.ts';
 import type { RuntimeTarget } from '../release/contracts.ts';
-import { release_request_headers, TRUSTED_RELEASE_WORKFLOW } from '../release/source.ts';
+import {
+  PREVIOUS_RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY_API,
+  release_request_headers,
+  release_source_matches,
+  TRUSTED_RELEASE_WORKFLOW,
+} from '../release/source.ts';
 
 /** Logs a failed body cancel. An abort is expected here because the request controller aborts first. */
 function cancel_failed(error: unknown): void {
@@ -44,6 +51,13 @@ export class GitHubUpdateProvider implements UpdateProvider {
     this.fetch = options.fetch ?? globalThis.fetch;
     this.target = options.target ?? LINUX_HOME;
   }
+  private repository_url(path: string): string {
+    const base =
+      this.repository === RELEASE_REPOSITORY || this.repository === PREVIOUS_RELEASE_REPOSITORY
+        ? RELEASE_REPOSITORY_API
+        : `https://api.github.com/repos/${this.repository}`;
+    return `${base}/${path}`;
+  }
   private async request(
     path: string,
     parameters: Record<string, string> = {},
@@ -52,7 +66,7 @@ export class GitHubUpdateProvider implements UpdateProvider {
   ): Promise<Response> {
     signal?.throwIfAborted();
     const headers = release_request_headers(this.token_file, accept);
-    const url = new URL(`https://api.github.com/repos/${this.repository}/${path}`);
+    const url = new URL(this.repository_url(path));
     for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
     let response: Response;
     const controller = new AbortController();
@@ -165,9 +179,10 @@ export class GitHubUpdateProvider implements UpdateProvider {
       );
       const source = record(payload.source_run);
       if (
-        source.repository !== this.repository ||
+        !release_source_matches(this.repository, source.repository) ||
         source.workflow_path !== TRUSTED_RELEASE_WORKFLOW ||
-        source.workflow_ref !== `${this.repository}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main` ||
+        source.workflow_ref !==
+          `${source.repository}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main` ||
         source.ref !== 'refs/heads/main' ||
         source.event !== 'push' ||
         typeof source.source_sha !== 'string' ||
@@ -263,7 +278,11 @@ export class GitHubUpdateProvider implements UpdateProvider {
     };
     const response = await network_read(() =>
       this.fetch(
-        `https://api.github.com/repos/${this.repository}/${source === 'github-release' ? `releases/assets/${artifact_id}` : `actions/artifacts/${artifact_id}/zip`}`,
+        this.repository_url(
+          source === 'github-release'
+            ? `releases/assets/${artifact_id}`
+            : `actions/artifacts/${artifact_id}/zip`,
+        ),
         { method: 'GET', headers, redirect: 'follow', signal: request_signal },
       ),
     );

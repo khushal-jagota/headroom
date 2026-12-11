@@ -96,6 +96,9 @@ extension APIClient {
     private(set) var windowBound: Int?
     /// What Mark read acknowledges: the displayed run, or the window's bound before any read.
     var markReadThrough: Int { loaded ? through : windowBound ?? 0 }
+    /// What Skip covers: the run on screen, or the window's bound before any read. A message
+    /// that arrives while the card is open stays new.
+    var skipThrough: Int { presentedThrough ?? windowBound ?? 0 }
     private(set) var attempt: PendingWork?
     @ObservationIgnored private var attemptFact: OutgoingStore.Summary?
     func refreshAttempt() {
@@ -111,6 +114,9 @@ extension APIClient {
         }
         if let attempt, attempt.state == .failed, let message = attempt.message,
            composer.draft.isEmpty, composer.attachments.isEmpty {
+            let draftID = "review-message:\(message.conversationId ?? "")"
+            let draft = try? LocalStore.shared.record(server: server, kind: "draft", id: draftID)
+            if let completed = attempt.completed, let draft, draft.updatedAt > completed { return }
             restoreDraft(from: message)
         }
     }
@@ -265,5 +271,11 @@ extension APIClient {
         do { try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
         catch { self.error = error.localizedDescription; return false }
     }
-    func clearAcceptedDraft() { composer.draft = ""; composer.attachments = [] }
+    func clearAcceptedDraft() {
+        // The card can finish its exit after the same reply comes back refused.
+        refreshAttempt()
+        guard let attempt, attempt.state != .failed else { return }
+        composer.draft = ""
+        composer.attachments = []
+    }
 }

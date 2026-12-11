@@ -31,9 +31,11 @@ struct ReviewSkipList: Equatable, Sendable {
     func isSkipped(_ item: ReviewItem) -> Bool { entries[item.historyKey]?.marks.covers(item) ?? false }
 
     /// Records the card's server-stamped skip mark to send to `POST /api/review-skips`.
-    func skipping(_ item: ReviewItem, at: Double, whole: Bool) -> ReviewSkipList {
+    /// `messagesThrough` stops each message mark at the newest message the card showed.
+    func skipping(_ item: ReviewItem, at: Double, whole: Bool, messagesThrough: Int? = nil) -> ReviewSkipList {
         var next = self
-        let marks = item.effectiveSkipMark
+        var marks = item.effectiveSkipMark
+        if let shown = messagesThrough { marks.messages = marks.messages.mapValues { Optional(min($0 ?? shown, shown)) } }
         next.entries[item.historyKey] = Entry(marks: entries[item.historyKey]?.marks.merged(marks) ?? marks, at: at, whole: whole)
         return next
     }
@@ -136,8 +138,8 @@ extension ReviewSkipList: Codable {
     func pendingList(_ installation: String) -> ReviewSkipList { waiting(installation) }
 
     /// Records a skipped card locally until `POST /api/review-skips` accepts it.
-    func enqueue(_ item: ReviewItem, at: Double, whole: Bool, for installation: String) {
-        let next = waiting(installation).skipping(item, at: at, whole: whole).limited()
+    func enqueue(_ item: ReviewItem, at: Double, whole: Bool, messagesThrough: Int? = nil, for installation: String) {
+        let next = waiting(installation).skipping(item, at: at, whole: whole, messagesThrough: messagesThrough).limited()
         keep(next, for: installation)
     }
 

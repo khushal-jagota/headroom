@@ -112,6 +112,7 @@
 		63B1FA2646A2AA9DEEE358FD /* SidebarNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0C32BCC481FEDC922A58C7 /* SidebarNavigationTests.swift */; };
 		64224E7A3FD60E370D554F71 /* ReviewActivityContentState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48A3B4E50BDA238482EBD10E /* ReviewActivityContentState.swift */; };
 		65095D730FA54A74321F0FEF /* PanelsShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 917572D44B861450284345A1 /* PanelsShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		65C33DB63E72BB3A5A3A8D1B /* ShareItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77D639D79F403494BF240ED3 /* ShareItems.swift */; };
 		6691F84B3EC5C6C49BAB89AD /* PageAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43DB0C8EF17071A90CDE5704 /* PageAPI.swift */; };
 		66BD8ED02BC7D0693ABC694D /* ConversationContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7890C0DA03B34FB40302E61 /* ConversationContracts.swift */; };
 		66E1F39A1B2561B478F34838 /* PageDateControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64E86BBD4922D8273B147E75 /* PageDateControl.swift */; };
@@ -218,6 +219,7 @@
 		ECBB5F3E16780889C28EC2BB /* LiveActivityTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3023C8CBA65A4397C2528BE /* LiveActivityTokens.swift */; };
 		ECD2E176E42C2C7A8E5CE683 /* ReviewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AA980845BC1C25E5F54217D /* ReviewModels.swift */; };
 		ED01924C45968C0729CC527E /* document-revision-requests.json in Resources */ = {isa = PBXBuildFile; fileRef = 0C7F5B7E17ED770D524D42AD /* document-revision-requests.json */; };
+		EEF2BD571F2FA7CCB004FF88 /* ShareClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2BDDD5D77CC379C7E2759A2 /* ShareClient.swift */; };
 		F3275591673B535B3CF67A2A /* RingRefreshControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A008FF2BE0EE350DEA44FC9 /* RingRefreshControl.swift */; };
 		F3784DFC79283CDE139D6BAC /* TicketLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1B908D97FA9F1D565E7D44 /* TicketLifecycle.swift */; };
 		F411F73F8935AA63776D27EC /* ReviewMessageCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DF84E962AB997DA94E14E0D /* ReviewMessageCard.swift */; };
@@ -1477,6 +1479,8 @@
 				98D35C6787022917A2506BE1 /* ReviewSavedWorkTests.swift in Sources */,
 				226F321131647E7BE3ED7F4E /* ReviewSkipsTests.swift in Sources */,
 				5E1CB565688870719F456AB7 /* RingSpinnerTests.swift in Sources */,
+				EEF2BD571F2FA7CCB004FF88 /* ShareClient.swift in Sources */,
+				65C33DB63E72BB3A5A3A8D1B /* ShareItems.swift in Sources */,
 				384464910FC8E48AB9597C46 /* SidebarMotionTests.swift in Sources */,
 				F78A1934FC191CC93F383358 /* SyncMainTests.swift in Sources */,
 				9543F7F44D02038703F8DC57 /* SystemScreenTests.swift in Sources */,
@@ -1735,6 +1739,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -testable-import-module -Xfrontend Panels";
 				PRODUCT_BUNDLE_IDENTIFIER = app.panels.ios.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2091,6 +2096,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -testable-import-module -Xfrontend Panels";
 				PRODUCT_BUNDLE_IDENTIFIER = app.panels.ios.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

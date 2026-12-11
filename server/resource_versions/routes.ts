@@ -22,7 +22,11 @@ export function createRoutes(
       const resources = services.database.read((sql) =>
         keys.map((key) => ({
           key,
-          revision: revisionFor(key, (checked) => capture(providers, sql, request, checked)),
+          revision: revisionFor(key, (checked) =>
+            services.allowsResourceKey?.(checked) === false
+              ? null
+              : capture(providers, sql, request, checked),
+          ),
         })),
       );
       return { epoch, resources };
@@ -32,7 +36,10 @@ export function createRoutes(
       if (!requiredQuery(query.key, 'key', reply)) return;
       const key = checkedKey(query.key);
       return services.database.read((sql) => {
-        const snapshot = capture(providers, sql, request, key);
+        const snapshot =
+          services.allowsResourceKey?.(key) === false
+            ? null
+            : capture(providers, sql, request, key);
         if (snapshot === null)
           throw new PlannerError('not_found', 'unregistered resource', { key });
         return { epoch, key, revision: snapshot.revision, body: snapshot.read() };
