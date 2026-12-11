@@ -115,11 +115,16 @@ import XCTest
         await restored.load(item: card, api: api)
         XCTAssertEqual(restored.attempt?.state, .failed)
         XCTAssertEqual(restored.composer.draft, "Reply from an artifact")
-        restored.present(through: 67)
+        restored.composer.draft = ""
+        let reopened = ReviewMessageDecision()
+        await reopened.load(item: card, api: api)
+        XCTAssertTrue(reopened.composer.draft.isEmpty, "A removed draft does not come back on reopen")
+        reopened.composer.draft = "Corrected reply"
+        reopened.present(through: 67)
         stub.refuse = false
-        let retried = await restored.send()?.value ?? false
+        let retried = await reopened.send()?.value ?? false
         XCTAssertTrue(retried)
-        try await waitForReply(restored, state: .sent, api: api)
+        try await waitForReply(reopened, state: .sent, api: api)
         XCTAssertEqual(stub.bodies.compactMap { $0["owner_read_through_sequence"] as? Int }, [66, 0, 0])
     }
 

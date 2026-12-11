@@ -601,12 +601,18 @@ import XCTest
     }
     func testRefusedMessageShowsItsReasonAndReleasesItsConversation() async throws {
         let outbox = Outbox(store: store)
-        try store.outgoing.enqueue(message("refused"), server: server)
+        let draftID = "conversation:ticket/ticket"
+        store.saveDraft("  refused  ", server: server, id: draftID)
+        let draft = try store.outgoing.captureDraft(server: server, id: draftID)
+        try store.outgoing.enqueue(message("refused"), server: server, capturedDraft: draft)
         try store.outgoing.enqueue(message("after", at: 2), server: server)
         OfflineProtocol.state.refuseMessageIDs = ["refused"]
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "refused")?.state, .failed)
         XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · agent could not start")
+        XCTAssertEqual(store.draft(server: server, id: draftID), "  refused  ")
+        store.saveDraft("edited after refusal", server: server, id: draftID)
+        XCTAssertEqual(store.draft(server: server, id: draftID), "edited after refusal")
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(OfflineProtocol.state.writes, ["refused", "after"], "A refusal is never resent by itself")
     }
@@ -954,53 +960,54 @@ import XCTest
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
         questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: ["blue"], labels: ["Blue"])])
-    func testRefusedAskAnswerWaitsWhileItsAskWaitsThenBecomesExactlyOneLateMessage() async throws {
+    func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
         var outbox = Outbox(store: store)
         OfflineProtocol.state.answerFate = "refused"
-        OfflineProtocol.state.pendingUserInput = "request-1"
-        let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
-        await outbox.drain(api: api)
-        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "The ask still waits: the answer is sent again later, not as a message")
-        XCTAssertEqual(outbox.work(server, id: operation)?.state, .waiting)
-        // The view names only the newest waiting ask, which can hide this one: still wait.
         OfflineProtocol.state.pendingUserInput = "request-2"
-        outbox = relaunch()
+        let draftID = "review-ask:conversation"
+        store.saveDraft("  Blue  ", server: server, id: draftID)
+        let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api, draftID: draftID)
         await outbox.drain(api: api)
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "Another waiting ask may hide this one")
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The agent did not take the answer. The question still waits.")
+        XCTAssertEqual(store.draft(server: server, id: draftID), "  Blue  ")
+        store.saveDraft("A newer draft", server: server, id: draftID)
+
         OfflineProtocol.state.pendingUserInput = nil
         outbox = relaunch()
         await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation], "The refusal waits for the owner")
+        let retried = await outbox.retry(operation, api: api)
+        XCTAssertEqual(retried, operation)
+        await outbox.drain(api: api)
         await outbox.drain(api: api)
         outbox = relaunch()
         await outbox.drain(api: api)
+
         let late = Outbox.lateAnswerMessageID(operationID: operation)
-        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation, operation], "Each try reuses the operation ID")
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation], "Retry reuses the operation ID")
         XCTAssertEqual(OfflineProtocol.state.writes, [late], "One late message, sent once")
         let body = try JSONSerialization.jsonObject(with: XCTUnwrap(OfflineProtocol.state.messageBodies.first?.1)) as! [String: Any]
         XCTAssertEqual(body["conversation_id"] as? String, "conversation")
         XCTAssertEqual((body["content"] as? [[String: Any]])?.first?["text"] as? String, "Answer to \"Which colour?\": Blue")
         XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: late)?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: draftID), "A newer draft")
         let sentAnswer = try XCTUnwrap(OfflineProtocol.state.answerBodies.first)
         let answers = (sentAnswer["answers"] as? [String: Any])?["colourChoice"] as? [String: Any]
         XCTAssertEqual(answers?["answers"] as? [String], ["blue"], "Question IDs reach the server as named")
     }
-    func testAnswerRefusedWithAnHTTPErrorTakesTheSamePathAndTryAgainKeepsItsIdentity() async throws {
-        var clock = Date.now
-        let outbox = Outbox(store: store, now: { clock })
+    func testAnswerRefusedWithAnHTTPErrorShowsTheServerReasonImmediately() async throws {
+        let outbox = Outbox(store: store)
         OfflineProtocol.state.answerStatus = 409
         OfflineProtocol.state.pendingUserInput = "request-1"
         let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
-        for _ in 0..<Outbox.unsettledAttemptBound { await outbox.drain(api: api); clock += 60 }
-        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed, "An ask that keeps waiting fails after the bound")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · the conversation is not the Ticket's active conversation")
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation])
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
-        OfflineProtocol.state.pendingUserInput = nil
-        let retried = await outbox.retry(operation, api: api)
-        XCTAssertEqual(retried, operation)
-        await outbox.drain(api: api)
-        await outbox.drain(api: api)
-        XCTAssertEqual(OfflineProtocol.state.answers, Array(repeating: operation, count: Outbox.unsettledAttemptBound + 1))
-        XCTAssertEqual(OfflineProtocol.state.writes, [Outbox.lateAnswerMessageID(operationID: operation)], "The ask is gone: one late message")
     }
     func testRefusedAskAnswerWithAReceiptSendsNothingMore() async throws {
         let outbox = Outbox(store: store)

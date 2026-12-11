@@ -114,6 +114,9 @@ extension APIClient {
         }
         if let attempt, attempt.state == .failed, let message = attempt.message,
            composer.draft.isEmpty, composer.attachments.isEmpty {
+            let draftID = "review-message:\(message.conversationId ?? "")"
+            let draft = try? LocalStore.shared.record(server: server, kind: "draft", id: draftID)
+            if let completed = attempt.completed, let draft, draft.updatedAt > completed { return }
             restoreDraft(from: message)
         }
     }
@@ -268,5 +271,11 @@ extension APIClient {
         do { try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
         catch { self.error = error.localizedDescription; return false }
     }
-    func clearAcceptedDraft() { composer.draft = ""; composer.attachments = [] }
+    func clearAcceptedDraft() {
+        // The card can finish its exit after the same reply comes back refused.
+        refreshAttempt()
+        guard let attempt, attempt.state != .failed else { return }
+        composer.draft = ""
+        composer.attachments = []
+    }
 }

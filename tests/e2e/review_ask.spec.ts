@@ -75,8 +75,16 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await expect(shown.locator('[data-accept]')).toBeVisible();
     await shown.locator('[data-review-ask-choice="Composer"]').click();
     await shown.locator('[data-review-ask-choice="Transcript"]').click();
-    await shown.locator('[data-review-ask-own-words]').last().fill('Recorded replay');
-    await shown.locator('[data-review-ask-send]').click();
+    const words = shown.locator('[data-review-ask-own-words]').last();
+    const sendAnswer = shown.locator('[data-review-ask-send]');
+    await page.route('**/user-input-answers', (route) =>
+      route.fulfill({ status: 422, json: { detail: 'The answer was refused.' } }), { times: 1 });
+    await words.fill('First draft');
+    await sendAnswer.click();
+    await expect(shown.getByText('The answer was refused.', { exact: true })).toBeVisible();
+    await expect(words).toHaveValue('First draft');
+    await words.fill('Recorded replay');
+    await sendAnswer.click();
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
     // Answering the question does not decide the proposal: the card stays for it.
     await expect(shown.locator('[data-accept]')).toBeVisible();
@@ -84,6 +92,25 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     // from the note's text box, through the stage picker, to the server's approval. Esc
     // leaves the picker with the caret back in the note, never on Approve.
     const note = shown.locator('[data-review-revision-input]');
+    const decisions = '**/decision-operations/*';
+    const refuseNextDecision = async (reason: string) => {
+      await page.route(decisions, (route) => route.request().method() === 'POST'
+        ? route.fulfill({ status: 422, json: { detail: reason } })
+        : route.fallback(), { times: 2 });
+    };
+    await refuseNextDecision('Send-back note was refused.');
+    await note.fill('Keep this send-back note');
+    await shown.locator('[data-send-back]').click();
+    await expect(shown.getByText('Send-back note was refused.', { exact: true })).toBeVisible();
+    await expect(note).toHaveValue('Keep this send-back note');
+    await note.fill('Keep this approval note');
+    await refuseNextDecision('Approval note was refused.');
+    await shown.locator('[data-accept]').click();
+    await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
+    await page.locator('[data-scope-holder="owner"]:visible').click();
+    await expect(shown.getByText('Approval note was refused.', { exact: true })).toBeVisible();
+    await expect(note).toHaveValue('Keep this approval note');
+    await note.fill('');
     await note.click();
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect(page.locator('[data-ceiling-picker-panel]')).toBeVisible();
