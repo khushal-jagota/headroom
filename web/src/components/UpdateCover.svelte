@@ -36,7 +36,7 @@
         {/key}
         {#if view.detail}<p class="note">{view.detail}</p>{/if}
       </div>
-      {#if view.phase !== "failed"}
+      {#if view.phase === "updating" || view.phase === "late"}
         <div class="track" aria-hidden="true"><i></i></div>
       {:else if view.retry || view.continue}
         <div class="actions">

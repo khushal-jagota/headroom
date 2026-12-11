@@ -16,6 +16,7 @@ function call<Method extends keyof PanelsBridge>(
 
 const bridge: PanelsBridge = {
   macUpdateAvailable: () => call('macUpdateAvailable'),
+  supportsDesktopUpdate: () => call('supportsDesktopUpdate'),
   desktopUpdate: (action) => call('desktopUpdate', action),
   retryScreens: () => call('retryScreens'),
   localServerAddress: () => call('localServerAddress'),
