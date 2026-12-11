@@ -75,7 +75,6 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
       await message.scrollIntoViewIfNeeded();
       await captureSuccess(page, `agent-text-${lens}-${width}.png`);
     }
-    await context.close();
   }
   await post(signalServer, `/api/test/signals/${conversationId}/finish`);
 });
