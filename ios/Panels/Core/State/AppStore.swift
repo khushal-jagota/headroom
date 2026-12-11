@@ -54,8 +54,9 @@ import SwiftUI
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
     var updateConnected: Bool {
+        // Update status is unversioned. A blocked phone uses that answer while the socket is closed.
         updateFailure == nil && (connection == "Following changes" ||
-            (homeCompatibility.requiresUpdate && !updateResource.isStale))
+            (homeCompatibility.requiresUpdate && updateStatus != nil))
     }
     var errors: [String: ServerReadFailure] = [:]
     var serverUnreachable: Bool {
