@@ -53,9 +53,10 @@ Some events become **notices**, real prompts sent to the responsible Chief or Ma
 - a Ticket turn failing when an agent holds that Ticket's review;
 - a [measure source](measures.md) failing when that Manager or Chief is responsible for it;
 - a Ticket moved to that Manager or the Chief by someone else;
+- a Ticket that reaches its final Stage after someone else approves it or Panels accepts it automatically;
 - a message that Manager or the Chief sent that did not arrive.
 
-Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. A notice that has gone stale, such as a proposal already decided, is dropped rather than sent. Backlog pauses an undelivered proposal notice until resume. Failure notices still report real events. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
+Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
 
 Owner events reach the owner through [Review](review.md) and [notifications](notifications.md) instead.
 

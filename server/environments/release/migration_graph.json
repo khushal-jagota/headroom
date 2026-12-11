@@ -225,6 +225,9 @@
     "ts_20261215_conversation_message_search": [
       "ts_20261214_notice_keys"
     ],
+    "ts_20261216_completion_notices": [
+      "ts_20261215_conversation_message_search"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
