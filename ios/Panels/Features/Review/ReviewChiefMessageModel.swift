@@ -17,9 +17,7 @@ import Observation
     /// Only a refusal shows. A saved message looks sent at once.
     var note: String? {
         guard let attempt, attempt.state == .failed else { return nil }
-        return composer.draft.isEmpty && composer.attachments.isEmpty
-            ? "The message did not reach Chief. Open Chief to review the saved message."
-            : "The message did not reach Chief. Your draft is ready to retry."
+        return attempt.note.isEmpty ? "The message did not reach Chief." : attempt.note
     }
     func restore(api: APIClient) {
         if self.api?.baseURL != api.baseURL { generation += 1; busy = false; attempt = nil; error = nil }
@@ -41,7 +39,7 @@ import Observation
             } else { attempt = nil }
             storageError = nil
             if let attempt, attempt.state != .failed { clearAcceptedDraft(attempt) }
-            // A refused photo puts its draft back in the saved composer.
+            // A refused message puts its draft back in the saved composer.
             else if attempt?.state == .failed { composer.reloadDraft() }
         } catch {
             storageError = "The saved delivery could not be read. Open Chief before you send again."
@@ -91,7 +89,7 @@ import Observation
                 ownerReadThroughSequence: 0)
             let work = PendingWork(id: id, created: created, kind: .message, owner: .chief,
                 message: message, draftID: Self.attemptDraftID)
-            // The draft clears in the same save. A refused photo puts it back.
+            // The draft clears in the same save. A refused message puts it back.
             let server = LocalStore.server(api.baseURL)
             let outgoing = try LocalStore.shared.outgoing
             try outgoing.enqueue(work, server: server, capturedDraft: outgoing.captureDraft(server: server, id: Self.chiefDraftID))

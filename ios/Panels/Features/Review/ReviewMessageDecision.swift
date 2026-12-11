@@ -114,6 +114,9 @@ extension APIClient {
         }
         if let attempt, attempt.state == .failed, let message = attempt.message,
            composer.draft.isEmpty, composer.attachments.isEmpty {
+            let draftID = "review-message:\(message.conversationId ?? "")"
+            let draft = try? LocalStore.shared.record(server: server, kind: "draft", id: draftID)
+            if let completed = attempt.completed, let draft, draft.updatedAt > completed { return }
             restoreDraft(from: message)
         }
     }

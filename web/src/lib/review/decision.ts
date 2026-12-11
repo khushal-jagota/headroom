@@ -139,7 +139,7 @@ async function resolve(identity: string, saved: SavedDecision): Promise<Decision
       const status = error instanceof PlannerFetchError ? error.status : undefined;
       if (!(error instanceof PlannerFetchError) || status === undefined
         || status < 400 || status >= 500 || status === 408 || status === 429) throw error;
-      refusal = new DecisionRefusedError(error.message, error.code, error);
+      refusal = new DecisionRefusedError(error.message, error.code, { status, detail: error.detail, isPlannerError: error.isPlannerError });
     }
   }
   if (receipt?.outcome === "refused") {

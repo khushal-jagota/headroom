@@ -99,7 +99,7 @@
   let pendingDecision = $state<SavedDecision | null>(null);
   $effect(() => {
     const key = decisionKey;
-    busy;
+    busy; terminalRefusal;
     untrack(() => { try { pendingDecision = recallReviewDecision(key); } catch (problem) { error = problem; } });
   });
   async function checkDecision(): Promise<void> {
@@ -137,7 +137,7 @@
   ]));
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
-  let visibleError = $derived(error ?? decisionFailures.get(decisionKey) ?? terminalRefusal);
+  let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
   $effect(() => {
     const nextIdentity = identity;
     const nextDecisionKey = decisionKey;

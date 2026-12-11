@@ -45,8 +45,8 @@ struct ConversationComposer: View {
     }
 
     @ViewBuilder private var feedback: some View {
-        if let replySendError {
-            Text(replySendError)
+        if let sendError = replySendError ?? model.sendFailure {
+            Text(sendError)
                 .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

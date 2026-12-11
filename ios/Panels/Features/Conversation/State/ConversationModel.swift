@@ -43,6 +43,7 @@ import UniformTypeIdentifiers
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; retryAliases = [:]; supersededIDs = []; clearedMessageDrafts = [:]; refusedSequences = [:]
+        sendFailure = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         defer { restoring = false }
@@ -268,7 +269,7 @@ import UniformTypeIdentifiers
             if fact.state == "failed" {
                 if cleared.draftKey == draftKey {
                     if composerRevision == cleared.revision { reloadDraft() }
-                    error = fact.note
+                    sendFailure = fact.note
                 }
                 clearedMessageDrafts.removeValue(forKey: id)
             } else if fact.state == "sent" {
@@ -399,6 +400,7 @@ import UniformTypeIdentifiers
     var older: ConversationCursor?
     var error: String?
     var sending = false
+    private(set) var sendFailure: String?
     var loadingOlder = false
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
@@ -1188,7 +1190,7 @@ import UniformTypeIdentifiers
            work.rejectedPhotoDraft?.id == draftKey,
            (try? outgoingStore.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
             reloadDraft()
-            error = note
+            sendFailure = note
         }
         syncOutbox()
     }
@@ -1309,6 +1311,7 @@ import UniformTypeIdentifiers
     @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
+        sendFailure = nil
         let generation = readerGeneration
         let content: [ConversationSend.Piece]
         do { content = try await preparedContent() }
@@ -1346,7 +1349,12 @@ import UniformTypeIdentifiers
     }
 
     func retry(_ id: String, to owner: ConversationOwner, using service: any ConversationServing) async {
-        if let api = persistenceAPI { await retrySaved(id, api: api); syncOutbox(); return }
+        if let api = persistenceAPI {
+            sendFailure = nil
+            await retrySaved(id, api: api)
+            syncOutbox()
+            return
+        }
         guard !sending, let at = outgoing.firstIndex(where: { $0.id == id && $0.retryable }) else { return }
         let old = outgoing[at]
         // In-memory attempts already captured prepared bytes at their original send.
