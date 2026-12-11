@@ -50,6 +50,7 @@ const reads = new Set([
   decision,
 ]);
 const writes = new Set([decision, '/api/review-skips', conversation + '/owner-read']);
+const bodyReads = new Set(['/api/navigation/view/snapshot']);
 const resources = new Set([
   '/api/headlines',
   '/api/chief/page',
@@ -77,7 +78,7 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
     // The router supplies its matched pattern. Unlisted routes always fail closed.
     allows(method, route) {
       if (method === 'GET' || method === 'HEAD') return reads.has(route);
-      return method === 'POST' && writes.has(route);
+      return method === 'POST' && (writes.has(route) || bodyReads.has(route));
     },
     allowsBody(method, route, body) {
       if (method !== 'POST' || route !== decision || !is_record(body)) return true;

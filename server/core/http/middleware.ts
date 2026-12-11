@@ -1,3 +1,4 @@
+import { is_body_read } from './body_reads.ts';
 import type { WriteAdmission } from '../../environments/write_admission.ts';
 import { gzipSync, createGzip } from 'node:zlib';
 import { Transform, Readable, pipeline } from 'node:stream';
@@ -211,7 +212,10 @@ export function installMiddleware(
           });
         return;
       }
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+      if (
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
+        !is_body_read(request.method, path)
+      ) {
         const sha = request.headers['x-panels-app-sha'];
         if (sha !== undefined && sha !== config.app_sha) {
           reply
