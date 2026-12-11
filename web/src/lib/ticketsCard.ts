@@ -2,7 +2,9 @@
  * with the same labels, order and row marks, but it stands alone: it never follows Focus, each
  * heading opens and closes its own group, and Backlogged and Done are groups like the others, at
  * the end. A group with no Tickets is not drawn. */
-import { WORK_ITEM_TICKET_GROUPS, workItemTicketOrder, type WorkItemTicketFacts } from "./workItemPresentation";
+import { WORK_ITEM_TICKET_GROUPS, workItemTicketOrder, type WorkItemTicketFacts, type WorkItemTicketGroupKey } from "./workItemPresentation";
+import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
+import { viewWindow } from "./navigation/views/owner";
 import { workspaceGroupLabel } from "./workspaceRail";
 
 export type TicketsCardGroupKey = string;
@@ -26,6 +28,21 @@ const FOLDERS = new Set(["backlog", "done"]);
 /** "Needs your approval" and "Yours" start open. A reader's choice lasts for the visit. */
 export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string, boolean>>): boolean =>
   chosen[key] ?? (key === "awaiting_approval" || key === "assigned");
+
+/** Closed groups read totals. Owner approvals still need rows, and unread rows have their own window. */
+export function ticketsCardWindow(
+  owner: ViewOwner, key: WorkItemTicketGroupKey, total: number, open: boolean,
+  page?: Pick<ViewWindowRequest, "anchor" | "direction">,
+): ViewWindowRequest {
+  const child_filter = key === "backlog" ? "backlogged" : key === "done" ? "done" : "active";
+  const maxRows = owner.kind === "chief" && child_filter !== "active" ? 30 : 60;
+  return viewWindow("children", owner, {
+    child_filter,
+    group: child_filter === "active" ? key : "all",
+    limit: open || key === "awaiting_approval" ? Math.min(total, maxRows) : 0,
+    ...(open ? page : undefined),
+  });
+}
 
 export const ticketsCardRowApproval = (ticket: WorkItemTicketFacts): "owner" | "agent" | null =>
   ticket.awaiting_approval ? "owner" : ticket.awaiting_agent_approval ? "agent" : null;

@@ -12,6 +12,8 @@ The owner requests bounded views as `navigation` subscriptions on the page's one
 
 The workspace sidebar, Manager headers and child lists, Chief child pages, Review queue, and Ticket masthead use this shared view. Private bodies remain separate detail reads. Ticket controls use that detail directly. The server accepts or refuses each save.
 
+The browser assigns the parent windows first within the 256-row navigation limit. Sidebar Ticket windows share up to half of the rows left after the parent windows. The page and unread windows share what remains. A page switch leaves the sidebar limits and anchors in place.
+
 When a reader pages through a list, the page can restore a visible row only when the matching window arrives. The row must stay visible while the request is pending. Ordinary live updates leave scroll position to the browser. The active rail coordinates restores when several windows share its scroller.
 
 The provider shares one presentation result per effective view identity. A knowledge change invalidates that result even when the publication stays the same. `navigationWorkingAgentCount(view)` reads the global count from the scoped view. Filters and pages do not reduce that total.

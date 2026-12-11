@@ -2,7 +2,8 @@ import {describe,it,expect,vi} from 'vitest';
 import {applyFrame} from '../src/lib/navigation/views/applyFrame';
 import {rescopeFromSnapshots} from '../src/lib/navigation/views/rescopeFrame';
 import {createNavigationPresentationCache,navigationWorkingAgentCount} from '../src/lib/navigation/presentation';
-import {WORK_ITEM_TICKET_GROUPS} from '../src/lib/workItemPresentation';
+import {WORK_ITEM_TICKET_GROUPS,type WorkItemTicketFacts} from '../src/lib/workItemPresentation';
+import {ticketsCardGroups,ticketsCardRows,ticketsCardWindow} from '../src/lib/ticketsCard';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
 import type {CurrentViewSnapshot,ViewFrame,ViewRequest} from '../src/lib/navigation/contracts';
 import type {ViewTransport} from '../src/lib/navigation/views/transport';
@@ -220,13 +221,13 @@ describe('bounded navigation owner',()=>{
       owner.setDemand('other',{windows:[]});expect(owner.getRequest()).toBe(before);
     }finally{owner.dispose();}
   });
-  it('bounds combined open surfaces without mutating demand or changing Chief page size',()=>{
+  it('bounds combined open surfaces without mutating demand or shrinking sidebar headers',()=>{
     const {owner}=fixture();
     try{
       const windows=[viewWindow('settled',null,{limit:60}),...['active','backlogged','done'].map(child_filter=>viewWindow('children',{kind:'chief',id:'chief'},{child_filter:child_filter as 'active'|'backlogged'|'done',limit:30})),...Array.from({length:8},(_,i)=>viewWindow('rail_tickets',{kind:'manager',id:`o${i}`},{limit:60}))];
       const before=JSON.stringify(windows);owner.setDemand('rail',{windows});const request=owner.getRequest();
       expect(request.windows.reduce((total,row)=>total+row.limit,0)).toBeLessThanOrEqual(256);
-      expect(request.windows.filter(row=>row.section==='children').every(row=>row.limit===30)).toBe(true);
+      expect(request.windows.filter(row=>row.section==='children').every(row=>row.limit>0)).toBe(true);
       expect(JSON.stringify(windows)).toBe(before);expect(defaultViewRequest().windows).toHaveLength(3);
       owner.setDemand('rail',undefined);
       const ordinary={kind:'manager' as const,id:'ordinary'};
@@ -248,19 +249,56 @@ describe('bounded navigation owner',()=>{
   });
 });
 
-// The Chief's groups alone can ask for more than the budget. Its unread list must still get rows,
-// or a closed group loses the unread Tickets past its loaded rows.
-describe('Chief unread list under a full budget',()=>{
-  it('keeps rows for the Chief unread list when the Chief groups fill the budget',()=>{
-    const {owner}=fixture();
-    try{
-      const chief={kind:'chief' as const,id:'chief'};
-      owner.setDemand('chief',{windows:[...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',chief,{child_filter:'active',group:g.key,limit:60})),viewWindow('unread',chief,{limit:60})]});
-      const windows=owner.getRequest().windows;
-      expect(windows.reduce((n,w)=>n+w.limit,0)).toBeLessThanOrEqual(256);
-      expect(windows.find(w=>w.section==='unread'&&w.owner?.kind==='chief')!.limit).toBeGreaterThan(0);
-    }finally{owner.dispose();}
-  });
+// A page switch and open-group demand used to take every row from Manager cards.
+it('keeps sidebar pages under heavy Chief demand and admits only the rows closed groups can show',()=>{
+  const {owner}=fixture();
+  try{
+    const chief={kind:'chief' as const,id:'chief'};
+    const managers=['wren','proposals'].map(id=>({kind:'manager' as const,id}));
+    owner.setDemand('rail',{windows:managers.map((manager,index)=>
+      viewWindow('rail_tickets',manager,{limit:60,anchor:`sidebar-${index}`,direction:'before'}))});
+    const sidebar=()=>owner.getRequest().windows.filter(w=>w.section==='rail_tickets');
+    const managerPage=viewWindow('children',managers[0],{child_filter:'active',group:'assigned',limit:60});
+    owner.setDemand('page',{selected:managers[0],windows:[managerPage]});
+    const originalSidebar=sidebar();
+    expect(originalSidebar.filter(w=>w.owner?.kind==='manager').every(w=>w.limit>=3)).toBe(true);
+
+    const chiefWindow=(key:typeof WORK_ITEM_TICKET_GROUPS[number]['key'],open:boolean,anchor:string|null=null)=>
+      ticketsCardWindow(chief,key,key==='assigned'?2:95,open,{anchor,direction:'after'});
+    const unread=viewWindow('unread',chief,{limit:60});
+    const closed=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,key==='assigned','old-page'));
+    owner.setDemand('page',{selected:chief,windows:[...closed,unread]});
+    const windows=owner.getRequest().windows;
+    expect(sidebar()).toEqual(originalSidebar);
+    expect(windows.filter(w=>w.section==='children'&&w.limit>0).map(w=>[w.group,w.anchor]))
+      .toEqual([['awaiting_approval',null],['assigned','old-page']]);
+    expect(windows.find(w=>w.group==='assigned')!.limit).toBe(2);
+    expect(windows.filter(w=>w.section==='children')).toHaveLength(closed.length);
+    expect(windows.find(w=>w.section==='unread'&&w.owner?.kind==='chief')!.limit).toBeGreaterThan(0);
+
+    const approval={id:'approval',group:'awaiting_approval',awaiting_approval:true} as WorkItemTicketFacts;
+    const message={id:'unread',group:'agent',conversation_signal:{message_for_owner:true}} as WorkItemTicketFacts;
+    const folders={total:95,tickets:[]};
+    const groups=ticketsCardGroups([
+      {key:'awaiting_approval',total:95,tickets:[approval]},
+      {key:'agent',total:95,tickets:[]},
+    ],folders,folders,[message]);
+    expect(groups.map(g=>[g.key,g.total,ticketsCardRows(g,false).map(row=>row.id)])).toEqual([
+      ['awaiting_approval',95,['approval']],['agent',95,['unread']],['backlog',95,[]],['done',95,[]],
+    ]);
+
+    const open=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,true,key==='agent'?'next-page':null));
+    owner.setDemand('page',{selected:chief,windows:[...open,unread]});
+    owner.prioritizeWindow(open.find(w=>w.group==='agent'));
+    const heavy=owner.getRequest().windows;
+    expect(sidebar()).toEqual(originalSidebar);
+    expect(heavy.filter(w=>w.owner?.kind==='chief'&&w.section!=='rail_tickets').every(w=>w.limit>0)).toBe(true);
+    expect(heavy.find(w=>w.group==='agent')).toMatchObject({anchor:'next-page',direction:'after'});
+    expect(heavy.reduce((sum,w)=>sum+w.limit,0)).toBe(256);
+
+    owner.setDemand('page',{selected:managers[0],windows:[managerPage]});
+    expect(sidebar()).toEqual(originalSidebar);
+  }finally{owner.dispose();}
 });
 
 // Page previews answer scope changes from HTTP snapshots. A frame the page refuses leaves the Tickets box empty.
