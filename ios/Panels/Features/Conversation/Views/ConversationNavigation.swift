@@ -118,7 +118,7 @@ struct ConversationScreen: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: model.selectLens)) {
+                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
                                 ForEach(ConversationLens.allCases, id: \.self) { lens in
                                     Text(lens.rawValue.capitalized).tag(lens)
                                 }
