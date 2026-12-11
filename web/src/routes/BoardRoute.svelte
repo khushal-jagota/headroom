@@ -379,7 +379,7 @@
             {#snippet settled()}
               <div class="settled" data-rail-motion="settled-section">
                 {#if rail.settledItems.length}
-                  <div class="settled-body" data-settled-scroll use:navigationScrollWindow={{window:settledWindow,activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
+                  <div class="settled-body" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
                   {#each rail.settledItems as item (item.id)}
                     <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
                     <!-- The whole row is the washed area, so a press anywhere on it opens the item. Reopen keeps its own press. -->

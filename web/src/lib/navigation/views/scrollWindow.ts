@@ -1,6 +1,8 @@
 import type {ViewWindow} from '../contracts';
 import type {ScrollWindowCoordinator} from './scrollWindowRestoration';
 
+const SCROLL_INPUT_IDLE_MS=200;
+
 export type ScrollWindowOptions={window:ViewWindow|undefined;selector:string;key:(node:HTMLElement)=>string;move:(anchor:string,direction:'before'|'after')=>void;activate?:()=>void;
   /** Opt in only where an explicit controller owns the publication/measure phase. */
   pageRestoration?:{coordinator:ScrollWindowCoordinator;priority:'parent'|'card';publicationId:number|null;members:readonly string[]}};
@@ -11,73 +13,81 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
   while(scroll && !/(auto|scroll)/.test(getComputedStyle(scroll).overflowY))scroll=scroll.parentElement;
   const surface=scroll ?? document.scrollingElement as HTMLElement;
   const target:HTMLElement|Window=scroll ?? window;
-  let anchor:{key:string;top:number}|undefined;
-  let pending:string|undefined;
   let pageIntent:{cursor:string;direction:'before'|'after';windowId:string;publicationId:number|null;
     previousAnchor:string|null;previousDirection:'before'|'after';anchor:{key:string;top:number}|null}|undefined;
   let frame=0;
   let disposed=false;
-  let travel=0;
   let lastTop=surface.scrollTop;
-  let restoring=false;
+  let lastScrollInput=-Infinity;
   let publicationSuspended=false;
   let releaseAnchoring:(()=>void)|undefined;
-  function captureMovement() {
+  const viewportTop=()=>scroll?scroll.getBoundingClientRect().top:0;
+  const viewportBottom=()=>scroll?scroll.getBoundingClientRect().bottom:window.innerHeight;
+  const hasScrollInput=()=>performance.now()-lastScrollInput<SCROLL_INPUT_IDLE_MS;
+  const nodes=()=>[...root.querySelectorAll<HTMLElement>(options.selector)];
+  const rowFor=(key:string)=>nodes().find(node=>options.key(node)===key);
+  function isVisible(node:HTMLElement) {
+    const bounds=node.getBoundingClientRect();
+    return bounds.bottom>viewportTop() && bounds.top<viewportBottom();
+  }
+  function dropAnchor() {
+    if(pageIntent)pageIntent.anchor=null;
+    releaseAnchoring?.();
+    releaseAnchoring=undefined;
+  }
+  function retirePage() {
+    dropAnchor();
+    pageIntent=undefined;
+    lastTop=surface.scrollTop;
+  }
+  function checkAnchorStillVisible() {
+    if(!pageIntent?.anchor)return;
+    const node=rowFor(pageIntent.anchor.key);
+    if(!node||!isVisible(node))dropAnchor();
+  }
+  function captureMovement():number {
     const current=surface.scrollTop;
     // A shrinking layout clamps the old position. Only travel beyond that
     // normalized baseline changes the explicit intent's viewport offset.
-    const baseline=options.pageRestoration
-      ? Math.min(Math.max(0,lastTop),Math.max(0,surface.scrollHeight-surface.clientHeight)) : lastTop;
+    const baseline=Math.min(Math.max(0,lastTop),Math.max(0,surface.scrollHeight-surface.clientHeight));
     const delta=current-baseline;
-    if(!restoring&&!publicationSuspended) {
-      travel=Math.sign(delta);
-      if(pageIntent?.anchor)pageIntent.anchor.top-=delta;
-    }
     lastTop=current;
+    if(publicationSuspended)return 0;
+    checkAnchorStillVisible();
+    if(delta&&pageIntent?.anchor&&(options.pageRestoration||hasScrollInput()))pageIntent.anchor.top-=delta;
+    return delta;
   }
-  const viewportTop=()=>scroll?scroll.getBoundingClientRect().top:0;
-  const nodes=()=>[...root.querySelectorAll<HTMLElement>(options.selector)];
-  function remember() {
-    const top=viewportTop();
-    const bottom=scroll?scroll.getBoundingClientRect().bottom:window.innerHeight;
-    const node=nodes().find(node=>node.getBoundingClientRect().bottom>top
-      && (!options.pageRestoration||node.getBoundingClientRect().top<bottom));
-    if(node)anchor={key:options.key(node),top:node.getBoundingClientRect().top-top};
-    else if(options.pageRestoration)anchor=undefined;
-  }
-  function demand() {
-    if(disposed||pending)return;
-    const rows=nodes(),view=options.window;
-    if(!view||!rows.length)return;
-    const top=viewportTop(),bottom=scroll?scroll.getBoundingClientRect().bottom:window.innerHeight;
+  function demand(travel:number) {
+    const view=options.window;
+    if(disposed||pageIntent||!view)return;
+    const direction=travel>0?'after':'before';
+    const cursor=direction==='after'?(view.forward_overlap??view.next):(view.backward_overlap??view.previous);
+    if(!cursor)return;
+    const rows=nodes();
     const middle=rows[Math.floor(rows.length/2)];
-    const forward=view.forward_overlap??view.next,backward=view.backward_overlap??view.previous;
+    if(!middle)return;
     // The overlap retains the visible half. Fetch before its last rows leave the viewport.
-    if(travel>0 && forward && middle.getBoundingClientRect().top<=top+1) {
-      turn('after',forward);
-    } else if(travel<0 && backward && middle.getBoundingClientRect().top>=bottom) {
-      turn('before',backward);
-    }
+    const middleTop=middle.getBoundingClientRect().top;
+    const reached=direction==='after'?middleTop<=viewportTop()+1:middleTop>=viewportBottom();
+    if(reached&&rows.some(isVisible))turn(direction,cursor);
   }
   function turn(direction:'before'|'after',cursor:string):boolean {
-    if(pending)return false;
-    pending=cursor;travel=0;remember();
-    if(options.pageRestoration && options.window)pageIntent={cursor,direction,
-      windowId:options.window.window_id,publicationId:options.pageRestoration.publicationId,
-      previousAnchor:options.window.request.anchor,previousDirection:options.window.request.direction,
-      anchor:anchor ? {...anchor} : null};
-    if(pageIntent) {
-      lastTop=surface.scrollTop;
-      releaseAnchoring=options.pageRestoration!.coordinator.holdNativeAnchoring(surface);
-    }
+    const view=options.window;
+    if(pageIntent||!view)return false;
+    const row=nodes().find(isVisible);
+    pageIntent={cursor,direction,windowId:view.window_id,publicationId:options.pageRestoration?.publicationId??null,
+      previousAnchor:view.request.anchor,previousDirection:view.request.direction,
+      anchor:row?{key:options.key(row),top:row.getBoundingClientRect().top-viewportTop()}:null};
+    lastTop=surface.scrollTop;
+    if(row)releaseAnchoring=options.pageRestoration?.coordinator.holdNativeAnchoring(surface);
     options.activate?.();options.move(cursor,direction);return true;
   }
   // A short page cannot produce native scroll events. Only explicit user intent
   // crosses its boundary; mounting or mutation never walks through archive pages.
   function boundary(direction:'before'|'after'):boolean {
-    const view=options.window;if(disposed||pending||!view)return false;
+    const view=options.window;if(disposed||pageIntent||!view)return false;
     const bounds=root.getBoundingClientRect(),top=viewportTop();
-    const bottom=scroll?scroll.getBoundingClientRect().bottom:window.innerHeight;
+    const bottom=viewportBottom();
     if(bounds.bottom<=top||bounds.top>=bottom)return false;
     if(direction==='after' && surface.scrollTop+surface.clientHeight<surface.scrollHeight-1)return false;
     if(direction==='before' && surface.scrollTop>1)return false;
@@ -93,64 +103,101 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
   function activateEmpty(){if(options.window?.total&&!options.window.members.length)options.activate?.();}
   root.addEventListener('pointerenter',activateEmpty);root.addEventListener('focusin',activateEmpty);
   root.addEventListener('wheel',wheel,{passive:false});root.addEventListener('touchstart',touchStart,{passive:true});root.addEventListener('touchmove',touchMove,{passive:false});root.addEventListener('keydown',key);
-  function schedule(restore=false) {
+  function matchesPage(view:ViewWindow) {
+    return pageIntent?.windowId===view.window_id
+      && view.request.anchor===pageIntent.cursor && view.request.direction===pageIntent.direction;
+  }
+  function schedule() {
+    if(!pageIntent||options.pageRestoration)return;
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(()=>{
-      if(disposed)return;
-      if(options.window&&!options.pageRestoration&&restore&&anchor){const node=nodes().find(node=>options.key(node)===anchor!.key);if(node){restoring=true;surface.scrollTop+=node.getBoundingClientRect().top-viewportTop()-anchor.top;lastTop=surface.scrollTop;queueMicrotask(()=>restoring=false);}}
-      remember();demand();
+      if(eligible())restore();
     });
   }
-  function onScroll(){captureMovement();remember();schedule();}
+  function markScrollInput(event:Event) {
+    if(!event.defaultPrevented)lastScrollInput=performance.now();
+  }
+  function markScrollKey(event:Event) {
+    const key=event as KeyboardEvent;
+    if(['ArrowDown','ArrowUp','PageDown','PageUp','Home','End',' '].includes(key.key)
+      && !(key.target instanceof Element && key.target.closest('input,textarea,[contenteditable="true"]')))markScrollInput(event);
+  }
+  function endScroll(){lastScrollInput=-Infinity;}
+  function onScroll(){
+    // The returned page can clamp the scroll range before the frame that restores it.
+    const view=options.window;
+    if(!options.pageRestoration&&view&&matchesPage(view))return;
+    const travel=captureMovement();
+    // A native scroll can also come from layout anchoring. Only reader input can
+    // start a page request. Keep the gesture through its momentum and expire idle input.
+    if(travel&&hasScrollInput()) {
+      lastScrollInput=performance.now();
+      demand(travel);
+    }
+  }
+  target.addEventListener('wheel',markScrollInput,{passive:true});
+  target.addEventListener('touchmove',markScrollInput,{passive:true});
+  target.addEventListener('keydown',markScrollKey);
+  target.addEventListener('scrollend',endScroll,{passive:true});
   target.addEventListener('scroll',onScroll,{passive:true});
-  const observer=new MutationObserver(()=>schedule(true));observer.observe(root,{childList:true,subtree:true});
-  function retirePage() {pageIntent=undefined;pending=undefined;releaseAnchoring?.();releaseAnchoring=undefined;}
+  const observer=new MutationObserver(()=>schedule());observer.observe(root,{childList:true,subtree:true});
   function eligible() {
     if(disposed||!pageIntent)return false;
     const policy=options.pageRestoration,view=options.window;
-    const rows=nodes();
-    if(!root.isConnected||(pageIntent.anchor&&!rows.some(node=>options.key(node)===pageIntent!.anchor!.key))) {retirePage();return false;}
-    if(!policy||policy.publicationId===null
-      || (pageIntent.publicationId!==null&&policy.publicationId<=pageIntent.publicationId))return false;
-    if(!view||view.window_id!==pageIntent.windowId) {retirePage();return false;}
-    if(view.request.anchor!==pageIntent.cursor||view.request.direction!==pageIntent.direction){
-      if(view.request.anchor!==pageIntent.previousAnchor||view.request.direction!==pageIntent.previousDirection)retirePage();
+    if(!root.isConnected||!view||view.window_id!==pageIntent.windowId) {retirePage();return false;}
+    if(policy&&(policy.publicationId===null
+      || (pageIntent.publicationId!==null&&policy.publicationId<=pageIntent.publicationId))) {
+      checkAnchorStillVisible();
       return false;
     }
-    // A boundary can request a page without a visible row. Complete that request
-    // normally, but do not invent an anchor or keep its pending state forever.
-    if(!pageIntent.anchor){retirePage();return false;}
+    if(!matchesPage(view)) {
+      if(view.request.anchor!==pageIntent.previousAnchor||view.request.direction!==pageIntent.previousDirection)retirePage();
+      else checkAnchorStillVisible();
+      return false;
+    }
     // Grouping can reorder or filter raw window members. The queued rail owns
     // projected membership, while the returned source page must retain the anchor.
-    if(!view.members.some(member=>member.id===pageIntent!.anchor!.key)) {retirePage();return false;}
-    const keys=rows.map(node=>options.key(node));
+    const held=pageIntent.anchor;
+    if(!held||!view.members.some(member=>member.id===held.key)||!rowFor(held.key)) {retirePage();return false;}
+    if(!policy)return true;
+    const keys=nodes().map(node=>options.key(node));
     return keys.length===policy.members.length&&policy.members.every(key=>keys.includes(key));
+  }
+  function restore() {
+    const held=pageIntent?.anchor;
+    const node=held&&rowFor(held.key);
+    if(!node)return;
+    const delta=node.getBoundingClientRect().top-viewportTop()-held.top;
+    if(delta)surface.scrollTop+=delta;
+    retirePage();
   }
   function registerRestoration() {
     return options.pageRestoration?.coordinator.register({surface,
       get priority(){return options.pageRestoration!.priority;},
       eligible,
-      restore(){
-        if(!eligible()||!pageIntent?.anchor)return;
-        const held=pageIntent.anchor;
-        const node=nodes().find(node=>options.key(node)===held.key)!;
-        restoring=true;
-        surface.scrollTop+=node.getBoundingClientRect().top-viewportTop()-held.top;
-        lastTop=surface.scrollTop;
-        travel=0;
-        retirePage();
-        queueMicrotask(()=>restoring=false);
-      },
+      restore,
       captureBeforePublication(){captureMovement();publicationSuspended=true;},
-      synchronize(){lastTop=surface.scrollTop;travel=0;publicationSuspended=false;},
+      synchronize(){lastTop=surface.scrollTop;publicationSuspended=false;},
       dispose(){retirePage();cancelAnimationFrame(frame);}
     });
   }
   let unregister=registerRestoration();
-  schedule();
   return {update(next:ScrollWindowOptions){
     if(next.pageRestoration?.coordinator!==options.pageRestoration?.coordinator){unregister?.();retirePage();options=next;unregister=registerRestoration();}
-    else {if((!next.pageRestoration||!pageIntent)&&next.window!==options.window)pending=undefined;options=next;}
-    schedule(!next.pageRestoration);
-  },destroy(){disposed=true;retirePage();unregister?.();cancelAnimationFrame(frame);observer.disconnect();target.removeEventListener('scroll',onScroll);root.removeEventListener('pointerenter',activateEmpty);root.removeEventListener('focusin',activateEmpty);root.removeEventListener('wheel',wheel);root.removeEventListener('touchstart',touchStart);root.removeEventListener('touchmove',touchMove);root.removeEventListener('keydown',key);}};
+    else options=next;
+    schedule();
+  },destroy(){
+    disposed=true;retirePage();unregister?.();cancelAnimationFrame(frame);observer.disconnect();
+    target.removeEventListener('scroll',onScroll);
+    target.removeEventListener('scrollend',endScroll);
+    target.removeEventListener('wheel',markScrollInput);
+    target.removeEventListener('touchmove',markScrollInput);
+    target.removeEventListener('keydown',markScrollKey);
+    root.removeEventListener('pointerenter',activateEmpty);
+    root.removeEventListener('focusin',activateEmpty);
+    root.removeEventListener('wheel',wheel);
+    root.removeEventListener('touchstart',touchStart);
+    root.removeEventListener('touchmove',touchMove);
+    root.removeEventListener('keydown',key);
+  }};
 }
