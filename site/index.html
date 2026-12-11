@@ -774,7 +774,10 @@
   .three{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-6);margin-top:var(--space-7);padding-top:var(--space-5);border-top:1px solid rgb(255 255 255 / 7%)}
   .three h4{font-size:17px;font-weight:500;letter-spacing:-.01em;color:var(--tone-strong);margin-bottom:var(--space-3)}
   .three p{font-size:15px;line-height:1.6;color:var(--tone-tertiary);max-width:36ch}
-  footer{margin-top:120px;padding:40px 0 100px;border-top:1px solid rgb(255 255 255 / 7%);display:flex;justify-content:space-between;font-size:14px;color:var(--tone-faint)}
+  footer{margin-top:120px;padding:40px 0 100px;border-top:1px solid rgb(255 255 255 / 7%);display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--space-4);font-size:14px;color:var(--tone-secondary)}
+  footer nav{display:flex;gap:var(--space-4)}
+  .site-link{text-decoration:underline;text-underline-offset:.2em}
+  .site-link:hover{color:var(--tone-strong)}
 
   @media(max-width:820px){
     .wrap{padding:0 var(--space-4)}
@@ -811,7 +814,10 @@
         <span class="lead">Become disgustingly productive.</span>
         <span class="rest">Panels <span class="verbs">pauses and pings</span> to help you run more agents with less headache.</span>
       </h1>
-      <div class="cta"><a class="pill" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md">Get Panels</a></div>
+      <div class="cta">
+        <a class="pill" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md">Get Panels</a>
+        <a class="site-link" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md#panels-for-iphone">Panels for iPhone</a>
+      </div>
       <p class="platforms">Works with Codex and Claude Code. Mac and Linux.</p>
     </div>
 
@@ -831,7 +837,13 @@
     <div><h4>Your phone, your machine</h4><p>Agents run on your own computer or server, on the logins you already have. Approve from anywhere.</p></div>
   </section>
 
-  <footer><span>Panels</span></footer>
+  <footer>
+    <span>Panels</span>
+    <nav aria-label="Site information">
+      <a class="site-link" href="./privacy.html">Privacy</a>
+      <a class="site-link" href="https://github.com/khushal-jagota/panels/issues">Support</a>
+    </nav>
+  </footer>
 </div>
 
 <script>
