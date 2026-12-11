@@ -814,8 +814,8 @@
     color: #9a9a9a;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global(.chat-ask-send.on .chat-ask-send-round) { background: var(--control-send-fill); color: var(--control-send-ink); }
-  :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { color: var(--control-send-ink-hover); }
+  :global(.chat-ask-send.on .chat-ask-send-round) { background: #f2f2f2; color: #121212; }
+  :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* --- popovers -------------------------------------------------------------------------------- */

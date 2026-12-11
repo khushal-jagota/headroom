@@ -311,16 +311,13 @@
   --link-underline: color-mix(in srgb, #ff5fa2 55%, transparent);
   --link-hover-block: #1c48ff;
   --link-hover-ink: #fff;
-  /* Controls that light in the new colours (owner, 11 Dec). Each is a colour above, named for its
-   * control; the dim state of each stays grey. */
-  --control-send-fill: var(--seam-project-6); /* cobalt, once there is something to send */
-  --control-send-ink: var(--place-tile-review-ink);
-  --control-send-ink-hover: var(--place-tile-review-glyph); /* gold arrow on cobalt */
-  --control-stop-fill-hover: var(--seam-project-2); /* red */
+  /* Controls that take the new colours on hover (owner, 11 Dec). Each is a colour above, named
+   * for its control. At rest each control keeps its own look. */
+  --control-send-fill-hover: var(--seam-project-6); /* cobalt: a ready send arrow under the pointer */
+  --control-stop-fill-hover: var(--seam-project-1); /* pink: Stop */
   --control-open-fill-hover: var(--seam-project-1); /* pink: the dock's Open and Close */
   --control-sidebar-fill-hover: var(--seam-project-7); /* violet: show or hide the sidebar */
-  --control-approve-fill-hover: var(--seam-project-4); /* green */
-  --control-send-back-fill-hover: var(--seam-project-2); /* red */
+  --control-decision-fill-hover: var(--seam-project-6); /* cobalt: Approve and Send it back */
   --control-lit-ink: #fff;
   /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
   --review-count-rest: #2a2a2a;
