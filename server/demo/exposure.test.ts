@@ -196,8 +196,15 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
 test('the iPhone Manager screen can read its page and workspace', async () => {
   const managers = await request('GET', '/api/managers?detail=summary');
   const managerID = (await managers.json()).managers[0].id;
-  for (const path of ['page', 'workspace', 'workspace-content']) {
-    const response = await request('GET', `/api/managers/${managerID}/${path}`);
+  for (const path of [
+    `/api/managers/${managerID}/page`,
+    `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
+    `/api/managers/${managerID}/workspace`,
+    `/api/managers/${managerID}/workspace-content`,
+    '/api/headlines',
+    '/api/resource-body?key=%2Fapi%2Fheadlines',
+  ]) {
+    const response = await request('GET', path);
     expect(response.status, path).toBe(200);
     await response.body?.cancel();
   }

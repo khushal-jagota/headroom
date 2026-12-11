@@ -28,6 +28,8 @@ const reads = new Set([
   '/api/managers/:item_id/workspace',
   '/api/managers/:item_id/workspace-content',
   '/api/managers/:item_id/page',
+  '/api/managers/:item_id/page/readings',
+  '/api/headlines',
   '/api/chief/conversation',
   '/api/chief/page',
   '/api/workers/chief-of-staff/settings',
@@ -49,6 +51,7 @@ const reads = new Set([
 ]);
 const writes = new Set([decision, '/api/review-skips', conversation + '/owner-read']);
 const resources = new Set([
+  '/api/headlines',
   '/api/chief/page',
   '/api/chief/conversation/start-values',
   '/api/workers/chief-of-staff/settings',
