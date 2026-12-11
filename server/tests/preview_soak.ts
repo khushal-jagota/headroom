@@ -10,7 +10,7 @@
  *   PREVIEW_SOAK_SECONDS=3600 PREVIEW_SOAK_COUNT=4 PREVIEW_SOAK_WORKERS=3
  *   PREVIEW_SOAK_REQUIRE_SUCCESS=1                          (exit 1 on any failure)
  *   PREVIEW_SOAK_MAC_ROOT=/Users/<user>/preview-soak.<id>  (a copy of this checkout with server deps)
- *   PREVIEW_SOAK_MAC_SSH=<user>@<Mac 1 tailnet address>
+ *   PREVIEW_SOAK_MAC_SSH=<user>@<Mac 1 tailnet address>   (runs under with-heavy-slot and caffeinate)
  *   PREVIEW_SOAK_CONTROL=disarm                             (control only: clear the stale pool timer)
  *   node tests/preview_soak.ts
  * Events print as JSON lines. The full trace is <root>/trace.jsonl.
@@ -400,7 +400,8 @@ class Companion {
             macRoot +
             ' && PREVIEW_SOAK_CONTROL=' +
             (process.env.PREVIEW_SOAK_CONTROL === 'disarm' ? 'disarm' : 'none') +
-            ' exec /opt/homebrew/bin/node ' +
+            // The heavy slot shares Mac 1 fairly. caffeinate keeps it awake and ends with node.
+            ' exec "$HOME/.local/bin/with-heavy-slot" caffeinate -i -s /opt/homebrew/bin/node ' +
             script +
             ' ' +
             macRoot +
