@@ -271,5 +271,11 @@ extension APIClient {
         do { try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
         catch { self.error = error.localizedDescription; return false }
     }
-    func clearAcceptedDraft() { composer.draft = ""; composer.attachments = [] }
+    func clearAcceptedDraft() {
+        // The card can finish its exit after the same reply comes back refused.
+        refreshAttempt()
+        guard let attempt, attempt.state != .failed else { return }
+        composer.draft = ""
+        composer.attachments = []
+    }
 }
