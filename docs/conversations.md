@@ -111,7 +111,7 @@ The collapsed phone dock requests status only. The full conversation acquires tr
 
 ## Charts in messages
 
-Chief, Manager, and Worker messages use the same Markdown surface. Ordinary Markdown tables already work. A closed `panels-chart` fence draws an inline bar or line chart with the shared page chart plots. Chat charts omit range controls and the headline number. Charts with multiple series show a compact legend in the plot colors. The message supplies snapshot numbers, without a saved page or a live measurement binding.
+Chief, Manager, and Worker messages use the same Markdown surface. Ordinary Markdown tables already work. Every Markdown table in Panels keeps each word whole and wraps long text between words. A table wider than its space scrolls sideways in its own box. A closed `panels-chart` fence draws an inline bar or line chart with the shared page chart plots. Chat charts omit range controls and the headline number. Charts with multiple series show a compact legend in the plot colors. The message supplies snapshot numbers, without a saved page or a live measurement binding.
 
 For example, this message compares two repositories:
 

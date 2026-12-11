@@ -432,6 +432,12 @@ strong {
   margin: var(--space-4) 0;
 }
 
+/* Every Markdown table, in every place Panels shows one. The table is its own sideways scroll
+ * box: when its columns need more width than the space has, the table scrolls and the page
+ * does not. Inside it, no word ever breaks between letters, so a column is at least as wide as
+ * its longest word, and long text wraps between words. `.markdown` breaks long words anywhere
+ * for prose; a table cell must not inherit that, or the browser squeezes short columns down to
+ * one letter. */
 .markdown table {
   display: block;
   max-width: 100%;
@@ -443,14 +449,12 @@ strong {
   overflow-x: auto;
 }
 
-/* Ticket tables remain readable by scrolling the table itself when their
- * columns are intrinsically wide. The page and Ticket document stay bounded;
- * chat tables keep their existing fixed-layout, wrapped treatment. */
-.ticket-doc .markdown table th,
-.ticket-doc .markdown table td {
-  min-width: max-content;
+.markdown table :is(th, td),
+.markdown table :is(th, td) *,
+.markdown table a.file-preview-artifact-link,
+.chat-thread .markdown table a {
   overflow-wrap: normal;
-  white-space: nowrap;
+  word-break: normal;
 }
 
 .markdown th,
@@ -4055,22 +4059,19 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-sm);
 }
 
-/* Tables: the column's full width, no outer box. The head row is set apart by tone and weight
+/* Tables: no outer box. The head row is set apart by tone and weight
  * over the one firmer rule; quiet hairlines between rows are structure only. */
 .chat-thread .markdown table {
-  display: table;
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
   font-variant-numeric: normal;
 }
 .chat-thread .markdown :is(th, td) {
   height: 40px;
-  min-width: 0;
   padding: var(--cv-s2) var(--cv-s4) var(--cv-s2) 0;
   border: 0;
   border-block-end: 1px solid var(--cv-surface-edge);
   vertical-align: middle;
-  overflow-wrap: anywhere;
 }
 .chat-thread .markdown th {
   padding-block-start: 0;
