@@ -216,13 +216,21 @@
   let answeredUserInput: string | null = null;
   let busy = $state(false);
   let opening = $state(false);
-  // Focus or Full is one reading preference for this browser: it opens the way it was left.
-  let lens = $state<ConversationLens>(conversationLensPreference());
-  $effect(() => { rememberConversationLensPreference(lens); });
+  let lens = $state<ConversationLens>("focus");
   /** The conversation this component currently has open. It follows the prop, and a start
    *  sets it directly, because the message that caused the start has to go somewhere now
    *  rather than after the parent's own state has come back round. */
   let openedId = $state<string | null>(null);
+
+  function selectConversation(id: string | null): void {
+    openedId = id;
+    lens = conversationLensPreference(id);
+  }
+
+  function selectLens(choice: ConversationLens): void {
+    lens = choice;
+    rememberConversationLensPreference(openedId, choice);
+  }
   /** A first message's conversation, between its answer and the page opening it. */
   let awaitingConversation = $state<string | null>(null);
   let documentIsVisible = $state(false);
@@ -531,7 +539,7 @@
     if (wanted === untrack(() => openedId)) return;
     if (wanted === null) {
       closeStream();
-      openedId = null;
+      selectConversation(null);
       opening = false;
       view = null;
       reader = null;
@@ -543,7 +551,7 @@
 
   async function adopt(id: string): Promise<void> {
     closeStream();
-    openedId = id;
+    selectConversation(id);
     awaitingConversation = null;
     // Reading back what this tab saved is part of opening. App recovery must not start
     // a second opening while it runs. A send does not wait for it: the ledger takes it.
@@ -932,7 +940,7 @@
     closeStream();
     // Leave saved sends under the conversation where they were attempted.
     awaitingConversation = null;
-    openedId = null;
+    selectConversation(null);
     void adoptUnopenedPersistence(persistenceKey);
     view = null;
     reader = null;
@@ -1062,7 +1070,7 @@
   bind:selectedPastConversationId
   {workerSetup}
   ownerReadThroughSequence={view?.owner_read_through_sequence ?? 0}
-  bind:lens
+  bind:lens={() => lens, selectLens}
   composerPlaceholder={composerPlaceholder
     ?? (started ? `Message ${label}...` : "Send the first message to start it...")}
   onSend={(content, mode, runSelection, context) => send(content, mode, runSelection, undefined, context, undefined, true)}

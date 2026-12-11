@@ -35,6 +35,8 @@ export interface LiveConnection {
 export interface PanelsBridge {
   /** The sidebar can show an offer, including when the server has no update. */
   macUpdateAvailable(): Promise<boolean>;
+  /** The shell supports a fresh Mac release check when Update opens. */
+  supportsDesktopUpdate(): Promise<boolean>;
   /** Bundled update page only. The native process owns the offer and confirmed run. */
   desktopUpdate(action: 'open' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */

@@ -22,6 +22,7 @@ import { installCompatibility } from './core/http/compatibility.ts';
 import { registerCoreRoutes } from './core/routes.ts';
 import { LiveSubscriptions } from './live_updates/registry.ts';
 import { install_live_socket } from './live_updates/socket.ts';
+import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
@@ -33,6 +34,17 @@ import type { SignalNavigationAuthority } from './conversation/publication/autho
 export interface Changes {
   subscribe(callback: () => void): () => void;
   emit(): void;
+}
+/** A restricted entry point supplies its own HTTP surface. */
+export interface HttpExposure {
+  allows(method: string, route: string): boolean;
+  allowsBody(method: string, route: string, body: unknown): boolean;
+  allowsResourceKey(key: string): boolean;
+  admitTraffic(): boolean;
+  bodyLimit: number;
+  maxLiveConnections: number;
+  maxLiveSubscriptions: number;
+  executorTransport: boolean;
 }
 export interface AppServices {
   /** Publish the real instance before registration can fail or await. */
@@ -52,15 +64,30 @@ export interface AppServices {
   /** More executor routes that authenticate machines themselves, such as the server move. */
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
+  httpExposure?: HttpExposure;
 }
 export async function createApp(config: Config, services: AppServices): Promise<FastifyInstance> {
   const app = Fastify({
     logger: false,
     exposeHeadRoutes: false,
-    bodyLimit: Number.MAX_SAFE_INTEGER,
+    bodyLimit: services.httpExposure?.bodyLimit ?? Number.MAX_SAFE_INTEGER,
+    ...(services.httpExposure ? { requestTimeout: 15_000 } : {}),
     forceCloseConnections: false,
   });
   services.own_app?.(app);
+  const exposure = services.httpExposure;
+  if (exposure) {
+    app.addHook('onRequest', async (request, reply) => {
+      if (!exposure.admitTraffic())
+        await reply.code(429).header('retry-after', '1').send({ detail: 'Too many requests.' });
+      else if (!exposure.allows(request.method, request.routeOptions.url ?? ''))
+        await reply.code(404).send({ detail: 'This route is unavailable in this home.' });
+    });
+    app.addHook('preValidation', async (request, reply) => {
+      if (!exposure.allowsBody(request.method, request.routeOptions.url ?? '', request.body))
+        await reply.code(403).send({ detail: 'This request body is unavailable in this home.' });
+    });
+  }
   install_slow_task_logging(app);
   app.decorate('executor_registry', services.executor ?? null);
   const clock = services.clock ?? buildClock(config);
@@ -97,17 +124,19 @@ export async function createApp(config: Config, services: AppServices): Promise<
     services.waitingScreensRoot,
     trial,
   );
-  app.register(
-    create_executor_routes({
-      trial,
-      config,
-      database: services.database,
-      registry: services.executor ?? null,
-      previews: services.previews,
-      uploads: services.uploads,
-    }),
-  );
-  for (const routes of services.executorRoutes ?? []) app.register(routes);
+  if (exposure?.executorTransport !== false) {
+    app.register(
+      create_executor_routes({
+        trial,
+        config,
+        database: services.database,
+        registry: services.executor ?? null,
+        previews: services.previews,
+        uploads: services.uploads,
+      }),
+    );
+    for (const routes of services.executorRoutes ?? []) app.register(routes);
+  }
   app.get('/api/executor/health', async (request, reply) => {
     const machine_id =
       new URL(request.url, 'http://executor').searchParams.getAll('machine_id').at(-1) ||
@@ -152,7 +181,13 @@ export async function createApp(config: Config, services: AppServices): Promise<
     changes,
     subscriptions: live_subscriptions,
     stream_close_sink: services.streamCloseSink,
+    traffic: exposure,
   });
+  if (exposure?.executorTransport === false) {
+    app.server.on('upgrade', (request, socket) => {
+      if (request.url?.split('?')[0] !== LIVE_SOCKET_PATH) socket.destroy();
+    });
+  }
   for (const area of services.areas ?? [])
     registerArea(app, area, {
       database: services.database,
@@ -163,6 +198,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       signalAuthority: services.signalAuthority,
       live_subscriptions,
       changes,
+      allowsResourceKey: exposure?.allowsResourceKey,
     });
   return app;
 }

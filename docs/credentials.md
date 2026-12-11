@@ -1,6 +1,6 @@
 # Credentials
 
-A credential is a named API key that Headroom keeps for scripts that call outside services, such as a measure source that reads production usage from PostHog. Credentials exist so an agent can use a key by name without the secret ever passing through a prompt, a chat message, or a file the agent writes.
+A credential is a named API key that Panels keeps for scripts that call outside services, such as a measure source that reads production usage from PostHog. Credentials exist so an agent can use a key by name without the secret ever passing through a prompt, a chat message, or a file the agent writes.
 
 ## What it is made of
 
@@ -39,7 +39,7 @@ The agent then learns the outcome through an ordinary prompt that names the requ
 - A request does not stop the agent, as a question or a permission ask does. So it never takes over the composer: the owner can still write to the agent while a key waits. The conversation still counts as needing the owner's answer until the request is settled.
 - The iPhone answers a request as the web does. It draws the same card in Chat, with the same fields, Save and Decline, through the same owner-only path and save rule. A typed value stays in the card's memory only. It never goes through the phone's offline outbox, its saved conversation or its drafts. It survives a visit to another app, so a key can be copied from a browser, and leaving the conversation forgets it. Retry of a refused delivery stays on the web.
 - Replacement and rename name the revision they started from, so a stale edit fails instead of overwriting newer work.
-- The database and its key file belong together. A missing or wrong key is a real failure. Headroom does not reset encrypted records to recover.
+- The database and its key file belong together. A missing or wrong key is a real failure. Panels does not reset encrypted records to recover.
 - Names hide the secret from scripts' source, not from the running script. Resolution is key indirection, not a sandbox. See [Project measures](measures.md).
 - Panels knows no provider's token rules. Some APIs need a short-lived token that is signed or exchanged from stored values: App Store Connect, Google service accounts, AWS request signing. The script reads the named fields and makes that token itself. A new provider needs a script, not a Panels change.
 

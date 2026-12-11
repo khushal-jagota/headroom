@@ -235,6 +235,19 @@ class PermanentReleaseSource(unittest.TestCase):
                 self.receipt = original
                 self.release["target_commitish"] = target
 
+    def test_accepts_a_retained_publication_only_with_its_original_workflow_ref(self) -> None:
+        source = self.receipt["source_run"]
+        source["repository"] = panels_install.PREVIOUS_REPOSITORY
+        with patch.object(panels_install, "_api", self.api):
+            with self.assertRaisesRegex(ValueError, "identity differs"):
+                panels_install.find_release("linux", "install", None, Path("unused"))
+            source["workflow_ref"] = (
+                f"{panels_install.PREVIOUS_REPOSITORY}/"
+                ".github/workflows/publish-typescript-release.yml@refs/heads/main"
+            )
+            receipt = panels_install.find_release("linux", "install", None, Path("unused"))
+            self.assertEqual(receipt["artifact_id"], 11)
+
     def test_requested_revision_scans_past_a_full_page(self) -> None:
         # A machine can return after more than one page of later desktop releases.
         def paged(path, destination=None, accept="application/vnd.github+json"):

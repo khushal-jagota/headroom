@@ -3,20 +3,21 @@
   import { jsonQuery } from '../lib/queryCatalogue';
   import ArtifactStrip from "./ArtifactStrip.svelte";
   import PagedArtifacts from './PagedArtifacts.svelte';
-  import type { ArtifactStripItem } from "../lib/artifactStrip";
+  import { newestArtifactTotal, type ArtifactStripItem, type ArtifactTotalReading } from "../lib/artifactStrip";
   import type { ArtifactOwnerKind, ArtifactDirectoryPage } from '../lib/catalogs/artifacts';
   let { items = [], owner }: { items?: ArtifactStripItem[]; owner?: {kind:ArtifactOwnerKind;id:string} } = $props();
   let open = $state(false);
-  let observedCount = $state<number | null>(null);
+  let listReading = $state<ArtifactTotalReading | null>(null);
   const summary = createQuery(() => ({...jsonQuery<ArtifactDirectoryPage>(
     ['artifact-catalog-count',owner?.kind,owner?.id],
     `/api/artifact-catalog/${owner?.kind}/${encodeURIComponent(owner?.id ?? '')}?limit=1`),enabled:Boolean(owner) && !open}));
-  let count = $derived(owner ? summary.data?.total ?? observedCount : items.length);
+  const summaryReading = $derived(summary.data ? { total: summary.data.total, readAtMs: summary.dataUpdatedAt } : null);
+  let count = $derived(owner ? newestArtifactTotal(summaryReading, listReading) : items.length);
 </script>
 <details class="artifacts-band disclosure-band" data-artifacts-band bind:open>
   <summary>Artifacts<span class="count disclosure-band-trailing">{count ?? '…'}</span></summary>
   {#if open}<div class="body disclosure-band-body">
-    {#if owner}<nav class="artifact-strip" aria-label="Artifacts" data-artifact-strip><div class="artifact-strip-items"><PagedArtifacts {owner} onCount={(value)=>observedCount=value} /></div></nav>
+    {#if owner}<nav class="artifact-strip" aria-label="Artifacts" data-artifact-strip><div class="artifact-strip-items"><PagedArtifacts {owner} onCount={(reading)=>listReading=reading} /></div></nav>
     {:else if items.length}<ArtifactStrip {items} />{:else}<p class="empty">No artifacts yet.</p>{/if}
   </div>{/if}
 </details>

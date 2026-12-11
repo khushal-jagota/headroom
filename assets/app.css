@@ -432,6 +432,12 @@ strong {
   margin: var(--space-4) 0;
 }
 
+/* Every Markdown table, in every place Panels shows one. The table is its own sideways scroll
+ * box: when its columns need more width than the space has, the table scrolls and the page
+ * does not. Inside it, no word ever breaks between letters, so a column is at least as wide as
+ * its longest word, and long text wraps between words. `.markdown` breaks long words anywhere
+ * for prose; a table cell must not inherit that, or the browser squeezes short columns down to
+ * one letter. */
 .markdown table {
   display: block;
   max-width: 100%;
@@ -443,14 +449,12 @@ strong {
   overflow-x: auto;
 }
 
-/* Ticket tables remain readable by scrolling the table itself when their
- * columns are intrinsically wide. The page and Ticket document stay bounded;
- * chat tables keep their existing fixed-layout, wrapped treatment. */
-.ticket-doc .markdown table th,
-.ticket-doc .markdown table td {
-  min-width: max-content;
+.markdown table :is(th, td),
+.markdown table :is(th, td) *,
+.markdown table a.file-preview-artifact-link,
+.chat-thread .markdown table a {
   overflow-wrap: normal;
-  white-space: nowrap;
+  word-break: normal;
 }
 
 .markdown th,
@@ -3937,18 +3941,18 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-weight: var(--cv-weight-body);
   color: var(--cv-ink);
 }
-/* The agent's working narration and the words still streaming step back a tone and a size,
- * so what it said to the person stands as the turn's voice: placement and tone, not a rule.
- * In Full they keep the body's leading. */
+/* The agent's working narration steps back a tone, so what it said to the person stands as the
+ * turn's voice: placement and tone, not a rule. In Full it keeps the body's leading. Words still
+ * arriving are not narration: they arrive in the look of the message they become, so nothing
+ * changes when they land. */
 .chat-a--narration,
-.chat-a--narration .markdown,
-.c2-streaming .markdown {
+.chat-a--narration .markdown {
   font-size: var(--cv-type-ui);
   line-height: var(--cv-leading-narration-compact);
   color: var(--cv-narration-compact-ink);
 }
-[data-conversation-lens="full"] :is(.chat-a--narration, .c2-streaming),
-[data-conversation-lens="full"] :is(.chat-a--narration, .c2-streaming) .markdown {
+[data-conversation-lens="full"] .chat-a--narration,
+[data-conversation-lens="full"] .chat-a--narration .markdown {
   text-wrap: pretty;
   line-height: var(--cv-leading-prose);
   color: var(--cv-narration-ink);
@@ -3972,9 +3976,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-t1);
   font-weight: var(--cv-weight-title);
 }
-.chat-a:not(.chat-a--narration, .c2-streaming) .markdown :is(strong, b) { color: var(--cv-ink); }
+.chat-a:not(.chat-a--narration) .markdown :is(strong, b) { color: var(--cv-ink); }
 .chat-a--narration .markdown :is(strong, b) { color: var(--cv-t2); }
-[data-conversation-lens="full"] :is(.chat-a--narration, .c2-streaming) .markdown :is(strong, b) { color: var(--cv-quiet-ink); }
+[data-conversation-lens="full"] .chat-a--narration .markdown :is(strong, b) { color: var(--cv-quiet-ink); }
 
 /* Headings: one size and weight, set apart by the space above them. */
 .chat-thread .markdown :is(h1, h2, h3, h4, h5, h6) {
@@ -4035,8 +4039,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 1px; }
 .chat-thread .markdown li > code.cv-code-leads { margin-inline-start: calc(-1 * var(--cv-s1)); }
 /* Narration's code steps back with its prose; in Full it is plain mono in the line. */
-.chat-thread :is(.chat-a--narration, .c2-streaming) .markdown :not(pre) > code { color: var(--cv-narration-compact-ink); }
-[data-conversation-lens="full"] .chat-thread :is(.chat-a--narration, .c2-streaming) .markdown :not(pre) > code {
+.chat-thread .chat-a--narration .markdown :not(pre) > code { color: var(--cv-narration-compact-ink); }
+[data-conversation-lens="full"] .chat-thread .chat-a--narration .markdown :not(pre) > code {
   line-height: inherit;
   padding: 0;
   border-radius: 0;
@@ -4055,22 +4059,19 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-sm);
 }
 
-/* Tables: the column's full width, no outer box. The head row is set apart by tone and weight
+/* Tables: no outer box. The head row is set apart by tone and weight
  * over the one firmer rule; quiet hairlines between rows are structure only. */
 .chat-thread .markdown table {
-  display: table;
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
   font-variant-numeric: normal;
 }
 .chat-thread .markdown :is(th, td) {
   height: 40px;
-  min-width: 0;
   padding: var(--cv-s2) var(--cv-s4) var(--cv-s2) 0;
   border: 0;
   border-block-end: 1px solid var(--cv-surface-edge);
   vertical-align: middle;
-  overflow-wrap: anywhere;
 }
 .chat-thread .markdown th {
   padding-block-start: 0;
@@ -4108,6 +4109,70 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
   .c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
 }
+
+/* Agent text. An agent's words are read, not scanned: a 22px line, 12px between paragraphs and
+ * 4px between list items, so a list reads as one block. Headings take a small size scale, code
+ * sits at the size of the words around it, and Ticket ids stay quiet. The person's own bubble
+ * keeps the rules above. Reference: T3 Code's chat stylesheet. */
+.chat-a {
+  --cv-leading-prose: 22px;
+  --cv-gap-paragraph: 12px;
+  --cv-gap-list-item: 4px;
+}
+.chat-thread .chat-a .markdown > :first-child { margin-block-start: 0; }
+
+.chat-thread .chat-a .markdown :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 var(--cv-s2); color: var(--cv-t1); }
+.chat-thread .chat-a .markdown h1 { font-size: 20px; line-height: 28px; letter-spacing: -0.01em; }
+.chat-thread .chat-a .markdown h2 { font-size: 18px; line-height: 26px; letter-spacing: -0.005em; }
+.chat-thread .chat-a .markdown h3 { font-size: 16px; line-height: 24px; }
+.chat-thread .chat-a .markdown :is(h4, h5, h6) { font-size: 14px; line-height: 22px; }
+.chat-thread .chat-a .markdown h6 { color: var(--cv-t3); }
+
+.chat-thread .chat-a .markdown :is(ul, ol) { padding-inline-start: 20px; }
+.chat-thread .chat-a .markdown li > :is(ul, ol) { margin-block: var(--cv-gap-list-item) 0; }
+.chat-thread .chat-a .markdown ul { list-style-type: disc; }
+.chat-thread .chat-a .markdown ul ul { list-style-type: circle; }
+.chat-thread .chat-a .markdown ul ul ul { list-style-type: square; }
+.chat-thread .chat-a .markdown ol ol { list-style-type: lower-alpha; }
+.chat-thread .chat-a .markdown li::marker { color: var(--cv-t3); }
+/* A list the writer spaced out keeps its space; a tight list stays tight. */
+.chat-thread .chat-a .markdown :is(ul, ol):has(> li > p) > li + li { margin-block-start: var(--cv-gap-paragraph); }
+
+.chat-thread .chat-a .markdown :not(pre) > code {
+  font-size: 0.85em;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 9%);
+  color: var(--cv-inline-code-ink);
+}
+.chat-thread .chat-a .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 0.15em; }
+.chat-thread .chat-a .markdown :not(pre) > code.cv-code-after-punctuation { padding-inline-start: 1px; }
+.chat-thread .chat-a .markdown li > code.cv-code-leads { margin-inline-start: 0; }
+/* A Ticket id opens its Ticket, and stays quiet until pointed at. */
+.chat-thread .chat-a .markdown a.cv-ticket-ref {
+  font-family: var(--cv-mono);
+  font-size: 0.85em;
+  color: var(--cv-t3);
+  text-decoration: none;
+  background: none;
+}
+.chat-thread .chat-a .markdown a.cv-ticket-ref:hover { color: var(--cv-t2); text-decoration: underline; text-underline-offset: 3px; }
+
+.chat-thread .chat-a .markdown .markdown-code { border-color: transparent; border-radius: var(--cv-r-md); }
+.chat-thread .chat-a .markdown .markdown-code-head { min-height: 32px; padding: 2px 4px 0 14px; font-size: 12px; }
+.chat-thread .chat-a .markdown .markdown-code-copy { height: 28px; padding: 0 10px; font-size: 12px; }
+.chat-thread .chat-a .markdown .markdown-code > pre { padding: 2px 14px 12px; font-size: 13px; line-height: 20px; }
+
+/* Tables: rows as tall as their words, the head set apart by weight. */
+.chat-thread .chat-a .markdown table { font-size: 14px; line-height: 20px; }
+.chat-thread .chat-a .markdown :is(th, td) { height: auto; padding: 8px 24px 8px 0; vertical-align: top; font-size: 14px; line-height: 20px; }
+.chat-thread .chat-a .markdown :is(th, td):last-child { padding-inline-end: 0; }
+.chat-thread .chat-a .markdown th { padding-block-start: 0; color: var(--cv-t1); }
+.chat-thread .chat-a .markdown td { color: var(--cv-ink); }
+/* A short cell keeps its words together: "about 6.5 s" never leaves the "s" alone. */
+.chat-thread .chat-a .markdown :is(td, th).cv-cell-short { white-space: nowrap; }
+
+.chat-thread .chat-a .markdown blockquote { padding: 0 0 0 12px; border-inline-start: 2px solid rgb(255 255 255 / 22%); color: var(--cv-t2); }
 
 /* Charts: the Surface, the title at the meta size, the key straight under it, quiet grid and
  * axes. The selectors outrank the Markdown heading and
@@ -4466,8 +4531,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-foot > span.chat-submit { margin-inline-start: auto; }
 .chat-foot > [data-conversation-model-picker] + .chat-submit { margin-inline-start: 0; }
 /* Send and Stop: one 32px round at the row's end. Send is the inverse primary when there is
- * something to send and a quiet control fill when there is not; Stop is the one white control
- * while the agent works, a small rounded square inside it. */
+ * something to send, cobalt on hover, and a quiet control fill when there is not; Stop is the
+ * one white control while the agent works, a small rounded square inside it, pink on hover. */
 .chat-send {
   width: 32px;
   height: 32px;
@@ -4494,9 +4559,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   stroke-linejoin: round;
 }
 .chat-send.on { background: #f2f2f2; color: #121212; }
-.chat-send.on:hover:not(:disabled) { background: #ffffff; }
+.chat-send.on:hover:not(:disabled) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
 .chat-send.stop { background: var(--cv-ink); color: #141414; }
-.chat-send.stop:hover { background: #ffffff; }
+.chat-send.stop:hover { background: var(--control-stop-fill-hover); color: var(--control-lit-ink); }
 /* The stop square: the voice take's stop draws it at 2.5px round, the turn's Stop at 2px. */
 .chat-send-fill {
   display: block;

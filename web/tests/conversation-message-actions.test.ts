@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askShownByItsCard, messageCopyText, messageTimeLabel } from '../src/lib/conversation/transcript';
-import { conversationLensPreference, rememberConversationLensPreference } from '../src/lib/conversation/lens';
+import { conversationLensPreference, conversationLensStorageKey, rememberConversationLensPreference } from '../src/lib/conversation/lens';
 
 describe('message actions', () => {
   it('copies only the words of a message', () => {
@@ -22,17 +22,19 @@ describe('message actions', () => {
 
 describe('Focus or Full preference', () => {
   afterEach(() => vi.unstubAllGlobals());
-  it('opens the way this browser left it, and Focus when it cannot tell', () => {
+  it('uses the choice for this conversation and defaults to Focus', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('window', { localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) } });
-    expect(conversationLensPreference()).toBe('focus');
-    rememberConversationLensPreference('full');
-    expect(conversationLensPreference()).toBe('full');
-    store.set('panels.conversation.lens', 'sideways');
-    expect(conversationLensPreference()).toBe('focus');
+    store.set('panels.conversation.lens', 'full');
+    expect(conversationLensPreference('first')).toBe('focus');
+    rememberConversationLensPreference('first', 'full');
+    expect(conversationLensPreference('second')).toBe('focus');
+    expect(conversationLensPreference('first')).toBe('full');
+    store.set(conversationLensStorageKey('first'), 'sideways');
+    expect(conversationLensPreference('first')).toBe('focus');
     vi.stubGlobal('window', { localStorage: { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } } });
-    expect(conversationLensPreference()).toBe('focus');
-    expect(() => rememberConversationLensPreference('full')).not.toThrow();
+    expect(conversationLensPreference('first')).toBe('focus');
+    expect(() => rememberConversationLensPreference('first', 'full')).not.toThrow();
   });
 });
 

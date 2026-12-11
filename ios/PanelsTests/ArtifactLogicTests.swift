@@ -60,6 +60,18 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertTrue(ArtifactTarget.isSafePath("artifacts/a file #1.md"))
     }
 
+    /// A table column must never be narrower than its longest word, or a word breaks between its
+    /// letters. Long text gives up its width first, and a table too wide for its space keeps its
+    /// minimums and scrolls.
+    func testMarkdownTableColumnsKeepTheirLongestWordAndShareTheRest() {
+        let minimum: [Double] = [50, 60, 80], natural: [Double] = [50, 60, 800]
+        XCTAssertEqual(MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 1000), natural)
+        let squeezed = MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 390)
+        XCTAssertEqual(squeezed[0], 50); XCTAssertEqual(squeezed[1], 60)
+        XCTAssertEqual(squeezed.reduce(0, +), 390, accuracy: 0.001)
+        XCTAssertEqual(MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 100), minimum)
+    }
+
     func testMarkdownKeepsCodeLiteralAndDoesNotLoseUnclosedFence() {
         let blocks = ArtifactMarkdownBlock.parse("# Plan\n\n- [Read](other.md)\n\n```swift\n# not a heading\nlet x = 1\n```\n\n> Caveat\n\n````markdown\n```swift\ninner\n```\n````\n\n```\nunfinished")
         XCTAssertEqual(blocks.map(\.kind), [.heading(1), .list, .code, .quote, .code, .code])

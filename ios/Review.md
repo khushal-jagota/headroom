@@ -35,8 +35,9 @@ Review has two passes. Review new shows the cards that are not skipped. Review s
 cards that were skipped when the pass began.
 
 - **Per card.** The phone splits a Ticket into cards, so it sends that card's server-stamped
-  `skip_mark` to `POST /api/review-skips`. A new message brings back only its message card; a
-  skipped proposal on the same Ticket stays skipped.
+  `skip_mark` to `POST /api/review-skips`. Its message mark stops at the newest message the card
+  showed, so a message that arrived while the card was open stays new. A new message brings back
+  only its message card; a skipped proposal on the same Ticket stays skipped.
 - **Instant passes.** Because `GET /api/review/queue` returns the whole server-evaluated queue,
   switching between Review new and Review skipped is synchronous with no tail-window reads or hold
   timers.
@@ -213,8 +214,10 @@ app's shared composer is docked above them, with attachments off; its send answe
 too, and words replace a one-answer choice. A permission ask shows its request and docks Skip, Decline and Approve,
 which answer with the ask's own reject and allow options. The answer is saved through
 `Outbox.enqueueAskAnswer` and the card leaves at once, and stays hidden while the
-answer waits to be sent, even after a relaunch; the outbox checks the answer's
-receipt and, if the ask is gone, sends it as an ordinary message.
+answer waits to be sent, even after a relaunch. The outbox checks the answer's
+receipt and, if the ask is gone, sends it as an ordinary message. If the server
+refuses an answer and the ask still waits, the card returns with the reason and
+the editable draft. A successful answer clears its draft if it has no newer edits.
 
 A [key request](../docs/credentials.md) is drawn from the view's record, with the
 form Chat shows (see [README](README.md)) and "From" with the card's title. It docks

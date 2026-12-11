@@ -70,6 +70,13 @@ async function fixture() {
     JSON.stringify({
       source_run,
       publishing_run: { ...source_run, source_sha: main_sha },
+      ios_review: {
+        external_testflight: {
+          group: 'Panels beta',
+          build: 42,
+          expires_at: '2099-01-01T00:00:00Z',
+        },
+      },
       artifacts,
     }),
   );

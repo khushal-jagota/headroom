@@ -500,10 +500,15 @@ export function verifyDatabaseIntegrity(path: string): void {
   }
 }
 
-/** The seed's statement order. A fresh and a stepped database must read back the same rows. */
-export const SEED_STATEMENT_QUERY =
-  "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY " +
-  "CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END,name";
+/** Virtual table declarations recreate their own shadow tables when a seed opens. */
+export const SEED_STATEMENT_QUERY = `
+  SELECT s.sql FROM sqlite_schema s
+  WHERE s.sql IS NOT NULL AND s.name NOT LIKE 'sqlite_%'
+    AND NOT EXISTS (
+      SELECT 1 FROM pragma_table_list p
+      WHERE p.schema='main' AND p.name=s.name AND p.type='shadow'
+    )
+  ORDER BY CASE s.type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END,s.name`;
 
 /** Element for element, with no whitespace normalization. */
 function sameStatements(actual: readonly string[], expected: readonly string[]): boolean {

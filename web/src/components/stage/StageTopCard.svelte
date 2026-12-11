@@ -41,8 +41,7 @@
   .stage-sidebar-button { position:absolute; top:calc((var(--stage-card-height) - var(--window-control-size)) / 2); left:var(--stage-toggle-left); display:grid; place-items:center; width:var(--window-control-size); height:var(--window-control-size); padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; -webkit-app-region:no-drag;
     transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-sidebar-button svg { width:var(--window-control-glyph-width); height:var(--window-control-glyph-height); }
-  .stage-sidebar-button:hover { background:var(--surface-hover); color:var(--tone-strong); }
-  .stage-sidebar-button:active { background:var(--surface-selected); }
+  .stage-sidebar-button:hover, .stage-sidebar-button:active { background:var(--control-sidebar-fill-hover); color:var(--control-lit-ink); }
   .stage-sidebar-button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   :global(:root[data-window-inactive]) .stage-sidebar-button:not(:hover) { color:var(--tone-tertiary); }
   .stage-offline-dot { position:absolute; top:var(--space-1); right:calc(var(--space-1) - var(--border-hairline)); width:var(--desktop-status-dot-size); height:var(--desktop-status-dot-size); border-radius:var(--radius-pill); background:var(--accent-error); box-shadow:0 0 0 var(--desktop-status-dot-ring) var(--stage-ground); pointer-events:none; opacity:0; transform:scale(var(--rail-grip-rest-scale)); transition:opacity var(--motion-base) var(--motion-ease), transform var(--motion-base) var(--motion-ease); }

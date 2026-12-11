@@ -4,14 +4,17 @@ Before publication, check the oldest supported iOS build against the candidate s
 
 The gate uses `X-Panels-iOS-Build`. Native HTTP requests receive HTTP 426 with `error.code=ios_update_required`. The app presents “Update Panels from TestFlight”. The live socket `/api/live` accepts the handshake and reads the client from its first frame (`hello`). It closes a client below the floor with code 4001 (`update needed`). The build header is not authentication.
 
-The server floor lives in `server/ios_compatibility/policy.ts`. If the candidate breaks the oldest build, raise `MINIMUM_SUPPORTED_BUILD`. Coordinate a supported TestFlight build before release. A headerless legacy build cannot receive a reliable build-specific refusal.
+The server floor lives in `server/ios_compatibility/policy.ts`. If the candidate breaks the oldest build, raise `MINIMUM_SUPPORTED_BUILD`. Check App Store Connect before publication. Confirm that testers in the external group can install a build at or above the required floor. A headerless legacy build cannot receive a reliable build-specific refusal.
 
 Record the decision in `server/ios_compatibility/review.json`:
 
 - `oldest_supported_build`: the floor from the policy.
 - `decision`: `compatible` or `minimum_raised`.
 - `evidence`: concrete check results, or the incompatible change that requires the increase. Name any untested device behavior.
+- `external_testflight`: required above the pre-external floor of build 21. Record the external `group`, integer `build`, and its UTC `expires_at` in `YYYY-MM-DDTHH:mm:ssZ` form. Use the build available for installation in the group. Recheck access when you prepare a release.
 - `contract_sha256`: the current contract digest after the final contract edit. With `server/node_modules` installed, print it from the repository root with `node -e "import('./server/ios_compatibility/check.ts').then(async (m) => console.log(await m.contract_digest('.')))"`.
+
+If an iPhone build needs a new home contract, raise `HOME_COMPATIBILITY_LEVEL` in the home policy and `minimumHomeLevel` in the iPhone app. Publish the home support first while its iPhone floor still accepts the current app. Check that the newer app offers Update on an older home and reconnects after the update.
 
 The check in `server/ios_compatibility/check.ts` runs before publication and reads the review from the published commit. A stale record fails it. The digest covers all production TypeScript under `server/`, a fixed list of JSON inputs, and any driver scripts under `src/planner/`. This includes serializers and business logic because they can change native behavior without a route edit. Unrelated server changes still need an explicit no-impact review.
 

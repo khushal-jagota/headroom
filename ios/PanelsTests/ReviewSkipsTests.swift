@@ -110,6 +110,27 @@ final class ReviewSkipsTests: XCTestCase {
         ReviewResponse(items: items, runningWorkerCount: 0, installationId: installation, current: true, entryTotal: Set(items.map(\.historyKey)).count)
     }
 
+    /// Distinct risk: a message that arrives while its card is open is skipped unseen. The card
+    /// shows the run it read, and the queue's mark already holds the newer message.
+    @MainActor func testSkipCoversOnlyTheMessagesTheCardShowed() {
+        let saved = Saved()
+        saved.offline = true
+        let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
+        let session = makeSession(saved)
+        let shown = message("a-c", latest: 3)
+        session.update(review: review([shown]), store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        session.startPass(.new)
+        session.messageDecisions.decision(for: shown, savedWork: ReviewSavedWork()).present(through: 3)
+        let arrived = message("a-c", latest: 4)
+        session.update(review: review([arrived]), store: app, savedWork: ReviewSavedWork(), freshSession: 1)
+        XCTAssertEqual(session.shown?.id, shown.id)
+
+        session.skip(shown, store: app)
+        let mark = session.queue.pendingSkips.entries[shown.historyKey]?.marks.messages["a-c"] ?? nil
+        XCTAssertEqual(mark, 3)
+        XCTAssertFalse(session.queue.pendingSkips.isSkipped(arrived))
+    }
+
     /// Recovery from an unavailable queue must update the summary without starting a pass.
     @MainActor func testReviewSummaryStaysUntilAnExplicitPassStarts() {
         let saved = Saved()

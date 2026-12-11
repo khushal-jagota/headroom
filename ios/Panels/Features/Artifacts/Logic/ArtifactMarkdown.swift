@@ -72,6 +72,22 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     }
 }
 
+/// The width of each column of a Markdown table, sized the way the web sizes one. A column is
+/// never narrower than its longest word (`minimum`) and never wider than its text on one line
+/// (`natural`). When the natural widths fit, each column takes its natural width. When they do
+/// not, each column gets its minimum plus a share of the space left, in proportion to how much
+/// it can still grow. When even the minimums do not fit, the table keeps them and scrolls.
+enum MarkdownTableColumns {
+    static func widths(minimum: [Double], natural: [Double], available: Double) -> [Double] {
+        let natural = zip(minimum, natural).map { max($0, $1) }
+        let least = minimum.reduce(0, +), most = natural.reduce(0, +)
+        if available <= least { return minimum }
+        if available >= most { return natural }
+        let share = (available - least) / (most - least)
+        return zip(minimum, natural).map { $0 + ($1 - $0) * share }
+    }
+}
+
 /// One reading of a Markdown source: its blocks, each block's inline text, and the photos and
 /// videos it links. A view keeps one per source, so a redraw parses nothing again.
 struct ArtifactMarkdownDocument {

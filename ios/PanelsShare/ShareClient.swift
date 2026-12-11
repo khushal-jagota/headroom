@@ -4,12 +4,15 @@ import Foundation
 struct ShareClient: MessageTransport {
     let baseURL: URL
     var session: URLSession = .shared
+    var homeCompatibility = HomeCompatibility()
 
     func data(for request: URLRequest, navigation: Bool) async throws -> (Data, URLResponse) {
-        try await session.data(for: request)
+        try await requireCompatibleHome(homeCompatibility, session: session, fresh: request.httpMethod != "GET")
+        return try await session.data(for: request)
     }
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
-        try await session.upload(for: request, fromFile: file)
+        try await requireCompatibleHome(homeCompatibility, session: session, fresh: true)
+        return try await session.upload(for: request, fromFile: file)
     }
 
     /// The Managers that are not settled, as the app's Sidebar lists them.

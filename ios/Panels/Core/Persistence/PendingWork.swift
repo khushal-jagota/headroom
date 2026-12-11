@@ -38,13 +38,17 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var decisionAttachments: [ConversationSend.Piece]?
     var completed: Date?
     var priorMessageIDs: [String]?
-    var rejectedPhotoDraft: RejectedPhotoDraft?
+    /// The persisted key predates recovery for messages without photos.
+    var rejectedPhotoDraft: RejectedMessageDraft?
     var ticketTitle: String?
     var proposalFieldLabel: String?
     /// Mark read: the conversation and the read point to move it to.
     var readConversationID: String?
     var readThroughSequence: Int?
     var askAnswer: AskAnswer?
+    var answerDraftUpdatedAt: Date?
+    /// The Review queue can carry this ask's time without its question body.
+    var reviewAskWaitingSince: Double?
     var displayText: String {
         message?.content.compactMap { $0.text ?? $0.fileName }.joined(separator: "\n") ?? (kind == .approval ? "Approve" : kind == .sendBack ? "Send back" : "Voice recording")
     }
@@ -64,6 +68,12 @@ struct AskAnswer: Codable, Sendable, Equatable {
     enum Request: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
         case userInput(requestID: String)
+
+        var id: String {
+            switch self {
+            case .permission(let id, _), .userInput(let id): id
+            }
+        }
     }
     let conversationID: String
     let request: Request
@@ -75,8 +85,8 @@ struct AskAnswer: Codable, Sendable, Equatable {
     }
 }
 
-/// Only empty post-clear versions are stored. Photo bytes stay once in the message.
-struct RejectedPhotoDraft: Codable, Sendable {
+/// Only empty post-clear versions are stored. Attachments stay in the message.
+struct RejectedMessageDraft: Codable, Sendable {
     let id: String
     let originalText: String?
     let clearedTextUpdatedAt: Date?

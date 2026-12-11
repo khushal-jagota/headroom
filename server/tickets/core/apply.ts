@@ -29,7 +29,11 @@ import * as worker_setups from '../data/worker_setups.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import { read_ticket_image, type TicketImage } from '../data/images.ts';
 import * as decide from './decide.ts';
-import { reconcile_ticket_needs, write_assignment_notice } from '../../needs/data.ts';
+import {
+  reconcile_ticket_needs,
+  write_assignment_notice,
+  write_completion_notice,
+} from '../../needs/data.ts';
 import { observe_ticket_workspace } from '../../ticket_workspaces/data.ts';
 import { observe_ticket_history } from '../../conversation/history/ticket_catalog.ts';
 import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
@@ -206,7 +210,8 @@ function assignee(image: TicketImage): Principal {
 
 /**
  * The needs the rule set derives, for each Ticket the change touched. A Ticket that moved to
- * another Manager or the Chief also writes the notice that tells the new one.
+ * another Manager or the Chief writes an assignment notice. Entry into a terminal Stage writes
+ * a completion notice using the accepted field and the approval that advanced the Ticket.
  */
 const observe_ticket_needs: TicketObserver = (tx, change) => {
   for (const ticket of change.tickets) {
@@ -214,9 +219,10 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
       stops_live_turn: change.stops_live_turn,
     });
-    if (ticket.before === null || ticket.after === null) continue;
-    const from = assignee(ticket.before);
-    const to = assignee(ticket.after);
+    const { before, after } = ticket;
+    if (before === null || after === null) continue;
+    const from = assignee(before);
+    const to = assignee(after);
     if (from.kind !== to.kind || from.id !== to.id)
       write_assignment_notice(tx, {
         ticket_id: ticket.ticket_id,
@@ -225,6 +231,21 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
         actor: change.actor,
         now: change.now,
       });
+    if (before.stage === after.stage) continue;
+    const updated = data.read_ticket(tx, ticket.ticket_id);
+    const end = updated.workflow.stages.find((stage) => stage.id === updated.stage);
+    if (!end?.is_terminal) continue;
+    const field = updated.workflow.stages.find((stage) => stage.id === before.stage)?.gating_field;
+    if (field == null) continue;
+    write_completion_notice(tx, {
+      ticket_id: updated.id,
+      title: updated.title,
+      stage: end.label,
+      recipient: to,
+      actor: updated.field_approvals[field]?.principal ?? null,
+      body: updated.field_values[field] ?? '',
+      now: change.now,
+    });
   }
 };
 

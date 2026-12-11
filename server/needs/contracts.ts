@@ -23,7 +23,9 @@ export type NeedKind =
   | 'delivery_failure_notice'
   /** A Ticket moved to another Manager or the Chief: the new one hears once. Keyed by the Ticket,
    * the new assignee and the time. Written by the needs observer of `apply()`. */
-  | 'assignment_notice';
+  | 'assignment_notice'
+  /** A Ticket entered its terminal Stage. Keyed by the Ticket. */
+  | 'completion_notice';
 
 /**
  * `open`: wanted, not started. `in_flight`: handed to a runner. `done`: the runner reported

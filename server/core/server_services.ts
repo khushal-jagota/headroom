@@ -22,7 +22,11 @@ import { notify_chief as notify_chief_of_integrity_faults } from '../tickets/int
 import { acquireLock } from './locks/index.ts';
 import type { OwnedAreaContext } from './authority/register.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
-import { createConversationRoutes } from '../conversation/routes.ts';
+import {
+  createConversationRoutes,
+  createRecordedConversationRoutes,
+} from '../conversation/routes.ts';
+import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -436,6 +440,10 @@ export class ServerServices {
       uploads,
       areas: [
         ...areas.areas,
+        {
+          prefix: '/api/conversation',
+          routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
+        },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         {
           prefix: '/api/conversation/usage',
@@ -475,9 +483,15 @@ export class ServerServices {
             writes: conversationWrites,
           }),
         },
-        ...(core
-          ? [{ prefix: '/api/conversation', routes: createConversationRoutes(conversation_http!) }]
-          : []),
+        {
+          prefix: '/api/conversation',
+          routes: conversation_http
+            ? createConversationRoutes(conversation_http)
+            : createRecordedConversationRoutes({
+                record: context.record,
+                writes: this.conversationWrites,
+              }),
+        },
         ...testAreas,
       ],
       clock,
@@ -488,6 +502,7 @@ export class ServerServices {
       streamCloseSink: environments?.stream_close_sink,
       executor,
       executorRoutes: environments?.executor_routes,
+      httpExposure: options.httpExposure,
     });
     application_ready();
     this.app.own(app);
@@ -678,7 +693,7 @@ export class ServerServices {
   }
 
   private async listen(app: FastifyInstance): Promise<string> {
-    const inherited = process.env.PLAN_SERVER_LISTENER_FD;
+    const inherited = this.options.httpExposure ? undefined : process.env.PLAN_SERVER_LISTENER_FD;
     const listening = begin_startup_phase('HTTP listener');
     let address: string;
     if (inherited !== undefined) {
@@ -686,10 +701,10 @@ export class ServerServices {
       if (!Number.isInteger(fd) || fd < 0) throw new Error('invalid PLAN_SERVER_LISTENER_FD');
       address = await app.listen({ fd } as FastifyListenOptions & { fd: number });
     } else address = await app.listen({ host: '127.0.0.1', port: this.config.port });
-    const link = await open_executor_link(
-      app.server,
-      executor_link_socket_path(this.config.db_path),
-    );
+    const link =
+      this.options.httpExposure?.executorTransport === false
+        ? undefined
+        : await open_executor_link(app.server, executor_link_socket_path(this.config.db_path));
     this.executor_link = link ?? undefined;
     // The 'HTTP listener' stop closes a published link; a stop that already ran needs this one.
     if (this.lifetime.isClosing()) link?.close();

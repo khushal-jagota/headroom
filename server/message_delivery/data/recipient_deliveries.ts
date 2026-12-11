@@ -21,7 +21,7 @@ import {
   message_content_from_stored,
   message_content_text,
 } from '../../conversation/message_content.ts';
-import type { PromptDeliveryFate } from '../../conversation/contracts.ts';
+import type { PromptDeliveryFate, PromptQueueReason } from '../../conversation/contracts.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
 
 import type { RecipientAttempt } from '../contracts.ts';
@@ -59,6 +59,7 @@ export function admit_recipient_delivery(
   database: Database,
   conversation_id: string,
   message: Message,
+  queue_reason?: PromptQueueReason,
 ): RecipientAttempt {
   const submission_id =
     message.sender_message_id === null
@@ -104,7 +105,7 @@ export function admit_recipient_delivery(
       "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,?,?,?,?,?,'pending',?)",
       [submission_id, recipient.kind, recipient.id, conversation_id, target, payload, attempt_id],
     );
-    message.recording_receipt?.in_admission?.(tx, conversation_id);
+    message.recording_receipt?.in_admission?.(tx, conversation_id, queue_reason);
     return { submission_id, attempt_id };
   });
   message.recording_receipt?.admitted?.();

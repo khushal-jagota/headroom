@@ -45,6 +45,7 @@ export interface LiveSocketServices {
   changes: { subscribe(callback: () => void): () => void };
   subscriptions: LiveSubscriptions;
   stream_close_sink?: StreamCloseSink;
+  traffic?: { admitTraffic(): boolean; maxLiveConnections: number; maxLiveSubscriptions: number };
 }
 
 interface Subscription {
@@ -146,6 +147,8 @@ class LiveSession {
   }
 
   #receive(data: RawData, binary: boolean): void {
+    if (this.#services.traffic && !this.#services.traffic.admitTraffic())
+      return this.#close(1013, 'too many requests');
     let frame: LiveClientFrame | null = null;
     try {
       if (!binary) frame = JSON.parse((data as Buffer).toString('utf8')) as LiveClientFrame;
@@ -206,6 +209,11 @@ class LiveSession {
     if (typeof id !== 'string' || !id || id.length > 128)
       return refuse(422, 'subscription id is required');
     if (this.#subscriptions.has(id)) return refuse(409, 'subscription id is already in use');
+    if (
+      this.#services.traffic &&
+      this.#subscriptions.size >= this.#services.traffic.maxLiveSubscriptions
+    )
+      return refuse(429, 'too many subscriptions');
     const opener = this.#services.subscriptions.get(frame.kind);
     if (!opener) return refuse(422, 'unknown subscription kind');
     const params = frame.params ?? {};
@@ -339,6 +347,15 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
     if (stopping) {
       socket.end(
         'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+      return;
+    }
+    if (
+      services.traffic &&
+      (!services.traffic.admitTraffic() || sessions.size >= services.traffic.maxLiveConnections)
+    ) {
+      socket.end(
+        'HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n',
       );
       return;
     }

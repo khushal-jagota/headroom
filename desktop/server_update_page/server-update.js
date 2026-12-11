@@ -85,11 +85,13 @@ async function refresh() {
 }
 
 async function press(button) {
-  if (macAvailable && !answer.allowed_actions?.includes('retry')) {
+  button.disabled = true;
+  const canUpdateServer = answer.available && answer.allowed_actions?.includes('update');
+  if (!answer.allowed_actions?.includes('retry') &&
+    (macAvailable || (canUpdateServer && await window.panels.supportsDesktopUpdate()))) {
     location.assign('panels://update/');
     return;
   }
-  button.disabled = true;
   const label = button.textContent;
   button.innerHTML = '<i class="spin" aria-hidden="true"></i>';
   button.append(document.createTextNode(label));

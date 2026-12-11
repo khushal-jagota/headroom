@@ -63,7 +63,8 @@ import XCTest
         let first = try XCTUnwrap(page.attempt?.id)
         XCTAssertEqual(page.attempt?.state, .failed)
         XCTAssertTrue(page.attempt?.note.lowercased().contains("photo") == true)
-        XCTAssertEqual(page.note, "The message did not reach Chief. Your draft is ready to retry.")
+        XCTAssertEqual(page.note, page.attempt?.note)
+        XCTAssertFalse(page.blocked)
         page.composer.reloadDraft()
         XCTAssertEqual(page.composer.draft, "Keep refused words")
         XCTAssertEqual(page.composer.attachments.count, 1)
@@ -75,6 +76,7 @@ import XCTest
         restored.restore(api: api)
         XCTAssertEqual(restored.attempt?.id, first)
         XCTAssertEqual(restored.composer.draft, "Keep refused words")
+        restored.composer.draft = "Corrected words"
         ReviewChiefProtocol.state.postStatus = 200
         ReviewChiefProtocol.state.fate = "queued"
         _ = await restored.send()
@@ -86,6 +88,8 @@ import XCTest
         XCTAssertEqual(restored.attempt?.state, .sent)
         XCTAssertEqual(restored.attempt?.note, "", "An older home's queued answer is a plain delivery")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 2)
+        let retried = try XCTUnwrap(ReviewChiefProtocol.state.posts.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(retried.first?["text"] as? String, "Corrected words")
     }
     func testUnreadableAttemptBlocksAnotherSend() async throws {
         let api = makeAPI()

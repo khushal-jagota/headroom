@@ -91,20 +91,96 @@ struct PanelsMarkdown: View {
     }
 
     private func table(_ rows: [[AttributedString]]) -> some View {
+        PanelsMarkdownTable(rows: rows, pointSize: size * scale)
+    }
+}
+
+/// A Markdown table, laid out the way the web lays one out. No word breaks between its letters:
+/// a column is at least as wide as its longest word, and long text wraps between words. A table
+/// too wide for its space scrolls sideways in its own box, not the page.
+private struct PanelsMarkdownTable: View {
+    let rows: [[AttributedString]]
+    let pointSize: CGFloat
+    @State private var available: CGFloat = 0
+    private var padding: CGFloat { PanelsTheme.Space.sm }
+
+    var body: some View {
+        let columnCount = rows.map(\.count).max() ?? 0
+        let grid = rows.enumerated().map { index, cells in
+            (0..<columnCount).map { column in
+                PanelsSelectableText.nativeText(column < cells.count ? cells[column] : AttributedString(),
+                                                font: font(row: index), color: UIColor(PanelsTheme.Web.text))
+            }
+        }
+        // One point spare, so rounding never leaves a column a hair narrower than its longest word.
+        let minimum = (0..<columnCount).map { column in (grid.map { longestWord($0[column]) }.max() ?? 0) + 1 }
+        let natural = (0..<columnCount).map { column in grid.map { ceil($0[column].size().width) }.max() ?? 0 }
+        let widths = MarkdownTableColumns.widths(minimum: minimum.map { Double($0 + 2 * padding) },
+                                                 natural: natural.map { Double($0 + 2 * padding) },
+                                                 available: Double(available)).map { CGFloat($0) }
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            MarkdownTableLayout(widths: widths) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
-                    GridRow {
-                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                            PanelsSelectableText(cell, font: .systemFont(ofSize: size * scale, weight: index == 0 ? .semibold : .regular), color: UIColor(PanelsTheme.Web.text))
-                                .fixedSize().padding(PanelsTheme.Space.sm)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(index == 0 ? PanelsTheme.Web.surface : Color.clear)
-                                .overlay(Rectangle().stroke(PanelsTheme.Web.border, lineWidth: 1))
-                        }
+                    ForEach(0..<columnCount, id: \.self) { column in
+                        PanelsSelectableText(column < cells.count ? cells[column] : AttributedString(),
+                                             font: font(row: index), color: UIColor(PanelsTheme.Web.text))
+                            .padding(padding)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .background(index == 0 ? PanelsTheme.Web.surface : Color.clear)
+                            .overlay(Rectangle().stroke(PanelsTheme.Web.border, lineWidth: 1))
                     }
                 }
             }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+    }
+
+    private func font(row: Int) -> UIFont { .systemFont(ofSize: pointSize, weight: row == 0 ? .semibold : .regular) }
+
+    /// The widest run of text between two spaces, as drawn.
+    private func longestWord(_ text: NSAttributedString) -> CGFloat {
+        let string = text.string as NSString
+        var widest: CGFloat = 0, start = 0
+        for index in 0...string.length {
+            let atSpace = index == string.length || CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(string.character(at: index)) ?? " ")
+            guard atSpace else { continue }
+            if index > start { widest = max(widest, ceil(text.attributedSubstring(from: NSRange(location: start, length: index - start)).size().width)) }
+            start = index + 1
+        }
+        return widest
+    }
+}
+
+/// Places a table's cells, row by row, at the given column widths. Each row is as tall as its
+/// tallest cell at those widths.
+private struct MarkdownTableLayout: Layout {
+    let widths: [CGFloat]
+
+    private func rowHeights(_ subviews: Subviews) -> [CGFloat] {
+        guard !widths.isEmpty else { return [] }
+        return stride(from: 0, to: subviews.count, by: widths.count).map { first in
+            widths.indices.reduce(0) { tallest, column in
+                guard first + column < subviews.count else { return tallest }
+                return max(tallest, subviews[first + column].sizeThatFits(ProposedViewSize(width: widths[column], height: nil)).height)
+            }
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: widths.reduce(0, +), height: rowHeights(subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (row, height) in rowHeights(subviews).enumerated() {
+            var x = bounds.minX
+            for (column, width) in widths.enumerated() {
+                let index = row * widths.count + column
+                guard index < subviews.count else { break }
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: height))
+                x += width
+            }
+            y += height
         }
     }
 }

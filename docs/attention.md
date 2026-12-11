@@ -4,7 +4,7 @@ Historical attention shows where the owner spent recorded attention between two 
 
 ## What it counts
 
-For a date range, Headroom groups three things by Project, Manager, or Ticket, and can scope the answer to one of them or to Chief:
+For a date range, Panels groups three things by Project, Manager, or Ticket, and can scope the answer to one of them or to Chief:
 
 - **Owner messages.** Prompts the owner sent.
 - **Owner approvals.** Explicit acceptances by the owner. Automatic acceptance and agent approval do not count.
@@ -26,7 +26,7 @@ Approval events and gate intervals are written when they happen, in the same tra
 
 ## Decisions that shape it
 
-- **No estimate of owner time.** Headroom sees messages and decisions, not reading time or work outside Headroom. A gate wait is an elapsed delay, not hours of attention, so waits are never summed into a time figure. Chief asks the owner about the rest.
+- **No estimate of owner time.** Panels sees messages and decisions, not reading time or work outside Panels. A gate wait is an elapsed delay, not hours of attention, so waits are never summed into a time figure. Chief asks the owner about the rest.
 - **Unknown is not zero.** Older history can lack approvals, gates, or senders. A figure says what it covers and what it cannot know.
 - **Totals are stable.** Paging and sorting never change totals or shares.
 

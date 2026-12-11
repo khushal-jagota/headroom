@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { decisionRefusals, decisionIdentity, recallReviewDecision, recoverReviewDecision, recoverSavedReviewDecisions, savedReviewDecisions, submitReviewDecision, validateDecisionResponse, type ReviewDecision } from "../src/lib/review/decision";
 import type { SavedDecision } from "../src/lib/review/contracts";
 import { refreshScreen } from "../src/lib/resourceVersions/refresh";
-import { fetchJson } from "../src/lib/api";
+import { fetchJson, PlannerFetchError } from "../src/lib/api";
 
 vi.mock("../src/lib/api", async importOriginal => {
   const original = await importOriginal<typeof import("../src/lib/api")>();
@@ -117,6 +117,21 @@ it("surfaces a terminal changed-proposal refusal and permits a distinct correcte
   transport.mockResolvedValueOnce(absent).mockRejectedValueOnce(new Error("next unknown"));
   await expect(submitReviewDecision("ticket", "what_changes", decision("corrected"))).rejects.toThrow();
   expect(recallReviewDecision(identity)?.operationId).not.toBe(original.operationId);
+});
+
+it("releases a command refused before receipt creation and sends the corrected note under a new ID", async () => {
+  transport.mockResolvedValueOnce(absent).mockRejectedValueOnce(
+    new PlannerFetchError("The note was refused.", "validation", { status: 422 })
+  );
+  await expect(submitReviewDecision("ticket", "what_changes", decision())).rejects.toThrow("The note was refused.");
+  const refusal = get(decisionRefusals).at(-1);
+  expect(refusal?.saved.command.message).toBe(decision().body.message);
+  expect(recallReviewDecision(identity)).toBeNull();
+
+  transport.mockResolvedValueOnce(absent).mockRejectedValueOnce(new Error("lost answer"));
+  await expect(submitReviewDecision("ticket", "what_changes", decision("corrected"))).rejects.toThrow("lost answer");
+  expect(recallReviewDecision(identity)?.command.message).toBe("corrected");
+  expect(recallReviewDecision(identity)?.operationId).not.toBe(refusal?.saved.operationId);
 });
 
 it("re-checks saved decisions quietly: an unanswered one stays saved, a refused one reaches its proposal", async () => {

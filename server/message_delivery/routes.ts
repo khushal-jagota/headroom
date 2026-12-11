@@ -2,8 +2,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { Principal } from '../core/contracts.ts';
-import type { ReadSql } from '../core/database/contracts.ts';
-import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { conversation_message_content, delivery_fate_json } from '../conversation/http.ts';
@@ -22,6 +20,7 @@ import {
 import { MESSAGE_ATTACHMENT_PATH } from './attachment_transport.ts';
 import { Readable } from 'node:stream';
 import { request_recap } from './recap_request.ts';
+import { acceptance_wait_fields, read_message_status } from './status.ts';
 
 export { principal } from './message_attachments.ts';
 export function result_json(result: MessageDeliveryResult): Record<string, unknown> {
@@ -45,17 +44,6 @@ export function message_delivery_mode(...values: [] | [unknown]): PromptDelivery
   if (typeof mode !== 'string' || !['queue', 'steer', 'send_now'].includes(mode))
     throw new PlannerError('validation', 'mode must be queue, steer, or send_now', { mode });
   return mode as PromptDeliveryMode;
-}
-/** An accepted message that waits for its machine says so, for example "Waiting for Mac 1". */
-export function machine_waiting_fields(
-  sql: ReadSql,
-  conversation_id: string | null,
-): { machine_waiting_reason?: string } {
-  const reason =
-    conversation_id === null
-      ? null
-      : conversation_machine_waiting_reason(sql, conversation_id, Date.now());
-  return reason === null ? {} : { machine_waiting_reason: reason };
 }
 /** Files sent with a message: a plain name and base64 bytes each. */
 export function message_files(raw: unknown): { file_name: string; data: string }[] {
@@ -149,16 +137,24 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       {
         submission_id: message_id,
         in_admission: (tx, id) => admission?.pin_message_files(tx, id),
-        accepted: (conversation_id): Record<string, unknown> => ({
+        accepted: (conversation_id, queue_reason): Record<string, unknown> => ({
           target: recipient,
           conversation_id,
           fate: 'accepted',
           message_id,
-          ...services.database.read((sql) => machine_waiting_fields(sql, conversation_id)),
+          ...services.database.read((sql) =>
+            acceptance_wait_fields(sql, conversation_id, queue_reason),
+          ),
         }),
         before_acceptance: result_json,
         failure_label: 'accepted message delivery failed',
       },
+    );
+  });
+  app.get<{ Params: { message_id: string } }>('/messages/:message_id/status', (request) => {
+    const { principal } = services.identity(request);
+    return services.database.read((sql) =>
+      read_message_status(sql, principal, request.params.message_id),
     );
   });
   app.post('/recap-requests', async (request, reply) => {

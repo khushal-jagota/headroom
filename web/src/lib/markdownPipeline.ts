@@ -77,6 +77,8 @@ const sanitizeSchema: SanitizeSchema = {
     code: [["className", /^language-[\w-]+$/]],
     img: ["src", "alt", "title", "dataMarkdownSourceToken", "dataMarkdownReferenceIdentifier"],
     input: [["type", "checkbox"], "checked", "disabled"],
+    // A numbered list that starts at 5 reads 5, 6, 7, not 1, 2, 3.
+    ol: ["start"],
     td: ["align"],
     th: ["align"]
   },

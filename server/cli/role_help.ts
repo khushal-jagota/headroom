@@ -3,13 +3,21 @@ import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
-  ['Your Ticket', ['ticket show', 'ticket propose', 'recap']],
-  ['Talk', ['send-message']],
+  ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
+  ['Talk', ['send-message', 'message status']],
   ['Look around', ['ticket list', 'ticket history', 'manager list', 'manager show']],
 ];
 const READS: Card[number] = [
   'What needs whom',
-  ['review', 'ticket list', 'ticket show', 'ticket history', 'manager list', 'manager show'],
+  [
+    'review',
+    'ticket list',
+    'ticket show',
+    'ticket history',
+    'conversation search',
+    'manager list',
+    'manager show',
+  ],
 ];
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
 const STEER = [
@@ -30,7 +38,7 @@ const MANAGER_CARD: Card = [
   DECIDE,
   ['Create and steer', STEER],
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
-  ['Talk', ['send-message']],
+  ['Talk', ['send-message', 'message status']],
 ];
 /** The Chief also moves Tickets and creates, asks, and deletes Managers. */
 const CHIEF_CARD: Card = [
@@ -56,7 +64,7 @@ const CHIEF_CARD: Card = [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message']],
+  ['Talk', ['send-message', 'message status']],
 ];
 export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,

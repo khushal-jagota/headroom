@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Recursive native renderer for the twelve headroom.page block kinds.
+/// Recursive native renderer for the twelve Page block kinds.
 struct PageBlocks: View {
     let blocks: [PageJSON]
     let session: PageSession

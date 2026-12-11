@@ -4,8 +4,8 @@ Dispatch **Desktop app** for the Ticket branch with `private_feed_url` set to `h
 
 The signed proof uses one disposable hosted Mac for each case. It starts A with an isolated loopback feed and a test peer that serves the Update API. The peer keeps the same bridge requirement and controls when the server and machine report success.
 
-- **Combined.** Verify B, then publish C while A remains open. Confirm Update. Check that the app waits for the server and then the selected machine. Reload the progress screen in between. Check that the app installs and relaunches directly into C.
-- **Mac-only.** Repeat with no server offer and check that the app makes no server install request.
+- **Combined.** Let A check a feed with no newer release. Publish C while A remains open. Open Update from the sidebar and confirm. Check that the app waits for the server and then the selected machine. Reload the progress screen in between. Check that the app installs and relaunches directly into C.
+- **Mac-only.** Verify B with no server offer, then publish C. Check that Update relaunches the app into C without a server install request.
 - **Failed verification.** Offer a modified C ZIP with a matching manifest checksum. Check that A stays installed and running. Restore signed C and choose Try again. Check that the app restarts directly into C.
 
 The jobs upload the confirmation and progress or failure screens, app versions, native install events, and the before and after process IDs. The server and machine receipts in this proof come from the test peer. The installed release checks exercise the server and machine installers separately.

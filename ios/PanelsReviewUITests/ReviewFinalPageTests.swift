@@ -41,25 +41,34 @@ final class ReviewFinalPageTests: XCTestCase {
         func waitForHold(_ point: String) async throws {
             try await waitFor(point) { try await held(point) }
         }
+        func deliveryState() async throws -> [String: Any] {
+            let state = try await data("delivery")
+            let values = try XCTUnwrap(JSONSerialization.jsonObject(with: state) as? [String: Any])
+            let checkpoints = try XCTUnwrap(values["approval_checkpoints"] as? [[String: Any]])
+            let timedOut = checkpoints.filter { $0["status"] as? Int == 504 }
+            XCTAssertTrue(timedOut.isEmpty, "Approval fixture checkpoints timed out: \(timedOut)")
+            return values
+        }
         func deliveryCount(_ count: Int) async throws {
             try await waitFor("exactly \(count) operation IDs") {
-                let state = try await data("delivery")
-                let values = try XCTUnwrap(JSONSerialization.jsonObject(with: state) as? [String: Any])
+                let values = try await deliveryState()
                 let operations = try XCTUnwrap(values["decision_posts"] as? [String: Int])
                 let writes = try XCTUnwrap(values["writes"] as? [String])
                 return operations.count == count && operations.values.allSatisfy { $0 == 1 }
                     && writes.filter { $0 == "approve" }.count == count
             }
         }
-        func openCard(_ kind: String) async throws {
+        @discardableResult func openCard(_ kind: String) async throws -> Int {
             if app.state != .notRunning { app.terminate() }
-            try await command("card/" + kind)
+            let card = try await data("approval/card/" + kind)
+            let proposal = try JSONDecoder().decode([String: Int].self, from: card)
             app.launch()
             app.openReviewCards()
             XCTAssertTrue(approve.waitForExistence(timeout: 8))
             let body = kind == "artifact" ? app.links["dock evidence"] : app.readableText("Displayed proposal \(kind).")
             XCTAssertTrue(body.waitForExistence(timeout: 8))
             XCTAssertTrue(approve.isEnabled)
+            return try XCTUnwrap(proposal["proposal_id"])
         }
 
         try await openCard("final")
@@ -94,19 +103,30 @@ final class ReviewFinalPageTests: XCTestCase {
         try await command("release/receipt")
         try await deliveryCount(1)
 
-        try await openCard("sheet")
+        let sheetProposalID = try await openCard("sheet")
+        let approvalNote = "Note shown in the sheet"
         note.tap()
-        note.typeText("Note shown in the sheet")
+        note.typeText(approvalNote)
+        XCTAssertEqual(note.value as? String, approvalNote)
         for point in ["draft", "commit", "dismissal", "receipt"] { try await command("arm/" + point) }
         approve.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.readableText("Note shown in the sheet").exists)
         let draftHeldBeforeConfirmation = try await held("draft")
         XCTAssertFalse(draftHeldBeforeConfirmation)
         let done = app.buttons["decision.stage.done"]
         XCTAssertTrue(waitForDecisionStage(done))
         done.tap()
+        // The toolbar can appear while the medium sheet still clips the note row.
+        let form = app.collectionViews.containing(.button, identifier: "decision.stage.done").element
+        form.swipeUp()
+        let sheetNote = form.descendants(matching: .any)["decision.note"]
+        XCTAssertTrue(sheetNote.waitForExistence(timeout: 5))
+        XCTAssertTrue(sheetNote.isHittable)
+        XCTAssertEqual(sheetNote.readableContent, approvalNote)
         capture(app, "first-tap-sheet-open")
+        // Scrolling the form can tuck the toolbar away on compact displays.
+        if !confirm.isHittable { form.swipeDown() }
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         try await waitForHold("draft")
         XCTAssertTrue(progress.exists)
@@ -126,20 +146,33 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(sheetReceiptHeld)
         try await command("release/receipt")
         try await deliveryCount(2)
+        let delivered = try await deliveryState()
+        let requests = try XCTUnwrap(delivered["approval_requests"] as? [[String: Any]])
+        let sheetRequests = requests.filter { $0["proposal_id"] as? Int == sheetProposalID }
+        XCTAssertEqual(sheetRequests.count, 1, "The sheet must send one request for the selected proposal")
+        let sheetRequest = try XCTUnwrap(sheetRequests.first)
+        XCTAssertEqual(sheetRequest["decision"] as? String, "approve")
+        XCTAssertEqual(sheetRequest["message"] as? String, approvalNote)
 
-        try await openCard("changed")
+        let changedProposalID = try await openCard("changed")
         note.tap()
         note.typeText("Keep this note with the old proposal")
-        try await command("arm/draft")
         approve.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        try await command("arm/replacement")
         confirm.tap()
-        try await waitForHold("draft")
-        try await command("replace/proposal")
-        // The fixture sends the latest navigation view once per second.
-        try await Task.sleep(for: .seconds(2))
-        try await command("release/draft")
-        XCTAssertTrue(app.descendants(matching: .any)["sheet-error"].firstMatch.waitForExistence(timeout: 8))
+        let changeError = app.descendants(matching: .any)["sheet-error"].firstMatch
+        XCTAssertTrue(changeError.waitForExistence(timeout: 8))
+        let changed = try await deliveryState()
+        let checkpoints = try XCTUnwrap(changed["approval_checkpoints"] as? [[String: Any]])
+        let replacements = checkpoints.filter { $0["proposal_id"] as? Int == changedProposalID }
+        XCTAssertEqual(replacements.count, 1)
+        let replacement = try XCTUnwrap(replacements.first)
+        XCTAssertEqual(replacement["point"] as? String, "draft")
+        XCTAssertEqual(replacement["status"] as? Int, 200)
+        let replacementID = try XCTUnwrap(replacement["replacement_proposal_id"] as? Int)
+        XCTAssertNotEqual(replacementID, changedProposalID)
+        XCTAssertEqual(changeError.readableContent, "The proposal or its reviewer changed. Review it again. Your note is kept.")
         try await deliveryCount(2)
         capture(app, "first-tap-proposal-changed")
 

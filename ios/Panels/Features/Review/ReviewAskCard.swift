@@ -8,6 +8,7 @@ struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
     @Bindable var decision: ReviewAskDecision
+    let refusal: String?
     let motion: ReviewCardMotion
     let onSkip: (CGFloat?) -> Void
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
@@ -50,7 +51,7 @@ struct ReviewAskCard: View {
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "question")
                 }
-                if item.keyRequest == nil, let error = decision.error {
+                if item.keyRequest == nil, let error = decision.error ?? refusal {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     if !decision.loaded { Button("Try again") { Task { await decision.load(item: item, api: store.client, viewFreshAt: store.viewFreshAt) } }.panelsScaledFont(size: 13) }
                 }

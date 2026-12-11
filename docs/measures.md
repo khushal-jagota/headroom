@@ -27,17 +27,17 @@ A source runs its script as a JavaScript module in its own Node child process, w
 
 A script names a credential, and `request()` adds its header. For an API that needs a signed or exchanged token, the script reads a named-fields credential with `credential_fields()`, makes the token, and passes it as a header. The guidance has an App Store Connect example.
 
-The script emits dated values through runtime helpers. Printed output creates nothing. Headroom checks only that numbers are finite, dates valid, and outputs owned by the source. Meaning belongs to the script: signs, units, and whether a period is finished.
+The script emits dated values through runtime helpers. Printed output creates nothing. Panels checks only that numbers are finite, dates valid, and outputs owned by the source. Meaning belongs to the script: signs, units, and whether a period is finished.
 
 A source can call `agent_activity()` for agent hours, distinct active agents, and counts that include observed direct subagents. It reads conversation records for the owner's home across its machines. The script chooses the date range, timezone, and week start. Weekly counts use distinct agents across the whole week. The query returns project rows, totals, and coverage notes. The script decides which rows to retain. See `panels measure-source runtime` for the query shape.
 
-A source runs daily at a server-local time, or when someone requests it. After downtime, Headroom catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped. A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
+A source runs daily at a server-local time, or when someone requests it. After downtime, Panels catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped. A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
 
 A failed collection keeps the prior values and notifies the responsible agent. The agent can fix the script and rerun, or ask the owner for information or a new key. Only a successful collection clears it.
 
 ## Missing and partial
 
-A missing value stays missing. A script can say a provider has no history, and Headroom never turns that into zero. A period count also records whether the queried interval covers the whole day, week, or month: complete, partial, or unknown. This is a fact about the data. A partial value still compares against targets. Formulas never turn partial or unknown inputs into complete ones.
+A missing value stays missing. A script can say a provider has no history, and Panels never turns that into zero. A period count also records whether the queried interval covers the whole day, week, or month: complete, partial, or unknown. This is a fact about the data. A partial value still compares against targets. Formulas never turn partial or unknown inputs into complete ones.
 
 ## Where it shows up
 

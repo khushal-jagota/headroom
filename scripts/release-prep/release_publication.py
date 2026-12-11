@@ -7,8 +7,8 @@ feed, app, archive_sha, run_id, published = sys.argv[1:6]
 m = json.load(open(f"{app}/manifest.json"))
 live = json.load(open("/home/vps/Deployments/Panels/current/data/update-attempt.json"))["release"]
 sha = m["app_sha"]
-payload = {"source_run": {"repository": "khushal-jagota/headroom", "workflow_path": ".github/workflows/publish-typescript-release.yml",
-           "workflow_ref": "khushal-jagota/headroom/.github/workflows/publish-typescript-release.yml@refs/heads/main",
+payload = {"source_run": {"repository": "khushal-jagota/panels", "workflow_path": ".github/workflows/publish-typescript-release.yml",
+           "workflow_ref": "khushal-jagota/panels/.github/workflows/publish-typescript-release.yml@refs/heads/main",
            "ref": "refs/heads/main", "event": "push", "source_sha": sha, "run_id": run_id, "run_attempt": "1"},
            "publication_run_id": int(run_id), "artifact_source": "github-release", "artifact_id": int(run_id) + 1,
            "archive_sha256": archive_sha, "manifest": {k: m[k] for k in ("app_sha", "source_digest", "artifact_digest", "runtime_contract")},
