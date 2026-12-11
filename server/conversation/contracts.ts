@@ -215,13 +215,8 @@ export class PromptDeliveryInjected {
 }
 export class PromptDeliveryRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
-  readonly refusal_detail: string | null;
-  constructor(values: {
-    refusal_reason: PromptDeliveryRefusalReason;
-    refusal_detail?: string | null;
-  }) {
+  constructor(values: { refusal_reason: PromptDeliveryRefusalReason }) {
     this.refusal_reason = values.refusal_reason;
-    this.refusal_detail = values.refusal_detail ?? null;
   }
 }
 export class PromptDeliveryUncertain {

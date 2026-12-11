@@ -73,7 +73,7 @@ async function record_send_refusal(
   state: ConversationState,
   message: Message,
   reason: R,
-  detail: string | null = null,
+  detail?: string,
 ): Promise<void> {
   await state.lock.run(async () => {
     const rows = await host.persist(state, () =>
@@ -128,6 +128,7 @@ async function send_owned(
       options.acknowledge_owner_on_failure ?? options.owner_read_through_sequence == null,
     recovery_references: options.recovery_references ?? [],
     recording_receipt: options.recording_receipt ?? null,
+    record_refusal: options.record_refusal,
     queue_reason: PromptQueueReason.requested,
     delivery_uncertain: false,
     system_generated: options.sender == null,
@@ -204,7 +205,7 @@ async function send_owned(
         message.sender_message_id,
       ) === null
     ) {
-      await record_send_refusal(host, state, message, fate.refusal_reason, fate.refusal_detail);
+      await record_send_refusal(host, state, message, fate.refusal_reason);
     }
     if (
       !message.acknowledge_owner_on_failure &&

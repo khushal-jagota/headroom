@@ -35,6 +35,7 @@ export interface Message {
   readonly acknowledge_owner_on_failure: boolean;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
   readonly recording_receipt: NativeMessageOperation | null;
+  readonly record_refusal?: boolean;
   readonly queue_reason: PromptQueueReason;
   readonly delivery_uncertain: boolean;
   readonly system_generated: boolean;
