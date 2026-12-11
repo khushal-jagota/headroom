@@ -214,8 +214,10 @@ app's shared composer is docked above them, with attachments off; its send answe
 too, and words replace a one-answer choice. A permission ask shows its request and docks Skip, Decline and Approve,
 which answer with the ask's own reject and allow options. The answer is saved through
 `Outbox.enqueueAskAnswer` and the card leaves at once, and stays hidden while the
-answer waits to be sent, even after a relaunch; the outbox checks the answer's
-receipt and, if the ask is gone, sends it as an ordinary message.
+answer waits to be sent, even after a relaunch. The outbox checks the answer's
+receipt and, if the ask is gone, sends it as an ordinary message. If the server
+refuses an answer and the ask still waits, the card returns with the reason and
+the editable draft. A successful answer clears its draft if it has no newer edits.
 
 A [key request](../docs/credentials.md) is drawn from the view's record, with the
 form Chat shows (see [README](README.md)) and "From" with the card's title. It docks

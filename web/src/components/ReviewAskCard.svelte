@@ -151,6 +151,7 @@
     const ask = permission;
     if (!ask || busy || !available || answered === ask.ask_id) return;
     busy = true;
+    error = null;
     note = null;
     noteSaved = false;
     try {
@@ -159,8 +160,9 @@
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
       // The card leaves when the conversation is read again. Review waits for that only
       // a short, limited time.
+      if (fate === "refused") return;
       await withinScreenWait(load());
-      if (fate !== "refused") resolveIfClosed();
+      resolveIfClosed();
     } catch (problem) {
       error = problem;
     } finally {
@@ -171,6 +173,7 @@
     const request = userInput;
     if (!request || !answers || busy || attachmentReadBusy || !available || answered === request.request_id) return;
     busy = true;
+    error = null;
     note = null;
     noteSaved = false;
     try {
@@ -178,8 +181,9 @@
       if (fate !== "refused") answered = request.request_id;
       note = sentence(fate, "The backend did not take those answers. You can try again.");
       if (fate !== "refused") releaseAttachments();
+      if (fate === "refused") return;
       await withinScreenWait(load());
-      if (fate !== "refused") resolveIfClosed();
+      resolveIfClosed();
     } catch (problem) {
       error = problem;
     } finally {

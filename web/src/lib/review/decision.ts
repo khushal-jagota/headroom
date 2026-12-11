@@ -126,21 +126,35 @@ async function resolve(identity: string, saved: SavedDecision): Promise<Decision
   const path = `/api/tickets/${encodeURIComponent(saved.ticketId)}/decision-operations/${encodeURIComponent(saved.operationId)}`;
   // Only a validated terminal receipt clears a saved operation. A failed or timed-out request cannot.
   const found = validateDecisionResponse(await fetchJson(path, { cache: "no-store", signal: AbortSignal.timeout(requestTimeoutMs) }), saved, true);
-  const receipt = found ?? validateDecisionResponse(await fetchJson(path, {
-    method: "POST", body: await commandToSend(identity, saved), cache: "no-store", signal: AbortSignal.timeout(requestTimeoutMs)
-  }), saved, false)!;
-  forget(identity);
-  if (saved.attachmentCount) await saveReviewDraft(attachmentKey(identity), []);
-  const refusal = receipt.outcome === "refused"
-    ? new DecisionRefusedError(
+  let receipt = found;
+  let refusal: DecisionRefusedError | null = null;
+  if (!receipt) {
+    const body = await commandToSend(identity, saved);
+    try {
+      receipt = validateDecisionResponse(await fetchJson(path, {
+        method: "POST", body, cache: "no-store", signal: AbortSignal.timeout(requestTimeoutMs)
+      }), saved, false)!;
+    } catch (error) {
+      // Admission can reject the command before there is a receipt to recover.
+      const status = error instanceof PlannerFetchError ? error.status : undefined;
+      if (!(error instanceof PlannerFetchError) || status === undefined
+        || status < 400 || status >= 500 || status === 408 || status === 429) throw error;
+      refusal = new DecisionRefusedError(error.message, error.code, error);
+    }
+  }
+  if (receipt?.outcome === "refused") {
+    refusal = new DecisionRefusedError(
       `${saved.command.decision === "approve" ? "Approval" : "Send back"} did not apply: ${receipt.error!.message}`,
-      receipt.error!.code, { detail: receipt.error!.detail }) : null;
+      receipt.error!.code, { detail: receipt.error!.detail });
+  }
+  forget(identity);
+  if (saved.attachmentCount) await saveReviewDraft(attachmentKey(identity), []).catch(() => {});
   // Keep the refusal above proposal membership before refresh can unmount its card.
   if (refusal) publishRefusal(identity, saved, refusal);
   // The decision is terminal when the server answers. The screen catches up after it.
   void refreshScreen();
   if (refusal) throw refusal;
-  return receipt;
+  return receipt!;
 }
 export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<DecisionReceipt> {
   const { attachments = [], ...body } = decision.body;
@@ -162,11 +176,11 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
     return resolve(identity, saved);
   });
 }
-export async function recoverReviewDecision(saved: SavedDecision): Promise<void> {
+export async function recoverReviewDecision(saved: SavedDecision): Promise<DecisionReceipt | null> {
   const identity = decisionIdentity(saved.ticketId, saved.command.proposal_id);
-  await locked(identity, async () => {
+  return locked(identity, async () => {
     const current = recallReviewDecision(identity);
-    if (current) await resolve(identity, current);
+    return current?.operationId === saved.operationId ? resolve(identity, current) : null;
   });
 }
 /** Re-check every saved decision once, with no screen. A refusal reaches its proposal; anything else waits for the next open. */

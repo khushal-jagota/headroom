@@ -303,6 +303,8 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The agent did not receive it.');
   await expect(transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed })).toHaveCount(0);
   await captureSuccess(page, 'ticket-failed-send.png');
+  await field.fill('Edited after refusal');
+  await expect(field).toHaveValue('Edited after refusal');
 });
 
 test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire', async ({

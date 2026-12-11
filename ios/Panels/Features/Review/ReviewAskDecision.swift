@@ -58,7 +58,10 @@ extension APIClient {
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
         guard let id = item.conversationId, !loading else { return }
         dropStaleWindowAsk(now: now)
-        if let owner = item.owner { composer.restore(owner: owner, api: api, draftID: "review-ask:\(id)", recoverConversationID: false) }
+        if let owner = item.owner {
+            composer.restore(owner: owner, api: api, draftID: "review-ask:\(id)", recoverConversationID: false)
+            composer.reloadDraft()
+        }
         if state == nil, let saved = api.savedReviewAsk(id) { accept(saved.value, knownAt: saved.saved) }
         // The view's ask stands in only for a read that predates it: with no read, or a read
         // made before the ask was raised. A later read already knows whether it still waits.
@@ -133,9 +136,8 @@ extension APIClient {
         let questions = input.questions.map { question in
             AskAnswer.Question(id: question.questionId, prompt: question.question, answers: answers(for: question), labels: answers(for: question))
         }
-        guard enqueue(AskAnswer(conversationID: id, request: .userInput(requestID: input.requestId), questions: questions), owner: owner, api: api) else { return false }
-        composer.draft = ""
-        return true
+        return enqueue(AskAnswer(conversationID: id, request: .userInput(requestID: input.requestId), questions: questions),
+                       owner: owner, api: api, draftID: "review-ask:\(id)")
     }
     /// Saves a permission answer with one of the ask's own options.
     func answerPermission(_ option: ReviewAskState.PermissionOption, item: ReviewItem, api: APIClient, now: Date = .now) -> Bool {
@@ -143,8 +145,8 @@ extension APIClient {
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
         return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), owner: owner, api: api)
     }
-    private func enqueue(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient) -> Bool {
-        do { try Outbox.shared.enqueueAskAnswer(answer, owner: owner, api: api); error = nil; return true }
+    private func enqueue(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil) -> Bool {
+        do { try Outbox.shared.enqueueAskAnswer(answer, owner: owner, api: api, draftID: draftID); error = nil; return true }
         catch { self.error = "Couldn’t save this answer: \(error.localizedDescription)"; return false }
     }
 }

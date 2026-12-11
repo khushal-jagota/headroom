@@ -158,7 +158,7 @@ private struct ReviewCardScreen: View {
                               onResolve: { through, afterExit in resolve(afterExit, replyThrough: through) })
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
-                          motion: motion, onSkip: skip, onResolve: { resolve($0) })
+                          refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
                                refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,

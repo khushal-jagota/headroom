@@ -333,17 +333,17 @@ final class OutgoingStore {
         try clear("draft", capture.text, empty: Data())
         try clear("attachments", capture.attachments, empty: Data("[]".utf8))
     }
-    private func capturePhotoDraft(_ work: PendingWork, server: String, capturedDraft: DraftCapture?) throws -> PendingWork {
+    private func captureMessageDraft(_ work: PendingWork, server: String, capturedDraft: DraftCapture?) throws -> PendingWork {
         var frozen = work
         if let capturedDraft {
             let capturedStillCurrent = try captureDraft(server: server, id: capturedDraft.id) == capturedDraft
             try clearCaptured(capturedDraft, server: server)
-            if capturedStillCurrent, work.message?.content.contains(where: { $0.piece == "image" }) == true {
+            if capturedStillCurrent, work.kind == .message {
                 let cleared = try captureDraft(server: server, id: capturedDraft.id)
                 // Only versions that were cleared by this transaction can be restored.
                 if cleared.text?.payload.isEmpty ?? true,
                    cleared.attachments?.payload == nil || cleared.attachments?.payload == Data("[]".utf8) {
-                    frozen.rejectedPhotoDraft = RejectedPhotoDraft(id: capturedDraft.id,
+                    frozen.rejectedPhotoDraft = RejectedMessageDraft(id: capturedDraft.id,
                         originalText: capturedDraft.text.flatMap { String(data: $0.payload, encoding: .utf8) },
                         clearedTextUpdatedAt: cleared.text?.updated,
                         clearedAttachmentsUpdatedAt: cleared.attachments?.updated)
@@ -352,7 +352,7 @@ final class OutgoingStore {
         }
         return frozen
     }
-    private func restorePhotoDraft(_ work: PendingWork, server: String, restoredAt: Date) throws {
+    private func restoreMessageDraft(_ work: PendingWork, server: String, restoredAt: Date) throws {
         guard let recovery = work.rejectedPhotoDraft, let message = work.message else { return }
         let current = try captureDraft(server: server, id: recovery.id)
         func matches(_ value: DraftCapture.Value?, updated: Date?, empty: Data) -> Bool {
@@ -401,7 +401,7 @@ final class OutgoingStore {
     }
     func enqueue(_ work: PendingWork, server: String, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
-            try insert(try capturePhotoDraft(work, server: server, capturedDraft: capturedDraft), server: server)
+            try insert(try captureMessageDraft(work, server: server, capturedDraft: capturedDraft), server: server)
         }
     }
     func enqueueApproval(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
@@ -470,12 +470,13 @@ final class OutgoingStore {
     func settle(server: String, id: String, state: PendingWork.State, note: String = "", conversationID: String? = nil, now: Date = .now,
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
                 decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
-                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedPhotoDraft: Bool = false) throws {
+                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false) throws {
         try transaction(server) {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
-            if restoreRejectedPhotoDraft, let work = try work(server: server, id: id) {
-                try restorePhotoDraft(work, server: server, restoredAt: row.completed ?? now)
+            if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
+                try restoreMessageDraft(work, server: server, restoredAt: row.completed ?? now)
             }
+            if state == .sent, row.kind == "askAnswer" { try clearAcceptedAnswerDraft(server: server, id: id) }
             if state == .sent, let decisionDraft,
                let draft = try raw(server, "draft", decisionDraft.id), draft.payload == Data(decisionDraft.text.utf8), draft.updatedAt == decisionDraft.updated {
                 draft.payload = Data(); draft.updatedAt = .now
@@ -509,12 +510,20 @@ final class OutgoingStore {
             return true
         }
     }
+    private func clearAcceptedAnswerDraft(server: String, id: String) throws {
+        guard let answer = try work(server: server, id: id), let draftID = answer.draftID,
+              let version = answer.answerDraftUpdatedAt,
+              let draft = try raw(server, "draft", draftID), draft.updatedAt == version else { return }
+        draft.payload = Data(); draft.updatedAt = .now
+    }
+
     /// Home accepted a message and refused it later: it fails with the refusal, so Try Again
     /// sends it again. Returns whether it changed.
     func reopenRefused(server: String, id: String, note: String, now: Date = .now) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue,
                   row.state == PendingWork.State.sent.rawValue else { return false }
+            if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
             row.expiresAt = Self.expiry(kind: row.kind, state: .failed, completed: now)
             return true
@@ -557,7 +566,7 @@ final class OutgoingStore {
     func replace(server: String, id: String, with replacement: PendingWork, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
             guard let original = try metadata(server, id), original.state == "failed", replacement.state == .waiting else { throw StoreError.invalidTransition }
-            let next = try insert(try capturePhotoDraft(replacement, server: server, capturedDraft: capturedDraft), server: server, sequence: original.sequence)
+            let next = try insert(try captureMessageDraft(replacement, server: server, capturedDraft: capturedDraft), server: server, sequence: original.sequence)
             next.lane = original.lane
             // A replacement saved without a conversation joins or starts the current one.
             if replacement.message?.conversationId != nil {
@@ -573,6 +582,7 @@ final class OutgoingStore {
     func convertLateAnswer(server: String, id: String, message: PendingWork) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == "askAnswer", row.state == "waiting" else { throw StoreError.invalidTransition }
+            try clearAcceptedAnswerDraft(server: server, id: id)
             row.state = PendingWork.State.sent.rawValue; row.completed = .now
             row.expiresAt = Self.expiry(kind: row.kind, state: .sent, completed: .now)
             if try metadata(server, message.id) == nil { try insert(message, server: server, sequence: row.sequence) }

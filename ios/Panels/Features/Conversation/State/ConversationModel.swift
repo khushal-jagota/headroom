@@ -25,7 +25,7 @@ import UniformTypeIdentifiers
     }
     private var composerRevision = 0
     private var composerConfigurationGeneration = 0
-    private var clearedPhotoDrafts: [String: (revision: Int, draftKey: String)] = [:]
+    private var clearedMessageDrafts: [String: (revision: Int, draftKey: String)] = [:]
     var draft = "" { didSet { composerRevision += 1; saveDraft() } }
     private var persistenceAPI: APIClient?
     private var persistenceOwner: ConversationOwner?
@@ -42,7 +42,7 @@ import UniformTypeIdentifiers
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; retryAliases = [:]; supersededIDs = []; clearedPhotoDrafts = [:]; refusedSequences = [:]
+        outgoing = []; retryAliases = [:]; supersededIDs = []; clearedMessageDrafts = [:]; refusedSequences = [:]
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         defer { restoring = false }
@@ -76,7 +76,7 @@ import UniformTypeIdentifiers
         defer { restoring = false }
         let server = LocalStore.server(api.baseURL)
         // Assign only what changed: each assignment counts as a composer edit, and a
-        // pending photo rejection restores its draft only while no edit happened.
+        // pending message refusal restores its draft only while no edit happened.
         let storedDraft = LocalStore.shared.draft(server: server, id: draftKey) ?? ""
         let storedAttachments = (try? LocalStore.shared.record(server: server, kind: "attachments", id: draftKey))
             .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
@@ -261,18 +261,18 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func refreshRejectedPhotoDrafts(api: APIClient) {
+    private func refreshRejectedMessageDrafts(api: APIClient) {
         let server = LocalStore.server(api.baseURL)
-        for (id, cleared) in clearedPhotoDrafts {
+        for (id, cleared) in clearedMessageDrafts {
             guard let fact = try? outgoingStore.outgoing.summary(server: server, id: id) else { continue }
             if fact.state == "failed" {
                 if cleared.draftKey == draftKey {
                     if composerRevision == cleared.revision { reloadDraft() }
                     error = fact.note
                 }
-                clearedPhotoDrafts.removeValue(forKey: id)
+                clearedMessageDrafts.removeValue(forKey: id)
             } else if fact.state == "sent" {
-                clearedPhotoDrafts.removeValue(forKey: id)
+                clearedMessageDrafts.removeValue(forKey: id)
             }
         }
     }
@@ -289,16 +289,16 @@ import UniformTypeIdentifiers
               generation == composerConfigurationGeneration,
               let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: next),
               work.rejectedPhotoDraft?.id == draftKey else { return }
-        clearedPhotoDrafts.removeValue(forKey: id)
+        clearedMessageDrafts.removeValue(forKey: id)
         if composerRevision == revision { reloadDraft() }
-        clearedPhotoDrafts[next] = (composerRevision, draftKey)
+        clearedMessageDrafts[next] = (composerRevision, draftKey)
     }
     /// A failed saved message goes back to the composer, words and files, and leaves the
     /// outbox. A video whose file is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
               let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
-        // A refused photo message already put its draft back in this composer.
+        // A refused message already put its draft back in this composer.
         if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
            (try? LocalStore.shared.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
             removeFailed(id); return
@@ -318,7 +318,7 @@ import UniformTypeIdentifiers
     }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
-        refreshRejectedPhotoDrafts(api: api)
+        refreshRejectedMessageDrafts(api: api)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
         func rendered(_ work: PendingWork) -> Outgoing {
@@ -1181,8 +1181,15 @@ import UniformTypeIdentifiers
     /// message as sent. It fails again with the refusal, which keeps Try Again working.
     private func refusedLater(_ senderID: String, note: String, sequence: Int?) {
         if let sequence { refusedSequences[senderID] = sequence }
-        guard let api = persistenceAPI,
-              (try? outgoingStore.outgoing.reopenRefused(server: LocalStore.server(api.baseURL), id: senderID, note: note)) == true else { return }
+        guard let api = persistenceAPI else { return }
+        let server = LocalStore.server(api.baseURL)
+        guard (try? outgoingStore.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
+        if let work = try? outgoingStore.outgoing.work(server: server, id: senderID),
+           work.rejectedPhotoDraft?.id == draftKey,
+           (try? outgoingStore.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
+            reloadDraft()
+            error = note
+        }
         syncOutbox()
     }
     func scopeHasOlder(_ item: ConversationItem) -> Bool {
@@ -1319,7 +1326,7 @@ import UniformTypeIdentifiers
                 let capture = try LocalStore.shared.outgoing.captureDraft(server: server, id: draftKey)
                 try LocalStore.shared.outgoing.enqueue(work, server: server, capturedDraft: capture)
                 restoring = true; draft = ""; attachments = []; restoring = false
-                if content.contains(where: { $0.piece == "image" }) { clearedPhotoDrafts[id] = (composerRevision, draftKey) }
+                clearedMessageDrafts[id] = (composerRevision, draftKey)
                 syncOutbox()
                 Task { await Outbox.shared.drain(api: api); syncOutbox() }
                 return true
