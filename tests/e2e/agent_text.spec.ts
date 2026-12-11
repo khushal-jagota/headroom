@@ -52,7 +52,7 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
 
     // Lines: a finished sentence starts a paragraph, a label keeps its rows.
     await expect(text.locator(':scope > p').first()).toHaveText('Made: the video Ticket. It finds the video and proves the cause.', { timeout: WAIT_MS });
-    await expect(text.locator(':scope > p').nth(2).locator('br')).toHaveCount(1);
+    await expect(text.locator(':scope > p').nth(2).locator('br')).toHaveCount(2);
     // Lists: the start number, bullets nested under their item, and a closing line outside the list.
     await expect(text.locator(':scope > ol').first()).toHaveAttribute('start', '5');
     const numbered = text.locator(':scope > ol').nth(1);
