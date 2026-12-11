@@ -152,13 +152,15 @@ import os
     }
     /// The outbox entry point for an answer to an agent's ask. Returns the answer's operation ID.
     @discardableResult
-    func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil) throws -> String {
+    func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
+                          reviewAskWaitingSince: Double? = nil) throws -> String {
         // The question and the chosen labels are what a late answer says.
         guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.prompt.isEmpty && !$0.labels.isEmpty }) else {
             throw OutgoingStore.StoreError.invalidTransition
         }
         let server = LocalStore.server(api.baseURL)
         var work = PendingWork(id: UUID().uuidString, created: now(), kind: .askAnswer, owner: owner, draftID: draftID, askAnswer: answer)
+        work.reviewAskWaitingSince = reviewAskWaitingSince
         if let draftID { work.answerDraftUpdatedAt = try store.outgoing.captureDraft(server: server, id: draftID).text?.updated }
         try store.outgoing.enqueue(work, server: server)
         Task { await drain(api: api) }

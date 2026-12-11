@@ -291,13 +291,13 @@ struct ReviewQueue: Equatable, Sendable {
         refusals = ReviewSavedWork.refusals(decided, live: window, title: { summary in
             presentation?.ticketsById[summary.ticketID ?? ""]?.title ?? Outbox.shared.work(server, id: summary.id)?.ticketTitle
         }, waits: { item in view.flatMap { presentation?.proposalWaits(item, in: $0) } ?? nil })
-        for item in window where item.isAsk {
+        for item in window where item.isAsk && item.keyRequest == nil {
             guard let conversation = item.conversationId,
                   let latest = decided.last(where: { $0.kind == "askAnswer" && $0.conversationID == conversation }),
-                  latest.refused,
-                  let answer = Outbox.shared.work(server, id: latest.id)?.askAnswer,
-                  item.pendingAsk?.askIdentity == answer.request.id else { continue }
-            refusals.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt))
+                  latest.refused, let work = Outbox.shared.work(server, id: latest.id), let answer = work.askAnswer else { continue }
+            let matches = (item.pendingAsk?.askIdentity).map { $0 == answer.request.id }
+                ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
+            if matches { refusals.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt)) }
         }
         refusalNotes = Dictionary(refusals.map { ($0.item.id, $0.note) }, uniquingKeysWith: { first, _ in first })
         moved = { item in view.flatMap { presentation?.movedReviewer(for: item, in: $0) } }

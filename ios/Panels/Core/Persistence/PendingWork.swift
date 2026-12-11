@@ -47,6 +47,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var readThroughSequence: Int?
     var askAnswer: AskAnswer?
     var answerDraftUpdatedAt: Date?
+    /// The Review queue can carry this ask's time without its question body.
+    var reviewAskWaitingSince: Double?
     var displayText: String {
         message?.content.compactMap { $0.text ?? $0.fileName }.joined(separator: "\n") ?? (kind == .approval ? "Approve" : kind == .sendBack ? "Send back" : "Voice recording")
     }

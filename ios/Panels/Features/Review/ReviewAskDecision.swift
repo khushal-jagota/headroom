@@ -137,16 +137,20 @@ extension APIClient {
             AskAnswer.Question(id: question.questionId, prompt: question.question, answers: answers(for: question), labels: answers(for: question))
         }
         return enqueue(AskAnswer(conversationID: id, request: .userInput(requestID: input.requestId), questions: questions),
-                       owner: owner, api: api, draftID: "review-ask:\(id)")
+                       owner: owner, api: api, waitingSince: item.waitingSince, draftID: "review-ask:\(id)")
     }
     /// Saves a permission answer with one of the ask's own options.
     func answerPermission(_ option: ReviewAskState.PermissionOption, item: ReviewItem, api: APIClient, now: Date = .now) -> Bool {
         guard !dropStaleWindowAsk(now: now), available, let ask = permission, let id = item.conversationId, let owner = item.owner else { return false }
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
-        return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), owner: owner, api: api)
+        return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), owner: owner, api: api, waitingSince: item.waitingSince)
     }
-    private func enqueue(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil) -> Bool {
-        do { try Outbox.shared.enqueueAskAnswer(answer, owner: owner, api: api, draftID: draftID); error = nil; return true }
+    private func enqueue(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, waitingSince: Double, draftID: String? = nil) -> Bool {
+        do {
+            try Outbox.shared.enqueueAskAnswer(answer, owner: owner, api: api, draftID: draftID, reviewAskWaitingSince: waitingSince)
+            error = nil
+            return true
+        }
         catch { self.error = "Couldn’t save this answer: \(error.localizedDescription)"; return false }
     }
 }
