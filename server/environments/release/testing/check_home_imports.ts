@@ -1,5 +1,6 @@
 /** Build-time check of the unpacked home, using the checkout's compiler to read executable imports. */
-import { readFile, stat } from 'node:fs/promises';
+import { readFileSync, statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -10,28 +11,31 @@ export async function check_home_imports(root: string): Promise<void> {
   for (const file of [...NODE_RUNTIME_FILES, ...SHARED_RUNTIME_FILES]) {
     if (!(await stat(resolve(root, file))).isFile()) throw new Error('Missing home file: ' + file);
   }
-  await home_executable_imports(root);
+  home_executable_imports(root);
 }
 
 /** Every file the home entrypoints reach through relative executable imports, relative to root. */
-export async function home_executable_imports(root: string): Promise<Set<string>> {
+export function home_executable_imports(root: string): Set<string> {
   const files = new Set([
     'server/main.ts',
     'server/cli/main.ts',
     'server/installation/home_main.ts',
     ...NODE_RUNTIME_FILES.filter((file) => file.endsWith('.ts')),
   ]);
+  const checked_imports = new Set<string>();
   for (const file of files) {
     const path = resolve(root, file);
-    const source = stripTypeScriptTypes(await readFile(path, 'utf8'));
+    const source = stripTypeScriptTypes(readFileSync(path, 'utf8'));
     for (const item of ts.preProcessFile(source, true, true).importedFiles) {
       if (!item.fileName.startsWith('.')) continue;
       const target = relative(root, resolve(dirname(path), item.fileName));
+      if (checked_imports.has(target)) continue;
       if (
         target.startsWith('..') ||
-        !(await stat(resolve(root, target)).catch(() => null))?.isFile()
+        !statSync(resolve(root, target), { throwIfNoEntry: false })?.isFile()
       )
         throw new Error(`Missing packaged import: ${file} -> ${item.fileName}`);
+      checked_imports.add(target);
       if (target.endsWith('.ts') || target.endsWith('.js') || target.endsWith('.mjs'))
         files.add(target);
     }

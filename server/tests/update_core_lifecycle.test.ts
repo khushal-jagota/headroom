@@ -447,7 +447,8 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     launch.reject(new Error('scripted installer did not start'));
     await vi.waitFor(async () => expect((await owned.status()).attempt.state).toBe('failed'));
     expect(attempt().steps.failure_reported).toBeTypeOf('string');
-    // The installer never claimed the attempt, so its staged copy is gone.
+    // The attempt reports failure before the launch task removes its staged copy.
+    await update_instance.settled();
     expect(existsSync(staged_copies[0]!)).toBe(false);
     const created = await owned.post('/api/projects', {
       name: 'work after failed update',

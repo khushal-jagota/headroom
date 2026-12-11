@@ -105,8 +105,8 @@ function folder(name = ticket): string {
   mkdirSync(path, { recursive: true });
   return path;
 }
-async function command(path: string, args: string[]): Promise<string> {
-  const result = await git(admit(path), args, options);
+async function command(path: string, args: string[], input?: string): Promise<string> {
+  const result = await git(admit(path), args, options, input);
   expect(result.stderr, args.join(' ')).toBeDefined();
   expect(result.returncode, result.stderr).toBe(0);
   return result.stdout.trim();
@@ -256,8 +256,12 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     await command(checkout, ['remote', 'add', 'origin', remote]);
     await command(checkout, ['push', 'origin', 'HEAD:refs/heads/published']);
     const revision = await command(checkout, ['rev-parse', 'HEAD']);
-    for (let index = 0; index < 80; index++)
-      writeFileSync(join(remote, 'refs', 'heads', `advertised-${index}`), `${revision}\n`);
+    const advertised = Array.from({ length: 80 }, (_, index) => `refs/heads/advertised-${index}`);
+    await command(
+      remote,
+      ['update-ref', '--stdin'],
+      advertised.map((ref) => `create ${ref} ${revision}\n`).join(''),
+    );
     // Risk: a batch must retain tag peeling and reject unavailable/non-commit objects.
     await command(checkout, ['tag', '-a', 'release-proof', '-m', 'Published tag']);
     const blob = await command(checkout, ['rev-parse', 'HEAD:tracked.txt']);
@@ -287,9 +291,11 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     unavailable.mockRestore();
     // Git maintenance can pack refs. Delete through Git instead of assuming loose files.
     await command(remote, ['pack-refs', '--all', '--prune']);
-    for (let index = 0; index < 80; index++)
-      await command(remote, ['update-ref', '-d', `refs/heads/advertised-${index}`]);
-    await command(remote, ['update-ref', '-d', 'refs/heads/published']);
+    await command(
+      remote,
+      ['update-ref', '--stdin'],
+      [...advertised, 'refs/heads/published'].map((ref) => `delete ${ref}\n`).join(''),
+    );
     // An annotated tag alone still proves the published commit.
     expect(await reason_to_keep(path, undefined, undefined, options)).toBeNull();
     await command(remote, ['update-ref', '-d', 'refs/tags/release-proof']);
