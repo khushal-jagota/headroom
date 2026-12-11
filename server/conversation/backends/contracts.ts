@@ -389,6 +389,11 @@ export interface BackendEventSink {
   record_local_child_supervision?(path: string): Promise<void>;
   record_local_child_custody?(identity: LocalChildIdentity): Promise<void>;
 }
+export type SteerFilePreparation =
+  | { kind: 'ready'; command_id: string }
+  | { kind: 'unavailable' }
+  | { kind: 'refused'; reason: string };
+
 export interface BackendChild {
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
@@ -427,10 +432,20 @@ export interface BackendChild {
       automatic_compaction?: boolean;
     },
   ): Promise<BackendPromptAccepted>;
+  supports_steer_file_preparation?(): boolean;
+  prepare_steer_files?(
+    turn: TurnToken,
+    content: MessageContent,
+    existing_command_id?: string,
+  ): Promise<SteerFilePreparation>;
   steer(
     turn_token: TurnToken,
     content: MessageContent,
-    options: { sender_content?: MessageContent | null; sender_label: string },
+    options: {
+      sender_content?: MessageContent | null;
+      sender_label: string;
+      prepared_files_command_id?: string;
+    },
   ): Promise<BackendSteerOutcome>;
   cancel_running_turn(): Promise<void>;
   answer_permission_ask(

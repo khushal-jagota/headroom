@@ -111,6 +111,8 @@ Machine code also owns provider sign-in, allowance reads, and application previe
 
 After a server move, the owner can separately choose “Move everything” to its new machine. This moves unfinished Tickets, active Managers and the Chief through the ordinary [work move rule](tickets.md#where-the-worker-runs). Each gets a fresh conversation from its record. The old machine stays attached and keeps its work folders. Each item shows its progress and final result, so a partial move does not look complete. The owner can leave and return while the batch runs.
 
+A machine that supports preparation for attachment steers advertises it in its lease. Home asks that machine to verify the files before it sends the steer to the exact active turn. The file transfer uses the existing authenticated input route and runs outside the native command queue. Older machines keep the ordinary held path for attachments.
+
 ## Restarts and recovery
 
 A graceful server restart leaves machine code and its current agent turns alive, including machine code on the server’s own machine. The server preserves mailboxes, assignments, results, and receipts, then adopts the same remote children. Pending prompts remain busy until their existing native result arrives. Neither path sends the prompt again.

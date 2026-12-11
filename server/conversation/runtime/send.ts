@@ -68,7 +68,7 @@ export async function send(
   });
 }
 
-async function record_send_refusal(
+export async function record_send_refusal(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,

@@ -1,3 +1,4 @@
+import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** Recipient recovery uses durable command identity, never elapsed time or matching text. */
@@ -13,6 +14,7 @@ import {
   require_recipient_target,
   finish_recipient_delivery,
   prune_finished_recipient_deliveries,
+  read_steer_file_preparation,
 } from './data/recipient_deliveries.ts';
 import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
 import { late_steer_owns_message } from '../conversation/runtime/controls.ts';
@@ -125,6 +127,30 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
     message.sender_message_id!,
   );
   if (previous && previous.payload.kind !== 'prompt_delivery_uncertain') return;
+  if (row.state === 'pending') {
+    const preparation = database.read((sql) => read_steer_file_preparation(sql, row));
+    if (preparation !== undefined) {
+      // A settled transfer failure is definitive even if the original turn ended.
+      const outcome = JSON.parse(preparation.outcome_json ?? '{}').child_outcome;
+      const result = outcome?.result;
+      if (
+        outcome?.disposition === 'refused' &&
+        result?.error_type === 'PromptWriteRefused' &&
+        typeof result.error_message === 'string'
+      )
+        return receipt(
+          host,
+          row,
+          message,
+          refused_row(
+            message,
+            'steer',
+            R.write_to_backend_failed,
+            recorded_failure_detail(result.error_message) ?? undefined,
+          ),
+        );
+    }
+  }
   let unattempted_mailbox = false;
   if (row.state === 'dispatching' || row.state === 'uncertain') {
     const evidence = database.read((sql) =>

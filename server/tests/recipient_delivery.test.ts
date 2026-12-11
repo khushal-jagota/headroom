@@ -21,7 +21,7 @@ import {
   PromptDeliveryQueued,
   PromptQueueReason,
 } from '../conversation/contracts.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { MessageFile, text_message_content } from '../conversation/message_content.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
   decode_recipient_message,
@@ -34,7 +34,11 @@ import {
   hold_recipient_delivery,
 } from '../message_delivery/data/recipient_deliveries.ts';
 import { fixture } from './ticket_fixture.ts';
-import { TurnEnded } from '../conversation/backends/contracts.ts';
+import {
+  BackendSteerAccepted,
+  TurnEnded,
+  type BackendChild,
+} from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
 
 test('a definite synthetic refusal receives a receipt while its prompt is reserved', async () => {
@@ -439,6 +443,89 @@ test.each(['conversation', 'generation'] as const)(
     }
   },
 );
+
+// A retained active turn can use the preparation that was durable when Home lost its reply.
+test('a recovered pending attachment steer reuses preparation for its exact active turn', async () => {
+  const f = setup();
+  await f.start();
+  await f.send('running');
+  const child = await f.child;
+  const token = f.core.conversation_state('core')!.running_turn!.token;
+  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'core' };
+  const prepare = vi.fn<NonNullable<BackendChild['prepare_steer_files']>>(
+    async (_turn, _content, command_id) => ({ kind: 'ready', command_id: command_id! }),
+  );
+  Object.assign(child, {
+    reference,
+    supports_steer_file_preparation: () => true,
+    prepare_steer_files: prepare,
+  });
+  const steer = vi
+    .spyOn(child, 'steer')
+    .mockResolvedValue(new BackendSteerAccepted({ composed_content_delivered: true }));
+  try {
+    const content = [
+      ...text_message_content('resume this file'),
+      new MessageFile({
+        stored_file_id: 'kept-file',
+        file_name: 'proof.txt',
+        media_type: 'text/plain',
+        byte_count: 4,
+      }),
+    ];
+    await expect(
+      f.core.send('core', content, {
+        mode: 'steer',
+        sender_label: 'Owner',
+        sender_message_id: 'resume-files',
+        recording_receipt: {
+          sender_id: '',
+          submission_id: 'resume-files',
+          admitted: () => {
+            throw new DOMException('Home stopped after acceptance', 'AbortError');
+          },
+        },
+      }),
+    ).rejects.toThrow('Home stopped after acceptance');
+    f.database.write((tx) => {
+      const command = {
+        command_id: 'preparation',
+        child: reference,
+        turn: token,
+        operation: 'prepare_steer_files',
+        arguments: { kind: 'prepare_steer_files', stored_file_ids: ['kept-file'] },
+      };
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms) VALUES('preparation','inc','read_model_list','core','child',?,?,'delivered',1)",
+        [
+          token.turn_number,
+          JSON.stringify({
+            command_sequence: 1,
+            command_id: command.command_id,
+            created_at_vps_ms: 1,
+            child_command: command,
+          }),
+        ],
+      );
+      tx.run(
+        "INSERT INTO recipient_delivery_commands SELECT 'preparation',submission_id,attempt_id FROM recipient_deliveries WHERE submission_id='core:resume-files'",
+      );
+    });
+    resume_recipient_deliveries(f.core);
+    await vi.waitFor(() => {
+      expect(f.store.sender_message_outcome('core', 'resume-files')?.payload.kind).toBe('prompt');
+    });
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(token, content, 'preparation');
+    expect(steer).toHaveBeenCalledExactlyOnceWith(
+      token,
+      content,
+      expect.objectContaining({ prepared_files_command_id: 'preparation' }),
+    );
+  } finally {
+    Reflect.deleteProperty(child, 'reference');
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
 
 // Crash snapshots distinguish resumable work, known non-arrival, and a possible native effect.
 // They reuse the same record and process fixture rather than create another host.

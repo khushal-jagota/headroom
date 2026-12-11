@@ -2,6 +2,7 @@ import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { PromptQueueReason } from '../conversation/contracts.ts';
 import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
+import { read_steer_file_preparation } from './data/recipient_deliveries.ts';
 import { read_agent_message } from './data/agent_acceptances.ts';
 
 export function acceptance_wait_fields(
@@ -65,8 +66,14 @@ export function read_message_status(sql: ReadSql, sender: Principal, message_id:
   }
 
   const target = receipt?.target_conversation_id ?? null;
-  const journal = sql.get<{ conversation_id: string; state: string; outcome: string | null }>(
-    'SELECT conversation_id,state,outcome FROM recipient_deliveries WHERE ' +
+  const journal = sql.get<{
+    submission_id: string;
+    attempt_id: string;
+    conversation_id: string;
+    state: string;
+    outcome: string | null;
+  }>(
+    'SELECT submission_id,attempt_id,conversation_id,state,outcome FROM recipient_deliveries WHERE ' +
       (target === null ? "json_extract(payload,'$.sender_message_id')=?" : 'submission_id=?') +
       " AND json_extract(payload,'$.sender.kind')=? AND json_extract(payload,'$.sender.id')=? " +
       'ORDER BY delivery_order DESC LIMIT 1',
@@ -80,6 +87,9 @@ export function read_message_status(sql: ReadSql, sender: Principal, message_id:
     const wait = acceptance_wait_fields(sql, conversation_id);
     if (wait.machine_waiting_reason !== undefined)
       return { message_id, outcome: 'waiting_for_machine', ...wait };
+    const preparation = read_steer_file_preparation(sql, journal);
+    if (preparation?.state === 'waiting' || preparation?.state === 'delivered')
+      return { message_id, outcome: 'preparing_files' };
     if (state === 'held') {
       const held = sql.get<{ queue_reason: PromptQueueReason }>(
         "SELECT json_extract(payload,'$.queue_reason') AS queue_reason FROM conversation_held_prompts " +

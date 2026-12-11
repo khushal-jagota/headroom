@@ -43,6 +43,7 @@ import { steer_never_arrived } from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import {
   STEER_DELIVERY_LIMIT_SECONDS,
+  LEASE_INTERVAL_SECONDS,
   CLEANUP_RECHECK_TIMEOUT_SECONDS,
   DRAIN_RETRY_INITIAL_SECONDS,
   DRAIN_RETRY_MAX_SECONDS,
@@ -351,6 +352,47 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('Prompt outcome does not match its command');
       return outcome;
+    });
+  }
+  supports_steer_file_preparation(child: ChildReference): boolean {
+    const record = this.presence.record();
+    return (
+      this.presence.is_present() &&
+      record?.lease?.prepare_steer_files === true &&
+      !record.lease.admission_stopped &&
+      record.executor_incarnation === child.executor_incarnation
+    );
+  }
+  prepare_steer_files(
+    command: WireValue<'ChildCommand'>,
+  ): Promise<WireValue<'CommandOutcome'> | null> {
+    return this.own(async () => {
+      if (!this.supports_steer_file_preparation(command.child) || !(await this.put(command)))
+        return null;
+      while (
+        this.supports_steer_file_preparation(command.child) &&
+        this.store.child_assignment(command.child) !== null
+      ) {
+        const result = await this.mailbox.wait_result(command.command_id, LEASE_INTERVAL_SECONDS, {
+          signal: this.cancellation.signal,
+        });
+        this.continue_work();
+        if (result === null) continue;
+        const outcome = result.child_outcome;
+        if (
+          result.command_id !== command.command_id ||
+          outcome == null ||
+          outcome.command_id !== command.command_id ||
+          !same_reference(outcome.child, command.child)
+        )
+          throw new ExecutorValidationError('File preparation outcome does not match its command');
+        return outcome;
+      }
+      await this.mailbox.withdraw_waiting(
+        command.command_id,
+        CommandSettlementReason.delivery_withdrawn,
+      );
+      return null;
     });
   }
   deliver_steer(
