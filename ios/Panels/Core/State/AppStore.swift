@@ -13,11 +13,12 @@ import SwiftUI
     let pageEdits = PageSessionRoute()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
+    private(set) var homeCompatibility: HomeCompatibility
     var contentCovered: Bool {
-        serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) ||
+        serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) || homeCompatibility.requiresUpdate ||
             updateActions.cover(updateStatus, connected: updateConnected) != nil
     }
-    var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live) }
+    var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live, homeCompatibility: homeCompatibility) }
     /// Workspace rows from the last view that carried the rail windows. A scope
     /// without them, such as Review alone, keeps the last coherent Workspace.
     var managers: [ManagerSummary] = []
@@ -52,7 +53,10 @@ import SwiftUI
     var executorHealth: ExecutorHealth? { healthResource.value }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
-    var updateConnected: Bool { connection == "Following changes" && updateFailure == nil }
+    var updateConnected: Bool {
+        updateFailure == nil && (connection == "Following changes" ||
+            (homeCompatibility.requiresUpdate && !updateResource.isStale))
+    }
     var errors: [String: ServerReadFailure] = [:]
     var serverUnreachable: Bool {
         errors.values.contains { $0.isServerUnreachable } || chiefResource.failure?.isServerUnreachable == true ||
@@ -102,10 +106,12 @@ import SwiftUI
 
     init(baseURL: URL, session: URLSession = .shared, serverConnection: ServerConnection? = nil, liveTransport: (any LiveSocketTransport)? = nil) {
         let connection = serverConnection ?? ServerConnection(server: baseURL)
+        let homeCompatibility = HomeCompatibility()
+        self.homeCompatibility = homeCompatibility
         self.session = session
         self.serverConnection = connection
         self.liveTransport = liveTransport
-        self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection), transport: liveTransport)
+        self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection, homeCompatibility: homeCompatibility), transport: liveTransport)
         self.baseURL = baseURL
         restore()
     }
@@ -133,7 +139,8 @@ import SwiftUI
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
         self.baseURL = baseURL
         serverConnection.configure(server: baseURL)
-        live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection), transport: liveTransport)
+        homeCompatibility = HomeCompatibility()
+        live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
         updateActions.reset()
         resources.configure(api: client)
         SettingsServerAddress.save(baseURL)

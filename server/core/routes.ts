@@ -1,5 +1,6 @@
 import { ScreenSnapshots } from '../screens/snapshot.ts';
 import { client_version_meta } from '../client_versions/meta.ts';
+import { HOME_COMPATIBILITY_LEVEL } from '../ios_compatibility/policy.ts';
 import type { FastifyInstance } from 'fastify';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,6 +29,7 @@ export async function registerCoreRoutes(
     return {
       test_mode: config.test_mode,
       app_sha: config.app_sha,
+      ios_home_compatibility_level: HOME_COMPATIBILITY_LEVEL,
       ...version_meta,
       ...(await screens.meta()),
     };

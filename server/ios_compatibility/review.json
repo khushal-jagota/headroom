@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "6fc3e46f3a958fad533d8639df208cd9be3c3d0773dce99a5436855216d260c3",
-  "evidence": "Compared live 3db10c66321c620ef6cf7ffbe1a7a8d880452b05 and production main 229ce46e7ef5e80b81ea3a7a2509a010aef72dbc with staging 404c549bfe75c330e50fd29e662ad1b69e212481. Client policy and the build 21 floor are identical. The Review queue, proposal ID decisions, and native route definitions and response contracts have no source changes. The digest changes for stored conversation recovery, HTTP gzip and shutdown cleanup, live navigation lifetime accounting, previews, and executor changes. The approved release plan checks build 21 native requests on both private servers and qualifies build 22 separately in TestFlight."
+  "contract_sha256": "d81770e1da6c17e72d05fdc6c9bd6aea9f190a78c16639a73916749df3658152",
+  "evidence": "The ticket adds only an optional iPhone home compatibility field to the existing server response. Native build 21 retains its request headers, accepted routes, socket protocol, and minimum build. Focused client-version tests check the existing server refusals. The release check accepts the existing floor and requires unexpired external TestFlight availability above it. Signed-device and distribution checks remain part of release preparation."
 }

@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { publication_git } from '../environments/release/publication_identity.ts';
-import { check, check_head_review, contract_digest, REVIEW_PATH } from './check.ts';
+import {
+  check,
+  check_external_testflight,
+  check_head_review,
+  contract_digest,
+  REVIEW_PATH,
+} from './check.ts';
 import { MINIMUM_SUPPORTED_BUILD } from './policy.ts';
 
 test('publication accepts the committed reviewer and refuses a job-edited review', async () => {
@@ -83,3 +89,20 @@ test('publication accepts the committed reviewer and refuses a job-edited review
     }
   }
 }, 15_000);
+
+// The same review check must stop publication if the required build cannot reach testers.
+test('a floor above 21 requires a sufficient unexpired external TestFlight build', () => {
+  const now = Date.parse('2027-01-02T00:00:00Z');
+  const external = { group: 'Panels beta', build: 23, expires_at: '2027-01-03T00:00:00Z' };
+  expect(check_external_testflight(undefined, 21, now)).toBeUndefined();
+  expect(() => check_external_testflight(undefined, 22, now)).toThrow(
+    /available to outside testers/,
+  );
+  expect(() => check_external_testflight({ ...external, build: 21 }, 22, now)).toThrow(
+    /build of 22/,
+  );
+  expect(() =>
+    check_external_testflight({ ...external, expires_at: '2027-01-02T00:00:00Z' }, 22, now),
+  ).toThrow(/expired/);
+  expect(check_external_testflight(external, 22, now)).toEqual(external);
+});
