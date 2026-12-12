@@ -266,7 +266,7 @@
    * hovered sidebar card, and Review's final page with nothing new (with new cards it is full).
    * A pulse is the full colour. */
   --seam-tint: 0;
-  --seam-hover: .64;
+  --seam-hover: .36;
   --seam-final-idle: 0;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
@@ -287,7 +287,7 @@
   --action-berry: #9c286a;
   --action-ochre: #93420c;
   --action-danger: #b42431;
-  --action-color: var(--action-blue);
+  --detail-hover: #a4afff;
   --place-tile-review: var(--action-green);
   --place-tile-review-glyph: #fff;
   --place-tile-review-ink: #fbf3e1;
@@ -850,6 +850,7 @@
     --surface-2: #f5f5f6;
     --surface-rail: #fafafa;
     --stage-ground: #eaeaec;
+    --detail-hover: #524bad;
     --surface-recessed: #eeeeef;
     --surface-raised: #ffffff;
     --surface-hover: #eaeaec;

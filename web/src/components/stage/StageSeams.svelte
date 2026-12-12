@@ -221,7 +221,7 @@
 
 <style>
   /* Inside the Stage's isolated shell, over its ground and under every card and the page. */
-  .stage-seams { opacity:.52; position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
+  .stage-seams { opacity:.22; position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
   .stage-seams > div, .stage-seams :global(.stage-seam-sheet) { position:absolute; inset:0; }
   /* At the end of Review, leave the frame neutral once the pulse settles. */
   [data-seams-layer="final"] { opacity:0; }

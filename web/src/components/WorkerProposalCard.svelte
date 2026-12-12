@@ -324,6 +324,7 @@
   .decision { display:flex; align-items:center; gap:var(--space-1); }
   .decision :global(.button) { height:40px; padding-inline:14px; border-radius:10px; gap:7px; }
   .decision :global(.button[data-send-back]) { background:transparent; }
+  .decision :global(.button[data-send-back]:hover:not(:disabled)) { background:var(--surface-hover); }
   .decision :global(.button[data-accept]:not(:disabled)) { font-weight:600; background:var(--action-green); color:white; }
   .decision :global(.button[data-accept]:hover:not(:disabled)) { background:#043d2d; }
   .decision svg { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }

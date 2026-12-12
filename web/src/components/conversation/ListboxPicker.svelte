@@ -214,8 +214,12 @@
     revealActive();
   });
 
+  // A small variation on the checkmark, fixed for the life of this open menu.
+  const inks = ["green", "blue", "grape", "berry", "ochre"];
+  let tickColor = $state("");
   async function openPanel(): Promise<void> {
     if (disabled) return;
+    tickColor = "var(--action-" + inks[Math.floor(Math.random() * inks.length)] + ")";
     onOpen?.();
     await tick();
     activate(itemOffset+Math.max(0, items.findIndex((item) => item.value === selectedValue)));
@@ -371,6 +375,7 @@
   {#if open}
     <div
       class="listbox-picker-panel"
+      style:--tick-color={tickColor}
       class:rail={kind === "rail"}
       class:compact={kind === "compact"}
       popover="manual"
@@ -481,7 +486,10 @@
   .listbox-picker-option:hover { background-image: var(--interaction-hover); color: var(--text-strong); }
   .listbox-picker-option.cursor { background:var(--surface-selected); color:var(--text-strong); }
   .listbox-picker-option.on { color: var(--text-strong); }
-  .listbox-picker-tick { flex: none; font-family: var(--font-mono); font-size: var(--type-xs); }
+  .listbox-picker-tick { flex:none; font:650 14px var(--font-ui); color:var(--tick-color); }
+  @media (prefers-color-scheme: dark) {
+    .listbox-picker-tick { color:color-mix(in srgb, var(--tick-color) 45%, white); }
+  }
   .listbox-picker-tick:has(svg) { display: grid; place-items: center; width: 14px; min-height: 1em; }
   .listbox-picker-tick svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -514,7 +522,7 @@
   :global([data-conversation-composer]) .compact .listbox-picker-list:focus-visible .listbox-picker-option.cursor {
     box-shadow: inset 0 0 0 var(--cv-focus-width) var(--cv-accent);
   }
-  :global([data-conversation-composer]) .compact .listbox-picker-tick { color: var(--cv-ink); width: 16px; }
+  :global([data-conversation-composer]) .compact .listbox-picker-tick { width: 16px; }
   :global([data-conversation-composer]) .compact .listbox-picker-tick svg { width: 16px; height: 16px; stroke-width: 1.5; }
   /* The composer's model picker is only as wide as its content: the rail fits the longest
      backend name, the list the longest model or effort name, plus row padding. */

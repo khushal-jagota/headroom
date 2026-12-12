@@ -4782,27 +4782,16 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: inherit;
 }
 
-/* Each open menu keeps one ink as its cursor moves. A command that destroys data
- * takes precedence over the decorative palette. */
-[popover] :is(.listbox-picker-option.cursor, .item:focus-visible, .chat-add-item:focus-visible):not(:disabled) {
-  background:var(--action-color);
-  color:white;
+/* Keep long rows neutral. The icon can pick up a little color. */
+@media (hover:hover) {
+  .worker-row:hover .approval-mark--owner,
+  .worker-bands .worker-steps > summary:hover::after,
+  .disclosure-band > summary:hover::after { color:var(--detail-hover); }
 }
-[popover] :is(.listbox-picker-option.cursor, .item:focus-visible) :is(.picker-rail-row-label, .picker-rail-row-detail, .value, .listbox-picker-tick) { color:inherit; }
-[popover] [data-danger] { --action-color:var(--action-danger); }
+[popover] button[data-danger]:is(:focus-visible,:hover):not(:disabled),
 button[data-conversation-held-discard]:is(:focus-visible,:hover):not(:disabled) {
   background:var(--action-danger);
   color:white;
-}
-@media (hover:hover) {
-  body :is(.approved-rail .worker-row, .manager-children .ticket-row, .worker-steps > summary, .disclosure-band > summary, .worker-proposal .reviewer, .decision .button[data-send-back], .button.button--ghost, [popover] .item, [popover] .chat-add-item, [popover] .picker-rail-row, .command-menu .command-row):hover:not(:disabled) {
-    background:var(--action-color);
-    color:white;
-  }
-  body :is(.worker-row, .manager-children .ticket-row, .worker-steps > summary, .disclosure-band > summary, [popover] .item, [popover] .chat-add-item, [popover] .picker-rail-row, .command-menu .command-row):hover:not(:disabled)
-    :is(.ticket-row-title, .approval-mark, .band-count, .disclosure-band-trailing, .value, .picker-rail-row-label, .picker-rail-row-detail, small, svg) { color:inherit; }
-  .worker-steps > summary:hover .step-progress span { background:rgb(255 255 255 / 28%); }
-  .worker-steps > summary:hover .step-progress .complete { background:white; }
 }
 
 /* === The Stage ==============================================================================
