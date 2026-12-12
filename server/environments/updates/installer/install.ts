@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { is_object } from '../codec.ts';
 import { read_record_json } from '../attempts.ts';
 import { release_update_marker, with_installer_lock } from '../../write_admission.ts';
+import { forget_served_folder_moves } from './folder_moves.ts';
 import { assert_installer_path, PREVIOUS_APP_PREFIX, STAGED_APP_PREFIX } from './configuration.ts';
 import { error_detail, InstallFailed } from './commands.ts';
 import { pin_existing, release_path, select_release, selected_release } from './selection.ts';
@@ -324,6 +325,11 @@ async function install_locked(
   }
   if (completion_detail) record.record('auxiliary_restart_failed', undefined, completion_detail);
   record.record('done', 'done', completion_detail);
+  try {
+    forget_served_folder_moves(request.database, request.attempt_id);
+  } catch (error) {
+    io.stderr(`Could not remove the completed folder journal: ${problem(error)}\n`);
+  }
   release_update_marker(request.data_directory, request.attempt_id);
   assert_installer_path(request.current_root);
   for (const folder of readdirSync(request.current_root)) {

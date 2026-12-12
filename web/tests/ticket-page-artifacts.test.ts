@@ -28,6 +28,7 @@ it("decodes retained Manager file addresses and emits the same canonical target"
   expect(targetFromPreviewHref("#/preview?source=sprint-item&item=si_existing&path=artifacts%2Fplan.md")).toEqual(expected);
   expect(targetFromPreviewHref("#/preview?source=manager&manager=si_existing&path=artifacts%2Fplan.md")).toEqual(expected);
   expect(managerFileHref(expected)).toBe("/files/managers/si_existing/artifacts/plan.md");
+  expect(targetFromHref("/files/managers/m_replaced/artifacts/plan.md")).toEqual({...expected,managerId:"m_replaced"});
   expect(previewHashHref(expected)).toBe("#/preview?source=manager&manager=si_existing&path=artifacts%2Fplan.md");
 });
 

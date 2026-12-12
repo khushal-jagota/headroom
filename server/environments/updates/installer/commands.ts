@@ -373,7 +373,7 @@ export function create_installer_effects(
       assert_installer_path(request.database, execution.environment);
       assert_installer_path(app, execution.environment);
       assert_installer_path(main, execution.environment);
-      const argv = [request.node_executable, main, snapshot, request.database];
+      const argv = [request.node_executable, main, snapshot, request.database, request.attempt_id];
       await run_installer_command(argv, value, {
         check: true,
         output: 'inherit',

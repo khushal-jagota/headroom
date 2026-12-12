@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import { readConversationSessionValue } from "./managerPersistence";
 import type { SendOwner } from "./ownerSend";
 
 /** The words somebody typed and has not sent.
@@ -11,7 +12,7 @@ const PREFIX = "panels:composer-draft:";
 
 export function readComposerDraft(key: string): string {
   try {
-    return window.sessionStorage.getItem(PREFIX + key) ?? "";
+    return readConversationSessionValue(PREFIX, key) ?? "";
   } catch {
     return "";
   }
@@ -26,10 +27,10 @@ export function writeComposerDraft(key: string, text: string): void {
   }
 }
 
-/** Keep the page keys already in this tab, including the original Manager key. */
+/** Review, the workspace and file previews address the same recipient. */
 export function messageDraftKey(owner: SendOwner): string {
   if (owner.kind === "chief") return "owner:chief";
-  return owner.kind === "manager" ? `owner:sprint-item:${owner.id}` : `owner:ticket:${owner.id}`;
+  return `owner:${owner.kind}:${owner.id}`;
 }
 
 // A card and its file bar can be on screen together. Edits reach both immediately.

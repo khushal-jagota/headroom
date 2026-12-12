@@ -65,11 +65,9 @@ export function set_preference(
 }
 export function seed_shipped_notification_preferences(sql: TransactionSql): void {
   if (sql.get('SELECT 1 FROM notification_preferences LIMIT 1')) return;
-  const historical = !!sql.get("SELECT 1 FROM sqlite_master WHERE name='sprint_items'");
   sql.run(
     `INSERT INTO notification_preferences(subject_key,notification_type,enabled,updated_at)
-    VALUES (?,'errored',0,0)`,
-    [historical ? 'sprint_item_supervisors' : 'managers'],
+    VALUES ('managers','errored',0,0)`,
   );
 }
 export function get_or_create_web_push_identity(sql: TransactionSql, now: number): WebPushIdentity {

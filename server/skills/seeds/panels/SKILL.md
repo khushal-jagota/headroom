@@ -155,9 +155,7 @@ occurrence receipts, and do not create Days. Old planning schedules are retired 
 replacement. Historical evidence does not authorize new calendar work. Ticket backlog
 pauses work reversibly, delete removes a Ticket, and done records successful completion.
 
-## Retained Manager identities
+## Managers
 
-If your stored role says Sprint Item supervisor, read `panels-manager`.
-If that skill is absent before release activation, read `panels-sprint-item-supervisor`.
-`PLAN_SPRINT_ITEM_ID` and `PLAN_MANAGER_ID` name the same retained Manager identity.
-If both exist and differ, stop and report the identity conflict.
+Managers use `PLAN_MANAGER_ID`. Workers stay nested beneath their assigned Manager.
+Chief is an explicit alternative assignment and keeps its existing authority.
