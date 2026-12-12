@@ -23,6 +23,7 @@ import type {
 } from './contracts.ts';
 import { HttpTimeout, http_error } from './errors.ts';
 import { ExecutorLinkAgent } from './executor_link.ts';
+import { close_preview_channel } from '../../../previews/relay.ts';
 /** Requests to the local link name `localhost`; the agent connects to the socket. */
 function request_origin(address: string): string {
   return local_server_address(address) === null ? new URL(address).origin : 'http://localhost';
@@ -85,6 +86,10 @@ export class HttpSessions {
     this.connectors = connectors;
     this.options = options;
   }
+  /**
+   * A preview channel owns its connection. A pooled socket can carry the pool's idle timer,
+   * which an upgrade does not clear, and that timer would destroy the live channel.
+   */
   async websocket(path: string, headers: Readonly<Record<string, string>>): Promise<WebSocket> {
     const session = this.session('reads');
     const address = this.address;
@@ -92,7 +97,7 @@ export class HttpSessions {
     target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
     const current = this.options.server_link?.current();
     const socket = new WebSocket(target, {
-      agent: session.agent,
+      agent: this.agent(address, { keepAlive: false }),
       perMessageDeflate: false,
       maxPayload: 65540,
       handshakeTimeout: HTTP_CONNECT_TIMEOUT_SECONDS * 1000,
@@ -141,23 +146,14 @@ export class HttpSessions {
     let session = this.sessions.get(loop);
     if (session) return session;
     const address = this.address,
-      link_socket = local_server_address(address),
-      settings = this.connectors[loop],
-      Agent = this.origin.startsWith('https:') ? https.Agent : http.Agent;
-    const agent_options: https.AgentOptions = {
-      keepAlive: !settings.force_close,
-      maxSockets: settings.limit || Infinity,
-      maxFreeSockets: settings.limit || 256,
-      ...(this.origin.startsWith('https:') ? this.options.tls : {}),
-      // Explicit true also overrides NODE_TLS_REJECT_UNAUTHORIZED=0.
-      rejectUnauthorized: true,
-    };
+      settings = this.connectors[loop];
     session = {
       address,
-      agent:
-        link_socket === null
-          ? new Agent(agent_options)
-          : new ExecutorLinkAgent(link_socket, agent_options),
+      agent: this.agent(address, {
+        keepAlive: !settings.force_close,
+        maxSockets: settings.limit || Infinity,
+        maxFreeSockets: settings.limit || 256,
+      }),
       sockets: new Map(),
       requests: new Set(),
       websockets: new Set(),
@@ -180,6 +176,13 @@ export class HttpSessions {
     });
     this.sessions.set(loop, session);
     return session;
+  }
+  private agent(address: string, options: http.AgentOptions): http.Agent {
+    const link_socket = local_server_address(address);
+    if (link_socket !== null) return new ExecutorLinkAgent(link_socket, options);
+    if (!address.startsWith('https:')) return new http.Agent(options);
+    // Explicit true also overrides NODE_TLS_REJECT_UNAUTHORIZED=0.
+    return new https.Agent({ ...options, ...this.options.tls, rejectUnauthorized: true });
   }
   private retain<T>(session: Session, operation: Promise<T>): Promise<T> {
     session.actual.add(operation);
@@ -282,7 +285,7 @@ export class HttpSessions {
     const origin = accepted?.server_url ?? this.address;
     if (local_server_address(origin) !== local_server_address(session.address)) {
       // The address moved between the local link and HTTPS. Fresh sessions get the right agent.
-      void this.reset();
+      void this.reset('The machine changed its home address.');
       throw new ServerLifecycleError('The server address changed; the HTTP sessions restart.');
     }
     const target = new URL(input.path, request_origin(origin));
@@ -442,7 +445,8 @@ export class HttpSessions {
       session.requests.delete(request);
     }
   }
-  reset(): Promise<void> {
+  /** End every session. Preview channels still open get `reason` in their close frame. */
+  reset(reason = 'The machine reset its connection to the home.'): Promise<void> {
     const sessions = [...this.sessions.values()];
     this.sessions.clear();
     const actual = (async () => {
@@ -452,7 +456,8 @@ export class HttpSessions {
         session.idle.clear();
         for (const request of session.requests)
           request.destroy(new DOMException('HTTP sessions reset', 'AbortError'));
-        for (const socket of session.websockets) socket.terminate();
+        // A channel already closing keeps its owner's reason and deadline.
+        for (const socket of session.websockets) close_preview_channel(socket, reason);
         session.agent.destroy();
       }
       for (const session of sessions) {
@@ -469,7 +474,7 @@ export class HttpSessions {
   }
   close(): Promise<void> {
     this.closed = true;
-    void this.reset();
+    void this.reset('The preview machine stopped.');
     return this.settled();
   }
   async settled(): Promise<void> {

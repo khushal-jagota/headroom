@@ -1,3 +1,4 @@
+import { is_body_read } from '../../../server/core/http/body_reads';
 import type { ClientIdentity } from '../../../server/client_versions/contracts';
 import { REQUEST_LIMIT_MS } from './requestLimit/config';
 import { signalWithLimit } from './requestLimit/limit';
@@ -77,6 +78,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
     } catch { /* External requests do not wait on Panels admission. */ }
   }
   const updateWrite = local && !["GET", "HEAD", "OPTIONS"].includes(method)
+    && !is_body_read(method, path.split("?")[0])
     && !path.startsWith("/api/updates") && !path.startsWith("/api/executor/");
   let retained: string | null = null;
   try {

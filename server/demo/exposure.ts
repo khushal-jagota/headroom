@@ -26,6 +26,10 @@ const reads = new Set([
   '/api/tickets/:ticket_id/workspace/fields/:field',
   '/api/managers',
   '/api/managers/:item_id/workspace',
+  '/api/managers/:item_id/workspace-content',
+  '/api/managers/:item_id/page',
+  '/api/managers/:item_id/page/readings',
+  '/api/headlines',
   '/api/chief/conversation',
   '/api/chief/page',
   '/api/workers/chief-of-staff/settings',
@@ -46,7 +50,9 @@ const reads = new Set([
   decision,
 ]);
 const writes = new Set([decision, '/api/review-skips', conversation + '/owner-read']);
+const bodyReads = new Set(['/api/navigation/view/snapshot']);
 const resources = new Set([
+  '/api/headlines',
   '/api/chief/page',
   '/api/chief/conversation/start-values',
   '/api/workers/chief-of-staff/settings',
@@ -60,6 +66,9 @@ const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
 
 export const DEMO_REQUEST_BURST = 240;
+// Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
+export const DEMO_REFUSAL_MESSAGE =
+  'This sample home shows sample work only. It does not send messages or run agents.';
 const REQUESTS_PER_SECOND = 20;
 
 export function createDemoExposure(now = () => performance.now()): HttpExposure {
@@ -69,7 +78,7 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
     // The router supplies its matched pattern. Unlisted routes always fail closed.
     allows(method, route) {
       if (method === 'GET' || method === 'HEAD') return reads.has(route);
-      return method === 'POST' && writes.has(route);
+      return method === 'POST' && (writes.has(route) || bodyReads.has(route));
     },
     allowsBody(method, route, body) {
       if (method !== 'POST' || route !== decision || !is_record(body)) return true;
@@ -95,5 +104,6 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
     maxLiveConnections: 16,
     maxLiveSubscriptions: 16,
     executorTransport: false,
+    refusalMessage: DEMO_REFUSAL_MESSAGE,
   };
 }

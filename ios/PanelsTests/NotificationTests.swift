@@ -7,6 +7,7 @@ final class NotificationTests: XCTestCase {
     func testExistingWebRoutesAndReviewItemBecomeNativeDestinations() {
         XCTAssertEqual(NotificationRouting.destination("/#/workspace/t_42"), .ticket("t_42"))
         XCTAssertEqual(NotificationRouting.destination("/#/workspace/item/m_9"), .orchestrator("m_9"))
+        XCTAssertEqual(NotificationRouting.destination("/#/workspace/manager/m_9"), .orchestrator("m_9"))
         XCTAssertEqual(NotificationRouting.destination("/#/agents/chief-of-staff"), .chief)
         XCTAssertEqual(NotificationRouting.destination("/#/review?ticket=t_42"), .review(ticketID: "t_42"))
         XCTAssertEqual(NotificationRouting.destination("/#/review"), .review(ticketID: nil))

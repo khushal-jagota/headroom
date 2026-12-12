@@ -101,10 +101,18 @@ export class MachinePreviews {
       socket.terminate();
       throw new PreviewError('The preview registration was replaced.');
     }
-    entry.relay = new PreviewRelay(socket, (stream) => this.own(this.connect(entry, stream)));
-    socket.once('close', (code, reason) =>
-      this.end(entry, preview_end_reason(code, reason) ?? 'The preview home disconnected.'),
-    );
+    const relay = new PreviewRelay(socket, (stream) => this.own(this.connect(entry, stream)));
+    entry.relay = relay;
+    socket.once('close', (code, reason) => {
+      const stated = preview_end_reason(code, reason);
+      if (stated) return this.end(entry, stated);
+      // The home sent no reason. Log what this side saw, so the cause is not lost.
+      console.info('Preview channel closed without a reason on machine', ticket_id, generation, {
+        code,
+        local_reason: relay.local_reason ?? null,
+      });
+      this.end(entry, relay.local_reason ?? `The preview home disconnected with code ${code}.`);
+    });
   }
   private async require_worktree(entry: Prepared): Promise<void> {
     const worktree = await realpath(entry.worktree).catch((error: NodeJS.ErrnoException) => {

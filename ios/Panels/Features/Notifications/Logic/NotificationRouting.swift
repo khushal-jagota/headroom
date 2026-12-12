@@ -83,7 +83,8 @@ enum NotificationRouting {
         }
         guard parts.query == nil else { return nil }
         if parts.path == "/agents/chief-of-staff" || parts.path == "/workspace/chief-of-staff" { return .chief }
-        if components.count == 4, components[1] == "workspace", components[2] == "item",
+        if components.count == 4, components[1] == "workspace",
+           ["manager", "item"].contains(components[2]),
            let id = identifier(components[3]) { return .orchestrator(id) }
         if components.count == 3, components[1] == "workspace",
            let id = identifier(components[2]) { return .ticket(id) }

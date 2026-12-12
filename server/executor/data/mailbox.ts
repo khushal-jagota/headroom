@@ -143,7 +143,8 @@ function insert(
     [
       command.command_id,
       incarnation,
-      operation(command),
+      // The legacy read_model_list storage bucket also holds non-native mailbox work.
+      child?.operation === 'prepare_steer_files' ? 'read_model_list' : operation(command),
       child?.child.conversation_id ?? null,
       child?.child.child_id ?? null,
       turn_number,
@@ -898,7 +899,13 @@ export function fetch(
     if (withdrawn_ids.has(command.command_id) || moved_conversations.has(row.conversation_id))
       continue;
     if (row.state === 'waiting') {
-      if (!recipient_command_is_current(tx, command.command_id)) {
+      if (
+        !recipient_command_is_current(
+          tx,
+          command.command_id,
+          command.child_command?.operation === 'prepare_steer_files',
+        )
+      ) {
         const outcome = prepared_value(entry.outcomes.get('recipient_changed')!);
         tx.run(
           "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_sequence=?",
@@ -1175,7 +1182,14 @@ export function command_for_input(
   machine_id = ORIGINAL_MAC_MACHINE_ID,
 ): WireValue<'ChildCommand'> | null {
   const row = command_row(sql, command_id, machine_id);
-  return row === null || is_settled(row) ? null : (row.command.child_command ?? null);
+  if (row === null || is_settled(row)) return null;
+  const command = row.command.child_command ?? null;
+  if (
+    command?.operation === 'prepare_steer_files' &&
+    !recipient_command_is_current(sql, command_id, true)
+  )
+    return null;
+  return command;
 }
 export function start_of(
   sql: ReadSql,

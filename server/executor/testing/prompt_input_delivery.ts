@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { expect, vi } from 'vitest';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
+import { BackendSteerAccepted } from '../../conversation/backends/contracts.ts';
 import type { BackendChild } from '../../conversation/backends/contracts.ts';
 import { FifoLock } from '../../conversation/runtime/state.ts';
 import type { HomeExecutor } from '../home_transport.ts';
@@ -111,7 +112,26 @@ export async function prove_command_download(
     content: Parameters<BackendChild['write_prompt']>[1],
   ) => void | Promise<void>,
 ) {
-  const reference = command.child;
+  const connected = connected_input_commands(client, command.child, root, inspect_prompt);
+  try {
+    const outcome = await connected.run(command);
+    expect(connected.write_prompt).toHaveBeenCalledOnce();
+    return outcome;
+  } finally {
+    await connected.close();
+  }
+}
+
+export function connected_input_commands(
+  client: MachineHttpClient,
+  reference: ChildReference,
+  root: string,
+  inspect_prompt: (
+    store: ConversationMessageFiles,
+    content: Parameters<BackendChild['write_prompt']>[1],
+    mode: 'prompt' | 'steer',
+  ) => void | Promise<void>,
+) {
   const paths = new ExecutorPaths(
     join(realpathSync(root), 'prompt-machine', reference.conversation_id),
   );
@@ -122,21 +142,32 @@ export async function prove_command_download(
   });
   const store = new ConversationMessageFiles(paths.message_files_anchor);
   let inspection_failure: unknown;
-  const write_prompt = vi.fn<BackendChild['write_prompt']>(async (turn, content) => {
-    expect(turn.conversation_id).toBe(reference.conversation_id);
+  const inspect = async (
+    turn: Parameters<BackendChild['write_prompt']>[0],
+    content: Parameters<BackendChild['write_prompt']>[1],
+    mode: 'prompt' | 'steer',
+  ) => {
     try {
-      await inspect_prompt(store, content);
+      expect(turn.conversation_id).toBe(reference.conversation_id);
+      await inspect_prompt(store, content, mode);
     } catch (error) {
       inspection_failure = error;
       throw error;
     }
+  };
+  const write_prompt = vi.fn<BackendChild['write_prompt']>(async (turn, content) => {
+    await inspect(turn, content, 'prompt');
     return { composed_content_delivered: true, agent_acceptance_proven: true };
+  });
+  const steer = vi.fn<BackendChild['steer']>(async (turn, content) => {
+    await inspect(turn, content, 'steer');
+    return new BackendSteerAccepted({ composed_content_delivered: true });
   });
   const child = {
     reference,
     active_turn: null,
     lock: new FifoLock(),
-    native: { write_prompt },
+    native: { write_prompt, steer },
   } as unknown as MachineRunningChild;
   const commands = new MachineCommandService({
     incarnation: reference.executor_incarnation,
@@ -151,13 +182,17 @@ export async function prove_command_download(
     },
     now_ms: Date.now,
   } as unknown as MachineCommandDependencies);
-  try {
-    const outcome = await commands.run(command);
-    expect(write_prompt).toHaveBeenCalledOnce();
-    if (inspection_failure) throw inspection_failure;
-    return outcome;
-  } finally {
-    await files.stop({ deadline: performance.now() / 1000 + 5 });
-    await files.settled();
-  }
+  return {
+    write_prompt,
+    steer,
+    async run(command: ChildCommand) {
+      const result = await commands.run(command);
+      if (inspection_failure) throw inspection_failure;
+      return result;
+    },
+    async close() {
+      await files.stop({ deadline: performance.now() / 1000 + 5 });
+      await files.settled();
+    },
+  };
 }

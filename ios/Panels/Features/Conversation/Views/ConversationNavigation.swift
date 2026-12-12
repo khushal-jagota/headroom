@@ -719,7 +719,7 @@ struct ConversationDetailSmokeView: View {
         RouteStack(path: $path) {
             List {
                 NavigationLink("Ticket fixture", value: AppRoute.ticket("t_02zd37tz"))
-                NavigationLink("Orchestrator fixture", value: AppRoute.orchestrator("si_4chgag3w"))
+                NavigationLink("Manager fixture", value: AppRoute.orchestrator("si_4chgag3w"))
                 NavigationLink("Chief fixture", value: AppRoute.chief)
             }.panelsScreen()
         }

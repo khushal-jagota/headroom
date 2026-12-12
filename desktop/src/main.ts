@@ -10,6 +10,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  powerMonitor,
   session,
   shell,
   type IpcMainInvokeEvent,
@@ -32,7 +33,7 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
+import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
@@ -486,6 +487,11 @@ void app.whenReady().then(async () => {
   if (!await prepareApplicationLocation()) return;
   handleAppScheme();
   answerPermissionRequests();
+  powerMonitor.on('resume', () => {
+    const resumedAt = Date.now();
+    const contents = mainWindow?.webContents;
+    if (contents && isScreensDocument(contents.getURL())) contents.send(RESUME_CHANNEL, resumedAt);
+  });
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
   if (app.isPackaged && process.platform === 'darwin') shellUpdates = startShellUpdates(serverAddress, updateRun.current);

@@ -1,13 +1,14 @@
 <script lang="ts">
   /** Usage in the sidebar's bottom card: each account, its limits as bars grouped by model, and
-   *  the percent left, with the one refresh in its header. It reads the same server reading as
-   *  the Usage section in Settings and starts the same refresh; the plan and the reset times
-   *  stay there. */
+   *  the time until each limit resets, with the one refresh in its header. The bar shows what is
+   *  left, and the meter says the percent to a screen reader. It reads the same server reading as
+   *  the Usage section in Settings and starts the same refresh; the plan stays there. */
   import KeyCaps from "../keyboard/KeyCaps.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";
-  import { refreshUsageAccounts } from "../../lib/usage/usageAccounts";
+  import { onMount } from "svelte";
+  import { refreshUsageAccounts, resetsIn } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { usageWindowGroups } from "../../lib/usage/usageWindowGroups";
@@ -18,6 +19,9 @@
   let starting = $state(false);
   let refreshError = $state<string | null>(null);
   const busy = $derived(starting || limits.data?.refresh.running === true);
+  // The reset times count down while the card is open.
+  let now = $state(Date.now());
+  onMount(() => { const timer = setInterval(() => now = Date.now(), 30_000); return () => clearInterval(timer); });
 
   async function refresh(): Promise<void> {
     if (busy) return;
@@ -54,10 +58,11 @@
             {#if group.model_scope !== null}<div class="usage-card-scope">{group.model_scope}</div>{/if}
             {#each group.rows as { window, label } (window.id)}
               {@const left = window.remaining_percent}
+              {@const reset = resetsIn(window.resets_at, now)}
               <div class="usage-card-window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)}>
                 <span class="usage-card-label">{label}</span>
-                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
-                <b>{left}% left</b>
+                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
+                <b class:is-none={!reset} aria-hidden="true" data-usage-card-reset>{reset || "—"}</b>
               </div>
             {/each}
           {/each}
@@ -94,6 +99,8 @@
   .usage-card-window { display:grid; grid-template-columns:58px minmax(0,1fr) minmax(62px,auto); align-items:center; gap:10px; height:24px; font-size:var(--type-small); color:var(--tone-secondary); }
   .usage-card-label { white-space:nowrap; }
   .usage-card-window b { text-align:right; font-weight:500; color:var(--tone-strong); font-variant-numeric:tabular-nums; white-space:nowrap; transition:color var(--motion-fast) var(--motion-ease); }
+  /* No reset in the reading: a faint dash, still red when the limit is nearly spent. */
+  b.is-none { font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .usage-card-meter { position:relative; height:4px; border-radius:var(--radius-pill); background:var(--surface-recessed); overflow:hidden; }
   .usage-card-fill { position:absolute; inset:0 auto 0 0; border-radius:inherit; background:var(--account-color); transition:opacity var(--motion-base) var(--motion-ease); }
   .is-spent b { color:var(--accent-error); }

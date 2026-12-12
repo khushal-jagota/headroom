@@ -55,6 +55,25 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
   ).toContain('filed a proposal');
 });
 
+test('a queued review that returns to the same holder names the latest mover', () => {
+  const db = fixture();
+  const chief = { kind: 'chief', id: 'chief' } as const;
+  const ticket = propose(db, create(db), 'Review this.');
+  edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
+  const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
+  expect(stale.message).toContain('The user moved the review of Test ticket to you.');
+
+  edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
+  edit(db, ticket, { ceiling_holder: chief }, chief, now);
+
+  expect(db.write((tx) => needs.admit_notice_submission(tx, stale.submission_id, now))).toBe(
+    'notice_occasion_ended',
+  );
+  const current = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
+  expect(current.message).toContain('You now hold the review of Test ticket.');
+  expect(current.message).not.toContain('The user moved the review');
+});
+
 test('automatic work for new Tickets only offers their notices', () => {
   const db = fixture();
   const copied = create(db, { now: 1, title: 'Copied' });

@@ -58,7 +58,7 @@ Every web composer accepts files through one picker, file paste, and a drop onto
 
 A Manager can give one Worker a readable copy with `panels send-message --ticket <ticket-id> --message "Review these files" --file report.html --file screenshot.png`. Home accepts the message when it holds all the files and saves the delivery. Each file can be up to 250 MiB. The Worker's prompt lists local paths that the machine downloads before delivery.
 
-The CLI returns the message ID and any wait reason that Home knows at acceptance. The sender can run `panels message status MESSAGE_ID` to see the current wait or outcome. Use `--json` for structured output.
+The CLI returns the message ID and any wait reason that Home knows at acceptance. The sender can run `panels message status MESSAGE_ID` to see a machine wait, file preparation, a held message, or its outcome. A failed transfer gives a refusal with its reason. Use `--json` for structured output.
 
 A Home artifact link such as `/files/managers/<manager-id>/artifacts/report.html` points to the served copy. Paste the link for someone who needs to open the artifact in Panels. Use `--file` when the Worker needs a local copy. During a Home-first update, an older sending machine can return an update error for attachments. Text sends still work.
 
@@ -80,11 +80,13 @@ A Manager reset that interrupts a failed child recovery retains the existing con
 
 A busy agent is not a refusal. The sender picks how a busy agent meets the message:
 
-- **Steer**, the default for messages from people and Panels system prompts, injects text into the running turn when the backend's driver says it can steer an active turn. Antigravity cannot, so a message sent during its turn waits for the turn to end.
+- **Steer**, the default for messages from people and Panels system prompts, adds the message to a running turn that can accept it. Codex and Claude can accept attachments on machines with file preparation support. Antigravity waits for the turn to end.
 - **Queue** holds the message until the agent is free.
 - **Send now** ends the running turn and runs this message ahead of anything held.
 
-Messages that cannot join a running turn, such as attachments or a model change, wait in the queue with a visible reason. A refused steer also waits there, and a held message promoted to steer keeps its place when the steer is refused. **Stop** ends the running turn.
+The recipient's machine prepares and verifies all attachments before the steer deadline starts. Text steers and turn completion can proceed during the transfer. If the same turn still accepts the message, it receives the original text and attachments. If the turn changes, the same message waits for the next eligible prompt. Older machines hold attachment messages until the turn ends.
+
+A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** ends the running turn.
 
 A send is done at acceptance, in every mode. The composer finishes when home accepts the message, and Review finishes the card. The send button keeps the plain arrow throughout the send. Delivery can come much later when the agent is busy. A failure after acceptance does not return to the composer: the recipient's conversation draws the message as refused or uncertain, with Try again and Edit, from stored rows. The iPhone outbox shows done earlier, at its local save, because it works offline.
 

@@ -34,6 +34,7 @@ import {
   write_assignment_notice,
   write_completion_notice,
 } from '../../needs/data.ts';
+import { review_handoff } from '../logic/review_transfer.ts';
 import { observe_ticket_workspace } from '../../ticket_workspaces/data.ts';
 import { observe_ticket_history } from '../../conversation/history/ticket_catalog.ts';
 import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
@@ -216,10 +217,11 @@ function assignee(image: TicketImage): Principal {
 const observe_ticket_needs: TicketObserver = (tx, change) => {
   for (const ticket of change.tickets) {
     if (!loads(ticket)) continue;
+    const { before, after } = ticket;
     reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
       stops_live_turn: change.stops_live_turn,
+      handoff: review_handoff(before, after, change.actor),
     });
-    const { before, after } = ticket;
     if (before === null || after === null) continue;
     const from = assignee(before);
     const to = assignee(after);

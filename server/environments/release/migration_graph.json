@@ -228,6 +228,9 @@
     "ts_20261216_completion_notices": [
       "ts_20261215_conversation_message_search"
     ],
+    "ts_20261217_manager_terms": [
+      "ts_20261216_completion_notices"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

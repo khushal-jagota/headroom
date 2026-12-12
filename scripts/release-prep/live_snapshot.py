@@ -16,13 +16,16 @@ def skills():
     out = {}
     for root in ROOTS:
         root = os.path.expanduser(root)
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        if os.path.islink(root):
+            out[root] = {"link": os.readlink(root)}
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
             for name in dirnames + filenames:
                 p = os.path.join(dirpath, name)
                 entry = {}
                 if os.path.islink(p):
                     entry["link"] = os.readlink(p)
-                if os.path.isfile(p):
+                elif os.path.isfile(p):
                     entry["sha256"] = sha(p)
                 out[p] = entry
     return out

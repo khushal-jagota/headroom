@@ -199,7 +199,8 @@ test('an edit of a settled field changes the value and starts no work', async ()
 
 test('a holder move hands the parked proposal to the new holder', async () => {
   const world = await open_world();
-  const manager = await world.create_manager();
+  const manager = await world.create_manager('Procurement');
+  await world.owner.message('chief', 'Start the Chief conversation.');
   const ticket = await world.create({
     supervisor: { manager },
     ceiling: 'needs_what_changes',
@@ -218,9 +219,11 @@ test('a holder move hands the parked proposal to the new holder', async () => {
     needs: 'agent_approval',
     ceiling_holder: { kind: 'manager', id: manager },
   });
-  // The new holder hears once: the review notice that the move derives. The separate handover
-  // message went with the best-effort review transfer sends ("Derive needs and run the mover").
-  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
+  const [notice, ...more] = world.take();
+  expect(more).toEqual([]);
+  expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
+  expect(notice!.text).toContain('The user moved the review of Behavior Ticket to you.');
+  expect(notice!.text).toContain('filed a proposal for');
   // Back to the owner: the Manager hears nothing more, and the review list shows it.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
@@ -229,12 +232,29 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   expect(world.take()).toEqual([]);
   const review = await world.review();
   expect(JSON.stringify(review.cards)).toContain(ticket);
+
+  const handed = await world.chief().edit(ticket, {
+    ceiling_holder: { kind: 'manager', id: manager },
+  });
+  expect(handed.status).toBe(200);
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    {
+      to: `manager:${manager}`,
+      kind: 'notice',
+      text: expect.stringContaining('The Chief moved the review of Behavior Ticket to you.'),
+    },
+  ]);
+  expect(await world.owner_messages(ticket)).toEqual([
+    'The Chief moved the review of Behavior Ticket to Procurement.',
+  ]);
 });
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {
   const world = await open_world();
   const first = await world.create_manager('First Manager');
   const second = await world.create_manager('Second Manager');
+  await world.owner.message('chief', 'Start the Chief conversation.');
   const ticket = await world.create({
     supervisor: { manager: first },
     ceiling: 'needs_what_changes',
@@ -245,7 +265,7 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.settle();
   world.take();
   expect(world.attention(ticket).on).toEqual([]);
-  expect((await world.owner.move(ticket, { manager: second })).status).toBe(200);
+  expect((await world.chief().move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
   // The old Manager can no longer act, so the proposal returns to the owner, as attention.
   expect(await world.ticket(ticket)).toMatchObject({
@@ -257,12 +277,24 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
     on: ['awaiting_approval'],
     raised: { awaiting_approval: 1 },
   });
-  // The new Manager hears of the move once. The old one hears nothing.
-  const [moved, ...rest] = world.take();
-  expect(rest).toEqual([]);
-  expect(moved).toMatchObject({ to: `manager:${second}`, kind: 'notice', ticket });
-  expect(moved!.text).toContain(
-    `The owner moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
+  const notices = world.take();
+  expect(notices).toHaveLength(2);
+  expect(notices).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        to: `manager:${second}`,
+        kind: 'notice',
+        ticket,
+        text: expect.stringContaining(
+          `The Chief moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
+        ),
+      }),
+      expect.objectContaining({
+        to: `manager:${first}`,
+        kind: 'notice',
+        text: expect.stringContaining('The Chief moved the review of Behavior Ticket to the user.'),
+      }),
+    ]),
   );
   await world.settle();
   expect(world.take()).toEqual([]);

@@ -873,6 +873,7 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
           incarnation: identity.executor_incarnation,
           protocol: String(identity.protocol_version),
           require_current: () => endpoint.check_preview_current(identity),
+          present: () => endpoint.presence.is_present(),
         },
         match[1]!,
         request,

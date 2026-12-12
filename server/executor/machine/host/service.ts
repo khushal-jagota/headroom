@@ -248,6 +248,13 @@ export class MachineHostService {
         files: this.files,
         transfer: this.transfer,
         owners_root,
+        ...(scope === 'manager'
+          ? {
+              owner_for_folder: (folder: string) =>
+                configuration.paths.manager_workspaces.owner_for_folder(folder),
+              home_for_owner: (owner: string) => configuration.paths.manager_home(owner),
+            }
+          : {}),
         now_ns: () => BigInt(Date.now()) * 1_000_000n,
         warn: console.warn,
       });

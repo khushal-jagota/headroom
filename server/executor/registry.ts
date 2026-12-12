@@ -170,6 +170,7 @@ export class HomeExecutorRegistry {
       incarnation: identity.executor_incarnation,
       protocol: String(identity.protocol_version),
       require_current: () => endpoint.check_preview_current(identity),
+      present: () => endpoint.presence.is_present(),
     };
   }
 

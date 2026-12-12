@@ -146,6 +146,7 @@ export type ChildCommandArguments = (
   | StartRun
   | WritePrompt
   | Steer
+  | PrepareSteerFiles
   | CancelTurn
   | AnswerPermission
   | AnswerUserInput
@@ -156,6 +157,7 @@ export type ChildOperation =
   | 'start'
   | 'write_prompt'
   | 'steer'
+  | 'prepare_steer_files'
   | 'cancel_running_turn'
   | 'answer_permission_ask'
   | 'answer_user_input'
@@ -304,6 +306,7 @@ export type LeaseRequest = {
   legacy_cleanup_notice?: string | null;
   mac_wall_clock_ms: number;
   oldest_item_age_ms: number | null;
+  prepare_steer_files?: boolean;
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
@@ -418,6 +421,7 @@ export type PermissionAskRaised = { ask: BackendPermissionAsk };
 export type PlanEntry = { status: PlanEntryStatus; text: string };
 export type PlanEntryStatus = 'pending' | 'in_progress' | 'completed';
 export type PlanUpdated = { entries: PlanEntry[] };
+export type PrepareSteerFiles = { kind: 'prepare_steer_files'; stored_file_ids: string[] };
 export type PresenceClass = 'present' | 'asleep' | 'not_heard_from' | 'never' | 'refused';
 export type PreviewRequest = { generation: string; port: number; ticket_id: string };
 export type PreviewResult = { error: string | null };
@@ -482,6 +486,7 @@ export type StartRun = {
 export type Steer = {
   content: MessageContent;
   kind?: 'steer';
+  prepared_files_command_id?: string;
   sender_content?: MessageContent | null;
   sender_label: string;
 };

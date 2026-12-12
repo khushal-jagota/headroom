@@ -47,8 +47,8 @@ describe("historical shell addresses", () => {
   it("leaves unknown routes explicit", () => {
     expect(canonicalShellHash("#/config/unknown/detail")).toBe("#/settings/config/unknown/detail");
     expect(canonicalShellHash("#/agents/unknown")).toBe("#/agents/unknown");
-    expect(canonicalShellHash("#/settings/config/sprint-item-supervisor"))
-      .toBe("#/settings/config/sprint-item-supervisor");
+    expect(canonicalShellHash("#/settings/config/panels-manager"))
+      .toBe("#/settings/config/panels-manager");
   });
 });
 

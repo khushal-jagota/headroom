@@ -1,5 +1,5 @@
 /** Shared synthetic native setup and real-store custody for the Mac direct proofs. */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
 import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
@@ -61,8 +61,9 @@ export function native_fixture_options(
     native_skill_home: input.native_skill_home,
     message_files: null as unknown as ConversationMessageFiles,
     files: {
-      async open_directory(path) {
-        mkdirSync(path, { recursive: true });
+      async open_directory(path, options) {
+        if (options?.create) mkdirSync(path, { recursive: true });
+        else if (!statSync(path).isDirectory()) throw new Error('Expected a directory');
         return { id: 0 };
       },
       async close_directory() {},

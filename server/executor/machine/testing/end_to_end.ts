@@ -19,6 +19,7 @@ import type { BackendEventSink, BackendChild } from '../../../conversation/backe
 import {
   BackendPromptAccepted,
   BackendSteerAccepted,
+  BackendSteerUncertain,
   BackendPermissionAsk,
   BackendUserInputRequest,
   ToolCallStarted,
@@ -102,6 +103,7 @@ let held_steer: Promise<void> | undefined, release_steer: (() => void) | undefin
 let held_start: Promise<void> | undefined, release_start: (() => void) | undefined;
 let held_download: Promise<void> | undefined, release_download: (() => void) | undefined;
 let fail_download = false;
+let uncertain_steer = false;
 const release_holds = () => {
   release_start?.();
   release_download?.();
@@ -129,6 +131,7 @@ const calls = {
   starts_details: [] as unknown[],
   held_starts: [] as string[],
   downloads: [] as string[],
+  attachment_inputs: [] as unknown[],
   steer_texts: [] as { conversation_id: string; text: string }[],
   deliveries: [] as unknown[],
   answers: [] as unknown[],
@@ -238,6 +241,34 @@ const bindings: MachineHostBindings = {
           const unsupported = async (): Promise<never> => {
             throw new Error('Unscripted provider operation');
           };
+          const record_attachments = async (
+            mode: 'prompt' | 'steer',
+            turn: TurnToken,
+            content: MessageContent,
+          ) => {
+            const attachments = await Promise.all(
+              content.flatMap((piece) =>
+                'stored_file_id' in piece
+                  ? [
+                      values.message_files
+                        .read(turn.conversation_id, piece.stored_file_id)
+                        .then((bytes) => ({
+                          name: piece.file_name,
+                          media_type: piece.media_type,
+                          base64: Buffer.from(bytes).toString('base64'),
+                        })),
+                    ]
+                  : [],
+              ),
+            );
+            if (attachments.length)
+              calls.attachment_inputs.push({
+                mode,
+                turn,
+                text: content_text(content),
+                attachments,
+              });
+          };
           return {
             stop_outside_lock: false,
             withdraw_delivery: unsupported,
@@ -264,6 +295,7 @@ const bindings: MachineHostBindings = {
                   ).toString('base64'),
                   expected_input.base64,
                 );
+              await record_attachments('prompt', current, content);
               calls.prompts++;
               calls.deliveries.push({
                 conversation_id: resolved.conversation_id,
@@ -285,7 +317,8 @@ const bindings: MachineHostBindings = {
                 );
               return new BackendPromptAccepted({ composed_content_delivered: true });
             },
-            async steer(_turn, content) {
+            async steer(current, content) {
+              await record_attachments('steer', current, content);
               calls.steers++;
               calls.steer_texts.push({
                 conversation_id: resolved.conversation_id,
@@ -293,6 +326,7 @@ const bindings: MachineHostBindings = {
               });
               if (held_steer) await held_steer;
               if (stopped) throw new Error('Native stopped after the steer invocation.');
+              if (uncertain_steer) return new BackendSteerUncertain();
               return new BackendSteerAccepted({ composed_content_delivered: true });
             },
             async cancel_running_turn() {
@@ -737,6 +771,7 @@ try {
           }
         }
         if ('fail_download' in command) fail_download = command.fail_download;
+        if ('uncertain_steer' in command) uncertain_steer = command.uncertain_steer;
         if ('hold_steer' in command) {
           if (command.hold_steer)
             held_steer = new Promise((resolve) => {

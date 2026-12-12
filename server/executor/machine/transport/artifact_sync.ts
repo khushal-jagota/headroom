@@ -47,6 +47,8 @@ export interface ArtifactSyncOptions {
   readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
+  readonly owner_for_folder?: (folder: string) => string;
+  readonly home_for_owner?: (owner: string) => string;
   readonly now_ns: () => bigint;
   readonly warn: (message: string) => void;
 }
@@ -89,6 +91,7 @@ export class MachineArtifactSync {
   private closed = false;
   readonly request = (owner_id: string): void => {
     if (this.closed) return;
+    owner_id = this.options.owner_for_folder?.(owner_id) ?? owner_id;
     if (this.again.has(owner_id)) {
       this.again.set(owner_id, true);
       return;
@@ -158,7 +161,8 @@ export class MachineArtifactSync {
   }
   /** Lists the regular files. `whole` is false when a folder was absent or unreadable. */
   private async scan(owner_id: string): Promise<{ found: FoundFile[]; whole: boolean }> {
-    const root = join(this.options.owners_root, owner_id);
+    const root =
+      this.options.home_for_owner?.(owner_id) ?? join(this.options.owners_root, owner_id);
     const found: FoundFile[] = [];
     let whole = true;
     const folders = [...SYNCED_FOLDERS[this.options.scope]];

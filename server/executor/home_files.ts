@@ -43,6 +43,7 @@ import {
   safe_component,
   unlink_at,
 } from './files.ts';
+import { command_input_file_ids } from './input_files.ts';
 import { FileHasher } from './file_hasher.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { file_manifest_key } from './file_manifest.ts';
@@ -566,17 +567,7 @@ export class HomeFiles {
       const absent = new PlannerError('not_found', 'no such input for this command');
       if (!command || command.child.executor_incarnation !== identity.executor_incarnation)
         throw absent;
-      const args = command.arguments;
-      const pieces =
-        args.kind === 'answer_user_input'
-          ? args.answers.flatMap((answer) => answer.attachments ?? [])
-          : args.kind === 'write_prompt' || args.kind === 'steer'
-            ? [...args.content, ...(args.sender_content ?? [])]
-            : [];
-      const allowed = pieces.some(
-        (piece) => 'stored_file_id' in piece && piece.stored_file_id === stored_file_id,
-      );
-      if (!allowed) throw absent;
+      if (!command_input_file_ids(command).includes(stored_file_id)) throw absent;
       await this.inbox.runs.authority(command.child);
       check(signal);
       let incoming: InputFileReader | undefined;

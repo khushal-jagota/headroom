@@ -17,7 +17,7 @@ struct OrchestratorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Orchestrator", signal: liveSignal ?? detail?.conversationSignal ?? summary?.conversationSignal)
+                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", signal: liveSignal ?? detail?.conversationSignal ?? summary?.conversationSignal)
                     if let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
                     }

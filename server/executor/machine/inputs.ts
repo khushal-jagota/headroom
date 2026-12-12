@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { command_input_file_ids } from '../input_files.ts';
 import type { ChildCommand } from '../wire.generated.ts';
 import { contained_path, safe_component } from './files.ts';
 import type { FilesService } from './files.ts';
@@ -15,19 +16,6 @@ import type { MachineFileTransport } from './transport/files.ts';
 import { ExecutorHttpError } from './transport/errors.ts';
 import { failure_detail } from './failure_detail.ts';
 export class InputDownloadRefused extends Error {}
-/** Every stored file a prompt, steer, or answer names, images and files alike, once each. */
-export function input_file_ids(command: ChildCommand): string[] {
-  const args = command.arguments;
-  const pieces =
-    args.kind === 'answer_user_input'
-      ? args.answers.flatMap((answer) => answer.attachments ?? [])
-      : args.kind === 'write_prompt' || args.kind === 'steer'
-        ? [...args.content, ...(args.sender_content ?? [])]
-        : [];
-  const ids = new Set<string>();
-  for (const piece of pieces) if ('stored_file_id' in piece) ids.add(piece.stored_file_id);
-  return [...ids];
-}
 export class MachineInputs {
   private readonly transport: Pick<MachineFileTransport, 'download_command_file'>;
   private readonly files: FilesService;
@@ -45,7 +33,7 @@ export class MachineInputs {
     this.on_failure = on_failure;
   }
   async download_inputs(command: ChildCommand, signal: AbortSignal): Promise<void> {
-    for (const stored_file_id of input_file_ids(command)) {
+    for (const stored_file_id of command_input_file_ids(command)) {
       const conversation = safe_component(command.child.conversation_id);
       const target = contained_path(
         join(this.paths.root, 'artifacts/files/conversations'),
