@@ -8,6 +8,7 @@ import { path_is_within } from '../../core/path_containment.ts';
 import { homedir } from 'node:os';
 import { resolve_path_sync } from '../../core/path_resolution.ts';
 import { safe_component } from './file_metadata.ts';
+import { ManagerWorkspaces } from './manager_workspaces.ts';
 import { STOP_SECONDS } from '../../worker_supervision/config.ts';
 import {
   default_executor_root,
@@ -119,9 +120,11 @@ export class ExecutorPaths {
   readonly root: string;
   /** Set only for the server's own machine code, on the local link with the home identity. */
   readonly server_folders: ServerFolders | null;
+  readonly manager_workspaces: ManagerWorkspaces;
   constructor(root: string, server_folders: ServerFolders | null = null) {
     this.root = root;
     this.server_folders = server_folders;
+    this.manager_workspaces = new ManagerWorkspaces(root);
   }
   get workspace(): string {
     return join(this.root, 'workspace');
@@ -141,7 +144,8 @@ export class ExecutorPaths {
     return this.server_folders?.managers ?? join(this.root, 'managers');
   }
   manager_home(manager_id: string): string {
-    return join(this.managers, safe_component(manager_id));
+    const id = safe_component(manager_id);
+    return join(this.managers, this.manager_workspaces.existing_folder(id) ?? id);
   }
   get message_files_anchor(): string {
     return join(this.root, 'artifacts', 'message-files.db');

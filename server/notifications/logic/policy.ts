@@ -37,7 +37,7 @@ export function decide_notification(
         ? `/#/workspace/${edge.subject.id}`
         : kind === 'chief'
           ? '/#/agents/chief-of-staff'
-          : `/#/workspace/item/${edge.subject.id}`,
+          : `/#/workspace/manager/${edge.subject.id}`,
     tag: kind === 'chief' ? 'panels-agent-chief_of_staff' : `panels-${kind}-${edge.subject.id}`,
   };
 }

@@ -4,11 +4,12 @@
  * away by anything above it — a brief disconnection, a reload, a pane that is rebuilt —
  * and words that were never sent cannot be recovered by retrying anything.
  */
+import { readConversationSessionValue } from "./managerPersistence";
 const PREFIX = "panels:composer-draft:";
 
 export function readComposerDraft(key: string): string {
   try {
-    return window.sessionStorage.getItem(PREFIX + key) ?? "";
+    return readConversationSessionValue(PREFIX, key) ?? "";
   } catch {
     return "";
   }

@@ -534,6 +534,40 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     // Worker priority, scratch and per-Ticket process records follow this identity.
     expect(worker_ticket_id(remote)).toBeNull();
 
+    // The later ID cutover can bind this same working directory without moving it.
+    writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
+    writeFileSync(
+      join(own.root, 'manager-workspaces.json'),
+      JSON.stringify({ m_new: 'm_one', m_missing: 'missing-home' }),
+    );
+    const rebound = new ExecutorPaths(own.root);
+    const { localized: continued } = await localize(
+      rebound,
+      start([
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_new'],
+      ]),
+    );
+    expect(continued.workspace_folder).toBe(remote.workspace_folder);
+    expect(
+      new Map(continued.role_materials!.identity_environment_variables).get('PLAN_MANAGER_ID'),
+    ).toBe('m_new');
+    expect(await readFile(join(continued.workspace_folder, 'CLAUDE.md'), 'utf8')).toBe(
+      'the existing provider workspace',
+    );
+    expect(existsSync(join(own.managers, 'm_new'))).toBe(false);
+    await expect(localize(rebound, manager)).rejects.toThrow('belongs to its replacement identity');
+    await expect(
+      localize(
+        rebound,
+        start([
+          ['PLAN_ACTOR', 'manager'],
+          ['PLAN_MANAGER_ID', 'm_missing'],
+        ]),
+      ),
+    ).rejects.toThrow('Manager home unavailable');
+    expect(existsSync(join(own.managers, 'missing-home'))).toBe(false);
+
     // Machine code also prepares the Manager home on the local link.
     const served = join(root, 'data', 'files');
     const shared = new ExecutorPaths(join(root, 'shared'), {

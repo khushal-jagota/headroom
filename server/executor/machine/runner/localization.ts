@@ -66,8 +66,9 @@ function within(root: string, path: string): void {
 async function create_directory(
   options: MachineNativeChildrenOptions,
   path: string,
+  create = true,
 ): Promise<void> {
-  const handle = await options.files.open_directory(path, { create: true });
+  const handle = await options.files.open_directory(path, { create });
   try {
     await options.files.close_directory(handle);
   } catch (error) {
@@ -187,7 +188,10 @@ async function supervisor_home(
   try {
     const home =
       owner.kind === 'chief' ? options.paths.chief_home : options.paths.manager_home(owner.id);
-    await create_directory(options, home);
+    const new_home =
+      owner.kind === 'chief' ||
+      options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
+    await create_directory(options, home, new_home);
     // The file sync sends a Manager's artifacts/, and the owner sees it. The Chief has none.
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);

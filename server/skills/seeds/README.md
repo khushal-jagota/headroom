@@ -131,14 +131,13 @@ Ticket `t_y0dyxghc` uses `live-skills-snapshot.json`, captured at
 `b598ec0672ea2138b1cbf846f3039303f650de8b295859ab16b90f89fc0945ef`.
 The comparison found 15 changed, five missing and two unchanged files, with no
 repository-only skill files. All 22 source strings are copied as exact UTF-8 bytes.
-The Ticket artifact retains the source text, timestamps and per-row hashes; the manifest
-below records the expected repository hashes independently of that runtime artifact.
+The Ticket artifact retains the captured source, timestamps and per-row hashes. The manifest
+below records the packaged files after later approved changes.
 
 ```text
-5583f5303fedf1c4336452c0035a3f53cfc6fd5d45b1e2892fb3b0f663f3e6b5  panels/SKILL.md
+44e4c5106e880fdf3b0781f2ab147a7903772e0bd6e864304e6c9edb015dc0a8  panels/SKILL.md
 e2202c039b3624e6fa6d55715e9e0cc5eb4c915d992dc115ea05482f6a6a478b  panels-chief-of-staff/SKILL.md
-2546ad94294abffdf2cf0c763d008f5966b0a033fbfb991220bf1436aecdf90d  panels-manager/SKILL.md
-a4332cce625a787b6e82089c146c3a60903ea8639703ff1a52f07f6b32e708fe  panels-sprint-item-supervisor/SKILL.md
+7bbac796b48946f844d805c872d54fe3aa56bbaf093c87182eee310d7442c1be  panels-manager/SKILL.md
 eb977b782744e86c139c71d21eb3e9665c92275c7266a0d560087e7461cfabeb  panels-ticket-creation/SKILL.md
 55f6ffa0bfd4f883fa2cf8e52d5392751992feb90aaa73b06af22cd76e85727f  panels-worker/SKILL.md
 f255eeaca9a2c48a46a3149202334d5df36687d4d8e73f1f60c89daf1de94b44  panels-worker-coding/SKILL.md
