@@ -10,6 +10,9 @@ Each case in the Chromium or Electron config needs an entry in
 boundary that needs the browser. List parameterized cases by their discovered
 titles. The required pull request typecheck verifies entries and compares the
 ceilings with its base. Raising a ceiling needs separate Chief approval.
+For an approved raise, a repository maintainer sets the Actions variable
+`PANELS_TEST_CEILING_APPROVED_HEAD` to the exact approved PR head SHA. Rerun
+typecheck and clear the variable after the merge. A new commit needs a new approval.
 
 After the server and Playwright dependencies are installed, check discovery
 from the repository root with `node scripts/check-test-inventory.mjs --base <base-sha>`.

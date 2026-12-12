@@ -46,6 +46,8 @@ jobs:
       - name: Check screen and browser test inventory
         env:
           PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
         run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA"
       - name: Check server types
         run: npm --prefix server run check

@@ -8,6 +8,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const requireServer = createRequire(new URL('../server/package.json', import.meta.url));
 const { parse } = requireServer('yaml');
 const inventoryPath = 'scripts/test-inventory.json';
+const approvedHead = process.env.PANELS_TEST_CEILING_APPROVED_HEAD;
+const ceilingIncreaseApproved = Boolean(approvedHead && approvedHead === process.env.PANELS_HEAD_SHA);
 
 function git(args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -59,7 +61,7 @@ function checkSuite(name, discovered, inventory, baseLimit) {
   if (found.size !== discovered.length) errors.push('Duplicate discovered case names.');
   if (!Number.isSafeInteger(limit) || limit < 0) errors.push('Limit must be a nonnegative integer.');
   if (found.size > limit) errors.push(`${found.size} cases exceed the limit of ${limit}.`);
-  if (baseLimit !== undefined && limit > baseLimit) {
+  if (baseLimit !== undefined && limit > baseLimit && !ceilingIncreaseApproved) {
     errors.push(`The limit increased from ${baseLimit} to ${limit}. Raising it needs separate Chief approval.`);
   }
   for (const id of found) {
