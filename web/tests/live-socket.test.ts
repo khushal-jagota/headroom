@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
+import { get } from "svelte/store";
+import { LIVE_CLOSE_CODES } from "../../server/live_updates/contracts";
+import { connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
 // Distinct risks that no other test reaches: the socket owner's frame routing, its sequence
@@ -7,6 +9,36 @@ import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSoc
 // consumers are tested against a fake of this module, and the change stream against its states.
 const handlers = () => ({ ready: vi.fn(), change: vi.fn(), updateNeeded: vi.fn() });
 const subscriber = () => ({ frame: vi.fn(), lost: vi.fn() });
+const desktopConnection = {
+  address: "https://panels.test",
+  identity: { kind: "desktop", device_id: "d1", version: "1.2.3", bridge_version: 3 },
+};
+
+function desktopWakeFixture() {
+  const navigator = { onLine: true };
+  const network = new EventTarget();
+  let onResume: ((at: number) => void) | undefined;
+  const unsubscribe = vi.fn(() => { onResume = undefined; });
+  const liveConnection = vi.fn(async () => desktopConnection);
+  vi.stubGlobal("addEventListener", network.addEventListener.bind(network));
+  vi.stubGlobal("removeEventListener", network.removeEventListener.bind(network));
+  vi.stubGlobal("navigator", navigator);
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
+  vi.stubGlobal("panels", {
+    liveConnection,
+    onResume: (listener: (at: number) => void) => {
+      onResume = listener;
+      return unsubscribe;
+    },
+  });
+  return {
+    wake: (at = Date.now()) => onResume?.(at),
+    setOnline: (online: boolean) => { navigator.onLine = online; },
+    networkEvent: (type: "offline" | "online") => network.dispatchEvent(new Event(type)),
+    liveConnection,
+    unsubscribe,
+  };
+}
 
 async function open(handler = handlers()) {
   startLiveSocket(handler);
@@ -22,6 +54,7 @@ beforeEach(() => {
   stubPage();
   vi.stubGlobal("document", stubPageDocument());
 });
+
 afterEach(() => {
   stopLiveSocket();
   vi.useRealTimers();
@@ -132,5 +165,165 @@ describe("live socket", () => {
     expect(socket.url).toBe("wss://panels-vps.example.ts.net/api/live");
     socket.open();
     expect(socket.sent[0]).toEqual({ op: "hello", client: identity });
+  });
+});
+
+describe("desktop wake recovery", () => {
+  it("replaces a silent ready socket at wake and restores its feed when the replacement is ready", async () => {
+    const { wake } = desktopWakeFixture();
+    const { handler, socket } = await open();
+    socket.ready();
+    const retiredFrame = socket.onmessage!;
+    const feed = { kind: "navigation" } as const;
+    const again = subscriber();
+    const before = { frame: vi.fn(), lost: vi.fn(() => subscribeLive(feed, again)) };
+    subscribeLive(feed, before);
+
+    wake();
+    expect(get(connectionStatus)).toBe("unreachable");
+    expect(socket.closed).toBe(true);
+    expect(before.lost).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    const next = FakeWebSocket.current;
+    expect(next).not.toBe(socket);
+    next.open();
+    retiredFrame({ data: JSON.stringify({ seq: 2, sub: null, kind: "ready" }) });
+    expect(get(connectionStatus)).toBe("unreachable");
+    expect(next.subscribes()).toHaveLength(0);
+    next.serve(null, "ready", {});
+    expect(get(connectionStatus)).toBe("connected");
+    expect(next.subscribes()).toHaveLength(1);
+    expect(handler.ready).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries within one second while the route returns and ends fast retries at ready", async () => {
+    const { wake } = desktopWakeFixture();
+    const { socket } = await open();
+    socket.ready();
+    wake();
+    await vi.advanceTimersByTimeAsync(50);
+    FakeWebSocket.current.drop();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(FakeWebSocket.all).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(50);
+    FakeWebSocket.current.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.all).toHaveLength(4);
+    FakeWebSocket.current.ready();
+    expect(get(connectionStatus)).toBe("connected");
+
+    FakeWebSocket.current.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    FakeWebSocket.current.drop();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(FakeWebSocket.all).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeWebSocket.all).toHaveLength(6);
+  });
+
+  it("times out an unready socket and a stalled bridge lookup, then returns to ordinary deadlines", async () => {
+    const { wake, liveConnection, setOnline, networkEvent } = desktopWakeFixture();
+    const { socket } = await open();
+    socket.ready();
+    const resumedAt = Date.now();
+    await vi.advanceTimersByTimeAsync(50);
+    wake(resumedAt);
+    await vi.advanceTimersByTimeAsync(0);
+    const stalled = FakeWebSocket.current;
+    stalled.open();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(stalled.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stalled.closed).toBe(true);
+
+    let resolveConnection!: (connection: typeof desktopConnection) => void;
+    liveConnection.mockReturnValueOnce(new Promise((resolve) => { resolveConnection = resolve; }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(liveConnection).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(2500);
+    setOnline(false);
+    networkEvent("offline");
+    setOnline(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(FakeWebSocket.all).toHaveLength(3);
+    const late = FakeWebSocket.current;
+    resolveConnection(desktopConnection);
+    await vi.advanceTimersByTimeAsync(2000);
+    networkEvent("online");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWebSocket.all).toHaveLength(3);
+    expect(late.closed).toBe(false);
+    late.drop();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(FakeWebSocket.all).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeWebSocket.all).toHaveLength(4);
+  });
+
+  it.each(["resume first", "online first"])("uses one attempt when the route returns and %s", async (order) => {
+    const { wake, setOnline, networkEvent, liveConnection } = desktopWakeFixture();
+    const { socket } = await open();
+    socket.ready();
+    setOnline(false);
+    networkEvent("offline");
+    setOnline(true);
+    if (order === "resume first") {
+      wake();
+      networkEvent("online");
+    } else {
+      const resumedAt = Date.now();
+      networkEvent("online");
+      wake(resumedAt);
+    }
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(liveConnection).toHaveBeenCalledTimes(2);
+    expect(FakeWebSocket.all).toHaveLength(2);
+    expect(socket.closed).toBe(true);
+    // Both orders inherit the wake deadline.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(FakeWebSocket.current.closed).toBe(true);
+  });
+
+  it("replaces an attempt from the offline period immediately and respects update required", async () => {
+    const { wake, setOnline, networkEvent } = desktopWakeFixture();
+    const { handler, socket } = await open();
+    socket.ready();
+    setOnline(false);
+    networkEvent("offline");
+    wake();
+    await vi.advanceTimersByTimeAsync(0);
+    const offline = FakeWebSocket.current;
+    expect(get(connectionStatus)).toBe("offline");
+    setOnline(true);
+    networkEvent("online");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(offline.closed).toBe(true);
+    expect(FakeWebSocket.all).toHaveLength(3);
+    FakeWebSocket.current.drop(LIVE_CLOSE_CODES.update_needed);
+    expect(handler.updateNeeded).toHaveBeenCalledOnce();
+
+    setOnline(false);
+    networkEvent("offline");
+    wake();
+    setOnline(true);
+    networkEvent("online");
+    expect(get(connectionStatus)).toBe("connected");
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(FakeWebSocket.all).toHaveLength(3);
+  });
+
+  it("unsubscribes on stop and cancels recovery while a retry waits", async () => {
+    const { wake, unsubscribe } = desktopWakeFixture();
+    await open();
+    wake();
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.current.drop();
+    stopLiveSocket();
+    wake();
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(FakeWebSocket.all).toHaveLength(2);
   });
 });
