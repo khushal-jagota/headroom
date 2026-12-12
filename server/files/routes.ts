@@ -1,5 +1,6 @@
 import { requestOrigin } from '../core/http/origin.ts';
 import { file_type } from './mime.ts';
+import { preview_missing } from './chat_previews.ts';
 import { open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -101,23 +102,29 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
     const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';
     const label = kind === 'manager' ? 'Manager' : kind;
-    app.route({
-      method: ['GET', 'HEAD'],
-      url: `/files/${family}/:${parameter}/*`,
-      handler: async (request, reply) => {
-        const params = request.params as Record<string, string>,
-          owner = params[parameter]!;
-        const missing = () => new PlannerError('not_found', `${label} file not found`, {});
-        if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
-        let file: string;
-        try {
-          file = resolveFile(services.config.db_path, kind, owner, params['*']!);
-        } catch {
-          throw missing();
-        }
-        await serve(request, reply, file);
-      },
-    });
+    for (const preview of [false, true]) {
+      app.route({
+        method: ['GET', 'HEAD'],
+        url: `/files/${preview ? 'chat-previews/' : ''}${family}/:${parameter}/*`,
+        handler: async (request, reply) => {
+          const params = request.params as Record<string, string>,
+            owner = params[parameter]!;
+          const missing = () => new PlannerError('not_found', `${label} file not found`, {});
+          const key = `${kind}/${owner}/${params['*']!}`;
+          if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
+          let file: string;
+          try {
+            file = resolveFile(services.config.db_path, kind, owner, params['*']!);
+          } catch {
+            if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
+            throw missing();
+          }
+          if (!preview) return serve(request, reply, file);
+          if (!services.chatPreviews) return preview_missing(reply);
+          return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
+        },
+      });
+    }
     if (kind === 'ticket') continue;
     for (const method of ['PUT', 'DELETE'] as const)
       app.route({
@@ -141,23 +148,30 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
   }
   // The Chief's home has no writes and no owner ID. Only identified callers read it.
-  app.route({
-    method: ['GET', 'HEAD'],
-    url: '/files/chief/*',
-    handler: async (request, reply) => {
-      const missing = () => new PlannerError('not_found', 'Chief file not found', {});
-      if (services.identity(request).principal.kind === 'unidentified')
-        throw new PlannerError('agent_forbidden', 'this request has no Panels identity');
-      if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
-      let file: string;
-      try {
-        file = resolveChiefFile(services.config.db_path, (request.params as { '*': string })['*']);
-      } catch {
-        throw missing();
-      }
-      await serve(request, reply, file);
-    },
-  });
+  for (const preview of [false, true]) {
+    app.route({
+      method: ['GET', 'HEAD'],
+      url: `/files/${preview ? 'chat-previews/' : ''}chief/*`,
+      handler: async (request, reply) => {
+        const missing = () => new PlannerError('not_found', 'Chief file not found', {});
+        if (services.identity(request).principal.kind === 'unidentified')
+          throw new PlannerError('agent_forbidden', 'this request has no Panels identity');
+        if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
+        const path = (request.params as { '*': string })['*'];
+        const key = `chief/${path}`;
+        let file: string;
+        try {
+          file = resolveChiefFile(services.config.db_path, path);
+        } catch {
+          if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
+          throw missing();
+        }
+        if (!preview) return serve(request, reply, file);
+        if (!services.chatPreviews) return preview_missing(reply);
+        return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
+      },
+    });
+  }
   app.get('/api/artifact-catalog/:kind/:owner_id', async (request) => {
     const { kind, owner_id: owner } = request.params as { kind: OwnerKind; owner_id: string };
     if (!['ticket', 'manager'].includes(kind))

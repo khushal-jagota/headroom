@@ -81,7 +81,7 @@ struct PanelsMarkdown: View {
             }
         }
         if showsInlineMedia {
-            ForEach(document.media) { ArtifactInlineMediaPreview(target: $0) }
+            ForEach(document.media) { ArtifactInlineMediaPreview(target: $0, chat: textSize == .conversation) }
         }
     }
 
@@ -392,6 +392,7 @@ private struct ArtifactChartView: View {
 /// This view never receives a non-media file, so prose cannot open one in full.
 private struct ArtifactInlineMediaPreview: View {
     let target: ArtifactTarget
+    let chat: Bool
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var document: ArtifactDocument?
@@ -399,17 +400,27 @@ private struct ArtifactInlineMediaPreview: View {
     @State private var error: String?
     /// Set once this preview read the server's file. Until then the next connection reads again.
     @State private var isFresh = false
+    @State private var playing = false
+    private var video: Bool { ArtifactInlineMedia.isVideo(target) }
 
     var body: some View {
         Group {
             if let image {
-                Button { follow() } label: {
+                Button {
+                    if video { playing = true } else { follow() }
+                } label: {
                     Image(uiImage: image).resizable().scaledToFit()
                         .frame(maxHeight: PanelsTheme.inlineArtifactMediaHeight)
+                        .overlay {
+                            if video {
+                                Image(systemName: "play.fill").foregroundStyle(.white)
+                                    .padding(14).background(.black.opacity(0.65), in: Circle())
+                            }
+                        }
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(target.title)
-                    .accessibilityIdentifier("inline-artifact-image")
-            } else if let document, ArtifactInlineMedia.isVideo(target) {
+                    .accessibilityLabel(video ? "Play \(target.title)" : target.title)
+                    .accessibilityIdentifier(video ? "inline-artifact-video" : "inline-artifact-image")
+            } else if let document, video {
                 ArtifactMediaView(url: document.localURL)
                     .frame(height: PanelsTheme.inlineArtifactMediaHeight)
                     .accessibilityLabel(target.title)
@@ -419,6 +430,12 @@ private struct ArtifactInlineMediaPreview: View {
             } else { RingSpinner() }
         }
         .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : store.connectionSession)") { await load() }
+        .fullScreenCover(isPresented: $playing) {
+            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) {
+                let client = store.client
+                return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path)
+            }
+        }
     }
 
     private func follow() {
@@ -426,6 +443,16 @@ private struct ArtifactInlineMediaPreview: View {
     }
     private func load() async {
         do {
+            if chat {
+                let client = store.client
+                let url = try client.artifactURL(target)
+                if let data = try? await client.chatMediaPreview(url), let preview = UIImage(data: data) {
+                    try Task.checkCancellation()
+                    image = preview; error = nil; isFresh = true
+                    return
+                }
+                try Task.checkCancellation()
+            }
             // A photo draws from its saved copy at once. A video has no copy and reads each time.
             try await loadArtifact(target, client: store.client, shown: document) { result in
                 try Task.checkCancellation()

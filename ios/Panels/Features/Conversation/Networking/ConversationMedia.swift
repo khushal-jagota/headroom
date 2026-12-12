@@ -1,6 +1,6 @@
 import Foundation
 
-/// A validated download, retained by both its thumbnail and full-screen viewer.
+/// A validated original, retained while its viewer needs the file.
 /// Its temporary file disappears when neither presentation needs it.
 final class ConversationMediaFile: Sendable {
     let url: URL
@@ -20,7 +20,40 @@ extension APIClient {
     }
 
     func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?) async throws -> ConversationMediaFile {
-        var request = try self.request(try conversationFileURL(conversationID, storedFileID: storedFileID))
+        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName)
+    }
+
+    /// The original URL keeps its normal authorization. The preview has its own representation.
+    func chatMediaPreview(_ original: URL) async throws -> Data? {
+        guard var url = URLComponents(url: original, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
+        let path = url.percentEncodedPath
+        if path.hasPrefix("/files/") {
+            url.percentEncodedPath = "/files/chat-previews/" + String(path.dropFirst("/files/".count))
+        } else {
+            url.percentEncodedPath = path + "/chat-preview"
+        }
+        guard let preview = url.url else { throw URLError(.badURL) }
+        var request = try self.request(preview)
+        request.cachePolicy = .useProtocolCachePolicy
+        request.timeoutInterval = 30
+        var delay = 500
+        while true {
+            try Task.checkCancellation()
+            let (data, response) = try await self.data(for: request)
+            let http = response as? HTTPURLResponse
+            let representation = http?.value(forHTTPHeaderField: "X-Panels-Chat-Preview")
+            if http?.statusCode == 404, representation == "missing" {
+                try await Task.sleep(for: .milliseconds(delay))
+                delay = min(delay * 2, 8000)
+                continue
+            }
+            if http?.statusCode == 426 { try Self.validate(response, data: data) }
+            return http?.statusCode == 200 && representation == "ready" ? data : nil
+        }
+    }
+
+    func downloadChatOriginal(_ original: URL, fileName: String?) async throws -> ConversationMediaFile {
+        var request = try self.request(original)
         request.timeoutInterval = 60
         let (download, response) = try await self.download(for: request)
         do {

@@ -37,7 +37,7 @@
 
 {#if target && media}
   <article class="conversation-file-card conversation-file-card--media" data-conversation-piece="file" data-conversation-file-name={fileName}>
-    <FilePreview {target} mode="embedded" knownSizeLabel={attachmentByteLabel(byteCount)} download={{href, fileName}} {mediaSize} {backdrop} />
+    <FilePreview {target} mode="embedded" knownSizeLabel={attachmentByteLabel(byteCount)} download={{href, fileName}} {mediaSize} {backdrop} chatMedia />
   </article>
 {:else if target}
   <article class="conversation-file-card cv-file" data-conversation-piece="file" data-conversation-file-name={fileName}>
