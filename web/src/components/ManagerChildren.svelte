@@ -3,29 +3,25 @@
      sidebar and draws the sidebar's groups, labels and row marks, but it stands alone: it never
      follows Focus, its headings open and close their own groups, and it has its own look and
      motion. See lib/ticketsCard.ts for its rules. */
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardRowApproval, ticketsCardRows, ticketsCardWindow, type TicketsCardGroup } from "../lib/ticketsCard";
   import { workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import { railPreview } from "../lib/workspaceRailInteraction";
+  import { createRailHoverController, listenForUserScroll, railPreview } from "../lib/workspaceRailInteraction";
   import { RAIL_MOTION, railMoveDuration } from "../lib/workspaceRailMotion";
   import type { ManagerPrincipal } from "../lib/types";
   import type { ViewWindow } from "../lib/navigation/contracts";
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
   import { viewWindow } from "../lib/navigation/views/owner";
+  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { navigationWindow } from "../lib/navigation/presentation";
   import NavigationWindowPages from "./NavigationWindowPages.svelte";
+  import WorkspaceRailHover from "./WorkspaceRailHover.svelte";
   import WorkerRow from "./WorkerRow.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";
 
-  let { principal, title = undefined, onHover = undefined, onLeave = () => undefined }: {
-    principal: ManagerPrincipal;
-    title?: string;
-    publication?: import("../lib/navigation/publication").NavigationPublication;
-    onHover?: (element: HTMLElement, ticketId: string, immediate?: boolean) => void;
-    onLeave?: () => void;
-  } = $props();
+  let { principal, title = undefined }: { principal: ManagerPrincipal; title?: string } = $props();
   type Group = TicketsCardGroup<WorkItemTicketFacts, ViewWindow>;
   type Page = { anchor: string | null; direction: "before" | "after" };
 
@@ -80,6 +76,40 @@
   const isFolder = (group: Group) => group.key === "backlog" || group.key === "done";
   const groupLoading = (group: Group, open: boolean) => open && !answered(group.window);
   const shownRows = (group: Group, open: boolean) => ticketsCardRows(group, open && !groupLoading(group, open));
+
+  let hoverElement = $state<HTMLDivElement | null>(null);
+  let hoverTarget = $state<HTMLElement | null>(null);
+  let hoverWorkerId = $state<string | null>(null);
+  let rawHoverWorker = $derived(hoverWorkerId ? shared?.ticketsById.get(hoverWorkerId) : undefined);
+  let hoverVisible = $state(false);
+  const hoverBody = selectedRecap(() => rawHoverWorker?.recap_reference, () => hoverVisible);
+  let hoverWorker = $derived(rawHoverWorker && hoverBody.body !== undefined
+    ? { ...rawHoverWorker, recap: hoverBody.body } : rawHoverWorker);
+  let hoverInstant = $state(false);
+  const hover = createRailHoverController<{ target: HTMLElement; ticketId: string }>((value, instant) => {
+    if (!value.target.isConnected) return;
+    hoverTarget = value.target;
+    hoverWorkerId = value.ticketId;
+    hoverVisible = true;
+    hoverInstant = instant;
+  }, () => hoverVisible = false);
+  onDestroy(() => hover.dispose());
+  // A touch hold keeps the preview after the finger lifts (createRailPreviewInput), so a
+  // press outside it and its row, or the person's own scrolling, is what dismisses it.
+  onMount(() => {
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (hoverVisible && !hoverElement?.contains(target) && !hoverTarget?.contains(target)) hover.leave();
+    };
+    window.addEventListener("pointerdown", outside);
+    const stopUserScroll = listenForUserScroll(window, event => {
+      const target = event.target as Node | null;
+      // A key on the previewed row itself moves focus, which opens the next preview.
+      if (hoverElement?.contains(target) || (event.type === "keydown" && hoverTarget?.contains(target))) return;
+      hover.leave();
+    });
+    return () => { window.removeEventListener("pointerdown", outside); stopUserScroll(); };
+  });
 
   /* ── Motion ─────────────────────────────────────────────────────────────────────────────
      The card draws `presented`, not `groups` directly. A change that adds, removes or moves a
@@ -265,7 +295,7 @@
                 </div>
               {:else}
                 {#each rows as ticket (ticket.id)}
-                  <div class="row" data-m={`row:${ticket.id}`} use:railPreview={onHover ? { show: (element, immediate) => onHover?.(element, ticket.id, immediate), leave: onLeave } : null}>
+                  <div class="row" data-m={`row:${ticket.id}`} use:railPreview={{ show: (target, immediate) => hover.enter({ target, ticketId: ticket.id }, immediate), leave: hover.leave }}>
                     <WorkerRow agentHold={ticket} approval={ticketsCardRowApproval(ticket)} machineId={ticket.machine_id} locale={ticket.locale} title={ticket.title} signal={ticket.conversation_signal} conversationId={ticket.conversation_id}
                       quiet={ticket.stage === "done"} href={ticketHref(ticket)}
                       data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage}>
@@ -283,6 +313,20 @@
       {/each}
     {/if}
 </section>
+
+<WorkspaceRailHover
+  bind:element={hoverElement}
+  visible={hoverVisible && Boolean(hoverWorker)}
+  instant={hoverInstant}
+  target={hoverTarget}
+  title={hoverWorker?.title ?? ""}
+  kicker={chief ? "Chief of Staff" : shared?.managersById.get(principal.id)?.title ?? "Manager"}
+  worker={hoverWorker}
+  rail={hoverTarget}
+  recapTarget={hoverWorker ? { kind: "ticket", id: hoverWorker.id } : null}
+  onKeepOpen={hover.keepOpen}
+  onLeave={hover.leave}
+/>
 
 <style>
   /* The card before #1444, with two refinements: closed headings stack with no gap, and a row's
