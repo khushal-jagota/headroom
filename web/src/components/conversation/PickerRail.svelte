@@ -19,7 +19,7 @@
 <style>
   .picker-rail {
     display: flex; flex-direction: column;
-    border-inline-end: var(--border-hairline) solid var(--border-color);
+    background:var(--surface-2);
     padding-block: var(--space-1);
   }
 </style>

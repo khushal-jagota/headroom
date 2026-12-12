@@ -153,11 +153,11 @@
 <style>
   /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
-    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), 0 24px 64px rgb(0 0 0 / 50%); overflow:hidden; }
+    background:var(--surface-raised); color:var(--tone-primary); box-shadow:var(--shadow-float); overflow:hidden; }
   .command-menu[open] { animation:command-rise var(--motion-base) var(--motion-ease); }
   .command-menu::backdrop { background:var(--scrim); }
   @keyframes command-rise { from { opacity:0; transform:translateY(-6px) scale(.985); } }
-  .command-search { display:block; width:100%; height:52px; margin:0; padding:0 var(--space-5) 0 20px; border:0; border-bottom:var(--border-hairline) solid var(--border-color); border-radius:0; outline:0;
+  .command-search { display:block; width:100%; height:52px; margin:0; padding:0 var(--space-5) 0 20px; border:0; border-radius:0; outline:0;
     background:none; color:var(--tone-strong); font:15px var(--font-ui); }
   .command-search::placeholder { color:var(--tone-tertiary); }
   .command-results { max-height:min(480px, 60vh); overflow:auto; padding:6px; scrollbar-width:thin; }

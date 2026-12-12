@@ -103,7 +103,7 @@
             <input id={`${id}-field`} bind:value={draft} placeholder={entry.field.placeholder} autocomplete="off" spellcheck="false" />
           </form>
         {:else}
-          <button type="button" class="item" role="menuitem" disabled={entry.disabled} data-page-action={entry.id} onclick={() => void choose(entry)}>
+          <button type="button" class="item" role="menuitem" disabled={entry.disabled} data-page-action={entry.id} data-danger={"run" in entry && entry.confirm ? "" : undefined} onclick={() => void choose(entry)}>
             <span class="label">{"run" in entry && armed === entry.id ? entry.confirm : entry.label}</span>
             {#if entry.value !== undefined}<span class="value">{entry.value}</span>{/if}
           </button>
@@ -119,13 +119,13 @@
   .page-actions :global(.page-actions-trigger) { width:var(--button-height); padding:0; color:var(--tone-tertiary); }
   .page-actions :global(.page-actions-trigger:is(:hover, [aria-expanded="true"])) { background:var(--button-ghost-fill-hover); color:var(--tone-strong); }
   .page-actions :global(.page-actions-trigger svg) { width:var(--space-4); height:var(--space-4); }
-  .page-actions-menu { width:264px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; background:var(--surface-raised); border-radius:var(--radius-lg); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); -webkit-app-region:no-drag; }
-  .item { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font:inherit; font-family:var(--font-ui); font-size:var(--type-row); text-align:left; cursor:pointer; }
+  .page-actions-menu { width:264px; max-width:calc(100vw - 2 * var(--space-2)); padding:6px; overflow:auto; background:var(--surface-raised); border-radius:var(--radius-lg); box-shadow:var(--shadow-float); -webkit-app-region:no-drag; }
+  .item { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); width:100%; min-height:38px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font:inherit; font-family:var(--font-ui); font-size:var(--type-row); text-align:left; cursor:pointer; }
   .item:is(:hover, :focus-visible):not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; }
   .item:disabled { color:var(--tone-faint); cursor:default; }
   .label { flex:none; }
   .value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-tertiary); font-size:var(--type-small); }
-  hr { border:0; border-top:var(--border-hairline) solid var(--border-color); margin:var(--space-1) 10px; }
+  hr { border:0; margin:var(--space-2) 0; }
   form { padding:6px 10px var(--space-2); }
   label { display:block; margin-bottom:var(--space-1); color:var(--tone-tertiary); font-size:var(--type-small); }
   input { width:100%; height:var(--button-height); padding:0 var(--space-2); border:0; border-radius:var(--radius-md); background:var(--surface-recessed); color:var(--tone-strong); font:inherit; font-size:var(--type-row); }

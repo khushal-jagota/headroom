@@ -485,7 +485,7 @@
      next. The list's Managers are bubbles in the cards' colour. */
   @media(min-width:721px) {
     .approved-rail-shell { background:var(--stage-ground); }
-    .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); box-shadow:0 0 0 1px var(--border-color); overflow:clip; }
+    .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
     .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
     .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--motion-slow) var(--motion-ease); }
   }

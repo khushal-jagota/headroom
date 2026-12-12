@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { colorOnEntry } from "./lib/interactionColor";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
@@ -295,7 +296,7 @@
   });
 </script>
 
-<svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
+<svelte:window onpointerover={colorOnEntry} onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
 <div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
   <main class="shell-content" class:update-dimmed={update.dimmed}>

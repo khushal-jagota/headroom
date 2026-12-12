@@ -536,16 +536,14 @@
   .ticket-head :global([data-recap] .ed) { font:inherit; }
   .worker-current { margin-top:var(--space-6); }
   @media (max-width:720px) { .worker-current { margin-top:var(--space-2); } }
-  .worker-live-card { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
+  .worker-live-card { padding:var(--page-card-pad); background:var(--page-card-fill); border-radius:var(--page-card-radius); }
   .worker-live-card h2 { margin:0; letter-spacing:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); line-height:20px; color:var(--tone-primary); }
   .worker-ceiling-line { margin-top:var(--space-3); }
   .worker-ceiling-line :global([data-scope-ceiling]) { font-family:var(--font-ui); font-size:var(--type-body); line-height:20px; color:var(--tone-secondary); padding:var(--space-2) var(--space-3); margin-inline:calc(-1 * var(--space-3)); border:0; border-radius:var(--radius-md); background:transparent; box-shadow:none; text-align:left; }
   .worker-ceiling-line :global([data-scope-ceiling]:hover) { background-image:var(--interaction-hover); }
-  /* Steps and Artifacts are staging's two bands between hairlines: the label at the left in
-     Small print, its count at the right. */
+  /* Steps and Artifacts share the same alignment and reveal their detail in place. */
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
-  .worker-steps { border-top:var(--border-hairline) solid var(--border-color); }
-  .worker-steps > summary { display:flex; align-items:center; gap:var(--space-3); padding:14px var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-sm); font-size:var(--type-small); font-weight:var(--weight-title); color:var(--tone-secondary); cursor:pointer; list-style:none; }
+  .worker-steps > summary { display:flex; align-items:center; gap:var(--space-3); padding:10px var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-sm); font-size:var(--type-small); font-weight:var(--weight-title); color:var(--tone-secondary); cursor:pointer; list-style:none; }
   .worker-steps > summary::-webkit-details-marker { display:none; }
   .worker-steps > summary:hover { background-image:var(--interaction-hover); color:var(--tone-strong); }
   .step-progress { display:flex; width:clamp(48px, 12%, 90px); gap:3px; margin-left:auto; }

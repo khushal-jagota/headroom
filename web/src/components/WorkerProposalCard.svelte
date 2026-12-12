@@ -62,7 +62,7 @@
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
   } = $props();
-  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
+  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expandedFor: "reviewer" | "approval" | null; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
@@ -245,16 +245,10 @@
 
 <section inert={disabled || busy || resolved} class="worker-proposal" class:composer-only={composerOnly} data-approval-block data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly}
-  <!-- The stage and who decides are small print over the card. The proposal's own first line
-       is the card's title: the thing being decided, not the stage's generic name. -->
   <div class="proposal-line">
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
-    <!-- What this is, then who approves it, as one pair (owner): 'Design · Approver User ⌄', the
-         reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
-
     <div class="approver">
-      <span class="approver-label">Approver</span>
-      <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
+      <button type="button" class="reviewer" aria-label={`Reviewer: ${reviewerLabel(holder)}`} data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expandedFor === "reviewer"} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)} reviews<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
     </div>
   </div>
   <div class="proposal-prose">
@@ -262,27 +256,35 @@
   </div>
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
-  <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
-    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
-      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
-        placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
-        inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
-    {/if}
-  </div>
-  <!-- Every button row sits at the right, the most important action furthest right, as in a
-       macOS dialog: the actions about the queue (Skip, Open ticket), 16px, then the decision
-       group, Send it back and Approve last. -->
-  <div class="actions">
-    {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
-    <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
-      {#if pendingDecision}<Button variant="secondary" data-check-decision disabled={disabled || busy || resolved} onclick={() => void checkDecision()}>Check decision</Button>{/if}
-      {#if proposal.field !== "brief"}
-        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
-          onclick={() => void sendItBack()}>Send it back</Button>
+  <div class="response">
+    <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+      {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
+        <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+          placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
+          inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
       {/if}
-      <Button variant="primary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
-        onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : openApproval(event.currentTarget as HTMLElement)}>Approve</Button>
+    </div>
+    <!-- Every button row sits at the right, the most important action furthest right, as in a
+         macOS dialog: the actions about the queue (Skip, Open ticket), 16px, then the decision
+         group, Send it back and Approve last. -->
+    <div class="actions">
+      {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
+      <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
+        {#if pendingDecision}<Button variant="secondary" data-check-decision disabled={disabled || busy || resolved} onclick={() => void checkDecision()}>Check decision</Button>{/if}
+        {#if proposal.field !== "brief"}
+          <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
+            onclick={() => void sendItBack()}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 7l4 4M2 7h7a5 5 0 0 1 5 5v1"/></svg>
+            Send it back
+          </Button>
+        {/if}
+        <Button variant="primary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expandedFor === "approval"} aria-controls={finalApproval ? undefined : scopePicker?.controls}
+          onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+          onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : openApproval(event.currentTarget as HTMLElement)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m2 8 4 4 8-8"/></svg>
+          Approve
+        </Button>
+      </div>
     </div>
   </div>
   <!-- The decisions are the page's foot. The panel opens above them, in the viewport. -->
@@ -293,42 +295,51 @@
   {#if visibleError}<ErrorLine error={visibleError} />{/if}
 </section>
 <style>
-  /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
-     the ghost actions about the queue, 16px, then the decision group (secondary, then primary),
-     the most important furthest right; 8px between buttons. */
-  .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  /* Standing in for the conversation composer: the note and decisions sit bare, like it does. */
-  .worker-proposal:not(.composer-only) { box-shadow:var(--card-shadow); }
-  .worker-proposal.composer-only { padding:0; background:none; border:0; border-radius:0; }
-  .worker-proposal.composer-only > .revision { margin-top:0; }
-  .proposal-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
-  h2 { margin:0; font:inherit; font-weight:650; letter-spacing:.055em; text-transform:uppercase; color:var(--accent-bright); }
-  .proposal-line { gap:var(--space-2); padding-bottom:var(--space-3); margin-bottom:var(--space-4); border-bottom:1px solid var(--border-color); }
-  .approver { margin-left:auto; display:inline-flex; align-items:baseline; gap:2px; }
-  .approver-label { color:var(--tone-tertiary); }
+  .worker-proposal { container:proposal / inline-size; }
+  .proposal-line { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1); margin:0 0 var(--space-2); color:var(--tone-secondary); font-size:var(--type-small); }
+  h2 { margin:0; font:600 var(--type-small)/1.5 var(--font-ui); color:var(--tone-secondary); }
+  .approver { display:inline-flex; align-items:center; gap:2px; }
+  .approver::before { content:""; height:3px; width:3px; border-radius:50%; background:var(--tone-faint); margin-inline:5px 1px; }
   .approver .reviewer { padding:0 var(--space-1) 0 6px; }
-  /* The proposal's first paragraph leads at the section-head size, at 500 so the page title stays the one peak; the rest
-     is body text, all in the primary tone and never wider than the prose measure. */
+  /* Give the first paragraph a little more weight within the same reading measure. */
   .proposal-prose { max-width:var(--page-prose-measure); color:var(--tone-primary); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
-  .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
-  .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
+  .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:17px; font-weight:var(--weight-page-lead); line-height:1.5; color:var(--tone-strong); }
+  /* The note and its two outcomes share one surface. The text above sits directly on the page. */
+  .response { display:flex; gap:var(--space-2); align-items:flex-end; padding:6px; margin-top:var(--space-6); border-radius:17px; background:var(--surface-2); }
+  .composer-only .response { margin-top:0; }
+  .response:has(:global(textarea:focus)) { box-shadow:0 0 0 2px var(--focus-ring); }
+  .revision { flex:1; min-width:0; }
+  .revision :global(.chat-box), .revision :global(.chat-box:focus-within) { border-color:transparent; box-shadow:none; background:none; }
+  .revision :global(.chat-box.is-compact) { min-height:40px; padding:3px; }
+  .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
+  .decision { display:flex; align-items:center; gap:var(--space-1); }
+  .decision :global(.button) { height:40px; padding-inline:14px; border-radius:12px; gap:7px; }
+  .decision :global(.button[data-send-back]) { background:transparent; }
+  .decision :global(.button[data-accept]:not(:disabled)) { font-weight:600; background:var(--action-green); color:white; }
+  .decision :global(.button[data-accept]:hover:not(:disabled)) { background:#043d2d; }
+  .decision svg { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .response:has([data-asking-for-note]) { box-shadow:0 0 0 2px var(--action-grape); }
+  .context { margin-top:var(--space-4); }
+  .utilities { display:flex; align-items:center; gap:var(--space-2); }
+  @container proposal (max-width:575px) {
+    .response { flex-direction:column; align-items:stretch; gap:var(--space-1); margin-top:var(--space-4); }
+    .revision { flex:auto; }
+    .decision { flex:1; flex-wrap:wrap; }
+    .decision :global(.button) { flex:1; padding-inline:var(--space-2); height:44px; }
+    .decision :global(.button:only-child) { flex:none; margin-left:auto; padding-inline:var(--space-5); }
+  }
+  @container proposal (max-width:305px) {
+    .decision svg { display:none; }
+  }
   /* The approver is a select: the reviewer's name in the primary tone with a chevron, no fill
      until pointed at, on a 28px target. */
   .reviewer { display:inline-flex; align-items:center; gap:var(--space-1); height:28px; font:inherit; font-weight:var(--weight-needs-you); line-height:1; padding:0 var(--space-2); border:0; background:transparent; color:var(--tone-primary); border-radius:var(--radius-md); cursor:pointer; }
   .reviewer:hover, .reviewer[aria-expanded="true"] { background:var(--wash-hover); color:var(--tone-strong); }
+  .reviewer:hover .reviewer-chevron { stroke:currentColor; }
   .reviewer-chevron { width:12px; height:12px; flex:none; fill:none; stroke:var(--tone-tertiary); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
   .reviewer:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
-  .revision { margin-top:var(--space-5); min-width:0; }
-  /* Send it back asked for a note that is not there: the note's edge takes the accent until it is written. */
-  .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
-  /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
-  .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
-  .decision :global(.button[data-accept]) { font-weight:var(--weight-title); }
-  .context { margin-top:var(--space-4); }
-  .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
-  .decision { display:flex; align-items:center; gap:var(--space-2); }
   .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash .9s ease-in-out; outline-offset:2px; }
   @keyframes decision-flash {
     0%, 100% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 0%, transparent); }
@@ -337,26 +348,5 @@
   @media (prefers-reduced-motion:reduce) {
     .decision:global(.flash) :global(.button:not(:disabled)) { animation:none; outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 60%, transparent); }
   }
-  /* On both proposal screens the card ends in one
-     row: the note, then Send it back and Approve; Skip and Open ticket stand in the page's top
-     band, as staging (owner's choice). On a phone the decisions go under the note. */
-  .worker-proposal:has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
-  .worker-proposal:has(> .revision) > * { grid-column:1 / -1; }
-  .worker-proposal:has(> .revision) > .revision { grid-column:1; }
-  .worker-proposal:has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  /* Beside the note the decisions are the composer's height at rest (one line, 52px), so their edges line up. */
-  .worker-proposal:has(> .revision) > .actions .decision :global(.button) { height:52px; }
-  /* A visible sidebar can leave the ticket as narrow as the phone layout. */
-  @container ticket-pane (max-width:590px) {
-    .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
-  }
-  @media (max-width:720px) {
-    .proposal-line { padding-bottom:var(--space-2); margin-bottom:var(--space-3); }
-    .worker-proposal:not(.composer-only) { padding:var(--space-4); }
-    .decision { flex:1; flex-wrap:wrap; }
-    .decision :global(.button) { flex:1; padding-inline:var(--space-2); }
-    .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
-  }
-  /* The picker's own trigger is hidden here, so its empty line must not add height. */
-  .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
+
 </style>

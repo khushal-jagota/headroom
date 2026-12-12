@@ -269,7 +269,7 @@ strong {
 .sheet-grab { display:none; width:34px; height:4px; margin:var(--space-1) auto var(--space-2); border-radius:var(--radius-pill); background:var(--border-color); }
 @media(max-width:720px) {
   .rail-foot { display:none; }
-  .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); border-top:var(--border-hairline) solid var(--border-color); padding-bottom:env(safe-area-inset-bottom); }
+  .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); padding-bottom:env(safe-area-inset-bottom); }
   .compact-bar-row { display:flex; align-items:stretch; }
   .bar-item { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:var(--shell-nav-height); padding:var(--space-3) var(--space-2); border:0; background:transparent; color:var(--text-faintest); font:inherit; font-size:var(--type-sm); cursor:pointer; text-decoration:none; }
   .bar-item svg { width:20px; height:20px; flex:none; }
@@ -890,6 +890,7 @@ a.pv-name:focus-visible { outline:0; }
 
 .button--primary:hover:not(:disabled) {
   background: var(--button-primary-fill-hover);
+  color: #fff;
 }
 
 /* No button wears an outline (owner): the outline variant is the secondary fill. */
@@ -3329,15 +3330,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* Native document bands share their summary and body rhythm. */
 .disclosure-band {
   line-height:1.6;
-  border-top:var(--border-hairline) solid var(--border-color);
-  border-bottom:var(--border-hairline) solid var(--border-color);
 }
-.disclosure-bands > .disclosure-band + .disclosure-band { border-top:0; }
 .disclosure-band > summary {
   display:flex;
   align-items:center;
   gap:var(--space-3);
-  padding:14px var(--space-2);
+  padding:10px var(--space-2);
   margin-inline:calc(-1 * var(--space-2));
   border-radius:var(--radius-sm);
   font-size:var(--type-sm);
@@ -3461,7 +3459,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 
 /* THE CARD — one fill, one radius, one inset (no edge). */
 .page-card {
-  border: var(--border-hairline) solid var(--page-card-edge);
   border-radius: var(--page-card-radius);
   background: var(--page-card-fill);
   padding: var(--page-card-pad);
@@ -3827,7 +3824,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .cv-button svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .cv-button--small { min-height: 28px; padding: 0 10px; }
 .cv-button--primary { border-radius: 18px; padding-inline: var(--cv-s4); background: var(--cv-primary-fill); color: var(--cv-primary-ink); }
-.cv-button--primary:hover:not(:disabled) { background: var(--button-primary-fill-hover); }
+.cv-button--primary:hover:not(:disabled) { background: var(--button-primary-fill-hover);
+  color: #fff; }
 .cv-button--secondary { background: var(--cv-control); color: var(--cv-t1); }
 .cv-button--secondary:hover:not(:disabled) { background: var(--cv-control-hover); }
 .cv-button--ghost { color: var(--cv-t2); }
@@ -4297,8 +4295,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 /* Show focus on the whole composer. */
 .chat-box:focus-within {
-  border-color: var(--cv-accent);
-  box-shadow: 0 0 0 3px var(--cv-accent-wash);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 14%, transparent);
   outline: none;
 }
 /* The composer also renders on its own; it measures itself, not the window. */
@@ -4596,7 +4594,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chat-send.on { background: var(--cv-primary-fill); color: var(--cv-primary-ink); }
+.chat-send.on { background: var(--action-green); color: #fff; }
 .chat-send.on:hover:not(:disabled) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
 .chat-send.stop { background: var(--cv-ink); color: var(--cv-canvas); }
 .chat-send.stop:hover { background: var(--control-stop-fill-hover); color: var(--control-lit-ink); }
@@ -4799,6 +4797,29 @@ details:not([open]) > summary > .manager-workspace-chevron {
   padding: 0;
   border: 0;
   color: inherit;
+}
+
+/* Each open menu keeps one ink as its cursor moves. A command that destroys data
+ * takes precedence over the decorative palette. */
+[popover] :is(.listbox-picker-option.cursor, .item:focus-visible, .chat-add-item:focus-visible):not(:disabled) {
+  background:var(--action-color);
+  color:white;
+}
+[popover] :is(.listbox-picker-option.cursor, .item:focus-visible) :is(.picker-rail-row-label, .picker-rail-row-detail, .value, .listbox-picker-tick) { color:inherit; }
+[popover] [data-danger] { --action-color:var(--action-danger); }
+button[data-conversation-held-discard]:is(:focus-visible,:hover):not(:disabled) {
+  background:var(--action-danger);
+  color:white;
+}
+@media (hover:hover) {
+  body :is(.approved-rail .worker-row, .manager-children .ticket-row, .worker-steps > summary, .disclosure-band > summary, .worker-proposal .reviewer, .decision .button[data-send-back], .button.button--ghost, [popover] .item, [popover] .chat-add-item, [popover] .picker-rail-row, .command-menu .command-row):hover:not(:disabled) {
+    background:var(--action-color);
+    color:white;
+  }
+  body :is(.worker-row, .manager-children .ticket-row, .worker-steps > summary, .disclosure-band > summary, [popover] .item, [popover] .chat-add-item, [popover] .picker-rail-row, .command-menu .command-row):hover:not(:disabled)
+    :is(.ticket-row-title, .approval-mark, .band-count, .disclosure-band-trailing, .value, .picker-rail-row-label, .picker-rail-row-detail, small, svg) { color:inherit; }
+  .worker-steps > summary:hover .step-progress span { background:rgb(255 255 255 / 28%); }
+  .worker-steps > summary:hover .step-progress .complete { background:white; }
 }
 
 /* === The Stage ==============================================================================

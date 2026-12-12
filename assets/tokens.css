@@ -58,7 +58,7 @@
 :root {
   color-scheme: light dark;
   --font-display: "Source Serif 4", Georgia, serif;
-  --card-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  --card-shadow: none;
   --sun: #f5b272;
   --setup-column-width: 560px;
   --setup-bar-height: 76px;
@@ -105,22 +105,22 @@
 
   /* Surfaces — two general neutral planes and one deliberately recessed plane.
    * Ink remains for knockout marks and the retired Day card. */
-  --surface-1: #171d21;
-  --surface-2: #20282d;
-  --surface-recessed: #11171b;
+  --surface-1: #1c1c1e;
+  --surface-2: #272729;
+  --surface-recessed: #19191b;
   /* The workspace rail: one close step above the page; the step alone divides them. */
-  --surface-rail: #1c2429;
+  --surface-rail: #151517;
   --fill-secondary: var(--button-secondary-fill);
   /* Inline code: a translucent lift that reads on every surface it lands on. */
   --surface-code: var(--state-step);
   /* Popovers, menus, tooltips and hover previews: the one raised plane. It carries a 1px
    * ring (--border-raised) and --shadow-float. */
-  --surface-raised: #273137;
-  --surface-hover: #293339;
-  --surface-input-hover: #39474d;
-  --surface-selected: #23443f;
+  --surface-raised: #333336;
+  --surface-hover: #303034;
+  --surface-input-hover: #47474c;
+  --surface-selected: #36363a;
   --border-raised: color-mix(in srgb, var(--tone-strong) 16%, transparent);
-  --surface-input: #303b42;
+  --surface-input: #38383c;
   --border-input: transparent;
   --surface-ink: var(--button-primary-ink);
 
@@ -170,8 +170,8 @@
   --text-faintest: var(--tone-tertiary);
 
   /* Jade highlights the active selection and work that needs attention. */
-  --accent-bright: #85dec3;
-  --accent-surface: #1d3934;
+  --accent-bright: #e8e8ec;
+  --accent-surface: #37373b;
   /* The rail's needs-you count (the icon bar's review badge): the accent itself at low alpha
    * behind the accent's text, so the badge is the accent on the rail, not a separate navy.
    * A page list's needs-you count is --count-needs-you-fill below. */
@@ -179,7 +179,7 @@
   --error-surface: #422925;
   /* The fill of small marked things — a chip, a pill, the primary button. Dark enough
    * that it barely lifts off the page, which is what makes it right for them. */
-  --accent-text: #bbf5dc;
+  --accent-text: #ffffff;
   --accent-attention: #f3be79;
   /* A chart's reading numeral stands on the page-title role: no seventh size. */
   --type-chart-reading: var(--type-page-title);
@@ -265,31 +265,38 @@
   /* The seams' strengths: the tint that stays on the page you are on, the glow round a
    * hovered sidebar card, and Review's final page with nothing new (with new cards it is full).
    * A pulse is the full colour. */
-  --seam-tint: .24;
-  --seam-hover: .4;
-  --seam-final-idle: .6;
+  --seam-tint: 0;
+  --seam-hover: .64;
+  --seam-final-idle: 0;
   /* Seam colours. A project takes the next of the seven in the order projects were made; the
    * eighth starts the list again (lib/stage/seams.ts). The Chief of Staff keeps its yellow, and
    * Review uses the needs-you accent. Gold and yellow stay out of the project list (the Chief's),
    * and so does teal (it read as green). */
   --seam-project-1: #e0266f; /* pink */
-  --seam-project-2: #c8102e; /* red */
+  --seam-project-2: #bc51d5; /* orchid */
   --seam-project-3: #ff5a1f; /* orange */
   --seam-project-4: #0f8a4b; /* green */
   --seam-project-5: #0098c8; /* cyan */
   --seam-project-6: #1f46e0; /* cobalt */
   --seam-project-7: #6b2bd9; /* violet */
   --seam-chief: #f5cc00;
-  --seam-review: var(--accent-bright);
-  --place-tile-review: #065441;
-  --place-tile-review-glyph: #baf2dc;
+  --seam-review: #8054ec;
+  --action-green: #075741;
+  --action-blue: #2857c9;
+  --action-grape: #7136b6;
+  --action-berry: #9c286a;
+  --action-ochre: #93420c;
+  --action-danger: #b42431;
+  --action-color: var(--action-blue);
+  --place-tile-review: var(--action-green);
+  --place-tile-review-glyph: #fff;
   --place-tile-review-ink: #fbf3e1;
-  --place-tile-settled: #065441;
-  --place-tile-settled-glyph: #baf2dc;
-  --place-tile-usage: #065441;
-  --place-tile-usage-glyph: #baf2dc;
-  --place-tile-settings: #065441;
-  --place-tile-settings-glyph: #baf2dc;
+  --place-tile-settled: var(--action-grape);
+  --place-tile-settled-glyph: #fff;
+  --place-tile-usage: var(--action-ochre);
+  --place-tile-usage-glyph: #fff;
+  --place-tile-settings: var(--action-blue);
+  --place-tile-settings-glyph: #fff;
   /* The Focus switch's pulse: Focus is cobalt with a gold knob, Managers only green with pink. */
   --focus-pulse-1-track: #1f46e0;
   --focus-pulse-1-knob: #f2b600;
@@ -297,20 +304,20 @@
   --focus-pulse-2-track: #0c7a44;
   --focus-pulse-2-knob: #f0418a;
   --focus-pulse-2-stop: rgb(240 65 138 / 62%);
-  /* Inline links in text: jade at rest, a green block with white words on hover. */
+  /* Interaction colors stay off the reading surface. */
   --link-ink: var(--accent-bright);
   --link-underline: color-mix(in srgb, var(--accent-bright) 55%, transparent);
   --link-hover-block: #065441;
   --link-hover-ink: #fff;
-  --control-send-fill-hover: #065441;
+  --control-send-fill-hover: #043d2d;
   --control-stop-fill-hover: #ac382e;
-  --control-open-fill-hover: #065441;
-  --control-sidebar-fill-hover: #065441;
+  --control-open-fill-hover: var(--action-grape);
+  --control-sidebar-fill-hover: var(--action-blue);
   --control-decision-fill-hover: #065441;
   --control-lit-ink: #fff;
   /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
-  --review-count-rest: #73958e;
-  --review-count-flash: var(--accent-bright);
+  --review-count-rest: #7e7e85;
+  --review-count-flash: var(--seam-review);
 
   /* The hidden rail grip starts at this vertical scale before its reveal. */
   --rail-grip-rest-scale: 0.6;
@@ -352,11 +359,11 @@
    * the accent, 2px off the control. An outline follows the control's own
    * radius, so at a 2px offset its radius is the control's radius + 2. It is a line, never a
    * fill, so it cannot read as "needs you". */
-  --focus-ring: var(--accent-bright);
+  --focus-ring: #7780ed;
   --focus-width: 2px;
   --focus-offset: 2px;
   /* The floating plane's shadow: one soft drop, no dark ring (the ring is --border-raised). */
-  --shadow-float: 0 4px 12px rgb(0 0 0 / 24%);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / 24%), 0 2px 6px rgb(0 0 0 / 9%);
 
   /* Type — two font stacks and the older size names. Each older name lands on one of the
    * six Direction v2 roles (page title, section head, body, rail title, row, small), so
@@ -402,9 +409,9 @@
   --type-button: var(--type-row);
   --weight-button: 550;
   --state-step: color-mix(in srgb, var(--tone-strong) 6%, transparent);
-  --button-primary-fill: #86debe;
-  --button-primary-fill-hover: #a0eccf;
-  --button-primary-ink: #102d25;
+  --button-primary-fill: #f1f1f3;
+  --button-primary-fill-hover: #095843;
+  --button-primary-ink: #19191b;
   --button-secondary-fill: var(--surface-input);
   --button-secondary-fill-hover: var(--surface-input-hover);
   /* Ghost: no fill until hovered. */
@@ -569,7 +576,7 @@
    * 50px tall, a recap's line and its meta line. The page's body starts 28px further, so it
    * starts at one height on every page; only a longer recap pushes it down. */
   --page-sub-gap: 10px;
-  --page-head-height: 84px;
+  --page-head-height: 72px;
   --page-body-gap: 22px;
   /* The sidebar button's place in the top card: 6px in, as the bottom card's places stand, or
    * after the window buttons in the desktop app. */
@@ -593,7 +600,7 @@
   --page-block-gap: 32px;
   --page-head-gap: 14px;
   /* Page type: the page-title role and the section-head role. */
-  --type-page-title: clamp(28px, 2.6vw, 36px);
+  --type-page-title: clamp(26px, 2.5vw, 35px);
   --weight-page-title: 600;
   --tracking-page-title: -.035em;
   --type-page-section: 16px;
@@ -607,7 +614,7 @@
   /* One card: a fill alone, 4.5% white over the page (no edge: the fill separates it), radius
    * 12, padding 20. Nothing inside a card draws a surface of its own. */
   --page-card-fill: var(--surface-2);
-  --page-card-edge: var(--border-color);
+  --page-card-edge: transparent;
   --page-card-radius: 12px;
   --page-card-pad: 20px;
   /* A page list row: the rail's row at body size. Its fill reaches this far past the
@@ -648,12 +655,12 @@
 
 /* Text hierarchy */
 :root {
-  --tone-strong: #f4f2e9;
-  --tone-primary: #dfe5e3;
-  --tone-secondary: #bac6c6;
+  --tone-strong: #fafafa;
+  --tone-primary: #e6e6e8;
+  --tone-secondary: #bfbfc4;
 
-  --tone-tertiary: #9dacb1;
-  --tone-faint: #859296;
+  --tone-tertiary: #a4a4ab;
+  --tone-faint: #909096;
   --type-body: 14px;         /* 400, line-height 1.55 */
   --type-row: 13.5px;        /* 400; 500 when the item needs the person */
   --type-small: 12.5px;      /* 450, tabular numerals */
@@ -822,7 +829,7 @@
      Surface; code blocks sit on their own. */
   --cv-surface: var(--surface-2);
   --cv-bubble: var(--accent-surface);
-  --cv-surface-edge: var(--border-hover);
+  --cv-surface-edge: transparent;
   --cv-surface-radius: 14px;
   --cv-code-surface: var(--surface-recessed);
   --cv-control-edge: var(--border-hover);
@@ -836,38 +843,38 @@
   --cv-dur-status-icon: 150ms;
 }
 
-/* Light mode uses warm paper under the reading column and white for editable surfaces. */
+/* In daylight the page is white. Controls and the rail are a step darker. */
 @media (prefers-color-scheme: light) {
   :root {
-    --surface-1: #fbfaf6;
-    --surface-2: #ffffff;
-    --surface-rail: #f0f0e9;
-    --surface-recessed: #eeece5;
+    --surface-1: #ffffff;
+    --surface-2: #f5f5f6;
+    --surface-rail: #f4f4f5;
+    --surface-recessed: #eeeeef;
     --surface-raised: #ffffff;
-    --surface-hover: #e5e8e1;
-    --surface-selected: #d2e7dc;
-    --surface-input: #e7eae5;
-    --surface-input-hover: #dbe1db;
-    --tone-strong: #192e30;
-    --tone-primary: #293a3b;
-    --tone-secondary: #4c5e60;
-    --tone-tertiary: #5d6b6d;
-    --tone-faint: #798384;
-    --accent-bright: #08684f;
-    --accent-text: #064c3d;
-    --accent-surface: #dceee5;
+    --surface-hover: #eaeaec;
+    --surface-selected: #e2e2e5;
+    --surface-input: #eaeaed;
+    --surface-input-hover: #dcdce0;
+    --tone-strong: #19191b;
+    --tone-primary: #2d2d30;
+    --tone-secondary: #525256;
+    --tone-tertiary: #68686f;
+    --tone-faint: #808087;
+    --accent-bright: #27272a;
+    --accent-text: #17171a;
+    --accent-surface: #e7e7eb;
     --accent-attention: #8d4a0f;
     --accent-error: #ab3226;
     --accent-done: #226945;
     --error-surface: #fbe7df;
-    --button-primary-fill: #09654f;
-    --button-primary-fill-hover: #034936;
+    --button-primary-fill: #222225;
+    --button-primary-fill-hover: #095843;
     --button-primary-ink: #ffffff;
     --cv-syntax-keyword: #773d91;
     --cv-syntax-string: #316c40;
     --cv-syntax-number: #944914;
     --cv-syntax-type: #175695;
-    --review-count-rest: #517975;
+    --review-count-rest: #838388;
     --machine-jade: #317565;
     --machine-orchid: #88528f;
     --machine-sand: #7b603c;
@@ -877,8 +884,8 @@
     --machine-lime: #536e25;
     --machine-stone: #5d6b6d;
     --sun: #e58942;
-    --card-shadow: 0 2px 5px rgb(39 54 46 / 5%);
-    --shadow-float: 0 8px 26px rgb(26 39 34 / 15%), 0 1px 3px rgb(26 39 34 / 10%);
+    --card-shadow: none;
+    --shadow-float: 0 10px 36px rgb(0 0 0 / 12%), 0 2px 5px rgb(0 0 0 / 6%);
     --scrim: rgb(17 33 32 / 30%);
     --interaction-hover: linear-gradient(var(--state-step), var(--state-step));
   }

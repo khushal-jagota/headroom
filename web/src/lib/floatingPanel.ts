@@ -1,4 +1,5 @@
 import { autoUpdate, computePosition, flip, hide, offset, shift, size, type Placement } from "@floating-ui/dom";
+import { chooseInk } from "./interactionColor";
 import type { Attachment } from "svelte/attachments";
 
 export type { Placement as FloatingPanelPlacement };
@@ -25,6 +26,7 @@ export function floatingPanel(
 ): Attachment<HTMLElement> {
   return (panel) => {
     if (!trigger) return;
+    chooseInk(panel);
     panel.showPopover();
     let placed = false;
     async function place(): Promise<void> {

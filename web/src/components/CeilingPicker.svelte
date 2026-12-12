@@ -12,13 +12,8 @@
   import { ceilingLabelFor } from "../lib/ceilingPresentation";
   import type { Principal } from "../lib/types";
 
-  // The whole ceiling in one control: how far the Ticket may go, and who is asked when
-  // it gets there. It reads "Until Approach · then User", and the approve row is where a
-  // ceiling is set with both halves live. The two halves sit in a rail on the left, the
-  // same shape as the model picker, so either one can be edited on its own — changing
-  // the reviewer never touches the ceiling. The Backlog create form is its own markup
-  // because it writes on change and offers no ceiling, but it takes its words and its
-  // options from `ceilingHolder.ts`, so a change there lands on both.
+  // Keep the stage and reviewer visible above both lists. Editing only the
+  // reviewer leaves the existing ceiling unchanged.
   let {
     newStage,
     lifecycle = null,
@@ -42,7 +37,7 @@
     externalTrigger?: boolean;
     document?: boolean;
     /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
-    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined };
+    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expandedFor: "reviewer" | "approval" | null; readonly controls: string | undefined };
     triggerLabel?: string | null;
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
@@ -74,7 +69,7 @@
   controller = {
     openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => openAt("ceiling",true,anchor,returnFocus),
     openReviewer: (anchor?: HTMLElement) => openAt("holder",false,anchor),
-    get expanded() { return picker?.expanded ?? false; },
+    get expandedFor() { return !picker?.expanded ? null : intent === "approve" ? "approval" : "reviewer"; },
     get controls() { return picker?.controls; }
   };
   let showing = $state<"ceiling" | "holder">("ceiling");
@@ -169,7 +164,7 @@
   }
 </script>
 
-<div class:document onkeydowncapture={switchList} role="presentation">
+<div class="scope" class:document onkeydowncapture={switchList} role="presentation">
 <ListboxPicker
   items={rows}
   {selectedValue}
@@ -224,7 +219,6 @@
         onclick={() => show("holder")}
       />
     </PickerRail>
-    {#if document}<div class="document-list-label">{showing === "ceiling" ? "Ceiling stage" : "Who holds the ceiling"}</div>{/if}
   {/snippet}
   {#snippet optionContent(choice)}
     {#if showing === "holder"}
@@ -242,18 +236,20 @@
   .document :global([data-scope-ceiling]) { display:block; width:fit-content; max-width:calc(100% + 24px); }
   .document :global(.listbox-picker-chevron) { display:inline-block; vertical-align:middle; width:6px; height:6px; margin-left:4px; font-size:0; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-2px) rotate(45deg); }
   .document :global([data-scope-ceiling] b) { font-weight:660; color:var(--text-strong); }
-  .document :global(.listbox-picker-panel.rail) { width:404px; max-width:calc(100vw - 48px); grid-template-columns:168px minmax(0,1fr); border:0; border-radius:var(--radius-md); box-shadow:var(--shadow-float); background:var(--surface-2); }
-  .document :global(.listbox-picker-panel.rail) { grid-template-rows:auto minmax(0,1fr) auto; }
-  .document :global(.picker-rail) { grid-column:1; grid-row:1 / span 3; background:var(--surface-recessed); border:0; padding:var(--space-2); }
-  .document :global(.picker-rail-row) { font-family:var(--font-ui); padding:8px var(--space-2); border-radius:var(--radius-sm); white-space:normal; }
-  .document :global(.picker-rail-row-label) { font-size:var(--type-small); color:var(--text-faintest); }
-  .document :global(.picker-rail-row-detail) { max-width:none; font-size:13px; color:var(--text-default); white-space:normal; overflow:visible; }
-  .document :global(.picker-rail-row.on) { background:var(--surface-2); }
-  .document-list-label { grid-column:2; grid-row:1; padding:14px 16px 4px; font-family:var(--font-ui); font-size:var(--type-small); font-weight:660; line-height:1.6; letter-spacing:.1em; text-transform:uppercase; color:var(--text-faintest); }
-  .document :global(.listbox-picker-list) { grid-column:2; grid-row:2; padding:0 var(--space-2); }
-  .document :global(.listbox-picker-option) { font-family:var(--font-ui); font-size:13px; line-height:1.6; padding:7px var(--space-2); gap:var(--space-2); border-radius:var(--radius-sm); color:var(--text-faint); }
-  .document :global(.listbox-picker-option.on) { font-weight:660; color:var(--text-strong); }
-  .document :global(.listbox-picker-option.cursor) { background:transparent; background-image:var(--interaction-hover); color:var(--text-strong); }
-  @media (max-width:480px) { .document :global(.listbox-picker-panel.rail) { grid-template-columns:40% minmax(0,1fr); } }
-  .holder-detail { color:var(--text-faintest); font-size:var(--type-xs); overflow-wrap:anywhere; }
+  /* Two equal tabs keep both decisions visible, even when the choices have long names. */
+  .scope :global(.listbox-picker-panel.rail) {
+    width:min(340px, calc(100vw - 32px)); padding:6px; gap:6px;
+    grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
+    background:var(--surface-raised); border-radius:18px; box-shadow:var(--shadow-float);
+  }
+  .scope :global(.picker-rail) { background:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:0; }
+  .scope :global(.picker-rail-row) { font-family:var(--font-ui); padding:9px 10px; border-radius:12px; }
+  .scope :global(.picker-rail-row-label) { font-size:12px; color:var(--tone-secondary); }
+  .scope :global(.picker-rail-row-detail) { max-width:none; font-size:14px; font-weight:550; color:var(--tone-strong); }
+  .scope :global(.picker-rail-row.on) { background:var(--state-step); }
+  .scope :global(.listbox-picker-list) { padding:0; }
+  .scope :global(.listbox-picker-option) { min-height:38px; border-radius:11px; font:450 var(--type-row)/1.4 var(--font-ui); }
+  .scope :global(.listbox-picker-option.on) { font-weight:620; }
+  .holder-detail { color:inherit; font-size:var(--type-xs); overflow-wrap:anywhere; }
+  @media (pointer:coarse) { .scope :global(.listbox-picker-option) { min-height:44px; } }
 </style>

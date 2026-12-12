@@ -456,7 +456,7 @@
   /* A popover in the top layer, placed by lib/floatingPanel. When the window is short, the
      panel is capped to the room on its side and its list scrolls inside it. */
   .listbox-picker-panel {
-    background: var(--surface-2); border: var(--border-hairline) solid var(--border-color);
+    background: var(--surface-raised); border:0; box-shadow:var(--shadow-float);
     border-radius: var(--radius-lg); overflow: hidden;
   }
   .listbox-picker-panel.rail {
@@ -479,7 +479,7 @@
     text-align: left;
   }
   .listbox-picker-option:hover { background-image: var(--interaction-hover); color: var(--text-strong); }
-  .listbox-picker-option.cursor { background: var(--surface-recessed); color: var(--text-strong); }
+  .listbox-picker-option.cursor { background:var(--surface-selected); color:var(--text-strong); }
   .listbox-picker-option.on { color: var(--text-strong); }
   .listbox-picker-tick { flex: none; font-family: var(--font-mono); font-size: var(--type-xs); }
   .listbox-picker-tick:has(svg) { display: grid; place-items: center; width: 14px; min-height: 1em; }
