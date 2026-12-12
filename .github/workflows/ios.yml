@@ -47,3 +47,62 @@ jobs:
           git diff --exit-code -- ios/Panels.xcodeproj/project.pbxproj
       - name: Build
         run: xcodebuild -project ios/Panels.xcodeproj -scheme Panels -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/panels-ios" -jobs 4 CODE_SIGNING_ALLOWED=NO build
+  simulator-review-evidence:
+    name: Simulator screen evidence (${{ matrix.version }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'before' && '0f23737473851825b0641cd76fe9a7921dff7fdc' || github.sha }}
+          persist-credentials: false
+      - name: Run existing screen fixtures headlessly
+        env:
+          PROOF_VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/screen-proof"
+          mkdir -p "$evidence"
+          runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier|contains(".iOS-")))] | sort_by(.version|split(".")|map(tonumber)) | last.identifier')
+          model=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name == "iPhone 17")][0].identifier')
+          device=$(xcrun simctl create PanelsTestReview "$model" "$runtime")
+          trap 'xcrun simctl shutdown "$device" 2>/dev/null || true; xcrun simctl delete "$device"' EXIT
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          export PANELS_OFFLINE_DEVICE="$device" PANELS_CONVERSATION_DEVICE="$device"
+          export PANELS_OFFLINE_BUNDLE=app.panels.ios.test-review PANELS_CONVERSATION_BUNDLE=app.panels.ios.test-review
+          export PANELS_CONVERSATION_RECORD_CLIPS=0 PANELS_OFFLINE_RECORD_CLIPS=0
+          if [ "$PROOF_VERSION" = before ]; then
+            approval=ReviewFinalPageTests/testPinnedDesignDecisions
+            conversation=ConversationOperationTests/testLargeTextAndAttributionAgainstLocalStub
+          else
+            approval=ReviewFinalPageTests/testPinnedDecisionsStayReachableAtLargestText
+            conversation=ConversationOperationTests/testLargeTextKeepsComposerControlsReachable
+          fi
+          failed=0
+          PANELS_OFFLINE_TEST="$approval" PANELS_OFFLINE_OUTPUT="$RUNNER_TEMP/approval" \
+            python3 ios/scripts/test-offline-simulator.py --review 2>&1 | tee "$evidence/approval.log" || failed=1
+          xcrun simctl uninstall "$device" "$PANELS_OFFLINE_BUNDLE" || true
+          PANELS_CONVERSATION_TEST="$conversation" PANELS_CONVERSATION_OUTPUT="$RUNNER_TEMP/conversation" \
+            python3 ios/scripts/test-conversation-simulator.py --review 2>&1 | tee "$evidence/conversation.log" || failed=1
+          for output in approval conversation; do
+            result=$(find "$RUNNER_TEMP/$output" -maxdepth 1 -name '*.xcresult' -print -quit)
+            if [ -n "$result" ]; then
+              xcrun xcresulttool get test-results summary --path "$result" > "$evidence/$output.json"
+              mkdir -p "$evidence/$output"
+              xcrun xcresulttool export attachments --path "$result" --output-path "$evidence/$output"
+            fi
+          done
+          exit "$failed"
+      - name: Preserve screen proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-review-${{ matrix.version }}
+          path: ${{ runner.temp }}/screen-proof
+          retention-days: 7
