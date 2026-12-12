@@ -1,7 +1,9 @@
 <script lang="ts">
   import { observeVisibleContent, resetVisibleContentHeight } from '../../lib/visibleContent';
   import { openMediaViewer } from '../../lib/mediaViewer.svelte';
-  import { mediaFrame, revealWhenLoaded, type MediaSize } from '../../lib/mediaFrame';
+  import { mediaFrame, type MediaSize } from '../../lib/mediaFrame';
+  import ChatMediaImage from "./ChatMediaImage.svelte";
+  let host: HTMLDivElement;
   let { src, alt, outgoing, size = null, backdrop }: {
     src: () => string;
     alt: string;
@@ -20,15 +22,14 @@
 </script>
 <!-- A picture in a message is the same picture box as an embedded one, and opens the viewer.
      The box is drawn before the picture comes into view, at the size it will have. -->
-<div class="c2-piece-image-slot" data-conversation-image-slot use:visibility={src}>
+<div class="c2-piece-image-slot" data-conversation-image-slot bind:this={host} use:visibility={src}>
   <button type="button" class="file-preview-media" data-media-open="image" aria-label={`Open ${alt}`}
     data-media-frame={frame.kind} style={frame.style}
     onclick={event => openMediaViewer({ href: src(), label: alt, kind: "image", downloadName: alt }, event.currentTarget)}>
     {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
     {#if visible}
-      <img class="file-preview-image" data-conversation-piece="image"
-        data-conversation-piece-outgoing={outgoing ? "true" : undefined}
-        src={src()} {alt} decoding="async" use:revealWhenLoaded />
+      <ChatMediaImage href={src()} kind="image" {alt} {outgoing} preview={!outgoing}
+        inView={() => host?.dataset.visibleContentState === "active"} />
     {/if}
   </button>
 </div>

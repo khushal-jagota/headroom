@@ -1,6 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { mkdirSync, writeFileSync, symlinkSync, utimesSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, unlinkSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { fixture, fixture_path, create } from './ticket_fixture.ts';
@@ -8,6 +9,8 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { mountStatic } from '../core/http/static.ts';
 import { routes } from '../files/routes.ts';
+import { ChatPreviews } from '../files/chat_previews.ts';
+import { OneShotChildren } from '../lifecycle/owned_processes.ts';
 // Direct agent filesystem writes bypass database revisions. HTTP injection proves
 // validators describe delivered bytes and HTML reads respect real symlink targets.
 // The existing video browser test separately proves the browser's media stack.
@@ -150,5 +153,91 @@ test('managed and static files revalidate the negotiated representation', async 
     expect(precompressed.rawPayload.equals(archive)).toBe(true);
   } finally {
     await app.close();
+  }
+});
+
+// The original delivery cases above do not prove that cached derivatives follow file versions
+// or repeat the original authorization check. Exercise both through the existing HTTP fixture.
+test('a chat preview follows the published file version and remains private', async () => {
+  const database = fixture();
+  const db = fixture_path(database);
+  const chief = join(dirname(db), 'files', 'chief');
+  mkdirSync(chief, { recursive: true });
+  const image = join(chief, 'photo.png');
+  const children = new OneShotChildren();
+  const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
+    database,
+    areas: [{ prefix: '', routes }],
+    chatPreviews: new ChatPreviews(children),
+  });
+  const original = '/files/chief/photo.png';
+  const preview = '/files/chat-previews/chief/photo.png';
+  const photo = (color: string) => {
+    const generated = spawnSync(
+      'ffmpeg',
+      [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        `color=${color}:s=960x480`,
+        '-frames:v',
+        '1',
+        '-threads',
+        '1',
+        '-c:v',
+        'png',
+        '-f',
+        'image2pipe',
+        'pipe:1',
+      ],
+      { timeout: 5000 },
+    );
+    expect(generated.status, generated.stderr.toString()).toBe(0);
+    return generated.stdout;
+  };
+  try {
+    const missing = await app.inject(preview);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.headers['x-panels-chat-preview']).toBe('missing');
+
+    const before = photo('red');
+    writeFileSync(image, before);
+    utimesSync(image, 1000, 1000);
+    const first = await app.inject(preview);
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['x-panels-chat-preview']).toBe('ready');
+    expect(first.rawPayload.readUInt32BE(16)).toBe(640);
+    expect(first.rawPayload.readUInt32BE(20)).toBe(320);
+    expect((await app.inject(original)).rawPayload).toEqual(before);
+
+    const validators = { 'if-none-match': String(first.headers.etag) };
+    expect((await app.inject({ url: preview, headers: validators })).statusCode).toBe(304);
+    const headers = { authorization: 'Bearer invalid' };
+    const deniedOriginal = await app.inject({ url: original, headers });
+    const deniedPreview = await app.inject({ url: preview, headers });
+    expect(deniedOriginal.statusCode).toBeGreaterThanOrEqual(400);
+    expect(deniedPreview.statusCode).toBe(deniedOriginal.statusCode);
+    expect(deniedPreview.json()).toEqual(deniedOriginal.json());
+    expect(deniedPreview.headers['x-panels-chat-preview']).toBeUndefined();
+
+    writeFileSync(image, photo('blue'));
+    utimesSync(image, 1000, 1000);
+    const second = await app.inject({ url: preview, headers: validators });
+    expect(second.statusCode).toBe(200);
+    expect(second.rawPayload.equals(first.rawPayload)).toBe(false);
+
+    const unreadable = Buffer.from('An invalid PNG remains downloadable.');
+    writeFileSync(image, unreadable);
+    expect((await app.inject(preview)).statusCode).toBe(415);
+    expect((await app.inject(original)).rawPayload).toEqual(unreadable);
+    unlinkSync(image);
+    const removed = await app.inject({ url: preview, headers: validators });
+    expect(removed.statusCode).toBe(404);
+    expect(removed.headers['cache-control']).toBe('no-store');
+  } finally {
+    children.seal();
+    await Promise.all([children.settled(), app.close()]);
   }
 });

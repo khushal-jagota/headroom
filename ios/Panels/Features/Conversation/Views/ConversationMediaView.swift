@@ -24,6 +24,7 @@ struct ConversationMediaTile: View {
     @State private var showing = false
     @State private var attemptedIdentity: String?
     private var requestIdentity: String { "\(store.baseURL)|\(conversationID ?? "")|\(piece.storedFileId ?? "")" }
+    private var originalReady: Bool { media && conversationID != nil && piece.storedFileId != nil }
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var isImage: Bool { piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true }
     private var isVideo: Bool { piece.mediaType?.hasPrefix("video/") == true }
@@ -49,7 +50,7 @@ struct ConversationMediaTile: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
             }
-            .buttonStyle(.plain).disabled(document == nil)
+            .buttonStyle(.plain).disabled(document == nil && !originalReady)
             .accessibilityLabel(isVideo ? "Play \(name)" : isImage ? "Open \(name) full screen" : "Open \(name)")
             .accessibilityIdentifier(isVideo ? "conversation-video" : isImage ? "conversation-image" : "conversation-file")
             if let error {
@@ -61,8 +62,9 @@ struct ConversationMediaTile: View {
         }
         .task(id: requestIdentity) { await load() }
         .fullScreenCover(isPresented: $showing) {
-            if let document {
-                ConversationMediaViewer(document: document, name: name, isImage: isImage, isVideo: isVideo)
+            ConversationMediaViewer(name: name, isImage: isImage, isVideo: isVideo) {
+                if let document { return document }
+                return try await self.original()
             }
         }
     }
@@ -90,7 +92,17 @@ struct ConversationMediaTile: View {
             guard let conversationID, let id = piece.storedFileId else {
                 throw APIError(status: 0, message: "This attachment is unavailable.")
             }
-            let downloaded = try await client.downloadConversationFile(conversationID, storedFileID: id, fileName: piece.fileName)
+            if media {
+                let url = try client.conversationFileURL(conversationID, storedFileID: id)
+                if let data = try? await client.chatMediaPreview(url), let image = UIImage(data: data) {
+                    try Task.checkCancellation()
+                    guard identity == attemptedIdentity else { return }
+                    thumbnail = image
+                    return
+                }
+                try Task.checkCancellation()
+            }
+            let downloaded = try await original()
             if isVideo {
                 let asset = AVURLAsset(url: downloaded.url)
                 guard try await asset.load(.isPlayable) else { throw APIError(status: 0, message: "This video could not be opened.") }
@@ -118,6 +130,13 @@ struct ConversationMediaTile: View {
         }
     }
 
+    private func original() async throws -> ConversationMediaFile {
+        guard let conversationID, let id = piece.storedFileId else {
+            throw APIError(status: 0, message: "This attachment is unavailable.")
+        }
+        return try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: piece.fileName)
+    }
+
     nonisolated private static func imageThumbnail(data: Data) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -129,12 +148,13 @@ struct ConversationMediaTile: View {
     }
 }
 
-private struct ConversationMediaViewer: View {
-    let document: ConversationMediaFile
+struct ConversationMediaViewer: View {
     let name: String
     let isImage: Bool
     let isVideo: Bool
+    let load: () async throws -> ConversationMediaFile
     @Environment(\.dismiss) private var dismiss
+    @State private var document: ConversationMediaFile?
     @State private var image: UIImage?
     @State private var player: AVPlayer?
     @State private var error: String?
@@ -145,7 +165,7 @@ private struct ConversationMediaViewer: View {
                 if let image { ArtifactImageView(image: image).accessibilityLabel(name) }
                 else if let player { VideoPlayer(player: player).onDisappear { player.pause() } }
                 else if let error { Text(error).foregroundStyle(PanelsTheme.muted).padding() }
-                else if !isImage && !isVideo { ConversationFilePreview(url: document.url) }
+                else if let document, !isImage && !isVideo { ConversationFilePreview(url: document.url) }
                 else { RingSpinner() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -155,10 +175,29 @@ private struct ConversationMediaViewer: View {
         }
         .preferredColorScheme(.dark)
         .task {
-            if isImage {
-                image = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: document.url.path) }.value
-                if image == nil { error = "This image could not be opened." }
-            } else if isVideo { player = AVPlayer(url: document.url); player?.play() }
+            do {
+                let original = try await load()
+                try Task.checkCancellation()
+                document = original
+                if isImage {
+                    let loaded = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: original.url.path) }.value
+                    try Task.checkCancellation()
+                    image = loaded
+                    if image == nil { error = "This image could not be opened." }
+                } else if isVideo {
+                    let asset = AVURLAsset(url: original.url)
+                    guard try await asset.load(.isPlayable) else {
+                        throw APIError(status: 0, message: "This video could not be opened.")
+                    }
+                    try Task.checkCancellation()
+                    player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                    player?.play()
+                }
+            } catch {
+                if !Task.isCancelled {
+                    self.error = ServerReadFailure.note(error) ?? "This attachment could not load."
+                }
+            }
         }
     }
 }
