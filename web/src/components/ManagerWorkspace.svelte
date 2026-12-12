@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -211,8 +212,8 @@
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
-        persistenceKey={`owner:manager:${itemId}`}
-        uploadOwner={{kind:"manager",id:itemId}}
+        persistenceKey={messageDraftKey(historyOwner)}
+        uploadOwner={historyOwner}
         readOnly={selectedPastConversationId !== null}
         bind:selectedPastConversationId
         label="Manager"

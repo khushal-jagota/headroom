@@ -1,25 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import { decisionIdentity } from "../src/lib/review/decision";
-import type { SavedDecision } from "../src/lib/review/contracts";
+import { describe, expect, it } from "vitest";
 import type { PendingTicketProposal } from "../src/lib/types";
 import {
   buildProposalApproveDecision,
   buildProposalSendBackDecision,
   proposalContentIdentity,
-  syncProposalDraftState,
-  type ProposalDraftState
+  proposalNote
 } from "../src/lib/review/proposalState";
-
-function initialState(overrides: Partial<ProposalDraftState> = {}): ProposalDraftState {
-  return {
-    lastIdentity: null,
-    lastRecalledKey: null,
-    revisionText: "",
-    resolved: false,
-    error: null,
-    ...overrides
-  };
-}
 
 const baseProposal: PendingTicketProposal = {
   field: "what_changes",
@@ -44,43 +30,13 @@ describe("WorkerProposalCard draft retention and revision tracking", () => {
   });
 
   it("keeps unsaved note drafts and submits the latest proposal id after a holder change", () => {
-    const recall = vi.fn((_key: string): SavedDecision | null => null);
-    const identity = proposalContentIdentity(baseProposal);
-
-    const mounted = syncProposalDraftState(
-      initialState({ revisionText: "Carried note" }),
-      {
-        identity,
-        decisionKey: decisionIdentity("t_1", 4)
-      },
-      recall
-    );
-    expect(mounted.revisionText).toBe("Carried note");
-
-    // Simulate user typing a note before holder transfers to owner (proposal id 4 -> 5).
-    const withUnsavedNote: ProposalDraftState = {
-      ...mounted,
-      revisionText: "Keep this draft note across holder change"
-    };
-
-    const afterHolderTransfer = syncProposalDraftState(
-      withUnsavedNote,
-      {
-        identity: proposalContentIdentity(proposalWith({ proposal_id: 5 })),
-        decisionKey: decisionIdentity("t_1", 5)
-      },
-      recall
-    );
-
-    expect(recall).toHaveBeenCalledTimes(2);
-    expect(recall).toHaveBeenLastCalledWith(decisionIdentity("t_1", 5));
-    expect(afterHolderTransfer.revisionText).toBe("Keep this draft note across holder change");
-    expect(afterHolderTransfer.resolved).toBe(false);
-    expect(afterHolderTransfer.error).toBeNull();
-
+    const card = proposalNote("t_1", baseProposal);
+    card.text = "Keep this draft note across holder change";
+    const current = proposalWith({ proposal_id: 5 });
+    const afterHolderTransfer = proposalNote("t_1", current);
     const approvePayload = buildProposalApproveDecision({
-      proposal: { proposal_id: 5 },
-      message: afterHolderTransfer.revisionText,
+      proposal: current,
+      message: afterHolderTransfer.text,
       finalApproval: false,
       nextCeiling: "needs_implementation",
       nextHolder: { kind: "owner", id: "owner" }
@@ -96,8 +52,8 @@ describe("WorkerProposalCard draft retention and revision tracking", () => {
     });
 
     const sendBackPayload = buildProposalSendBackDecision({
-      proposal: { proposal_id: 5 },
-      message: afterHolderTransfer.revisionText
+      proposal: current,
+      message: afterHolderTransfer.text
     });
     expect(sendBackPayload).toEqual({
       action: "send_back",
@@ -108,52 +64,18 @@ describe("WorkerProposalCard draft retention and revision tracking", () => {
     });
   });
 
-  it("applies recallReviewDecision only when a saved decision exists and resets on real replacement", () => {
-    const savedForRev5: SavedDecision = {
-      version: 1,
-      ticketId: "t_1",
-      operationId: "op_5",
-      command: {
-        decision: "approve",
-        field: "what_changes",
-        proposal_id: 5,
-        message: "Recovered message"
-      }
-    };
-    const recall = vi.fn((key: string): SavedDecision | null =>
-      key === decisionIdentity("t_1", 5) ? savedForRev5 : null
-    );
-
-    const mounted = syncProposalDraftState(
-      initialState(),
-      {
-        identity: proposalContentIdentity(baseProposal),
-        decisionKey: decisionIdentity("t_1", 4)
-      },
-      recall
-    );
-    const recovered = syncProposalDraftState(
-      { ...mounted, revisionText: "Unsaved note" },
-      {
-        identity: proposalContentIdentity(proposalWith({ proposal_id: 5 })),
-        decisionKey: decisionIdentity("t_1", 5)
-      },
-      recall
-    );
-    expect(recovered.revisionText).toBe("Recovered message");
-
-    // Replacing the proposal with new content clears drafts even when the proposal id bumps again.
-    const replacedBody = "A brand new proposal";
-    const replaced = syncProposalDraftState(
-      { ...recovered, resolved: true, error: new Error("stale") },
-      {
-        identity: proposalContentIdentity(proposalWith({ body: replacedBody, proposal_id: 6 })),
-        decisionKey: decisionIdentity("t_1", 6)
-      },
-      recall
-    );
-    expect(replaced.revisionText).toBe("");
-    expect(replaced.resolved).toBe(false);
-    expect(replaced.error).toBeNull();
+  it("shares the note only with the same proposal and keeps edits made during a decision", () => {
+    const card = proposalNote("t_2", baseProposal);
+    const page = proposalNote("t_2", baseProposal);
+    card.text = "Check the link";
+    const sent = page.text;
+    expect(sent).toBe("Check the link");
+    expect(proposalNote("t_3", baseProposal).text).toBe("");
+    expect(proposalNote("t_2", proposalWith({ body: "New plan", proposal_id: 6 })).text).toBe("");
+    page.text = "One more thing";
+    card.clearSubmitted(sent);
+    expect(card.text).toBe("One more thing");
+    page.clearSubmitted(page.text);
+    expect(card.text).toBe("");
   });
 });
