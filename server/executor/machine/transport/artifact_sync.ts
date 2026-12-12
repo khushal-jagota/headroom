@@ -9,15 +9,16 @@ import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { FileManifest } from '../../wire.generated.ts';
 import {
   FILE_MODIFIED_WINDOW_NS,
+  MAX_ARTIFACT_UPLOADS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
 } from '../configuration.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
 import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
+import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
 import { ExecutorHttpError } from './errors.ts';
 import type { MachineFileTransport } from './files.ts';
 
@@ -61,6 +62,9 @@ interface FoundFile {
   readonly byte_count: number;
   readonly modified_ns: bigint;
 }
+function file_version(file: FoundFile): string {
+  return `${file.byte_count}:${file.modified_ns}`;
+}
 function describe(error: unknown): string {
   if (error instanceof ExecutorHttpError)
     return `HTTP ${error.status} ${error.code}: ${error.message}`;
@@ -85,6 +89,7 @@ const unreadable = (error: unknown) =>
 export class MachineArtifactSync {
   private readonly options: ArtifactSyncOptions;
   private readonly cancellation = new AbortController();
+  private readonly upload_slots = new ArtifactUploadSlots();
   /** A present owner has a running pass. True means that another pass must follow it. */
   private readonly again = new Map<string, boolean>();
   private readonly passes = new Set<Promise<void>>();
@@ -256,28 +261,28 @@ export class MachineArtifactSync {
         store.forget_home_file(scope, inventory_owner, row.relative_path);
       }
     }
-    for (const file of found) {
+    const changed = found.filter((file) => {
       const row = held.get(file.relative_path);
-      if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) continue;
-      const refusal = `${owner_id}/${file.relative_path}`,
-        version = `${file.byte_count}:${file.modified_ns}`;
-      if (this.refusals.get(refusal) === version) continue;
+      if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) return false;
+      return this.refusals.get(`${owner_id}/${file.relative_path}`) !== file_version(file);
+    });
+    const pending = changed.values();
+    const upload = async (file: FoundFile) => {
       signal.throwIfAborted();
       try {
         const [sha256, byte_count] = await files.file_digest(file.source);
-        if (row?.sha256 !== sha256 || row.byte_count !== byte_count) {
-          const manifest: FileManifest = {
-            scope,
-            owner_id,
-            relative_path: wire_path(scope, file.relative_path),
-            sha256,
-            byte_count,
-          };
-          await transfer.upload_ticket_file(manifest, file.source, signal);
-        }
+        signal.throwIfAborted();
+        const row = held.get(file.relative_path);
+        const relative_path = wire_path(scope, file.relative_path);
+        if (row?.sha256 !== sha256 || row.byte_count !== byte_count)
+          await transfer.upload_ticket_file(
+            { scope, owner_id, relative_path, sha256, byte_count },
+            file.source,
+            signal,
+          );
         store.record_home_file(scope, {
           owner_id: inventory_owner,
-          relative_path: wire_path(scope, file.relative_path),
+          relative_path,
           sha256,
           byte_count,
           // A file written this recently can change again without a new timestamp.
@@ -289,11 +294,24 @@ export class MachineArtifactSync {
       } catch (error) {
         if (signal.aborted) throw error;
         warn(`File not sent ${scope}=${owner_id} ${file.relative_path}: ${describe(error)}`);
-        // A refused or unreadable file waits for a change. Any other failure retries this
-        // file in the next pass, and the files after it still go now.
-        if (refused(error) || unreadable(error)) this.refusals.set(refusal, version);
+        // A refusal or an unreadable file waits for a new version. Other failures retry.
+        if (refused(error) || unreadable(error))
+          this.refusals.set(`${owner_id}/${file.relative_path}`, file_version(file));
         else settled = false;
       }
+    };
+    if (scope === 'manager') {
+      for (const file of pending) await upload(file);
+    } else {
+      // A following pass can replace or delete these paths only after all uploads settle.
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(MAX_ARTIFACT_UPLOADS, changed.length) }, async () => {
+          for (const file of pending)
+            await this.upload_slots.run(owner_id, signal, () => upload(file));
+        }),
+      );
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     }
     return settled;
   }

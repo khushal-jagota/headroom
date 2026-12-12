@@ -4,8 +4,7 @@ export function previousManagerKey(key: string): string {
 }
 
 /** Use the alias supplied by the workspace read to recover this Manager's tab state. */
-export function managerConversationKey(id: string, previousId?: string): string {
-  const key = `owner:manager:${id}`;
+export function managerConversationKey(key: string, previousId?: string): string {
   if (!previousId) return key;
   const previous = `owner:manager:${previousId}`;
   const prefixes = [

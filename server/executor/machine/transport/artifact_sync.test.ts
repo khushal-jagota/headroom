@@ -20,7 +20,7 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from './errors.ts';
 import { MachineArtifactSync } from './artifact_sync.ts';
 import type { ArtifactSyncOptions } from './artifact_sync.ts';
-import { ExecutorPaths } from '../configuration.ts';
+import { ExecutorPaths, MAX_ARTIFACT_UPLOADS } from '../configuration.ts';
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 const clock = {
@@ -54,7 +54,8 @@ async function fixture(
   const files = new FilesService();
   const uploads: string[] = [],
     removals: string[] = [],
-    warnings: string[] = [];
+    warnings: string[] = [],
+    scans: string[] = [];
   const sync = new MachineArtifactSync({
     scope,
     store,
@@ -69,10 +70,13 @@ async function fixture(
       ...transfer,
     },
     owners_root: scope === 'manager' ? paths.managers : paths.ticket_folders,
+    home_for_owner(owner) {
+      scans.push(owner);
+      return scope === 'manager' ? paths.manager_home(owner) : join(paths.ticket_folders, owner);
+    },
     ...(scope === 'manager'
       ? {
           owner_for_folder: (folder: string) => paths.manager_workspaces.owner_for_folder(folder),
-          home_for_owner: (owner: string) => paths.manager_home(owner),
           inventory_owner: (owner: string) =>
             paths.manager_workspaces.existing_folder(owner) ?? owner,
           former_owners_root: paths.former_manager_root,
@@ -88,12 +92,13 @@ async function fixture(
     rmSync(root, { recursive: true, force: true });
   });
   /** A file old enough that its timestamp alone proves it unchanged. */
-  const write = (path: string, text: string, age_seconds = 60) => {
-    writeFileSync(join(ticket, path), text);
+  const write = (path: string, text: string, age_seconds = 60, owner: string = scope) => {
+    const file = join(scope === 'manager' ? former : tickets, owner, path);
+    writeFileSync(file, text);
     const at = Date.now() / 1000 - age_seconds;
-    utimesSync(join(ticket, path), at, at);
+    utimesSync(file, at, at);
   };
-  return { root, ticket, store, sync, uploads, removals, warnings, write };
+  return { root, ticket, store, sync, uploads, removals, warnings, scans, write };
 }
 
 test('each changed artifact goes once, a deleted one is removed, and other folders stay local', async () => {
@@ -151,9 +156,10 @@ test('an item is queued while an upload still runs, and a failed or refused file
       attempts.push(manifest.relative_path);
       if (manifest.relative_path === 'artifacts/refused.txt')
         throw new ExecutorHttpError(403, 'agent_forbidden', 'Ticket belongs to another machine');
-      if (attempts.length === 1) await held;
-      if (attempts.filter((path) => path === manifest.relative_path).length === 1)
+      if (attempts.filter((path) => path === manifest.relative_path).length === 1) {
+        await held;
         throw new Error('home is offline');
+      }
     },
   });
   f.write('artifacts/large.bin', 'slow bytes');
@@ -165,13 +171,17 @@ test('an item is queued while an upload still runs, and a failed or refused file
       { submission_id, conversation_id: 'conversation', kind: 'backend_event', payload: {} },
       { owner: { kind: 'ticket', id: 'ticket' } },
     );
-  await vi.waitFor(() => expect(attempts).toEqual(['artifacts/large.bin']));
-  await add('tool_result');
-  await add('turn_end');
-  expect(f.store.pending().map((row) => row.submission_id)).toEqual(['tool_result', 'turn_end']);
-  expect(attempts).toHaveLength(1);
-
-  release();
+  try {
+    await vi.waitFor(() =>
+      expect([...attempts].sort()).toEqual(['artifacts/large.bin', 'artifacts/refused.txt']),
+    );
+    await add('tool_result');
+    await add('turn_end');
+    expect(f.store.pending().map((row) => row.submission_id)).toEqual(['tool_result', 'turn_end']);
+    expect(attempts).toHaveLength(2);
+  } finally {
+    release();
+  }
   await vi.waitFor(
     () =>
       expect(f.store.home_files('ticket', 'ticket').map((row) => row.relative_path)).toEqual([
@@ -184,6 +194,101 @@ test('an item is queued while an upload still runs, and a failed or refused file
   expect(attempts.filter((path) => path === 'artifacts/large.bin')).toHaveLength(2);
   expect(f.warnings.some((line) => line.includes('home is offline'))).toBe(true);
   expect(f.warnings.some((line) => line.includes('artifacts/refused.txt: HTTP 403'))).toBe(true);
+});
+
+test('Tickets share upload slots and shutdown does not start queued uploads', async () => {
+  const active = new Map<string, () => void>();
+  const started: string[] = [];
+  const f = await fixture({
+    async upload_ticket_file(manifest, _source, signal) {
+      expect(signal?.aborted).toBe(false);
+      const name = `${manifest.owner_id}/${manifest.relative_path}`;
+      const gate = Promise.withResolvers<void>();
+      started.push(name);
+      active.set(name, gate.resolve);
+      try {
+        await gate.promise;
+        signal?.throwIfAborted();
+      } finally {
+        active.delete(name);
+      }
+    },
+  });
+  const other = 'other';
+  mkdirSync(join(f.root, 'owners', other, 'artifacts'), { recursive: true });
+  mkdirSync(join(f.root, 'owners', other, 'logs'));
+  for (let n = 0; n < 8; n++) f.write(`artifacts/${n}.txt`, String(n));
+  f.write('artifacts/small.txt', 'other Ticket', 60, other);
+  const read_versions = vi.spyOn(f.store, 'home_files');
+  try {
+    f.sync.request('ticket');
+    await vi.waitFor(() => expect(active.size).toBe(MAX_ARTIFACT_UPLOADS));
+    f.sync.request(other);
+    await vi.waitFor(() => expect(read_versions).toHaveBeenCalledWith('ticket', other));
+    expect(started).toHaveLength(MAX_ARTIFACT_UPLOADS);
+
+    active.values().next().value!();
+    await vi.waitFor(() => expect(active.has(`${other}/artifacts/small.txt`)).toBe(true));
+    expect(active.size).toBe(MAX_ARTIFACT_UPLOADS);
+
+    let stopped = false;
+    const stopping = f.sync.stop(stop_options()).then(() => {
+      stopped = true;
+    });
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    for (const release of active.values()) release();
+    await stopping;
+    expect(active.size).toBe(0);
+    expect(started).toHaveLength(MAX_ARTIFACT_UPLOADS + 1);
+  } finally {
+    for (const release of active.values()) release();
+    read_versions.mockRestore();
+  }
+});
+
+test('a later pass waits to replace or remove files while an earlier upload is active', async () => {
+  const old = 'older version';
+  const replacement = 'replacement version';
+  const original = 'artifacts/update.txt';
+  const removed = 'artifacts/remove.txt';
+  const old_upload = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const operations: string[] = [];
+  const f = await fixture({
+    async upload_ticket_file(manifest) {
+      if (manifest.relative_path === original && manifest.sha256 === sha(old)) {
+        started.resolve();
+        await old_upload.promise;
+      }
+      operations.push(manifest.relative_path + ' ' + manifest.sha256);
+    },
+    async remove_ticket_file(manifest) {
+      operations.push(`remove ${manifest.relative_path}`);
+    },
+  });
+  try {
+    f.write(original, old);
+    f.write(removed, old);
+    f.sync.request('ticket');
+    await started.promise;
+    await vi.waitFor(() => expect(operations).toEqual([`${removed} ${sha(old)}`]));
+    f.write(original, replacement, 30);
+    rmSync(join(f.ticket, removed));
+    f.sync.request('ticket');
+    expect(f.scans).toEqual(['ticket']);
+    old_upload.resolve();
+    await f.sync.settled();
+    expect(f.scans).toEqual(['ticket', 'ticket']);
+    expect(operations).toEqual([
+      `${removed} ${sha(old)}`,
+      `${original} ${sha(old)}`,
+      `remove ${removed}`,
+      `${original} ${sha(replacement)}`,
+    ]);
+  } finally {
+    old_upload.resolve();
+  }
 });
 
 test("a Manager's artifacts use its current identity after it binds its existing home", async () => {

@@ -11,6 +11,7 @@ import { stat } from 'node:fs/promises';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
+import { preview_missing } from '../files/chat_previews.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
 import {
   answer_attachments,
@@ -516,34 +517,42 @@ export function createConversationRoutes(
         };
       },
     );
-    app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
-      method: ['GET', 'HEAD'],
-      url: '/conversations/:conversation_id/files/:stored_file_id',
-      async handler(request, reply) {
-        const { conversation_id, stored_file_id } = request.params;
-        require_conversation(runtime, conversation_id);
-        const files = runtime.core.options.message_files;
-        let path;
-        try {
-          path = files.path_of(conversation_id, stored_file_id);
-          await stat(path);
-        } catch (error) {
-          if (error instanceof MessageFileMissing || (error instanceof Error && 'code' in error))
-            throw new HttpError(404, 'no such file');
-          throw error;
-        }
-        let media_type =
-          (await files.media_type_of(conversation_id, stored_file_id)) ??
-          'application/octet-stream';
-        if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
-          media_type += '; charset=utf-8';
-        reply.header('x-content-type-options', 'nosniff');
-        return sendFile(request, reply, path, {
-          mime: media_type,
-          cache: 'private, max-age=31536000, immutable',
-        });
-      },
-    });
+    for (const preview of [false, true]) {
+      app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
+        method: ['GET', 'HEAD'],
+        url: `/conversations/:conversation_id/files/:stored_file_id${preview ? '/chat-preview' : ''}`,
+        async handler(request, reply) {
+          const { conversation_id, stored_file_id } = request.params;
+          require_conversation(runtime, conversation_id);
+          const files = runtime.core.options.message_files;
+          const key = `conversation/${conversation_id}/${stored_file_id}`;
+          let path;
+          try {
+            path = files.path_of(conversation_id, stored_file_id);
+            await stat(path);
+          } catch (error) {
+            if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
+            if (error instanceof MessageFileMissing || (error instanceof Error && 'code' in error))
+              throw new HttpError(404, 'no such file');
+            throw error;
+          }
+          let media_type =
+            (await files.media_type_of(conversation_id, stored_file_id)) ??
+            'application/octet-stream';
+          if (preview) {
+            if (!services.chatPreviews) return preview_missing(reply);
+            return services.chatPreviews.send(request, reply, key, path, media_type);
+          }
+          if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
+            media_type += '; charset=utf-8';
+          reply.header('x-content-type-options', 'nosniff');
+          return sendFile(request, reply, path, {
+            mime: media_type,
+            cache: 'private, max-age=31536000, immutable',
+          });
+        },
+      });
+    }
     app.post<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/send',
       async (request, reply) => {

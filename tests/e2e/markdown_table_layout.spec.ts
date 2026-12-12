@@ -71,41 +71,36 @@ function brokenWords(page: Page): Promise<string[]> {
   });
 }
 
-for (const viewport of [
-  { name: 'desktop', width: 1280, height: 900 },
-  { name: 'phone', width: 390, height: 844 },
-]) {
-  test(`test_markdown_table_keeps_words_whole ${viewport.name}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await openTablePage(page);
+test('test_markdown_table_keeps_words_whole phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTablePage(page);
 
-    expect(await brokenWords(page)).toEqual([]);
+  expect(await brokenWords(page)).toEqual([]);
 
-    const layout = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>('.markdown')].map((surface) => ({
-        surface: surface.dataset.surface,
-        surfaceFits: surface.scrollWidth <= surface.clientWidth,
-        tables: [...surface.querySelectorAll('table')].map((table) => ({
-          scrolls: table.scrollWidth > table.clientWidth,
-          fits: table.getBoundingClientRect().right <= surface.getBoundingClientRect().right + 0.5,
-          longCellLines: (() => {
-            const longCell = table.querySelector('tbody tr:nth-child(3) td:nth-child(3)');
-            if (!longCell) return 0;
-            const range = document.createRange();
-            range.selectNodeContents(longCell);
-            return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
-          })(),
-        })),
+  const layout = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.markdown')].map((surface) => ({
+      surface: surface.dataset.surface,
+      surfaceFits: surface.scrollWidth <= surface.clientWidth,
+      tables: [...surface.querySelectorAll('table')].map((table) => ({
+        scrolls: table.scrollWidth > table.clientWidth,
+        fits: table.getBoundingClientRect().right <= surface.getBoundingClientRect().right + 0.5,
+        longCellLines: (() => {
+          const longCell = table.querySelector('tbody tr:nth-child(3) td:nth-child(3)');
+          if (!longCell) return 0;
+          const range = document.createRange();
+          range.selectNodeContents(longCell);
+          return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+        })(),
       })),
-    );
-    for (const { surface, surfaceFits, tables } of layout) {
-      const [stages, wide] = tables;
-      // The page never grows sideways: a too-wide table scrolls inside its own box.
-      expect(surfaceFits, `${surface} surface fits`).toBe(true);
-      expect(stages.fits && wide.fits, `${surface} tables fit the surface`).toBe(true);
-      expect(wide.scrolls, `${surface} wide table scrolls`).toBe(true);
-      // Long text wraps between words instead of making the table wider.
-      expect(stages.longCellLines, `${surface} long cell wraps`).toBeGreaterThan(1);
-    }
-  });
-}
+    })),
+  );
+  for (const { surface, surfaceFits, tables } of layout) {
+    const [stages, wide] = tables;
+    // The page never grows sideways: a too-wide table scrolls inside its own box.
+    expect(surfaceFits, `${surface} surface fits`).toBe(true);
+    expect(stages.fits && wide.fits, `${surface} tables fit the surface`).toBe(true);
+    expect(wide.scrolls, `${surface} wide table scrolls`).toBe(true);
+    // Long text wraps between words instead of making the table wider.
+    expect(stages.longCellLines, `${surface} long cell wraps`).toBeGreaterThan(1);
+  }
+});

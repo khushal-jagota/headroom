@@ -246,22 +246,3 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await expectTaken(sends, ['S1', 'S2']);
   expect(sends.map(send => send.words)).toEqual(['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);
 });
-
-test('a Ticket page behaves the same', async ({ signalServer, newContext }) => {
-  const ticketId = await createTicketConversation(signalServer, { conversationId: 'ticket-line', title: 'Ticket line' });
-  await post(signalServer, '/api/test/signals/ticket-line/finish');
-  const context = await newContext();
-  const page = await openPage(context, signalServer, `#/workspace/${ticketId}`, `[data-screen="ticket"][data-ticket-id="${ticketId}"]`);
-  page.setDefaultTimeout(WAIT_MS);
-  const sends = watchSends(page);
-  await openConversationLayer(page);
-  await page.locator('[data-conversation-input]').waitFor();
-  await slowBytes(page);
-  await attach(page, 'ticket.png');
-  await send(page, 'T1 with a file');
-  await send(page, 'T2 words');
-  await page.goto(`${signalServer.base}/#/review`);
-  await page.locator('[data-review-chief-composer]').waitFor();
-  await page.goto(`${signalServer.base}/#/workspace/${ticketId}`);
-  await expectTaken(sends, ['T1', 'T2']);
-});

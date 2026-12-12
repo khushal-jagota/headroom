@@ -109,7 +109,7 @@ describe("the permission ask", () => {
 describe("the question panel", () => {
   it("says where it is in the questions, with no confirm pill and no pre-highlighted row", () => {
     const { body } = render(UserInputQuestionPanel, {
-      props: { uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" },
+      props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" },
         request: {
           requestId: "q-1",
           questions: [
@@ -156,7 +156,7 @@ describe("the question panel", () => {
 
   it("draws no stop of its own when it is not given one", () => {
     const { body } = render(UserInputQuestionPanel, {
-      props: { uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-2", questions: [] } }
+      props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-2", questions: [] } }
     });
     expect(body).not.toContain("data-user-input-cancel");
     expect(body).not.toContain("data-conversation-stop");
@@ -164,7 +164,7 @@ describe("the question panel", () => {
 
   it("draws no pill for a several-answer question: rows toggle and the composer sends", () => {
     const { body } = render(UserInputQuestionPanel, {
-      props: { uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" },
+      props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" },
         onStop: () => {},
         request: {
           requestId: "q-multi",
@@ -297,9 +297,34 @@ describe("the ask shell", () => {
   });
 });
 
+function stubDraftStorage() {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)}});
+  return stored;
+}
+
 describe("an own answer written in the composer", () => {
   const single = { question_id: "style", header: "Style", question: "Which?", multi_select: false, allow_other: true, options: [{ label: "Soft shapes", description: "" }] };
   const multi = { ...single, question_id: "tone", multi_select: true };
+
+  it("clears an offered message only when the answer actually sent those words", async () => {
+    const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft } = await import("../src/lib/conversation/userInput");
+    const { textDraft } = await import("../src/lib/conversation/composerDraft");
+    stubDraftStorage();
+    const message = textDraft("reply");
+    message.text = "Check on mobile";
+    const request = { requestId: "style-question", questions: [single] };
+    const offered = initialUserInputDraft(request, null, message.text, []);
+    rememberUserInputDraft("chat", offered);
+    finishUserInputDraft("chat", request, { style: { answers: ["Ink"] } }, "reply");
+    expect(message.text).toBe("Check on mobile");
+    expect(recallUserInputDraft("chat", request)).toBeNull();
+
+    rememberUserInputDraft("chat", offered);
+    finishUserInputDraft("chat", request, { style: { answers: ["Check on mobile"] } }, "reply");
+    expect(message.text).toBe("");
+  });
 
   it("replaces a chosen option on a single-answer question, and is the answer sent", async () => {
     const { withOwnAnswer, toggleUserInputChoice, emptyUserInputDraft, completeUserInputAnswers } = await import("../src/lib/conversation/userInput");
@@ -331,7 +356,7 @@ describe("an own answer written in the composer", () => {
 
   it("is written in the composer when the panel is docked over it: no second field, a row that says where", () => {
     const { body } = render(UserInputQuestionPanel, {
-      props: { uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-own", questions: [single] }, ownAnswer: "", onSubmit: () => {} }
+      props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-own", questions: [single] }, ownAnswer: "", onSubmit: () => {} }
     });
     // The composer line itself is the place for an own answer: no field and no row here,
     // and no primary of its own (the composer's pill is it).
@@ -339,7 +364,7 @@ describe("an own answer written in the composer", () => {
     expect(body).not.toContain("data-user-input-own");
     expect(body).not.toContain("data-user-input-continue");
     // Standing alone (no composer under it) it keeps its own field.
-    const alone = render(UserInputQuestionPanel, { props: { uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-own", questions: [single] }, onSubmit: () => {} } }).body;
+    const alone = render(UserInputQuestionPanel, { props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-own", questions: [single] }, onSubmit: () => {} } }).body;
     expect(alone).toContain("data-user-input-other");
   });
 });
@@ -348,9 +373,7 @@ describe("an own answer written in the composer", () => {
 // associate those refs with their original question, never the first question after reload.
 it("restores later-question file references to their own question and refuses a replaced request", async () => {
   const { rememberUserInputDraft, recallUserInputDraft, clearUserInputDraft, initialUserInputDraft, userInputUploadDraftKey } = await import("../src/lib/conversation/userInput");
-  const stored = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)}});
+  const stored = stubDraftStorage();
   const question = { question_id: "first", header: "First", question: "Which?", options: [], multi_select: false, allow_other: true };
   const request = { requestId: "request-one", questions: [question, { ...question, question_id: "later" }] };
   rememberUserInputDraft("conversation-one", {requestId: request.requestId, step: 1,

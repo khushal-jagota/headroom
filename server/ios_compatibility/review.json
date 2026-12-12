@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "2651ec0d8bc737f9c8378c547c06d4b28fa89ceec3c81d285a87d41970278fa5",
-  "evidence": "Compared installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main f16dc02b8fab789ff993da4b88e16356bd93d732 with staging 66d2f7dea0bd4caae8813bc162f612dd131891e3. The server keeps floor 21 and preserves native routes and request shapes. GET /api/meta adds optional ios_home_compatibility_level 1. Build 23 also accepts the legacy level 1. Recorded conversation routes keep normal home behavior. PR #1681 changes active-turn file preparation and recipient delivery without requiring new native requests. The focused review, client version, owner-send, recipient delivery, machine acceptance and wire compatibility suites passed (44 tests). Release preparation compares builds 21 and 22 against both private servers and requires a valid TestFlight build 23 before a ready verdict."
+  "contract_sha256": "80c1482a0e41a6747bf66f0ca6f5c0268757b34e8033ebb72ad776bf04d66c1b",
+  "evidence": "Reviewed staging c4bb0b7d5d81cc74bbbcf67b069dc3f55d58a183 against installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main 09dc239e81389108e4172e93496a31f2023b4cc7. The iPhone floor stays at 21. The candidate advertises the same home contract level that build 23 accepts on the installed home. Normal home conversation and owner-read routes, navigation snapshot GET, and owner-send requests retain their existing shapes. Part 1 keeps existing Manager IDs and file links. APNs keeps the legacy Manager notification route understood by builds 21 through 23. The release qualification replays those builds against both private homes before the readiness decision."
 }

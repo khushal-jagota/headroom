@@ -303,12 +303,10 @@ runs with `PANELS_REVIEW_MESSAGES=1` and `--review`. It returns to the message c
 under a held read, taps Send once, and checks that the card leaves and the fixture
 gets one reply before the read resumes.
 
-The one-off walk `ReviewQueueScreensTests/testCardsAndSummaryStates` runs with
-`PANELS_REVIEW_QUEUE=1` and `--review`. It visits every card kind and the four
-summary states, answers a permission ask, and has the stub capture each screen with
-`simctl`. It is a review tool, outside the permanent suite. Simulator evidence does not
-establish physical-device haptic feel, frame rate, the microphone or a live
-transcription provider.
+Use `PANELS_REVIEW_QUEUE=1` on the offline fixture for a one-off review of
+card kinds and summary states. Model tests cover the queue and summary rules.
+Simulator evidence does not establish physical-device haptic feel, frame rate,
+the microphone or a live transcription provider.
 
 `SidebarNavigationTests/testReviewSelectionClearsRetainedArtifactPath` is a one-off
 walk with the split fixture and `--review`. A synthetic notification opens Chief

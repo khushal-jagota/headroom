@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -8,9 +9,6 @@
   import PageTickets from "./pageKit/PageTickets.svelte";
   import HolderDocument from "./pageKit/HolderDocument.svelte";
   import {holderPageQuery} from "../lib/pageKit/holderEditing";
-  import { createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
-  import WorkspaceRailHover from "./WorkspaceRailHover.svelte";
-  import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import type { EffectiveNavigationView } from "../lib/navigation/knowledge";
 
@@ -67,7 +65,6 @@
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
     error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
-  let hoverElement=$state<HTMLDivElement | null>(null);
 
   const startValues = createQuery(() => queries.managerConversationStartValues(itemId));
   let conversationId = $state<string | null>(null);
@@ -86,38 +83,6 @@
   });
   let backends = $state<readonly BackendSnapshot[]>([]);
 
-  let hoverTarget = $state<HTMLElement | null>(null);
-  let hoverWorkerId = $state<string | null>(null);
-  let rawHoverWorker = $derived(shared?.ticketsByParent.get(`manager:${itemId}`)?.find(ticket=>ticket.id===hoverWorkerId) ?? null);
-  let hoverVisible = $state(false);
-  const hoverBody=selectedRecap(()=>rawHoverWorker?.recap_reference,()=>hoverVisible);
-  let hoverWorker=$derived(rawHoverWorker && hoverBody.body!==undefined?{...rawHoverWorker,recap:hoverBody.body}:rawHoverWorker);
-  let hoverInstant = $state(false);
-  const hover = createRailHoverController<{target:HTMLElement; ticket:WorkItemTicketFacts}>((value, instant) => {
-    if (!value.target.isConnected) return;
-    hoverTarget = value.target; hoverWorkerId = value.ticket.id;
-    hoverVisible = true; hoverInstant = instant;
-  }, () => hoverVisible = false);
-  onDestroy(() => hover.dispose());
-  // A touch hold keeps the preview after the finger lifts (createRailPreviewInput), so a
-  // press outside it and its row, or the person's own scrolling, is what dismisses it.
-  onMount(() => {
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (hoverVisible && !hoverElement?.contains(target) && !hoverTarget?.contains(target)) hover.leave();
-    };
-    window.addEventListener("pointerdown", outside);
-    const stopUserScroll = listenForUserScroll(window, event => {
-      const target = event.target as Node | null;
-      // A key on the previewed row itself moves focus, which opens the next preview.
-      if (hoverElement?.contains(target) || (event.type === "keydown" && hoverTarget?.contains(target))) return;
-      hover.leave();
-    });
-    return () => { window.removeEventListener("pointerdown", outside); stopUserScroll(); };
-  });
-  function hoverRow(target: HTMLElement, ticket: WorkItemTicketFacts, immediate = false): void {
-    hover.enter({target, ticket}, immediate);
-  }
   let observedPointer=$state<string | null>(null);
   $effect(() => {
     const item=publicItem;
@@ -186,11 +151,7 @@
 
           {#snippet tickets()}
             <section class="manager-workers" aria-label="Workers">
-              <PageTickets principal={{ kind: "manager", id: itemId }} publication={displayedView?.publication}
-                onHover={(element, id, immediate) => {
-                  const ticket = shared?.ticketsByParent.get(`manager:${itemId}`)?.find(candidate=>candidate.id===id);
-                  if (ticket) hoverRow(element, ticket, immediate);
-                }} onLeave={() => hover.leave()} />
+              <PageTickets principal={{ kind: "manager", id: itemId }} />
             </section>
           {/snippet}
           {@render tickets()}
@@ -210,12 +171,12 @@
     </ResourceState>
   {#snippet conversation()}
     {#if content.data && (!content.data.id || content.data.id === itemId)}
-      {@const persistenceKey = managerConversationKey(itemId, content.data.previous_manager_id)}
+      {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
         {persistenceKey}
-        uploadOwner={{kind:"manager",id:itemId}}
+        uploadOwner={historyOwner}
         readOnly={selectedPastConversationId !== null}
         bind:selectedPastConversationId
         label="Manager"
@@ -231,7 +192,6 @@
   {/snippet}
 </ManagerFrame>
 
-<WorkspaceRailHover bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hoverWorker?.title ?? ""} kicker={workspace.data?.title ?? "Manager"} worker={hoverWorker} cards={[]} rail={hoverTarget} recapTarget={hoverWorker ? { kind: "ticket", id: hoverWorker.id } : null} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
 <style>
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }

@@ -30,6 +30,7 @@ import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from './execution_identity.t
 import { PlannerError } from './core/contracts.ts';
 import type { Area } from './core/authority/register.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
+import type { ChatPreviews } from './files/chat_previews.ts';
 import type { SignalNavigationAuthority } from './conversation/publication/authority.ts';
 export interface Changes {
   subscribe(callback: () => void): () => void;
@@ -54,6 +55,7 @@ export interface AppServices {
   request_lifetime?: HttpRequestScope;
   conversationSystem?: ConversationSystem;
   uploads?: VideoUploadService;
+  chatPreviews?: ChatPreviews;
   signalAuthority?: SignalNavigationAuthority;
   database: Database;
   clock?: Clock;
@@ -205,6 +207,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       conversationSystem: services.conversationSystem,
       uploads: services.uploads,
       signalAuthority: services.signalAuthority,
+      chatPreviews: services.chatPreviews,
       live_subscriptions,
       changes,
       allowsResourceKey: exposure?.allowsResourceKey,

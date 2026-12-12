@@ -20,10 +20,10 @@
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, element = $bindable<HTMLDivElement | null>(null) }: {
+  let { headline = null, visible, instant, target, title, kicker, recap = "", recapUpdatedAt = null, worker = null, rail, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, element = $bindable<HTMLDivElement | null>(null) }: {
     headline?: HolderHeadline | null; visible: boolean; instant: boolean; target: HTMLElement | null; title: string; kicker: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
-    rail: HTMLElement | null; cards?: readonly WorkItemTicketFacts[];
+    rail: HTMLElement | null; pageTicketRow?: boolean; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
     onKeepOpen?: () => void; onLeave?: () => void;
@@ -114,6 +114,7 @@
     const currentTarget = target;
     const currentRail = rail;
     const currentPanel = element;
+    const keepPageTitlesClear = pageTicketRow;
     /* Beside the rail the panel opens past the rail's edge, level with its row, clear of the
      * composer. A row in a page list places it as staging did. */
     const place = () => {
@@ -135,9 +136,13 @@
       // Page rows span the content column. If there is no room beside the row,
       // open below it (or above near the floor). The panel must still take the
       // pointer there, so its shared keepOpen handler can protect recap controls.
-      const beside = rect.right + 14 + width <= window.innerWidth - 12;
-      left = beside ? rect.right + 14 : Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      top = beside ? Math.max(12, Math.min(rect.top - 8, floor - height))
+      const rightEdge = window.innerWidth - width - 12;
+      const rightOfRow = rect.right + 14;
+      const leftOfRow = rect.left - 14 - width;
+      const beside = rightOfRow <= rightEdge ? rightOfRow : keepPageTitlesClear && leftOfRow >= 12 ? leftOfRow : null;
+      // In a narrow pane, use the far edge so the next row's title can still take the pointer.
+      left = beside ?? (keepPageTitlesClear ? Math.max(12, rightEdge) : Math.max(12, Math.min(rect.left, rightEdge)));
+      top = beside !== null ? Math.max(12, Math.min(rect.top - 8, floor - height))
         : rect.bottom + 8 + height <= floor ? rect.bottom + 8 : Math.max(12, rect.top - height - 8);
       clearOfRail = true;
     };

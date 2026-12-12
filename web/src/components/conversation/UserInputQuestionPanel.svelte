@@ -7,7 +7,7 @@
   import {
     completeUserInputAnswers,
     pendingAnswerAttachments,
-    rememberUserInputDraft, recallUserInputDraft, clearUserInputDraft, initialUserInputDraft,
+    rememberUserInputDraft, recallUserInputDraft, finishUserInputDraft, initialUserInputDraft,
     emptyUserInputDraft,
     toggleUserInputChoice,
     userInputOptionForKey,
@@ -28,6 +28,7 @@
   let {
     request,
     uploadDestination,
+    messageKey,
     busy = false,
     answerAvailable = true,
     note = null,
@@ -45,6 +46,7 @@
     onSubmit
   }: {
     uploadDestination: UploadDestination;
+    messageKey: string;
     request: { requestId: string; questions: readonly UserInputQuestion[] };
     busy?: boolean;
     answerAvailable?: boolean;
@@ -76,6 +78,7 @@
 
   let step = $state(0);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
+  let inheritedText: string | undefined;
   let rememberedRequestId = $state("");
   let rememberedConversationId = $state("");
   let answerConversationId = $derived(uploadDestination.expected_conversation_id ?? uploadDestination.id);
@@ -97,6 +100,7 @@
     completedRequest = false;
     const saved = untrack(() => recallUserInputDraft(answerConversationId, request));
     const initial = untrack(() => initialUserInputDraft(request, saved, ownAnswer, ownAttachments));
+    inheritedText = initial.inheritedText;
     step = initial.step;
     draft = initial.draft;
     attachmentDrafts = initial.attachmentsByQuestion;
@@ -123,7 +127,7 @@
     const position = step;
     const currentDraft = effectiveDraft;
     const attached = allAttachments;
-    if (rememberedRequestId === requestId && rememberedConversationId === answerConversationId && !completedRequest) untrack(() => rememberUserInputDraft(answerConversationId, { requestId, step: position, draft: currentDraft, attachmentsByQuestion: attached }));
+    if (rememberedRequestId === requestId && rememberedConversationId === answerConversationId && !completedRequest) untrack(() => rememberUserInputDraft(answerConversationId, { requestId, inheritedText, step: position, draft: currentDraft, attachmentsByQuestion: attached }));
   });
   let currentAttachments = $derived(question ? allAttachments[question.question_id] ?? [] : []);
   let readingAttachments = $derived(Object.values(standaloneDrafts).some((entry) => entry.busy));
@@ -234,6 +238,7 @@
     if (answers !== null) {
       const submittedRequestId = request.requestId;
       const submittedConversationId = answerConversationId;
+      const submittedKey = messageKey;
       const submittedQuestionIds = request.questions.map((each) => each.question_id);
       const submittedDestinationId = uploadDestination.id;
       const releaseSubmittedDraft = onOwnAnswerUsed;
@@ -241,10 +246,11 @@
       submitting = true;
       try {
         const accepted = await onSubmit?.(answers);
-        if (accepted === true && (request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
+        if (accepted !== true) return;
+        finishUserInputDraft(submittedConversationId, { requestId: submittedRequestId, questions: submittedQuestions }, answers, submittedKey);
+        if ((request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
           releaseSubmittedDraft?.(submittedRequestId, submittedQuestions, answers);
           completedRequest = true;
-          clearUserInputDraft(submittedConversationId, submittedRequestId);
           for (const questionId of submittedQuestionIds) clearAttachmentDraft(`answer:${submittedDestinationId}:${submittedRequestId}:${questionId}`);
           releaseStandalone();
           attachmentDrafts = {};

@@ -553,16 +553,23 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     })
     .toMatchObject({ conversation_activity: 'waiting_for_you', group: 'awaiting_answer' });
   const context = await newContext();
-  const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
+  const page = await openPage(context, server, '#/chief', '[data-manager-children="chief:chief"]');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
   await expect(worker).toBeVisible({ timeout: WAIT_MS });
   await worker.hover();
-  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"] [data-preview-activity]')).toHaveText(
+  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
+  await expect(preview.locator('[data-preview-activity]')).toHaveText(
     'Needs your approval',
     { timeout: WAIT_MS },
   );
-  await worker.click();
+  const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
+  await group.getByRole('button', { name: /Needs your answer/ }).click();
+  await expect(preview).toBeHidden();
+  const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
+  await pageRow.hover({ timeout: WAIT_MS });
+  await expect(preview.getByText(ticket.title, { exact: true })).toBeVisible({ timeout: WAIT_MS });
+  await pageRow.click();
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);
   const line = pane.locator('[data-conversation-rest-line]');

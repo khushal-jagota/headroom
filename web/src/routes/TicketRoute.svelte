@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
@@ -185,8 +186,6 @@
    *  the note and decisions under it, in place of the conversation. */
   let pageProposal = $derived(section && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
-  // The card and the bar under its artifact are one decision: one note.
-  let proposalNote = $state("");
   let notedProposalKey: string | null = null;
   let proposalBarDetached = $state(false);
   $effect(() => {
@@ -196,7 +195,6 @@
       const replaced = notedProposalKey !== null;
       notedProposalKey = key;
       if (!replaced) return;
-      proposalNote = "";
       // A decided or replaced proposal detaches its bar while keeping the artifact open.
       if (artifact.origin === "proposal") proposalBarDetached = true;
     });
@@ -404,7 +402,6 @@
                       onAccept={async () => {}}
                       onScope={updateScope}
                       onReturn={async () => {}}
-                      bind:revisionText={proposalNote}
                       briefDetail={detail} />
                   {/key}
                 {:else}
@@ -465,7 +462,6 @@
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
-              bind:revisionText={proposalNote}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
               onScope={updateScope}
               onReturn={async () => { if (routeMounted) artifact.close(); }} />
@@ -486,8 +482,8 @@
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
             readOnly={selectedPastConversationId !== null}
-            persistenceKey={`owner:ticket:${detail.id}`}
-            uploadOwner={{kind:"ticket",id:detail.id}}
+            persistenceKey={messageDraftKey(historyOwner)}
+            uploadOwner={historyOwner}
             label={conversationWorkerTypeLabel(detail)}
             title={masthead.title || conversationEmployeeLabel(detail)}
             subtitle={masthead.title ? conversationEmployeeLabel(detail) : null}

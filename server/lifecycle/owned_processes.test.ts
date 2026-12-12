@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ChildProcesses, OwnedProcess, spawn_owned_process } from './owned_processes.ts';
+import {
+  ChildProcesses,
+  OwnedProcess,
+  child_lifetime,
+  spawn_owned_process,
+} from './owned_processes.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 
 afterEach(() => vi.restoreAllMocks());
@@ -83,7 +88,6 @@ test.skipIf(process.platform !== 'linux')(
       child.once('message', () => process.stdout.write(String(child.pid) + '\\n'));
       setInterval(() => {}, 1000);
     `;
-    const started = performance.now();
     const created: OwnedProcess[] = [];
     const pending = spawn_owned_process([process.execPath, '-e', leader], {
       child_processes: new ChildProcesses(),
@@ -125,14 +129,12 @@ test.skipIf(process.platform !== 'linux')(
       expect(descendant).toBeGreaterThan(0);
       expect(owned.child.exitCode).toBeNull();
       expect(process.kill(descendant, 0)).toBe(true);
-      await owned.stop();
-      const deadline = performance.now() + 2000;
-      while (!terminated() && performance.now() < deadline)
-        await new Promise<void>((resolve) => setTimeout(resolve, 10));
-      expect(terminated()).toBe(true);
+      // The descendant holds both output pipes. Preserve them so native close
+      // requires their actual EOF, even if the group leader has already exited.
+      const closed = child_lifetime(owned.child).closed;
+      await owned.stop({ grace_seconds: 0, preserve_output: true });
       expect(owned.child.signalCode).toBe('SIGKILL');
-      expect(owned.child.stdout.destroyed).toBe(true);
-      expect(performance.now() - started).toBeLessThan(5500);
+      expect((await observe_promise(closed, 2000)).completed).toBe(true);
     } finally {
       await owned.stop();
       if (descendant !== null && !terminated()) {

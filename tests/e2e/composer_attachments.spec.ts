@@ -238,9 +238,11 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
     const card = proof.locator(`[data-conversation-file-name="${file.name}"]`);
     await card.scrollIntoViewIfNeeded();
     if (file.mediaType.startsWith('video/')) {
-      const video = card.locator('video');
-      await expect(video).toHaveAttribute('src', `${href}#t=0.1`);
-      await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.readyState >= 1 && node.videoWidth > 0), { timeout: WAIT_MS }).toBe(true);
+      // The transcript displays a small poster. Only an explicit open uses the original.
+      await card.locator('[data-media-open="video"]').click();
+      const viewer = page.locator('[data-media-viewer]');
+      await expect(viewer.locator('video')).toHaveAttribute('src', href);
+      await viewer.getByRole('button', { name: 'Close' }).click();
     } else {
       await expect(card.locator('[data-conversation-file-download]')).toHaveAttribute('href', href);
     }
@@ -425,7 +427,7 @@ test('drop and paste reach approval notes on Ticket and Review, including artifa
   const video = readFileSync(createVideoFixture(join(server.root, 'composer-video')));
   const context = await newContext();
   const project = await api.post(server, '/api/projects', { name: 'All approval attachment placements' });
-  for (const placement of ['ticket', 'ticket-artifact', 'review', 'review-artifact'] as const) {
+  for (const placement of ['ticket-artifact', 'review', 'review-artifact'] as const) {
     const ticket = await api.post(server, '/api/tickets', {
       title: `Approval ${placement}`, worker_type: 'coding', brief: 'Agreed brief.',
       project_id: project.id, manager: { kind: 'chief', id: 'chief' },
