@@ -68,7 +68,7 @@
 </div>
 
 <style>
-  /* The row: 48px from the dock's rule to the composer (the layer's 4px above it, its 40px
+  /* The row: 48px from the dock's top to the composer (the layer's 4px above it, its 40px
      line, 4px under it), the state on the left and the control on the right edge. */
   .c2-rest { position:relative; display:flex; flex:none; flex-direction:column; align-items:stretch; gap:var(--cv-s1);
     width:100%; min-width:0; padding:0 0 var(--cv-s1); color:var(--cv-system-ink); cursor:pointer;

@@ -59,11 +59,9 @@
      is drawn under the rail's selection and hover fills (which live in the list's own layer),
      so they show on it. The card owns both layers so its motion carries the fill. */
   .manager-card-slot { min-width:0; }
-  :global(.manager-card-slot) + .manager-card-slot { padding-top:var(--space-2); }
   .manager-card.selected .item-title { color:var(--accent-bright); }
   @media (max-width:720px) {
     .manager-card-slot { --rail-row-height:38px; --rail-row-pad-top:9px; --rail-row-pad-bottom:9px; --rail-bubble-fill:var(--surface-2); --type-rail-title:18px; --type-row:14px; }
-    :global(.manager-card-slot) + .manager-card-slot { padding-top:0; }
   }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
   /* With the sidebar hidden (BoardRoute) the bubble does what the top card does: its fill

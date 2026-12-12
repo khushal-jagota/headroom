@@ -109,7 +109,7 @@
   --surface-2: #272729;
   --surface-recessed: #19191b;
   /* The workspace rail: one close step above the page; the step alone divides them. */
-  --surface-rail: #151517;
+  --surface-rail: #202022;
   --fill-secondary: var(--button-secondary-fill);
   /* Inline code: a translucent lift that reads on every surface it lands on. */
   --surface-code: var(--state-step);
@@ -562,7 +562,7 @@
    * darker than the page holds three surfaces, each --stage-gap from the window's edges and
    * from each other: the sidebar's top card (the window's own controls), the list and its
    * bottom card, and the page, one inset panel with rounded corners. */
-  --stage-ground: var(--surface-rail);
+  --stage-ground: #101012;
   --stage-gap: 8px;
   --stage-radius: 10px;
   /* The top card's height, and the page's top line's: their words share one centre line. */
@@ -848,7 +848,8 @@
   :root {
     --surface-1: #ffffff;
     --surface-2: #f5f5f6;
-    --surface-rail: #f4f4f5;
+    --surface-rail: #fafafa;
+    --stage-ground: #eaeaec;
     --surface-recessed: #eeeeef;
     --surface-raised: #ffffff;
     --surface-hover: #eaeaec;

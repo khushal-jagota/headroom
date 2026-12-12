@@ -296,6 +296,14 @@
 </section>
 <style>
   .worker-proposal { container:proposal / inline-size; }
+  .worker-proposal:not(.composer-only) {
+    padding:var(--page-card-pad);
+    border-radius:var(--page-card-radius);
+    background:var(--page-card-fill);
+  }
+  @media (max-width:720px) {
+    .worker-proposal:not(.composer-only) { padding:var(--space-4); }
+  }
   .proposal-line { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1); margin:0 0 var(--space-2); color:var(--tone-secondary); font-size:var(--type-small); }
   h2 { margin:0; font:600 var(--type-small)/1.5 var(--font-ui); color:var(--tone-secondary); }
   .approver { display:inline-flex; align-items:center; gap:2px; }
@@ -305,16 +313,16 @@
   .proposal-prose { max-width:var(--page-prose-measure); color:var(--tone-primary); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:17px; font-weight:var(--weight-page-lead); line-height:1.5; color:var(--tone-strong); }
-  /* The note and its two outcomes share one surface. The text above sits directly on the page. */
-  .response { display:flex; gap:var(--space-2); align-items:flex-end; padding:6px; margin-top:var(--space-6); border-radius:17px; background:var(--surface-2); }
-  .composer-only .response { margin-top:0; }
+  /* Inset the note and decisions together, without a rule across the card. */
+  .response { display:flex; gap:var(--space-2); align-items:flex-end; padding:6px; margin-top:var(--space-5); border-radius:14px; background:var(--surface-1); }
+  .composer-only .response { margin-top:0; background:var(--surface-2); }
   .response:has(:global(textarea:focus)) { box-shadow:0 0 0 2px var(--focus-ring); }
   .revision { flex:1; min-width:0; }
   .revision :global(.chat-box), .revision :global(.chat-box:focus-within) { border-color:transparent; box-shadow:none; background:none; }
   .revision :global(.chat-box.is-compact) { min-height:40px; padding:3px; }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
   .decision { display:flex; align-items:center; gap:var(--space-1); }
-  .decision :global(.button) { height:40px; padding-inline:14px; border-radius:12px; gap:7px; }
+  .decision :global(.button) { height:40px; padding-inline:14px; border-radius:10px; gap:7px; }
   .decision :global(.button[data-send-back]) { background:transparent; }
   .decision :global(.button[data-accept]:not(:disabled)) { font-weight:600; background:var(--action-green); color:white; }
   .decision :global(.button[data-accept]:hover:not(:disabled)) { background:#043d2d; }

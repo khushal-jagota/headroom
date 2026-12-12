@@ -164,7 +164,7 @@
   }
 </script>
 
-<div class="scope" class:document onkeydowncapture={switchList} role="presentation">
+<div class="scope" class:external={externalTrigger} class:document onkeydowncapture={switchList} role="presentation">
 <ListboxPicker
   items={rows}
   {selectedValue}
@@ -231,6 +231,8 @@
 </div>
 
 <style>
+  /* The approval buttons own the trigger, so the closed picker needs no line box. */
+  .scope.external { display:flex; }
   .document { width:100%; }
   .document :global(.listbox-picker) { display:block; width:100%; }
   .document :global([data-scope-ceiling]) { display:block; width:fit-content; max-width:calc(100% + 24px); }

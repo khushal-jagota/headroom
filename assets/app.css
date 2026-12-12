@@ -4707,24 +4707,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-dock-transition] > .conversation-layer .chat-panel > .c2-composer {
   flex-shrink: 0;
 }
-/* The line, across the content column only: the same edges as the page's text and the
- * composer. */
-:is(.manager-page, .ticket-page) > .conversation-layer::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  right: auto;
-  width: min(var(--page-measure), calc(100% - 2 * var(--space-5)));
-  transform: translateX(-50%);
-  height: 1px;
-  background: rgb(255 255 255 / 8%);
-  opacity: var(--conversation-dock-line, 1);
-  pointer-events: none;
-}
-[data-conversation-dock-state="opened"] > .conversation-layer::after { opacity: 0; }
-/* The page's last 12px fade into the zone over the line, so a line of text passing under it
- * is never cut hard against the line. An open artifact has no fade. */
+/* Text fades beneath the composer. File previews keep a clean edge. */
 .conversation-layer::before {
   content: "";
   position: absolute;
