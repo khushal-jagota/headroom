@@ -323,6 +323,7 @@
   kicker={chief ? "Chief of Staff" : shared?.managersById.get(principal.id)?.title ?? "Manager"}
   worker={hoverWorker}
   rail={hoverTarget}
+  pageTicketRow
   recapTarget={hoverWorker ? { kind: "ticket", id: hoverWorker.id } : null}
   onKeepOpen={hover.keepOpen}
   onLeave={hover.leave}

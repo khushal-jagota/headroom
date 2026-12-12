@@ -66,7 +66,8 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
     '[data-page-actions]',
   );
   page.setDefaultTimeout(WAIT_MS);
-  await page.setViewportSize({ width: 560, height: 1100 });
+  const lifecycleViewport = { width: 560, height: 1100 };
+  await page.setViewportSize(lifecycleViewport);
   const worker = page.locator('[data-screen="ticket"]');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await expect(worker.locator('[data-ticket-retire-action]')).toHaveCount(0);
@@ -97,6 +98,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.goto(server.base + '/#/backlog');
   await page.waitForFunction("location.hash === '#/workspace'", undefined, { timeout: WAIT_MS });
   await expect(page.locator('[data-backlog-tickets]')).toHaveCount(0);
+  const sibling = await api.post(server, '/api/tickets', {
+    title: 'Second backlogged Ticket',
+    worker_type: 'coding',
+    brief: 'A fixture for hover between backlogged rows.',
+    manager: { kind: 'manager', id: item.id },
+  });
+  await api.post(server, `/api/tickets/${sibling.id}/backlog`, {});
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(server.base + `/#/workspace/item/${item.id}`);
   const children = page.locator(`[data-manager-children="manager:${item.id}"]`);
   const backlogGroup = children.locator('[data-workspace-group="backlog"]');
@@ -105,6 +114,25 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
+  // Neither Backlogged row is in the sidebar. An open preview must let the next title take hover.
+  const sidebar = page.locator(`.board-workspace-left .manager-card[data-manager="${item.id}"]`);
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
+  const backlogRows = backlogGroup.locator('.ticket-row');
+  await expect(backlogRows).toHaveCount(2);
+  const firstTitle = backlogRows.first().locator('.ticket-row-text');
+  const nextRow = backlogRows.last();
+  const nextTitle = nextRow.locator('.ticket-row-text');
+  const restFill = await nextRow.evaluate(row => getComputedStyle(row).backgroundColor);
+  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
+  await firstTitle.hover();
+  await expect(preview.getByText(await firstTitle.innerText(), { exact: true })).toBeVisible();
+  const nextBounds = await nextTitle.boundingBox();
+  expect(nextBounds).not.toBeNull();
+  await page.mouse.move(nextBounds!.x + 4, nextBounds!.y + nextBounds!.height / 2);
+  await expect(preview.getByText(await nextTitle.innerText(), { exact: true })).toBeVisible();
+  await expect.poll(() => nextRow.evaluate(row => getComputedStyle(row).backgroundColor)).not.toBe(restFill);
+  await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
   const resumePromise = page.waitForResponse((response) => response.url().endsWith(`/${ticketId}/resume`));
