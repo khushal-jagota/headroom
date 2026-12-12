@@ -184,7 +184,9 @@ It closes live sockets and event streams immediately. Ordinary admitted response
 At grace expiry it logs named pending stages, closes remaining connections, and aborts remaining media work.
 At both deadlines it logs the total pending HTTP work and up to ten oldest operations. Each entry has a route template or fixed producer name, operation type, and age in milliseconds.
 Handlers, hooks, iterator operations, provider work, and native resources remain owned after a connection closes.
-An early close or compression error cancels a gzip response's source. The HTTP drain waits for its cleanup.
+The shared HTTP policy uses gzip for eligible text and JSON when the client accepts it.
+Media, compressed archives, and byte ranges travel as original bytes. Negotiated file responses retain their own cache validators.
+Large bodies use asynchronous gzip. An early close or compression error cancels the source, and the HTTP drain waits for its cleanup.
 The mover cancels its step and notice sends at stop start. Every independent stop begins before drain waits.
 
 All service observers require the same `StopOptions` absolute monotonic deadline. No leaf creates a fallback budget. Their required `settled()` joins report actual work and cleanup. Embedded close callers supply their initial options. Test-host close hooks read the already-published options through `TestCompositionContext.shutdown_options()`.
