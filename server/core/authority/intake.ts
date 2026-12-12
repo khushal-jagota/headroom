@@ -14,6 +14,7 @@ import {
   standsAbove,
 } from './service.ts';
 import type { AuthoritySql, Target } from './service.ts';
+import { current_manager_id } from '../../managers/id_replacements.ts';
 function object(value: unknown): Record<string, unknown> {
   return is_record(value) ? value : {};
 }
@@ -143,7 +144,13 @@ export function admitCommand(
     if (id) {
       if (route.endsWith('/settled')) return;
       if (writing || protectedSuffix(route)) {
-        target = { kind: 'manager', id };
+        target = {
+          kind: 'manager',
+          id:
+            !writing && (route.endsWith('/workspace') || route.endsWith('/workspace-content'))
+              ? current_manager_id(sql, id)
+              : id,
+        };
         own = method === 'GET' || method === 'PATCH';
       }
     }
@@ -151,7 +158,7 @@ export function admitCommand(
     const kind = family === 'files' ? ('manager_id' in params ? 'manager' : 'ticket') : params.kind;
     const id = params.owner_id ?? params.manager_id;
     if (kind === 'manager' && id) {
-      target = { kind, id };
+      target = { kind, id: family === 'conversation-history' ? id : current_manager_id(sql, id) };
       own = true;
     }
   } else if (family === 'conversation' && route.endsWith('/backends') && body.ticket_id) {
@@ -293,7 +300,10 @@ export function requestAdmission(
             ? /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key)
             : null;
         if (match)
-          requireAboveOrSelf(sql, caller, { kind: 'manager', id: decodeURIComponent(match[1]!) });
+          requireAboveOrSelf(sql, caller, {
+            kind: 'manager',
+            id: current_manager_id(sql, decodeURIComponent(match[1]!)),
+          });
       }
     return;
   }

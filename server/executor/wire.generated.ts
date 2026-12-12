@@ -305,6 +305,7 @@ export type LeaseRequest = {
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
   mac_wall_clock_ms: number;
+  manager_workspace_handoff?: boolean;
   oldest_item_age_ms: number | null;
   prepare_steer_files?: boolean;
   process_id: number;
@@ -477,6 +478,7 @@ export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   kind?: 'start';
+  previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;
   vendor_session_cursor?: string | null;

@@ -151,6 +151,8 @@ A moved server opens only an address responder. It does not initialize the conve
 
 Extra machines never hold the home update. The home asks them nothing before it installs, and their Workers keep running.
 
+After the Manager ID cutover, a machine must advertise workspace handoff support before it opens a Manager workspace. For migrated Managers, the start carries the previous ID so the private workspace keeps its exact path and session cursor. Former homes use their saved path for those sessions and put new workspaces in `managers`. File sync publishes under the current ID and keeps its private inventory tied to the workspace. A start defers if it cannot identify the existing workspace for a saved session.
+
 Each machine updates itself once the home runs the new release and its machine payload changes. A content identity separates machine bytes from the release revision. A machine with the same payload reports the update as current without a restart. Older runtimes retain their existing revision check. It downloads the runtime while its Workers still run, and a newer target replaces a download in progress. The replacement is an ordinary executor restart: shutdown stops each Worker within a fixed limit by its launchd job or cgroup. It never waits for proof that a Worker ended, for outbox delivery, or for the home to answer. If shutdown fails or outlasts its hard limit, the runtime exits anyway and the next runtime stops what remains. The replacement is a new process incarnation with the same journal and outbox, so the home recovers interrupted turns as after any executor restart.
 
 A runtime that fails to download or to confirm its connection stays failed for that request, and the previous runtime keeps working.

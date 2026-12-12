@@ -20,6 +20,8 @@ Each Manager conversation and the Chief run through the machine code of their ma
 
 A Manager's home is its files folder on its machine. Each new Manager conversation sets it up the same way as a Ticket folder: a `logs/` folder where the Manager notes problems, an empty `rules/` folder for how this Manager works, and a CLAUDE.md and an AGENTS.md. The two files hold the same short router: that the Manager's job is in the `panels-manager` skill, where things go in the home, and what to read next. The Manager's start prompt says only to load the skills, and where the repositories are. Panels writes each of these only when it is missing, and never changes it after that. The home is the Manager's own, and the Manager keeps its router current. Panels publishes Manager files under `/files/managers/`. Existing links still open. The Chief's home has its own [read-only address](conversations.md). Historical migration backfills remain isolated from current navigation writes.
 
+Manager IDs begin with `m_`. An upgrade from the preparation release replaces the old IDs and moves the served folders. Panels resolves old file addresses to the current Manager before it checks access. The prepared installer restores the original folders and database if the trial fails.
+
 ## Chief
 
 Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled.

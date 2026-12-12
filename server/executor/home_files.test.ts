@@ -500,7 +500,7 @@ test("a synced Manager file lands in the Manager's artifacts folder, only from i
       Readable.from([content]),
       authorize,
     );
-  const artifacts = join(dirname(path), 'files/sprint-items/m_one/artifacts');
+  const artifacts = join(dirname(path), 'files/managers/m_one/artifacts');
   await expect(send(owner(ORIGINAL_MAC_MACHINE_ID))).rejects.toMatchObject({
     code: 'agent_forbidden',
   });

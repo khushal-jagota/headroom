@@ -28,6 +28,7 @@ import { manager_lifecycle_lock, delete_manager } from './service.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
+import { current_manager_id } from './id_replacements.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -232,7 +233,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (id !== undefined) {
         requireFullForOne(level);
         rejectParameters('id', { search, settled, project, project_id, limit, offset });
-        const row = views.manager_detail(sql, id);
+        const row = views.manager_detail(sql, current_manager_id(sql, id));
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
@@ -255,11 +256,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/workspace-content',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      return database.read((sql) => views.manager_workspace_document(sql, request.params.item_id));
+      return database.read((sql) =>
+        views.manager_workspace_document(sql, current_manager_id(sql, request.params.item_id)),
+      );
     },
   );
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
-    const id = request.params.item_id;
+    const id = database.read((sql) => current_manager_id(sql, request.params.item_id));
     const workspace = database.read((sql) => ({
       ...views.manager_detail(sql, id),
       ...views.manager_workspace_document(sql, id),

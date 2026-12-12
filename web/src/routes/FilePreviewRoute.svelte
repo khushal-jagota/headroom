@@ -10,6 +10,7 @@
   import { queries } from "../lib/queryCatalogue";
   import type { ManagedFileTarget } from "../lib/filePreview";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
+  import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   import type { ConversationState } from "../lib/conversation/conversationState";
   import { type BackendSnapshot, type DeliveredMessage, type OwnerSendBody } from "../lib/conversation/wire";
@@ -29,11 +30,13 @@
   const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: chiefOwned }));
   const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
+  const currentManager = $derived(manager.data?.id === managerId || manager.data?.previous_manager_id === managerId
+    ? manager.data : undefined);
   const ticketStart = createQuery(() => ({ ...queries.ticketConversationStartValues(ticketId), enabled: Boolean(ticketId) }));
-  const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(managerId), enabled: Boolean(managerId) }));
+  const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(currentManager?.id ?? ""), enabled: Boolean(currentManager) }));
   const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: chiefOwned }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
-    : managerId && manager.data?.id === managerId ? { kind: "manager" as const, id: managerId, title: manager.data.title, conversationId: manager.data.manager.conversation_id }
+    : currentManager ? { kind: "manager" as const, id: currentManager.id, title: currentManager.title, conversationId: currentManager.manager.conversation_id }
     : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "Chief of Staff", conversationId: chief.data.conversation_id }
     : null);
   let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : chief.error);
@@ -78,8 +81,11 @@
       {#snippet conversation()}
         {#if owner && !ownerError}
           {#key identity}
+            {@const persistenceKey = owner.kind === "manager"
+              ? managerConversationKey(messageDraftKey(owner), currentManager?.previous_manager_id)
+              : messageDraftKey(owner)}
             <LiveConversation bind:conversationState conversationId={owner.conversationId}
-              persistenceKey={messageDraftKey(owner)} uploadOwner={{kind: owner.kind, id: owner.id}}
+              {persistenceKey} uploadOwner={{kind: owner.kind, id: owner.id}}
               label={owner.title} title={owner.title} locale={"locale" in owner ? owner.locale : undefined}
               composerPlaceholder={`Message ${owner.title}...`} {backends} startValues={startValues ?? null}
               senderLabel="owner" {sendMessage} />

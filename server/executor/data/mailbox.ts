@@ -8,6 +8,7 @@ import {
  * Row fences do not authenticate an executor. These helpers never own a connection.
  */
 import { randomUUID } from 'node:crypto';
+import { current_manager_id } from '../../managers/id_replacements.ts';
 import { close_settled_worker_setups } from '../../tickets/core/worker_setups.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -787,6 +788,10 @@ export async function prepare_fetch(
         } else {
           make('recipient_changed', 'refused', 'delivery_withdrawn');
           switch (operation(command.value)) {
+            case 'start':
+              make('replacement_refused', 'refused', 'executor_process_replaced');
+              make('replacement_uncertain', 'uncertain', 'executor_process_replaced');
+              break;
             case 'steer':
               make('steer_turn_not_running', 'refused', 'steer_turn_not_running');
               make('steer_delivery_limit_passed', 'refused', 'steer_delivery_limit_passed');
@@ -898,6 +903,30 @@ export function fetch(
     const command = prepared_value(entry.command);
     if (withdrawn_ids.has(command.command_id) || moved_conversations.has(row.conversation_id))
       continue;
+    const child = command.child_command;
+    if (child?.arguments.kind === 'start') {
+      const identity = new Map(
+        child.arguments.resolved_start.role_materials?.identity_environment_variables,
+      );
+      const manager = identity.get('PLAN_MANAGER_ID');
+      if (
+        identity.get('PLAN_ACTOR') === 'manager' &&
+        manager &&
+        current_manager_id(tx, manager) !== manager
+      ) {
+        const outcome = prepared_value(
+          entry.outcomes.get(
+            row.state === 'delivered' ? 'replacement_uncertain' : 'replacement_refused',
+          )!,
+        );
+        tx.run(
+          "UPDATE executor_commands SET state='expired',outcome_json=?,finished_at_ms=? WHERE command_sequence=?",
+          [outcome.text, now, counter(row.sequence)],
+        );
+        settled.push([command, outcome.result]);
+        continue;
+      }
+    }
     if (row.state === 'waiting') {
       if (
         !recipient_command_is_current(
@@ -927,7 +956,6 @@ export function fetch(
         continue;
       }
     }
-    const child = command.child_command;
     let start_turn = child?.turn ?? null;
     if (child?.arguments.kind === 'start') {
       const bound = tx.get<{ turn_number: string }>(

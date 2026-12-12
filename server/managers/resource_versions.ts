@@ -8,6 +8,7 @@ import { chosen_agent_machine_id } from '../machines/conversation_machine.ts';
 import { read_page, page_readings_snapshot } from './pages.ts';
 import { calendar_now } from '../pages/calendar.ts';
 import { TestClock } from '../core/clock.ts';
+import { current_manager_id } from './id_replacements.ts';
 let clock: Clock;
 export function configure_manager_resources(value: Clock): void {
   clock = value;
@@ -50,7 +51,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       );
     const match = /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key);
     if (!match) return null;
-    const id = decodeURIComponent(match[1]);
+    const id = current_manager_id(sql, decodeURIComponent(match[1]));
     return {
       // A move changes the Manager's machine without a write to the Manager row.
       revision:

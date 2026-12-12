@@ -26,6 +26,7 @@
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
+  import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   export type ManagerWorkspaceResource = {
     data: ManagerWorkspaceContent | undefined;
@@ -169,10 +170,12 @@
       {/if}
     </ResourceState>
   {#snippet conversation()}
+    {#if content.data && (!content.data.id || content.data.id === itemId)}
+      {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
-        persistenceKey={messageDraftKey(historyOwner)}
+        {persistenceKey}
         uploadOwner={historyOwner}
         readOnly={selectedPastConversationId !== null}
         bind:selectedPastConversationId
@@ -185,6 +188,7 @@
         {sendMessage}
         onNewConversation={newConversation}
       />
+    {/if}
   {/snippet}
 </ManagerFrame>
 
