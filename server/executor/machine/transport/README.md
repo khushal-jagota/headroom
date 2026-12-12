@@ -40,6 +40,8 @@ Known limit: the inherited directory walk lacks a retry owner if an intermediate
 An owner's item, or a restart, requests a pass. One pass runs for an owner, and at most one waits.
 A pass compares the folder with the versions the home confirmed. It sends each new or changed file once and removes each file the folder no longer has.
 It removes nothing when a folder is absent or unreadable. Symlinks and all other folders of the owner stay local.
+Ticket passes share two upload slots on the machine. Tickets with queued files take turns as slots open.
+Each pass completes its removals before its uploads and waits for every upload before the next pass. This keeps changes to the same path in order, even when a file and a folder trade places.
 The file worker hashes each file. A failed file is logged and the other files still go. The owner's next pass retries it after a capped delay. A file the home refuses, or one that cannot be read, waits until it changes.
 
 The shared machine host keeps its server address, identity, and highest accepted move number in
