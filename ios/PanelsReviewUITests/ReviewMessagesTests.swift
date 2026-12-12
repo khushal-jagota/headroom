@@ -174,25 +174,4 @@ final class ReviewMessagesTests: XCTestCase {
     }
 
     // This one-off walkthrough needs explicit live-read authorization before use.
-    @MainActor func testLiveReadOnlyWorkspaceAndReview() throws {
-        guard ProcessInfo.processInfo.environment["PANELS_LIVE_READ_ONLY"] == "1" else { throw XCTSkip("Explicit read-only live pass only") }
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
-        // Review is the root at launch; the Sidebar lists Chief and the Managers.
-        XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 20))
-        app.openSidebar(timeout: 20)
-        XCTAssertTrue(app.buttons["sidebar-chief"].waitForExistence(timeout: 20))
-        let sidebar = XCTAttachment(screenshot: app.screenshot()); sidebar.name = "live-sidebar"; sidebar.lifetime = .keepAlways; add(sidebar)
-        app.buttons["sidebar-review"].tap()
-        XCTAssertTrue(app.buttons["review.skip"].waitForExistence(timeout: 15) || app.readableText("review.summary.headline").exists)
-        let review = XCTAttachment(screenshot: app.screenshot()); review.name = "live-review-read-only"; review.lifetime = .keepAlways; add(review)
-        app.openDestination("sidebar-chief", timeout: 15)
-        let line = app.buttons["conversation-line"]
-        XCTAssertTrue(line.waitForExistence(timeout: 15))
-        line.tap()
-        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 10))
-        let conversation = XCTAttachment(screenshot: app.screenshot()); conversation.name = "live-conversation-read-only"; conversation.lifetime = .keepAlways; add(conversation)
-        app.terminate()
-    }
 }

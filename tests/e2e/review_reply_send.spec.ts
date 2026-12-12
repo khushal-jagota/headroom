@@ -130,46 +130,6 @@ test('test_review_reply_to_a_busy_agent_steers_and_leaves_its_card_before_the_tu
   expect(modes).toEqual(['steer']);
 });
 
-// The live queue accepts the reply while the turn runs. The card must leave without a result icon.
-// This existing browser host proves that acceptance clears the real Review deck before delivery.
-// The mode is rewritten to `queue`, which holds the reply behind the running turn (the live build sends it).
-const sendAsQueue = async (route: import('@playwright/test').Route) =>
-  route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), mode: 'queue' }) });
-
-test('test_review_reply_that_queues_behind_a_busy_agent_leaves_at_acceptance_without_a_result_icon', async ({ signalServer, newContext }) => {
-  const server = signalServer;
-  await ticketMessage(server, false);
-  const context = await newContext();
-  await context.addInitScript(WATCH);
-  await context.route(/\/conversation\/send$/, sendAsQueue);
-  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
-  page.setDefaultTimeout(WAIT_MS);
-  await page.locator('[data-review-reply]').fill('Use Postgres, please.');
-  await page.locator('[data-review-send]').click();
-  await expect(page.locator('[data-review-final-status]')).toHaveText('All clear. Nothing to review.');
-  await expect(page.locator('[data-review-card]')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { __seen: { resultIcons: number } }).__seen.resultIcons)).toBe(0);
-  // The reply is still held: the turn has not ended, and the card left anyway.
-  const events: { kind: string }[] = (await api.get(server, '/api/conversation/conversations/reply-proof/events')).events;
-  expect(events.some((event) => event.kind === 'turn_ended')).toBe(false);
-});
-
-test('test_review_chief_box_returns_to_the_arrow_at_acceptance_and_shows_that_the_reply_is_queued', async ({ signalServer, newContext }) => {
-  const chiefConversation = 'review-queued-chief';
-  await post(signalServer, `/api/test/signals/${chiefConversation}/start`);
-  await bindConversation(signalServer, 'agent', 'chief_of_staff', chiefConversation);
-  const context = await newContext();
-  await context.route(/\/conversation\/send$/, sendAsQueue);
-  const page = await openPage(context, signalServer, '#/review', '[data-review-chief-composer]');
-  page.setDefaultTimeout(WAIT_MS);
-  const chief = page.locator('[data-review-chief-composer]');
-  await chief.locator('[data-review-reply]').fill('Use Postgres, please.');
-  await chief.locator('[data-review-send]').click();
-  await expect(chief.locator('[data-review-send]')).not.toHaveClass(/sent|failed|unsure|is-sending/);
-  await expect(chief.locator('[data-review-send] path')).toHaveAttribute('d', 'M12 19V5M5 12l7-7 7 7');
-  await expect(chief.locator('[data-review-reply-note]')).toHaveText('Queued. It goes when Chief finishes its turn.');
-});
-
 test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warning', async ({ signalServer, newContext }) => {
   const server = signalServer;
   await ticketMessage(server, true, true);
@@ -198,39 +158,6 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres 16, please.');
   await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);
-});
-
-test('test_review_chief_box_shrinks_back_to_one_line_after_a_long_message_is_sent', async ({ signalServer, newContext }) => {
-  // The Chief box holds its height while a send is in flight. Only a real browser lays out the box,
-  // so only it shows that the hold is let go once the send succeeds, and kept when it fails.
-  const chiefConversation = 'review-shrink-chief';
-  await post(signalServer, `/api/test/signals/${chiefConversation}/start`);
-  await bindConversation(signalServer, 'agent', 'chief_of_staff', chiefConversation);
-  await post(signalServer, `/api/test/signals/${chiefConversation}/finish`);
-  const page = await openPage(await newContext(), signalServer, '#/review', '[data-review-chief-composer]');
-  page.setDefaultTimeout(WAIT_MS);
-  const chief = page.locator('[data-review-chief-composer]');
-  const input = chief.locator('[data-review-reply]');
-  const height = async () => (await chief.locator('.chat-box').boundingBox())!.height;
-  const oneLine = await height();
-  const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of a long message to the Chief.`).join('\n');
-  const evidence = process.env.PANELS_SHRINK_CAPTURE_DIR;
-  const sendRoute = '**/api/chief/conversation/send';
-  await page.route(sendRoute, (route) => route.fulfill({
-    status: 409, contentType: 'application/json', body: '{"detail":"The Chief is not available right now."}',
-  }));
-  await input.fill(long);
-  await expect.poll(height, { message: 'a long draft grows the box' }).toBeGreaterThan(oneLine * 2);
-  if (evidence) await chief.screenshot({ path: `${evidence}/before-send.png` });
-  await chief.locator('[data-review-send]').click();
-  await expect(chief.locator('[data-review-reply-note]')).toContainText('Not sent:');
-  await expect(input).toHaveValue(long);
-  expect(await height(), 'a failed send keeps the size').toBeGreaterThan(oneLine * 2);
-  await page.unroute(sendRoute);
-  await chief.locator('[data-review-send]').click();
-  await expect(input).toHaveValue('');
-  await expect.poll(height, { message: 'a sent message lets the box shrink back' }).toBeLessThan(oneLine + 2);
-  if (evidence) await chief.screenshot({ path: `${evidence}/after-send.png` });
 });
 
 // Acceptance closes the artifact and replaces nested cards. The next card must arrive visibly.

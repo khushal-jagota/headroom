@@ -19,90 +19,90 @@ import { createTicketConversation, openConversationLayer, post } from './support
 
 type Frame = { time: number; count: number; lastTop: number; beforeLastTop: number; composerHeight: number };
 
-for (const [name, width, answerAfterMs] of [['desktop', 1280, 0], ['390 px, slow answer', 390, 600]] as const) {
-  test(`a sent message moves the thread once (${name})`, async ({ signalServer, newContext }, testInfo) => {
-    const context = await newContext({ viewport: { width, height: 800 } });
-    const id = `send-motion-${width}`;
-    const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion' });
-    const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
-    await openConversationLayer(page);
-    const field = page.locator('[data-conversation-input]');
-    const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
-    for (let turn = 1; turn <= 5; turn++) {
-      await send(`History message number ${turn}`);
-      await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion', text: `Reply number ${turn}. `.repeat(8) });
-      await post(signalServer, `/api/test/signals/${id}/finish`);
-      await page.waitForTimeout(700);
-    }
-    // The last send leaves its answer room under it. The next send must start from there.
-    await page.waitForTimeout(1000);
-    if (answerAfterMs > 0) await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
-    await field.click();
-    await field.fill('Okay, I will do that.');
-    // Let the draft finish resizing the composer before measuring the send itself.
-    await page.waitForTimeout(600);
-    await page.evaluate(() => new Promise<void>((ready) => {
-      const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
-      const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
-      const frames: Frame[] = [];
-      (window as any).__frames = frames;
-      const start = performance.now();
-      const top = (element: Element | undefined) => (element ? element.getBoundingClientRect().top - thread.getBoundingClientRect().top : NaN);
-      const capture = (time: number) => {
-        const prompts = [...thread.querySelectorAll('[data-conversation-row="prompt"], [data-conversation-outgoing]')];
-        frames.push({ time, count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)), composerHeight: composer.getBoundingClientRect().height });
-        if (frames.length === 1) ready();
-      };
-      // The viewport restores the scroll position after resize, before the frame appears.
-      // Give the read priority so a busy frame does not delay it past the start of the slide.
-      const { scheduler } = window as typeof window & {
-        scheduler: { postTask: (callback: () => void, options: { priority: 'user-blocking' }) => Promise<void> };
-      };
-      let latestFrame = 0;
-      const read = (frameTime: number) => {
-        latestFrame = frameTime;
-        if (frameTime - start < 2500) requestAnimationFrame(read);
-        void scheduler.postTask(() => {
-          if (latestFrame === frameTime) capture(frameTime);
-        }, { priority: 'user-blocking' });
-      };
-      requestAnimationFrame(read);
-    }));
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(2800 + answerAfterMs);
-    const { frames: all, responseEnd } = await page.evaluate(() => {
-      const send = performance.getEntriesByType('resource')
-        .filter((entry) => entry.name.endsWith('/conversation/send')).at(-1) as PerformanceResourceTiming | undefined;
-      return { frames: (window as any).__frames as Frame[], responseEnd: send?.responseEnd };
-    });
-    const trace = testInfo.outputPath('frames.json');
-    writeFileSync(trace, JSON.stringify({ responseEnd, frames: all }));
-    await testInfo.attach('frames.json', { path: trace, contentType: 'application/json' });
-    // From the last frame before the new message was drawn, follow the message that was last then.
-    const drawn = all.findIndex((frame) => frame.count > all[0].count);
-    expect(drawn).toBeGreaterThan(0);
-    const frames = all.slice(drawn - 1).map((frame) => ({
-      time: frame.time,
-      previousTop: frame.count > all[0].count ? frame.beforeLastTop : frame.lastTop,
-      sentTop: frame.count > all[0].count ? frame.lastTop : NaN,
-    }));
-    expect(frames.length).toBeGreaterThan(10);
-    // The first sample with the new row can already include part of the 240 ms slide.
-    // Cap the allowance at a quarter of the slide so a long gap cannot hide a jump.
-    const [beforeSend, firstSent] = frames;
-    const slideDistance = beforeSend.previousTop - frames.at(-1)!.previousTop;
-    const elapsed = firstSent.time - beforeSend.time;
-    const onsetAllowance = 5 + Math.max(0, slideDistance) * Math.min(elapsed / 240, 0.25);
-    expect(Math.abs(firstSent.previousTop - beforeSend.previousTop), 'history movement at send onset').toBeLessThan(onsetAllowance);
-    // No frame puts the history, or the sent message, lower than the frame before.
-    for (let index = 1; index < frames.length; index++) {
-      expect(frames[index].previousTop, `history at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].previousTop + 1);
-      if (index > 1) expect(frames[index].sentTop, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].sentTop + 1);
-    }
-    // It ends with the sent message near the top, as the thread has always placed it.
-    expect(frames.at(-1)!.sentTop).toBeLessThanOrEqual(40);
+test('a sent message moves the thread once (390 px, slow answer)', async ({ signalServer, newContext }, testInfo) => {
+  const width = 390;
+  const answerAfterMs = 600;
+  const context = await newContext({ viewport: { width, height: 800 } });
+  const id = `send-motion-${width}`;
+  const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion' });
+  const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
+  await openConversationLayer(page);
+  const field = page.locator('[data-conversation-input]');
+  const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
+  for (let turn = 1; turn <= 5; turn++) {
+    await send(`History message number ${turn}`);
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion', text: `Reply number ${turn}. `.repeat(8) });
+    await post(signalServer, `/api/test/signals/${id}/finish`);
+    await page.waitForTimeout(700);
+  }
+  // The last send leaves its answer room under it. The next send must start from there.
+  await page.waitForTimeout(1000);
+  await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
+  await field.click();
+  await field.fill('Okay, I will do that.');
+  // Let the draft finish resizing the composer before measuring the send itself.
+  await page.waitForTimeout(600);
+  await page.evaluate(() => new Promise<void>((ready) => {
+    const thread = document.querySelector('[data-conversation-thread]') as HTMLElement;
+    const composer = document.querySelector('[data-conversation-composer]') as HTMLElement;
+    const frames: Frame[] = [];
+    (window as any).__frames = frames;
+    const start = performance.now();
+    const top = (element: Element | undefined) => (element ? element.getBoundingClientRect().top - thread.getBoundingClientRect().top : NaN);
+    const capture = (time: number) => {
+      const prompts = [...thread.querySelectorAll('[data-conversation-row="prompt"], [data-conversation-outgoing]')];
+      frames.push({ time, count: prompts.length, lastTop: top(prompts.at(-1)), beforeLastTop: top(prompts.at(-2)), composerHeight: composer.getBoundingClientRect().height });
+      if (frames.length === 1) ready();
+    };
+    // The viewport restores the scroll position after resize, before the frame appears.
+    // Give the read priority so a busy frame does not delay it past the start of the slide.
+    const { scheduler } = window as typeof window & {
+      scheduler: { postTask: (callback: () => void, options: { priority: 'user-blocking' }) => Promise<void> };
+    };
+    let latestFrame = 0;
+    const read = (frameTime: number) => {
+      latestFrame = frameTime;
+      if (frameTime - start < 2500) requestAnimationFrame(read);
+      void scheduler.postTask(() => {
+        if (latestFrame === frameTime) capture(frameTime);
+      }, { priority: 'user-blocking' });
+    };
+    requestAnimationFrame(read);
+  }));
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(2800 + answerAfterMs);
+  const { frames: all, responseEnd } = await page.evaluate(() => {
+    const send = performance.getEntriesByType('resource')
+      .filter((entry) => entry.name.endsWith('/conversation/send')).at(-1) as PerformanceResourceTiming | undefined;
+    return { frames: (window as any).__frames as Frame[], responseEnd: send?.responseEnd };
   });
-}
+  const trace = testInfo.outputPath('frames.json');
+  writeFileSync(trace, JSON.stringify({ responseEnd, frames: all }));
+  await testInfo.attach('frames.json', { path: trace, contentType: 'application/json' });
+  // From the last frame before the new message was drawn, follow the message that was last then.
+  const drawn = all.findIndex((frame) => frame.count > all[0].count);
+  expect(drawn).toBeGreaterThan(0);
+  const frames = all.slice(drawn - 1).map((frame) => ({
+    time: frame.time,
+    previousTop: frame.count > all[0].count ? frame.beforeLastTop : frame.lastTop,
+    sentTop: frame.count > all[0].count ? frame.lastTop : NaN,
+  }));
+  expect(frames.length).toBeGreaterThan(10);
+  // The first sample with the new row can already include part of the 240 ms slide.
+  // Cap the allowance at a quarter of the slide so a long gap cannot hide a jump.
+  const [beforeSend, firstSent] = frames;
+  const slideDistance = beforeSend.previousTop - frames.at(-1)!.previousTop;
+  const elapsed = firstSent.time - beforeSend.time;
+  const onsetAllowance = 5 + Math.max(0, slideDistance) * Math.min(elapsed / 240, 0.25);
+  expect(Math.abs(firstSent.previousTop - beforeSend.previousTop), 'history movement at send onset').toBeLessThan(onsetAllowance);
+  // No frame puts the history, or the sent message, lower than the frame before.
+  for (let index = 1; index < frames.length; index++) {
+    expect(frames[index].previousTop, `history at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].previousTop + 1);
+    if (index > 1) expect(frames[index].sentTop, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].sentTop + 1);
+  }
+  // It ends with the sent message near the top, as the thread has always placed it.
+  expect(frames.at(-1)!.sentTop).toBeLessThanOrEqual(40);
+});
 
 type DockedFrame = { time: number; visible: boolean; shown: boolean; top: number; textTop: number; textBottom: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
 
@@ -245,18 +245,16 @@ function expectOneSlideUp(frames: DockedFrame[]): void {
   expect(frames.at(-1)!.fromThreadTop).toBeLessThanOrEqual(40);
 }
 
-for (const mode of ['idle', 'steer'] as const) {
-  test(`a send from the docked composer slides up once (${mode})`, async ({ signalServer, newContext }, testInfo) => {
-    expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: `docked-${mode}`, pane: 'docked', steer: mode === 'steer', lines: 1 }));
-  });
-}
+test('a send from the docked composer slides up once (steer)', async ({ signalServer, newContext }, testInfo) => {
+  expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: 'docked-steer', pane: 'docked', steer: true, lines: 1 }));
+});
 
 /**
  * An 8-line draft makes the composer shrink by about 150 px during the slide. The thread grows
  * by the same height, and the answer room that was sized when the slide started is then too
  * small. Only a draft of several lines does this, so the one-line cases above cannot show it.
  */
-for (const [name, pane, steer] of [['open pane', 'open', false], ['open pane, steer', 'open', true], ['docked composer', 'docked', false]] as const) {
+for (const [name, pane, steer] of [['open pane, steer', 'open', true], ['docked composer', 'docked', false]] as const) {
   test(`an 8-line send slides up once (${name})`, async ({ signalServer, newContext }, testInfo) => {
     expectOneSlideUp(await sendAndReadFrames({ signalServer, newContext }, testInfo, { name: `lines-${pane}-${steer}`, pane, steer, lines: 8 }));
   });

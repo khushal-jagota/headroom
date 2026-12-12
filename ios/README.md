@@ -286,31 +286,17 @@ Use one-off Simulator reviews for appearance and visual polish.
 Discover the native tests before a release run. Discovery must find all five
 methods. A selection that executes zero tests fails, even if Xcode returns success.
 
-`PanelsReviewUITests` and the separate `PanelsReview` scheme contain one-off walks.
-They stay outside the permanent release suite. The existing fixture harnesses select
-that scheme with `--review`. These walks cover specialist attachment previews,
-Latest scrolling, detail navigation, large text, page edits, notification routing,
-the dock under an opened artifact with block Markdown (`ArtifactDockTests`, run with
-`PANELS_ARTIFACT_DOCK_SMOKE=1`),
-Review composer appearance, the shell (`SidebarNavigationTests/testDestinationsBackSwipeAndOneComposer`:
-Sidebar cards, destination switches, Back swipe over a root page, edge-only Sidebar
-swipe, one composer under an open conversation, and a Chief draft kept across
-destinations), the Sidebar under the thumb (`SidebarNavigationTests/testSidebarFollowsTheThumb`:
-open and close drags from the edge, the panel, a card and the scrim, part-way releases,
-flicks, a vertical drag and the stretch; record it to see tracking, and run it again
-with Reduce Motion on), and a live read-only review. The live walk
-contains historical selectors; review its comments before use. A one-off walk is a
-review tool, not a permanent gate. Record its result and diagnose failures.
+`PanelsReviewUITests` and the separate `PanelsReview` scheme contain opt-in native
+regression checks. Use the existing fixture harnesses with `--review` and an
+explicit method. Each method names its fixture boundary. The release scheme
+keeps the five permanent methods above.
 
-A walk can call `openReviewCards()` to enter a pass from the summary. Each walk names the stub flag its proofs need in the stub
-(`ios/scripts/test-offline-simulator.py`). The bad-connection walks read each screen
-once online, then the stub drops every connection: `SidebarNavigationTests/testDestinationsOnABadConnection`
-(`PANELS_DESIGN_REVIEW=1`), `ReviewFinalPageTests/testCardsSheetsAndTicketOnABadConnection`
-(`PANELS_DESIGN_REVIEW=1`), `ReviewQueueScreensTests/testCardKindsOnABadConnection`
-(`PANELS_REVIEW_QUEUE=1`) and `ArtifactDockTests/testDocksOnABadConnection`
-(`PANELS_ARTIFACT_DOCK_SMOKE=1`). Each checks that no screen shows a cover, banner or
-status note. The artifact walk also relaunches offline and opens each saved copy from a
-Review card and a Ticket page, then checks that a changed file replaces its copy.
+Every screen method needs a native reason in [the test inventory](../scripts/test-inventory.json).
+This applies to opt-in methods and any standalone screen harness as well.
+The required pull request check verifies the inventory and the iPhone ceiling.
+Raising the ceiling requires separate Chief approval. Use the shared fixtures
+for design reviews, keep the screenshots and recordings, and retire capture-only
+methods when the review ends.
 
 A route without a screen test still needs a one-off check when a change touches it.
 Keep physical-device gaps on the phone checklist, including server entry and Save,
