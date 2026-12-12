@@ -129,6 +129,16 @@
     return id && colour ? { owner: id, colour } : null;
   }
   const selectedItemWorkspace = createQuery(() => ({ ...queries.managerWorkspaceContent(managerId ?? ""), enabled: managerId !== null }));
+  $effect(() => {
+    const current = selectedItemWorkspace.data?.id;
+    if (!current || selectedItemWorkspace.data?.previous_manager_id !== managerId) return;
+    const selection = address.selection;
+    if (selection.kind !== "manager" && selection.kind !== "ticket") return;
+    const replacement = selection.kind === "manager"
+      ? { ...selection, id: current }
+      : { ...selection, openedFromManagerId: current };
+    window.location.replace(workspaceAddress(replacement, address.view, address.openFile, address.selectedConversationId));
+  });
   let allCards = $derived(workspace?.tickets ?? []);
   let railWindows=$state<Record<string,{anchor:string;direction:'before'|'after'}>>({});
   function railPage(key:string,anchor:string,direction:'before'|'after'){railWindows={...railWindows,[key]:{anchor,direction}};}

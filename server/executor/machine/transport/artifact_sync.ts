@@ -47,8 +47,11 @@ export interface ArtifactSyncOptions {
   readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
+  readonly former_owners_root?: string | null;
   readonly owner_for_folder?: (folder: string) => string;
   readonly home_for_owner?: (owner: string) => string;
+  /** Private inventory follows the same directory across an identity handoff. */
+  readonly inventory_owner?: (owner: string) => string;
   readonly now_ns: () => bigint;
   readonly warn: (message: string) => void;
 }
@@ -111,15 +114,17 @@ export class MachineArtifactSync {
     if (this.closed || this.startup) return;
     this.options.store.pending_events.on(this.activity, this.request);
     this.startup = (async () => {
-      let names: string[];
-      try {
-        names = await readdir(this.options.owners_root);
-      } catch (error) {
-        if (!absent(error))
-          this.options.warn(`${this.options.scope} file sync cannot list: ${describe(error)}`);
-        return;
+      const folders = new Set<string>();
+      for (const root of [this.options.owners_root, this.options.former_owners_root]) {
+        if (!root) continue;
+        try {
+          for (const name of await readdir(root)) folders.add(name);
+        } catch (error) {
+          if (!absent(error))
+            this.options.warn(`${this.options.scope} file sync cannot list: ${describe(error)}`);
+        }
       }
-      for (const name of names) if (/^[A-Za-z0-9_-]+$/.test(name)) this.request(name);
+      for (const name of folders) if (/^[A-Za-z0-9_-]+$/.test(name)) this.request(name);
     })();
   }
   private async run(owner_id: string): Promise<void> {
@@ -127,6 +132,11 @@ export class MachineArtifactSync {
     let delay = OUTBOX_RETRY_INITIAL_SECONDS;
     try {
       while (!this.closed) {
+        const current = this.options.owner_for_folder?.(owner_id) ?? owner_id;
+        if (current !== owner_id) {
+          this.request(current);
+          return;
+        }
         this.again.set(owner_id, false);
         let complete = false;
         try {
@@ -202,11 +212,12 @@ export class MachineArtifactSync {
   /** Returns false when a file changed under the pass, so another pass must follow. */
   private async pass(owner_id: string, signal: AbortSignal): Promise<boolean> {
     const { scope, store, files, transfer, warn } = this.options;
+    const inventory_owner = this.options.inventory_owner?.(owner_id) ?? owner_id;
     const checked_ns = this.options.now_ns();
     const { found, whole } = await this.scan(owner_id);
     const held = new Map(
       store
-        .home_files(scope, owner_id)
+        .home_files(scope, inventory_owner)
         .map(
           (row) =>
             [
@@ -242,7 +253,7 @@ export class MachineArtifactSync {
           );
           continue;
         }
-        store.forget_home_file(scope, owner_id, row.relative_path);
+        store.forget_home_file(scope, inventory_owner, row.relative_path);
       }
     }
     for (const file of found) {
@@ -265,7 +276,7 @@ export class MachineArtifactSync {
           await transfer.upload_ticket_file(manifest, file.source, signal);
         }
         store.record_home_file(scope, {
-          owner_id,
+          owner_id: inventory_owner,
           relative_path: wire_path(scope, file.relative_path),
           sha256,
           byte_count,

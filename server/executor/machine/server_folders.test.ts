@@ -19,7 +19,7 @@ test('the saved server folders survive an HTTPS address, which no longer serves 
   expect(folders).toEqual({
     tickets: join(root, 'server/data/files/tickets'),
     chief: join(root, 'server/data/files/chief'),
-    managers: join(root, 'server/data/files/sprint-items'),
+    managers: join(root, 'server/data/files/managers'),
   });
   expect(work_folders_are_served(folders, socket)).toBe(true);
   // After the move the saved address is the new server's HTTPS origin.

@@ -166,6 +166,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
     admission_stopped: false,
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
+    manager_workspace_handoff: true,
   });
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   one_minute_into_setup();

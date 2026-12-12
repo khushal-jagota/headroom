@@ -182,10 +182,19 @@ async function localize_ticket_folder(
  * Machine code prepares the Chief's or a Manager's own home, including on the local link.
  */
 async function supervisor_home(
+  input: StartRun,
   owner: Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>,
   options: MachineNativeChildrenOptions,
 ): Promise<string> {
   try {
+    if (owner.kind === 'manager' && input.previous_manager_id !== undefined)
+      options.paths.manager_workspaces.handoff(
+        options.paths.managers,
+        owner.id,
+        input.previous_manager_id,
+        input.vendor_session_cursor != null,
+        options.paths.former_manager_root,
+      );
     const home =
       owner.kind === 'chief' ? options.paths.chief_home : options.paths.manager_home(owner.id);
     const new_home =
@@ -216,7 +225,7 @@ async function child_folder(
     case 'chief':
     case 'manager':
       return {
-        workspace_folder: await supervisor_home(owner, options),
+        workspace_folder: await supervisor_home(input, owner, options),
         role_text: `\nThe repositories on this machine are under ${options.workspace_home}.`,
         ticket_artifacts: null,
         managed_ticket_folder: null,

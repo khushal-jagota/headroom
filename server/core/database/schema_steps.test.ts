@@ -362,7 +362,8 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
     // including tied timestamps, or that migration leaves ordinary recency facts intact.
     assert.deepEqual(
       reader.read((sql) =>
-        sql.all('SELECT id,sidebar_position,updated_at FROM managers ORDER BY sidebar_position'),
+        sql.all(`SELECT legacy_id AS id,sidebar_position,updated_at
+          FROM managers JOIN manager_id_replacements ON manager_id=managers.id ORDER BY sidebar_position`),
       ),
       [
         { id: 'z', sidebar_position: 0, updated_at: 5 },

@@ -82,6 +82,11 @@ it('preserves wake delivery and withheld alerts from the 5 Dec schema through th
     baseline: BASELINE_SEED,
   });
   const after = new BetterSqlite3(path, { readonly: true });
+  const manager = after
+    .prepare("SELECT manager_id FROM manager_id_replacements WHERE legacy_id='mg'")
+    .pluck()
+    .get();
+  assert.match(String(manager), /^m_/);
   assert.deepEqual(
     after
       .prepare(
@@ -90,22 +95,22 @@ it('preserves wake delivery and withheld alerts from the 5 Dec schema through th
       .all(),
     [
       {
-        need_key: 'review_notice:t_sent:plan:manager:mg',
+        need_key: `review_notice:t_sent:plan:manager:${manager}`,
         state: 'done',
         recipient_kind: 'manager',
-        recipient_id: 'mg',
+        recipient_id: manager,
       },
       {
-        need_key: 'review_notice:t_unsent:plan:manager:mg',
+        need_key: `review_notice:t_unsent:plan:manager:${manager}`,
         state: 'open',
         recipient_kind: 'manager',
-        recipient_id: 'mg',
+        recipient_id: manager,
       },
       {
         need_key: 'turn_failure_notice:c1:9',
         state: 'open',
         recipient_kind: 'manager',
-        recipient_id: 'mg',
+        recipient_id: manager,
       },
     ],
   );
@@ -124,7 +129,7 @@ it('preserves wake delivery and withheld alerts from the 5 Dec schema through th
         attempt_state: 'errored',
         state: 'done',
         recipient_kind: 'manager',
-        recipient_id: 'mg',
+        recipient_id: manager,
         withheld: 0,
       },
       {
@@ -132,7 +137,7 @@ it('preserves wake delivery and withheld alerts from the 5 Dec schema through th
         attempt_state: 'errored',
         state: 'open',
         recipient_kind: 'manager',
-        recipient_id: 'mg',
+        recipient_id: manager,
         withheld: 0,
       },
       {
@@ -140,7 +145,7 @@ it('preserves wake delivery and withheld alerts from the 5 Dec schema through th
         attempt_state: 'errored',
         state: 'done',
         recipient_kind: 'manager',
-        recipient_id: 'mg',
+        recipient_id: manager,
         withheld: 1,
       },
     ],

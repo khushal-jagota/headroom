@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 export const ID_PREFIXES = {
-  manager: 'si',
+  manager: 'm',
   ticket: 't',
   schedule: 'schedule',
   run: 'run',

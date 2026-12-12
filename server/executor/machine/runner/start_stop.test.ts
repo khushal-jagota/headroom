@@ -30,6 +30,8 @@ import {
   WorkerScratch,
 } from '../../../conversation/worker_scratch.ts';
 import { ExecutorPaths } from '../configuration.ts';
+import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
+import { launch_server_folders } from '../server_folders.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
 import { MachineNativeChildren } from './start_stop.ts';
 import { localize_start } from './localization.ts';
@@ -534,20 +536,22 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     // Worker priority, scratch and per-Ticket process records follow this identity.
     expect(worker_ticket_id(remote)).toBeNull();
 
-    // The later ID cutover can bind this same working directory without moving it.
+    // The replacement start binds the private directory before the provider sees it.
     writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
     writeFileSync(
       join(own.root, 'manager-workspaces.json'),
-      JSON.stringify({ m_new: 'm_one', m_missing: 'missing-home' }),
+      JSON.stringify({ m_missing: 'missing-home' }),
     );
     const rebound = new ExecutorPaths(own.root);
-    const { localized: continued } = await localize(
-      rebound,
-      start([
+    const replacement = {
+      ...start([
         ['PLAN_ACTOR', 'manager'],
         ['PLAN_MANAGER_ID', 'm_new'],
       ]),
-    );
+      previous_manager_id: 'm_one',
+      vendor_session_cursor: 'existing-provider-session',
+    };
+    const { localized: continued } = await localize(rebound, replacement);
     expect(continued.workspace_folder).toBe(remote.workspace_folder);
     expect(
       new Map(continued.role_materials!.identity_environment_variables).get('PLAN_MANAGER_ID'),
@@ -568,14 +572,46 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     ).rejects.toThrow('Manager home unavailable');
     expect(existsSync(join(own.managers, 'missing-home'))).toBe(false);
 
+    // A former home retains its saved private path, including the former served root.
+    const former_files = join(root, 'former-home', 'data', 'files');
+    const former_root = join(root, 'former-machine');
+    mkdirSync(former_root);
+    writeFileSync(
+      join(former_root, 'server-folders.json'),
+      JSON.stringify({
+        tickets: join(former_files, 'tickets'),
+        chief: join(former_files, 'chief'),
+        managers: join(former_files, 'sprint-items'),
+      }),
+    );
+    const former = new ExecutorPaths(
+      former_root,
+      launch_server_folders(former_root, HOME_MACHINE_ID, 'https://new-home.invalid'),
+    );
+    await expect(localize(former, replacement)).rejects.toThrow('Cannot find the workspace');
+    expect(existsSync(former.managers)).toBe(false);
+    const former_home = join(former_files, 'sprint-items', 'm_one');
+    mkdirSync(former_home, { recursive: true });
+    writeFileSync(join(former_home, 'CLAUDE.md'), 'former home memory');
+    expect((await localize(former, replacement)).localized.workspace_folder).toBe(former_home);
+    expect(await readFile(join(former_home, 'CLAUDE.md'), 'utf8')).toBe('former home memory');
+    expect(existsSync(join(former.managers, 'm_new'))).toBe(false);
+    const fresh = start([
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_fresh'],
+    ]);
+    expect((await localize(former, fresh)).localized.workspace_folder).toBe(
+      join(former_files, 'managers', 'm_fresh'),
+    );
+
     // Machine code also prepares the Manager home on the local link.
     const served = join(root, 'data', 'files');
     const shared = new ExecutorPaths(join(root, 'shared'), {
       tickets: join(served, 'tickets'),
       chief: join(served, 'chief'),
-      managers: join(served, 'sprint-items'),
+      managers: join(served, 'managers'),
     });
-    const served_home = join(served, 'sprint-items', 'm_one');
+    const served_home = join(served, 'managers', 'm_one');
     mkdirSync(served_home, { recursive: true });
     const { localized: local } = await localize(shared, manager);
     expect(local.workspace_folder).toBe(served_home);
