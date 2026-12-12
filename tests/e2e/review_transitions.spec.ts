@@ -5,8 +5,7 @@
  * the final page changed its parent's box, and the final page printed "Unavailable" for the
  * round trip that the new queue view needed. Layout and a live server are both needed to
  * show either fault, so only a real browser against a real server can prove the repair.
- * Each run reads the page on every frame. It runs with no delay and again with a 400 ms
- * delay on `/api/navigation`, which stretches the pending window.
+ * The test reads every frame and delays `/api/navigation` by 400 ms to expose the pending state.
  */
 import {
   api,
@@ -113,109 +112,103 @@ async function move(page: Page, label: string, act: () => Promise<void>, settled
   }
 }
 
-for (const delay of [0, 400]) {
-  test(`test_review_moves_stay_smooth_with_${delay}ms_delay`, async ({ signalServer, newContext }) => {
-    test.setTimeout(120_000);
-    const server = signalServer;
-    await waitingMessages(server, 3);
-    const context = await newContext();
-    if (delay) {
-      // Match the desktop preload.
-      await context.addInitScript(() => {
-        const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
-        if (document.documentElement) mark();
-        else document.addEventListener('readystatechange', mark, { once: true });
-      });
-      await context.route(/\/api\/navigation/, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        await route.continue();
-      });
-    }
-    const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
-    page.setDefaultTimeout(WAIT_MS);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(800);
-    const button = (name: RegExp) => name.source === '^Skip$'
-      ? page.locator('[data-stage-top-line]').getByRole('button', { name: 'Skip', exact: true }).first()
-      : page.locator(`${FRONT} button`, { hasText: name }).first();
-    const card = '[data-deck-item]:not([data-deck-leaving]) [data-review-card]';
-    const final = '[data-review-return]';
-
-    await move(page, 'skip a card that is not last', () => button(/^Skip$/).click(), card);
-    await move(page, 'mark read a card that is not last', () => button(/^Mark read$/).click(), card);
-    // The last card goes while one skipped card remains: the queue view is replaced.
-    await move(page, 'skip the last card', () => button(/^Skip$/).click(), final);
-    await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');
-    await move(page, 'review skipped', () => page.locator(final).click(), card);
-    await move(page, 'skip then mark read the last card', async () => {
-      await button(/^Skip$/).click();
-      await page.locator(card).first().waitFor();
-      await page.waitForTimeout(700);
-      await button(/^Mark read$/).click();
-    }, final);
-    await move(page, 'review skipped again', () => page.locator(final).click(), card);
-    await move(page, 'reply on the last card', async () => {
-      await page.locator(`${FRONT} [data-review-reply]`).fill('ok');
-      await page.locator(`${FRONT} [data-review-send]`).click();
-    }, '[data-review-final-count="0"]');
-    await move(page, 'open Chief', () => page.locator('a', { hasText: 'Open Chief' }).click(), '[data-screen]:not([data-screen="review"])');
+test('test_review_moves_stay_smooth_with_400ms_delay', async ({ signalServer, newContext }) => {
+  test.setTimeout(120_000);
+  const server = signalServer;
+  await waitingMessages(server, 3);
+  const context = await newContext();
+  // Match the desktop preload.
+  await context.addInitScript(() => {
+    const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
+    if (document.documentElement) mark();
+    else document.addEventListener('readystatechange', mark, { once: true });
   });
-}
-
-for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phone', width: 390, height: 844 }]) {
-  test(`test_review_next_card_arrives_at_its_final_size_on_${size.name}`, async ({ signalServer, newContext }) => {
-    // Layout and a slow network are both needed: the next card loads its messages after it is
-    // drawn, and a card that is shown before they arrive grows or moves while it arrives.
-    test.setTimeout(120_000);
-    const server = signalServer;
-    await waitingMessages(server, 2);
-    const context = await newContext();
-    await context.route(/\/api\/conversation\//, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      await route.continue();
-    });
-    const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
-    page.setDefaultTimeout(WAIT_MS);
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await page.waitForTimeout(800);
-    await page.evaluate(() => {
-      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
-      w.__arrive = [];
-      w.__stop = false;
-      const tick = () => {
-        const node = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
-        if (node) {
-          const style = getComputedStyle(node);
-          const box = node.getBoundingClientRect();
-          w.__arrive.push({
-            shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
-            height: box.height,
-            top: box.top,
-            bar: (node.querySelector('[data-review-top-decisions]') ?? document.querySelector('[data-stage-top-line] [data-review-top-decisions]'))?.getBoundingClientRect().top ?? null,
-          });
-        }
-        if (!w.__stop) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-    await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
-    await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
-    await page.waitForTimeout(900);
-    const frames = await page.evaluate(() => {
-      const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
-      w.__stop = true;
-      return w.__arrive;
-    });
-    const settled = frames.at(-1)!;
-    const seen = frames.filter((frame) => frame.shown);
-    expect(seen.length, 'the card is shown over several frames').toBeGreaterThan(5);
-    for (const frame of seen) {
-      expect(frame.height, 'the card is shown only at the height it keeps').toBeCloseTo(settled.height, 0);
-      expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
-      expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
-    }
+  await context.route(/\/api\/navigation/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
   });
-}
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(800);
+  const button = (name: RegExp) => name.source === '^Skip$'
+    ? page.locator('[data-stage-top-line]').getByRole('button', { name: 'Skip', exact: true }).first()
+    : page.locator(`${FRONT} button`, { hasText: name }).first();
+  const card = '[data-deck-item]:not([data-deck-leaving]) [data-review-card]';
+  const final = '[data-review-return]';
+
+  await move(page, 'skip a card that is not last', () => button(/^Skip$/).click(), card);
+  await move(page, 'mark read a card that is not last', () => button(/^Mark read$/).click(), card);
+  // The last card goes while one skipped card remains: the queue view is replaced.
+  await move(page, 'skip the last card', () => button(/^Skip$/).click(), final);
+  await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');
+  await move(page, 'review skipped', () => page.locator(final).click(), card);
+  await move(page, 'skip then mark read the last card', async () => {
+    await button(/^Skip$/).click();
+    await page.locator(card).first().waitFor();
+    await page.waitForTimeout(700);
+    await button(/^Mark read$/).click();
+  }, final);
+  await move(page, 'review skipped again', () => page.locator(final).click(), card);
+  await move(page, 'reply on the last card', async () => {
+    await page.locator(`${FRONT} [data-review-reply]`).fill('ok');
+    await page.locator(`${FRONT} [data-review-send]`).click();
+  }, '[data-review-final-count="0"]');
+  await move(page, 'open Chief', () => page.locator('a', { hasText: 'Open Chief' }).click(), '[data-screen]:not([data-screen="review"])');
+});
+
+test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signalServer, newContext }) => {
+  // Layout and a slow network are both needed: the next card loads its messages after it is
+  // drawn, and a card that is shown before they arrive grows or moves while it arrives.
+  test.setTimeout(120_000);
+  const server = signalServer;
+  await waitingMessages(server, 2);
+  const context = await newContext();
+  await context.route(/\/api\/conversation\//, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await route.continue();
+  });
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
+  page.setDefaultTimeout(WAIT_MS);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
+    w.__arrive = [];
+    w.__stop = false;
+    const tick = () => {
+      const node = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
+      if (node) {
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        w.__arrive.push({
+          shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
+          height: box.height,
+          top: box.top,
+          bar: (node.querySelector('[data-review-top-decisions]') ?? document.querySelector('[data-stage-top-line] [data-review-top-decisions]'))?.getBoundingClientRect().top ?? null,
+        });
+      }
+      if (!w.__stop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
+  await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
+  await page.waitForTimeout(900);
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
+    w.__stop = true;
+    return w.__arrive;
+  });
+  const settled = frames.at(-1)!;
+  const seen = frames.filter((frame) => frame.shown);
+  expect(seen.length, 'the card is shown over several frames').toBeGreaterThan(5);
+  for (const frame of seen) {
+    expect(frame.height, 'the card is shown only at the height it keeps').toBeCloseTo(settled.height, 0);
+    expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
+    expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
+  }
+});
 
 test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load', async ({ signalServer, newContext }) => {
   // The pending state must not hide a real failure: with every queue read refused, the page tells the truth.

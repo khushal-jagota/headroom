@@ -42,6 +42,11 @@ jobs:
         run: |
           npm ci --prefix server
           npm ci --prefix web
+          npm ci --prefix tests/e2e
+      - name: Check screen and browser test inventory
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA"
       - name: Check server types
         run: npm --prefix server run check
       - name: Check browser app types

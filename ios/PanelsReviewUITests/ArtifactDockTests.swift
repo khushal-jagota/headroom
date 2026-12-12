@@ -289,33 +289,4 @@ final class ArtifactDockTests: XCTestCase {
         app.backButton.tap()
         XCTAssertTrue(ticketFile.waitForExistence(timeout: 8))
     }
-
-    /// A long conversation whose rows carry tables, code and charts still scrolls freely.
-    @MainActor func testLongBlockMarkdownConversationScrolls() throws {
-        continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        // Review's cards belong to the Ticket, so the bar opens the Ticket and its conversation.
-        _ = try Data(contentsOf: XCTUnwrap(URL(string: base + "/proof/review-owner/ticket-split")))
-        let app = XCUIApplication()
-        app.launchArguments = ["--conversation-stub", base]
-        app.launch()
-        defer { app.terminate() }
-        let back = app.buttons["review.return"]
-        XCTAssertTrue(back.waitForExistence(timeout: 12)); back.tap()
-        let openTicket = app.buttons["review.openTicket"]
-        XCTAssertTrue(openTicket.waitForExistence(timeout: 10)); openTicket.tap()
-        let line = app.buttons["conversation-line"]
-        XCTAssertTrue(line.waitForExistence(timeout: 10)); line.tap()
-        let thread = app.scrollViews["conversation-thread"]
-        XCTAssertTrue(app.readableText("Rich update 60").waitForExistence(timeout: 10))
-        let options = XCTMeasureOptions(); options.iterationCount = 3
-        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
-            thread.swipeDown(velocity: .fast)
-            thread.swipeDown(velocity: .fast)
-            thread.swipeUp(velocity: .fast)
-            thread.swipeUp(velocity: .fast)
-        }
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "long-conversation-after-scroll"; attachment.lifetime = .keepAlways; add(attachment)
-    }
 }

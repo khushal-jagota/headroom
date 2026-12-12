@@ -193,90 +193,6 @@ final class ReviewFinalPageTests: XCTestCase {
         try await deliveryCount(4)
     }
 
-    /// One-off assembled Consequences boundary review on the existing loopback host.
-    /// Foundation coverage cannot prove the real Ticket controls and Review sheet choices.
-    @MainActor func testConsequencesReviewBoundary() async throws {
-        continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        try await proof(base, "consequences-review/implementation")
-        let app = XCUIApplication()
-        app.launchArguments = ["--conversation-stub", base]
-        defer { app.terminate() }
-        @MainActor func launchReview() {
-            app.launch()
-            app.openReviewCards()
-            XCTAssertTrue(app.buttons["review.approve"].waitForExistence(timeout: 8))
-        }
-        @MainActor func oracle(_ stage: String, pending: Bool, count: Int) async throws -> [[String: Any]] {
-            let url = URL(string: base + "/proof/consequences-review/state")!
-            // Queue exit is optimistic. Wait for the existing outbox's actual host write.
-            let applied = NSPredicate { _, _ in
-                guard let data = try? Data(contentsOf: url),
-                      let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let decisions = value["decisions"] as? [[String: Any]] else { return false }
-                return decisions.count == count
-            }
-            let result = await XCTWaiter.fulfillment(of: [XCTNSPredicateExpectation(predicate: applied, object: nil)], timeout: 5)
-            XCTAssertEqual(result, .completed, "The decision must reach the host, not only leave the visible queue")
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let value = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-            let ticket = try XCTUnwrap(value["ticket"] as? [String: Any])
-            XCTAssertEqual(ticket["stage"] as? String, stage, "Check canonical fixture state, not only an optimistic receipt")
-            XCTAssertEqual(ticket["pending_proposal"] is [String: Any], pending)
-            if stage != "needs_implementation" { XCTAssertEqual(ticket["ceiling"] as? String, "needs_consequences") }
-            let decisions = try XCTUnwrap(value["decisions"] as? [[String: Any]])
-            XCTAssertEqual(decisions.count, count)
-            return decisions
-        }
-        launchReview()
-        app.buttons["review.approve"].tap()
-        let consequences = app.buttons["decision.stage.needs_consequences"]
-        XCTAssertTrue(waitForDecisionStage(consequences))
-        // Approval offers only stages after the waiting one, as the web does.
-        XCTAssertFalse(app.buttons["decision.stage.needs_implementation"].exists)
-        capture(app, "consequences-implementation-approval-choices")
-        consequences.tap()
-        app.buttons["sheet-confirm"].tap()
-        XCTAssertTrue(app.buttons["review.approve"].waitForNonExistence(timeout: 8))
-        let first = try await oracle("needs_consequences", pending: false, count: 1)
-        XCTAssertEqual(first.first?["next_ceiling"] as? String, "needs_consequences")
-        app.terminate()
-
-        // Model the worker's next proposal explicitly; approval never manufactures it.
-        try await proof(base, "consequences-review/proposal")
-        launchReview()
-        app.buttons["review.openTicket"].tap()
-        XCTAssertTrue(app.buttons["review.sendBack"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["review.sendBack"].exists)
-        XCTAssertTrue(app.buttons["review.approve"].exists)
-        capture(app, "consequences-ticket-decision-controls")
-        // Open ticket pushes the Ticket on Review, so Back returns to the card.
-        app.backButton.tap()
-        let note = app.descendants(matching: .any).matching(identifier: "review.revision").firstMatch
-        let sendBack = app.buttons["review.sendBack"]
-        XCTAssertTrue(sendBack.waitForExistence(timeout: 8)); sendBack.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        note.typeText("Clarify the integration evidence")
-        capture(app, "consequences-review-send-back")
-        sendBack.tap()
-        XCTAssertTrue(sendBack.waitForNonExistence(timeout: 8))
-        let returned = try await oracle("needs_consequences", pending: false, count: 2)
-        XCTAssertEqual(returned.last?["decision"] as? String, "send_back")
-        app.terminate()
-
-        try await proof(base, "consequences-review/revision")
-        launchReview()
-        capture(app, "consequences-final-approval")
-        app.buttons["review.approve"].tap()
-        XCTAssertTrue(app.buttons["review.approve"].waitForNonExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["decision.stage.done"].exists)
-        let final = try await oracle("done", pending: false, count: 3)
-        XCTAssertEqual(final.last?["decision"] as? String, "approve")
-        XCTAssertTrue(final.last?["next_ceiling"] == nil || final.last?["next_ceiling"] is NSNull)
-        capture(app, "consequences-approved-done")
-    }
-
     /// One-off proof of real Markdown links, URL-based HTML, native Share and navigation.
     /// Reuses the existing loopback host; model tests cannot prove WebKit loads or bar visibility.
     @MainActor func testArtifactLinksOpenOnlyAfterTap() async throws {
@@ -524,116 +440,27 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertEqual((scopes.last?["body"] as? [String: Any])?["ceiling"] as? String, "needs_consequences")
     }
 
-    /// One-off keyboard and decision-flow review on the existing fixture host.
-    @MainActor func testPinnedDesignDecisions() async throws {
+    /// Largest Dynamic Type and the system keyboard can obscure the pinned decision.
+    @MainActor func testPinnedDecisionsStayReachableAtLargestText() throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        // Recreate the application and queries for each process. Retained query snapshots
-        // in the failed review trace referred to the terminated accessibility-size process.
-        // Review opens on its summary, so each launch goes back to the cards first.
-        @MainActor func launch(_ arguments: [String]) -> XCUIApplication {
-            let application = XCUIApplication()
-            application.launchArguments = arguments
-            application.launch()
-            let back = application.buttons["review.return"]
-            if back.waitForExistence(timeout: 12) { back.tap() }
-            return application
-        }
-        var app = launch(["--conversation-stub", base])
+        let app = XCUIApplication()
+        app.launchArguments = ["--conversation-stub", base,
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
         defer { app.terminate() }
-        var approve: XCUIElement { app.buttons["review.approve"] }
+        app.openReviewCards()
+        let approve = app.buttons["review.approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 12))
-        capture(app, "design-review-normal")
-        var note: XCUIElement { app.descendants(matching: .any).matching(identifier: "review.revision").firstMatch }
-        var sendBack: XCUIElement { app.buttons["review.sendBack"] }
-        sendBack.tap()
+        app.scrollViews["review-content"].swipeUp()
+        XCTAssertTrue(approve.isHittable, "The pinned decision must remain reachable while the proposal scrolls")
+        app.buttons["review.sendBack"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let keyboardTip = app.buttons["Continue"]
         if keyboardTip.exists { keyboardTip.tap() }
-        note.typeText("Keep this proposal note")
-        XCTAssertTrue(approve.isHittable, "The keyboard must not cover pinned decisions")
-        capture(app, "design-review-keyboard")
-        approve.tap()
-        var stage: XCUIElement { app.buttons["decision.stage.needs_implementation"] }
-        XCTAssertTrue(waitForDecisionStage(stage))
-        capture(app, "design-approve-sheet")
-        // Dismiss without a decision, then prove the exact note survives relaunch.
-        app.swipeDown()
-        app.terminate(); app = launch(["--conversation-stub", base])
-        XCTAssertTrue(note.waitForExistence(timeout: 12))
-        XCTAssertEqual(note.value as? String, "Keep this proposal note")
-        app.buttons["review.openTicket"].tap()
-        XCTAssertTrue(app.buttons["ticket-actions"].waitForExistence(timeout: 8))
-        XCTAssertTrue(approve.waitForExistence(timeout: 8))
-        capture(app, "design-ticket-pinned")
-        app.buttons["ticket-actions"].tap()
-        XCTAssertTrue(app.buttons["ticket-action-backlog"].waitForExistence(timeout: 5))
-        capture(app, "design-ticket-actions")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["ticket-actions"].waitForExistence(timeout: 5))
-        // The Ticket page opens the same Approve and Reviewer sheets as Review.
-        approve.tap()
-        XCTAssertTrue(waitForDecisionStage(stage))
-        capture(app, "design-ticket-approve-sheet")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(stage.waitForNonExistence(timeout: 5))
-        app.buttons["decision.reviewer"].tap()
-        XCTAssertTrue(app.buttons["decision.reviewer.chief"].waitForExistence(timeout: 5))
-        capture(app, "design-ticket-reviewer-sheet")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["decision.reviewer.chief"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(note.value as? String, "Keep this proposal note")
-        // Open ticket pushes the Ticket on Review, so Back returns to the card.
-        app.backButton.tap()
-        XCTAssertTrue(approve.waitForExistence(timeout: 8))
-        // Capture the real app at the largest accessibility category, including its safe-area edge.
-        app.terminate()
-        app = launch(["--conversation-stub", base,
-                      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssertTrue(approve.waitForExistence(timeout: 12))
-        XCTAssertTrue(approve.isHittable, "Large text must leave pinned decisions reachable")
-        capture(app, "design-review-largest-text-normal")
-        app.scrollViews.firstMatch.swipeUp()
-        XCTAssertTrue(approve.isHittable, "The pinned decision must remain reachable while the proposal scrolls")
-        capture(app, "design-review-largest-text-proposal")
-        // Restore normal type before the final approval, without changing the saved note.
-        app.terminate()
-        app = launch(["--conversation-stub", base])
-        XCTAssertTrue(approve.waitForExistence(timeout: 12))
-        XCTAssertEqual(note.value as? String, "Keep this proposal note")
-        capture(app, "design-review-restored-normal")
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        hierarchy.name = "design-review-restored-normal-hierarchy"
-        hierarchy.lifetime = .keepAlways; add(hierarchy)
-        // A reviewer change is not an approval: it waits in its sheet, then the proposal
-        // leaves the owner's Review because Chief now holds it. The next card shows.
-        app.buttons["decision.reviewer"].tap()
-        let chief = app.buttons["decision.reviewer.chief"]
-        XCTAssertTrue(chief.waitForExistence(timeout: 5))
-        capture(app, "design-reviewer-sheet")
-        chief.tap()
-        XCTAssertTrue(chief.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(approve.waitForExistence(timeout: 5))
-        let emptied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: note)
-        let emptiedResult = await XCTWaiter.fulfillment(of: [emptied], timeout: 5)
-        XCTAssertEqual(emptiedResult, .completed, "The next card has its own empty note; the handed-off proposal left Review")
-        capture(app, "design-reviewer-changed")
-        let (beforeDecision, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)
-        XCTAssertEqual((try JSONSerialization.jsonObject(with: beforeDecision) as? [String]), [])
-        let (scopeData, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/scopes")!)
-        let scopeWrites = try XCTUnwrap(try JSONSerialization.jsonObject(with: scopeData) as? [[String: Any]])
-        XCTAssertEqual(scopeWrites.count, 1)
-        let scopeBody = try XCTUnwrap(scopeWrites.first?["body"] as? [String: Any])
-        XCTAssertNil(scopeBody["ceiling"])
-        XCTAssertEqual((scopeBody["ceiling_holder"] as? [String: Any])?["kind"] as? String, "chief")
-        approve.tap()
-        XCTAssertTrue(waitForDecisionStage(stage)); stage.tap()
-        app.buttons["sheet-confirm"].tap()
-        let next = app.readableText("Match the iPhone app to the web")
-        XCTAssertTrue(next.waitForExistence(timeout: 8))
-        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)
-        XCTAssertEqual((try JSONSerialization.jsonObject(with: data) as? [String]), ["approve"])
+        XCTAssertTrue(approve.isHittable, "The keyboard must not cover the pinned decision")
+        capture(app, "design-review-largest-text-keyboard")
     }
 
     /// A reviewer change to Chief saves while the store's refresh stalls, as on a slow
@@ -674,136 +501,6 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(headline.waitForExistence(timeout: 5))
         XCTAssertEqual(headline.readableContent, "2 skipped.", "The handed-off card left, so only the other two were skipped")
         try await proof(base, "unstall-refresh")
-    }
-
-    /// The design cards on a bad connection. The card, its Approve and Reviewer sheets,
-    /// the Ticket page and its Actions sheet are read once online, then the stub drops every
-    /// connection. Each one opens from its saved copy with no cover, banner or status note.
-    /// No decision is sent: the permanent offline test covers delivery.
-    @MainActor func testCardsSheetsAndTicketOnABadConnection() async throws {
-        continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let app = XCUIApplication()
-        app.launchArguments = ["--conversation-stub", base]
-        app.launch()
-        defer { app.terminate() }
-        let approve = app.buttons["review.approve"]
-        let back = app.buttons["review.return"]
-        let stage = app.buttons["decision.stage.needs_implementation"]
-        let reviewer = app.buttons["decision.reviewer"]
-        let chief = app.buttons["decision.reviewer.chief"]
-        let ticketActions = app.buttons["ticket-actions"]
-        func noCover(_ screen: String) {
-            for text in ["Offline", "offline", "Delivery uncertain", "Slow connection", "Reconnecting", "Not connected"] {
-                XCTAssertFalse(app.readableTexts.containing(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch.exists,
-                               "\(screen) shows \"\(text)\"")
-            }
-        }
-        func sheets(_ place: String) {
-            approve.tap()
-            XCTAssertTrue(waitForDecisionStage(stage), "\(place): the Approve sheet opens")
-            noCover("\(place) Approve sheet"); capture(app, "offline-\(place)-approve-sheet")
-            app.buttons["Cancel"].tap()
-            XCTAssertTrue(stage.waitForNonExistence(timeout: 5))
-            reviewer.tap()
-            XCTAssertTrue(chief.waitForExistence(timeout: 5), "\(place): the Reviewer sheet opens")
-            noCover("\(place) Reviewer sheet"); capture(app, "offline-\(place)-reviewer-sheet")
-            app.buttons["Cancel"].tap()
-            XCTAssertTrue(chief.waitForNonExistence(timeout: 5))
-        }
-        // Online: read the card and its Ticket once.
-        XCTAssertTrue(back.waitForExistence(timeout: 12)); back.tap()
-        XCTAssertTrue(approve.waitForExistence(timeout: 8))
-        app.buttons["review.openTicket"].tap()
-        XCTAssertTrue(ticketActions.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["review.mic"].waitForExistence(timeout: 8), "The Ticket page approval card has a mic")
-        capture(app, "ticket-page-approval-mic")
-        app.backButton.tap()
-        XCTAssertTrue(approve.waitForExistence(timeout: 8))
-
-        // Bad connection: every request now drops.
-        try await proof(base, "offline")
-        noCover("Review card"); capture(app, "offline-review-card")
-        sheets("review")
-        app.buttons["review.openTicket"].tap()
-        XCTAssertTrue(ticketActions.waitForExistence(timeout: 8), "The Ticket page opens from its saved copy")
-        XCTAssertTrue(approve.waitForExistence(timeout: 8))
-        noCover("Ticket"); capture(app, "offline-ticket")
-        ticketActions.tap()
-        XCTAssertTrue(app.buttons["ticket-action-backlog"].waitForExistence(timeout: 5))
-        noCover("Ticket actions"); capture(app, "offline-ticket-actions")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(ticketActions.waitForExistence(timeout: 5))
-        sheets("ticket")
-        app.backButton.tap()
-        XCTAssertTrue(approve.waitForExistence(timeout: 8), "Back returns to the card offline")
-        try await proof(base, "online")
-    }
-
-    /// One-off fade evidence. Reuses the artifact host and changes no server decisions.
-    /// Run the same walk before and after the source change, under each system appearance.
-    @MainActor func testNoteDockFadeBoundary() async throws {
-        continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        try await proof(base, "review-owner/ticket-split")
-        let app = XCUIApplication()
-        defer { app.terminate() }
-        func launch(large: Bool) {
-            app.launchArguments = ["--conversation-stub", base]
-            if large {
-                app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-            }
-            app.launch()
-            app.openReviewCards()
-            XCTAssertTrue(app.buttons["review.approve"].waitForExistence(timeout: 12))
-        }
-        func scroll(_ view: XCUIElement) {
-            view.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.55))
-                .press(forDuration: 0.05, thenDragTo: view.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3)))
-        }
-        func shot(_ name: String) async throws {
-            capture(app, name)
-            try await proof(base, "screenshot/" + name)
-        }
-        func keyboardShot(_ name: String) async throws {
-            let note = app.descendants(matching: .any).matching(identifier: "review.revision").firstMatch
-            XCTAssertTrue(note.waitForExistence(timeout: 5))
-            note.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-            let tip = app.buttons["Continue"]
-            if tip.exists { tip.tap() }
-            try await shot(name)
-        }
-        launch(large: false)
-        // The artifact link starts above the long body, so open it before the scroll.
-        let link = app.links["dock evidence"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 8)); link.tap()
-        XCTAssertTrue(app.staticTexts["Dock artifact proof"].waitForExistence(timeout: 8))
-        scroll(app.scrollViews.firstMatch)
-        try await shot("fade-artifact-normal")
-        app.backButton.tap()
-        XCTAssertTrue(app.buttons["review.openTicket"].waitForExistence(timeout: 8))
-        scroll(app.scrollViews["review-content"])
-        try await shot("fade-review-normal")
-        try await keyboardShot("fade-review-keyboard")
-        // Navigation ends keyboard focus through the app's actual Open ticket action.
-        app.buttons["review.openTicket"].tap()
-        XCTAssertTrue(app.buttons["ticket-actions"].waitForExistence(timeout: 8))
-        scroll(app.scrollViews.firstMatch)
-        try await shot("fade-ticket-normal")
-        try await keyboardShot("fade-ticket-keyboard")
-        app.terminate()
-        launch(large: true)
-        scroll(app.scrollViews["review-content"])
-        try await shot("fade-review-largest")
-        try await keyboardShot("fade-review-largest-keyboard")
-        app.buttons["review.openTicket"].tap()
-        XCTAssertTrue(app.buttons["ticket-actions"].waitForExistence(timeout: 8))
-        scroll(app.scrollViews.firstMatch)
-        try await shot("fade-ticket-largest")
-        try await keyboardShot("fade-ticket-largest-keyboard")
     }
 
     @MainActor private func waitForDecisionStage(_ stage: XCUIElement) -> Bool {

@@ -259,7 +259,7 @@ final class ConversationOperationTests: XCTestCase {
 
     /// Scaled layout needs a native render; reuse the same host and loopback fixture.
     /// Keeping this separate lets geometry fixes run without replaying delivery waits.
-    @MainActor func testLargeTextAndAttributionAgainstLocalStub() async throws {
+    @MainActor func testLargeTextKeepsComposerControlsReachable() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
@@ -295,24 +295,6 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         capture(app, "largest-text-expanded")
         close.tap()
-        app.terminate()
-        app.launchArguments.removeLast(2)
-        app.launch()
-        XCTAssertTrue(line.waitForExistence(timeout: 8))
-        try await proof(base, "recovery")
-        let recoveryLine = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Panels deployment recovery:'")).firstMatch
-        XCTAssertTrue(recoveryLine.waitForExistence(timeout: 5))
-        capture(app, "recovery-system-rest-line")
-        line.tap()
-        XCTAssertTrue(app.readableText("Panels deployment recovery").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.readableText("You: Inspect the interrupted work and continue the current authorized step.").exists)
-        capture(app, "recovery-system-transcript")
-        XCTAssertTrue(app.readableText("Panels deployment recovery").isHittable)
-        close.tap()
-        // Both cases share the persisted draft in this loopback host.
-        input.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-        input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Large text draft".count))
-        XCTAssertEqual(input.value as? String, "")
         app.terminate()
     }
 

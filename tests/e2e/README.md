@@ -1,13 +1,20 @@
 # Browser gates
 
-These Playwright tests check the TypeScript server in a real Chromium browser. Each
-test starts its own server on a fresh database and stops it at the end. The database is
-built from `server/core/database/application_schema.json` by
-`server/installation/database_main.ts`, the same path a fresh install takes. No Python
-runs.
+Use Playwright for a material risk that needs Chromium or Electron. Start a live
+server only when the failure crosses both the browser and the server. Connected
+fixtures use a fresh database and stop their server at the end. Test logic,
+wording, and state in `web/tests` or at the server contract that owns them.
 
-Use a real browser test only when a risk needs a real browser and a live server
-together. Test other browser behavior in `web/tests`.
+Each case in the Chromium or Electron config needs an entry in
+[the test inventory](../../scripts/test-inventory.json). Name the failure and the
+boundary that needs the browser. List parameterized cases by their discovered
+titles. The required pull request typecheck verifies entries and compares the
+ceilings with its base. Raising a ceiling needs separate Chief approval.
+
+After the server and Playwright dependencies are installed, check discovery
+from the repository root with `node scripts/check-test-inventory.mjs --base <base-sha>`.
+Discovery does not launch a server or browser. Use one-off visual walks for
+appearance reviews and retain their evidence.
 
 ## Fixtures
 
