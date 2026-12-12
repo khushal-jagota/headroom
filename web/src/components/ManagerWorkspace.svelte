@@ -211,7 +211,7 @@
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
-        persistenceKey={`owner:sprint-item:${itemId}`}
+        persistenceKey={`owner:manager:${itemId}`}
         uploadOwner={{kind:"manager",id:itemId}}
         readOnly={selectedPastConversationId !== null}
         bind:selectedPastConversationId

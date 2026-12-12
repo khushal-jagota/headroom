@@ -20,10 +20,16 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
             let query = preview.queryItems ?? []
             func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
             let source = value("source")
-            let kind: ArtifactOwner.Kind = source == "ticket" ? .ticket : .manager
-            let ownerKey = source == "ticket" ? "ticket" : source == "sprint-item" ? "item" : "manager"
-            guard ["ticket", "manager", "sprint-item"].contains(source ?? ""),
-                  let id = value(ownerKey), isSafePath(id), !id.contains("/"),
+            let kind: ArtifactOwner.Kind
+            let ownerKey: String
+            switch source {
+            case "ticket": (kind, ownerKey) = (.ticket, "ticket")
+            case "manager": (kind, ownerKey) = (.manager, "manager")
+            // Saved preview links from earlier releases still open the Manager's file.
+            case "sprint-item": (kind, ownerKey) = (.manager, "item")
+            default: return nil
+            }
+            guard let id = value(ownerKey), isSafePath(id), !id.contains("/"),
                   let path = value("path"), isSafePath(path) else { return nil }
             return Self(owner: .init(kind: kind, id: id), path: path, title: title ?? (path as NSString).lastPathComponent)
         }

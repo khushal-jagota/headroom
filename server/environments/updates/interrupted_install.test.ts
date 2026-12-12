@@ -18,6 +18,7 @@ import { install } from './installer/install.ts';
 import { restore_database_snapshot } from '../backup/restore.ts';
 import { InstallationRecord } from './installer/record.ts';
 import { recover_interrupted_install } from './interrupted_install.ts';
+import { move_served_folder } from './installer/folder_moves.ts';
 import {
   KILLED_ATTEMPT,
   KILLED_FROM as FROM,
@@ -129,13 +130,29 @@ it('a kill before the steps commit: the next start puts back the previous app an
   }
 }, 30_000);
 
-it('a kill after migration but before readiness restores the previous app and data', async () => {
+it('a kill after migration restores the previous app, data and moved Manager folders', async () => {
   const killed = await killed_install('steps_committed');
   try {
+    const files = join(killed.root, 'data/files');
+    const artifact = 'prior-manager/plan.md';
+    mkdirSync(join(files, 'prior-root', 'prior-manager'), { recursive: true });
+    writeFileSync(join(files, 'prior-root', artifact), 'the prior artifact');
+    mkdirSync(join(killed.root, 'data', 'update-installer-' + KILLED_ATTEMPT));
+    move_served_folder(killed.database, KILLED_ATTEMPT, 'prior-root', 'managers');
+    move_served_folder(
+      killed.database,
+      KILLED_ATTEMPT,
+      'managers/prior-manager',
+      'managers/m_replaced',
+    );
+    assert(!existsSync(join(files, 'prior-root')));
+
     assert.equal(record(killed.root).steps.service_started, undefined);
     assert.equal(await killed.recover(TO), 'rolled_back');
     assert.equal(installed_sha(killed.root), FROM);
     require_schema_revision(killed.database, BASELINE_SEED.alembicRevision);
+    assert.equal(readFileSync(join(files, 'prior-root', artifact), 'utf8'), 'the prior artifact');
+    assert(!existsSync(join(files, 'managers')));
     assert.equal(record(killed.root).state, 'failed');
     assert(!existsSync(join(killed.root, 'data/update-barrier.json')));
   } finally {

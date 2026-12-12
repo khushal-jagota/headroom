@@ -32,7 +32,8 @@ export function notification_payload(intent: NotificationIntent, origin: string)
         ...(intent.reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
       },
       server_url: origin,
-      route: intent.route,
+      // iPhone build 21 understands only the older Manager route spelling.
+      route: intent.route.replace(/^\/#\/workspace\/manager\//, '/#/workspace/item/'),
       ...(intent.reply === null ? {} : { reply: intent.reply }),
     }),
   );

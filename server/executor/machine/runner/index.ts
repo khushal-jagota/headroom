@@ -159,7 +159,8 @@ export class MachineRunner implements MachineRunnerContract {
     return this.workspace_lock.run(async () => {
       try {
         if (
-          !/^(t_|si_)[0-9a-z]+$/.test(request.owner_id) &&
+          !(request.owner_kind === 'ticket' && /^t_[0-9a-z]+$/.test(request.owner_id)) &&
+          !(request.owner_kind === 'manager' && /^(?:si|m)_[0-9a-z]+$/.test(request.owner_id)) &&
           !(request.owner_kind === 'chief' && request.owner_id === 'chief')
         )
           throw new Error('Invalid work owner.');

@@ -121,11 +121,7 @@ export function write_create_ticket(
   principal: Principal,
   now: number,
 ): Json {
-  if (
-    Object.keys(raw).some((k) =>
-      ['sprint_id', 'manager_id', 'sprint_item_id', 'day', 'day_id'].includes(k),
-    )
-  )
+  if (Object.keys(raw).some((k) => ['sprint_id', 'manager_id', 'day', 'day_id'].includes(k)))
     throw new PlannerError('validation', 'use manager assignment instead of calendar placement');
   for (const field of Object.keys(raw))
     if (!(TICKET_CREATE_KEYS as readonly string[]).includes(field))

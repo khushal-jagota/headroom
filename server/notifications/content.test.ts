@@ -85,6 +85,13 @@ test('APNs payload retains its original reply category and omits both fields wit
   );
   expect(generic.aps).not.toHaveProperty('category');
   expect(generic).not.toHaveProperty('reply');
+  const manager = JSON.parse(
+    notification_payload(
+      { ...intent, route: '/#/workspace/manager/m_one' },
+      'https://panels.invalid',
+    ).toString(),
+  );
+  expect(manager.route).toBe('/#/workspace/item/m_one');
 });
 
 // The notification pass no longer scans for orphans, so a deleted Manager must take its rows.

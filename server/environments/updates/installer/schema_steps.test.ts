@@ -46,6 +46,8 @@ import {
 } from './commands.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
+import { move_served_folder } from './folder_moves.ts';
+import { pin_existing, release_path } from './selection.ts';
 import type { InstallerEffects, InstallerRequest } from './contracts.ts';
 
 const FROM = 'a'.repeat(40),
@@ -488,6 +490,32 @@ it('node-v2 launches the schema child with the lock fd and refuses pending steps
       /no backup was taken, so none ran/,
     );
     assert.equal(digest(), before);
+  }));
+
+it('the retained restore child reverses a served folder move before restoring SQLite', () =>
+  with_installer_children(async ({ root, request, lock, effects }) => {
+    pin_existing(root, FROM);
+    const main = join(release_path(root, FROM), 'server/environments/updates/restore_main.ts');
+    symlinkSync(fileURLToPath(new URL('../restore_main.ts', import.meta.url)), main);
+    const data = request.data_directory;
+    const original = join(data, 'files/previous-managers');
+    mkdirSync(original, { recursive: true });
+    writeFileSync(join(original, 'private.md'), 'same file');
+    mkdirSync(join(data, 'update-installer-' + request.attempt_id));
+    writeFileSync(join(data, 'update-barrier.json'), request.attempt_id);
+    const snapshot = await create_database_backup(request.database, request.backup_directory, FROM);
+
+    assert.throws(
+      () =>
+        move_served_folder(request.database, request.attempt_id, 'previous-managers', 'managers'),
+      /require a recorded rollback snapshot/,
+    );
+    new InstallationRecord(request).snapshot_taken(snapshot);
+    move_served_folder(request.database, request.attempt_id, 'previous-managers', 'managers');
+    assert(!existsSync(original));
+    await effects.restore(snapshot, lock);
+    assert.equal(readFileSync(join(original, 'private.md'), 'utf8'), 'same file');
+    assert(!existsSync(join(data, 'files/managers')));
   }));
 
 it('the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures', () =>

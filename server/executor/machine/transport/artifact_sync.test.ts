@@ -20,6 +20,7 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from './errors.ts';
 import { MachineArtifactSync } from './artifact_sync.ts';
 import type { ArtifactSyncOptions } from './artifact_sync.ts';
+import { ExecutorPaths } from '../configuration.ts';
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 const clock = {
@@ -39,6 +40,13 @@ async function fixture(
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'artifact-sync-')));
   const ticket = join(root, 'owners', scope);
   mkdirSync(join(ticket, 'artifacts'), { recursive: true });
+  if (scope === 'manager')
+    writeFileSync(join(root, 'manager-workspaces.json'), JSON.stringify({ m_new: scope }));
+  const paths = new ExecutorPaths(root, {
+    tickets: join(root, 'owners'),
+    chief: join(root, 'chief'),
+    managers: join(root, 'owners'),
+  });
   if (scope === 'ticket') mkdirSync(join(ticket, 'logs'));
   const store = await OutboxStore.open(join(root, 'spool'), clock, stop_options(), () => {});
   const files = new FilesService();
@@ -59,6 +67,12 @@ async function fixture(
       ...transfer,
     },
     owners_root: join(root, 'owners'),
+    ...(scope === 'manager'
+      ? {
+          owner_for_folder: (folder: string) => paths.manager_workspaces.owner_for_folder(folder),
+          home_for_owner: (owner: string) => paths.manager_home(owner),
+        }
+      : {}),
     now_ns: clock.now_ns,
     warn: (message) => warnings.push(message),
   });
@@ -167,7 +181,7 @@ test('an item is queued while an upload still runs, and a failed or refused file
   expect(f.warnings.some((line) => line.includes('artifacts/refused.txt: HTTP 403'))).toBe(true);
 });
 
-test("a Manager's artifacts go relative to its artifacts folder, and its other files stay local", async () => {
+test("a Manager's artifacts use its current identity after it binds its existing home", async () => {
   const sent: string[] = [];
   const f = await fixture(
     {
@@ -185,18 +199,19 @@ test("a Manager's artifacts go relative to its artifacts folder, and its other f
   f.write('CLAUDE.md', 'instructions');
   f.sync.start();
   await f.sync.settled();
-  expect(sent).toEqual(['manager:manager page.md', 'manager:manager deep/b.txt']);
+  expect(sent).toEqual(['manager:m_new page.md', 'manager:m_new deep/b.txt']);
 
   // A Manager's activity, not a Ticket's, starts its pass.
   rmSync(join(f.ticket, 'artifacts/deep/b.txt'));
   f.store.note_ticket_activity('manager');
   await f.sync.settled();
   expect(f.removals).toEqual([]);
-  f.store.note_manager_activity('manager');
+  f.store.note_manager_activity('m_new');
   await f.sync.settled();
   expect(f.removals).toEqual(['deep/b.txt']);
-  expect(f.store.home_files('manager', 'manager').map((row) => row.relative_path)).toEqual([
+  expect(f.store.home_files('manager', 'm_new').map((row) => row.relative_path)).toEqual([
     'page.md',
   ]);
   expect(f.store.home_files('ticket', 'manager')).toEqual([]);
+  expect(f.store.home_files('manager', 'manager')).toEqual([]);
 });
