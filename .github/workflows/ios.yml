@@ -47,3 +47,92 @@ jobs:
           git diff --exit-code -- ios/Panels.xcodeproj/project.pbxproj
       - name: Build
         run: xcodebuild -project ios/Panels.xcodeproj -scheme Panels -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/panels-ios" -jobs 4 CODE_SIGNING_ALLOWED=NO build
+  simulator-review-evidence:
+    name: Simulator screen evidence (${{ matrix.version }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'before' && '0f23737473851825b0641cd76fe9a7921dff7fdc' || github.sha }}
+          persist-credentials: false
+      - name: Run existing screen fixtures headlessly
+        env:
+          PROOF_VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/screen-proof"
+          mkdir -p "$evidence"
+          runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier|contains(".iOS-")))] | sort_by(.version|split(".")|map(tonumber)) | last.identifier')
+          model=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name == "iPhone 17")][0].identifier')
+          device=$(xcrun simctl create PanelsTestReview "$model" "$runtime")
+          fixture_pid=''
+          cleanup() {
+            if [ -n "$fixture_pid" ]; then kill "$fixture_pid" 2>/dev/null || true; fi
+            xcrun simctl shutdown "$device" 2>/dev/null || true
+            xcrun simctl delete "$device"
+          }
+          trap cleanup EXIT
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          export PANELS_OFFLINE_DEVICE="$device" PANELS_CONVERSATION_DEVICE="$device"
+          export PANELS_CONVERSATION_LANE=PanelsTestReview
+          export PANELS_DESIGN_REVIEW=1 PANELS_CONVERSATION_RECORD_CLIPS=0 PANELS_OFFLINE_RECORD_CLIPS=0
+          bundle=app.panels.ios.pios-test-review
+          xcode=(xcodebuild -project ios/Panels.xcodeproj -scheme PanelsReview -configuration Debug
+            -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/PanelsBuild" -jobs 4
+            -parallel-testing-enabled NO -collect-test-diagnostics never
+            "PANELS_APP_BUNDLE_IDENTIFIER=$bundle" CODE_SIGNING_ALLOWED=NO)
+          "${xcode[@]}" build-for-testing 2>&1 | tee "$evidence/build.log"
+          if [ "$PROOF_VERSION" = before ]; then
+            approval=ReviewFinalPageTests/testPinnedDesignDecisions
+            conversation=ConversationOperationTests/testLargeTextAndAttributionAgainstLocalStub
+          else
+            approval=ReviewFinalPageTests/testPinnedDecisionsStayReachableAtLargestText
+            conversation=ConversationOperationTests/testLargeTextKeepsComposerControlsReachable
+          fi
+          failed=0
+          for lane in approval conversation; do
+            fixture="$RUNNER_TEMP/$lane-fixture"
+            mkdir -p "$fixture"
+            if [ "$lane" = approval ]; then
+              PANELS_OFFLINE_OUTPUT="$fixture" python3 ios/scripts/test-offline-simulator.py --server-only > "$evidence/$lane-fixture.log" 2>&1 &
+              method="$approval"
+              origin=PANELS_OFFLINE_STUB_URL
+            else
+              PANELS_CONVERSATION_OUTPUT="$fixture" python3 ios/scripts/test-conversation-simulator.py --server-only > "$evidence/$lane-fixture.log" 2>&1 &
+              method="$conversation"
+              origin=PANELS_CONVERSATION_STUB_URL
+            fi
+            fixture_pid=$!
+            for i in {1..30}; do
+              test -f "$fixture/fixture-ready.json" && break
+              kill -0 "$fixture_pid" || break
+              sleep 1
+            done
+            endpoint=$(jq -er --arg origin "$origin" '.[$origin]' "$fixture/fixture-ready.json")
+            env "TEST_RUNNER_$origin=$endpoint" "${xcode[@]}" \
+              "-only-testing:PanelsReviewUITests/$method" -resultBundlePath "$RUNNER_TEMP/$lane.xcresult" \
+              test-without-building 2>&1 | tee "$evidence/$lane.log" || failed=1
+            if [ -d "$RUNNER_TEMP/$lane.xcresult" ]; then
+              xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$lane.xcresult" > "$evidence/$lane.json"
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$lane.xcresult" --output-path "$evidence/$lane"
+            fi
+            xcrun simctl uninstall "$device" "$bundle" || true
+            kill "$fixture_pid" 2>/dev/null || true
+            wait "$fixture_pid" || true
+            fixture_pid=''
+          done
+          exit "$failed"
+      - name: Preserve screen proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-review-${{ matrix.version }}
+          path: ${{ runner.temp }}/screen-proof
+          retention-days: 7
