@@ -5,6 +5,7 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
   postOwnerSend: vi.fn(async () => ({ fate: 'queued', queue_position: 1, conversation_id: 'conversation-1' }))
 }));
 
+import { messageDraftKey, textDraft } from '../src/lib/conversation/composerDraft';
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledger.svelte';
 
@@ -16,9 +17,12 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
     destination: () => 'conversation-1', attemptKey: 'review-accepted-attempts', attemptMetadataKey: 'review-accepted-meta'
   });
   composer.ready = true;
-  composer.text = 'Use Postgres, please.';
+  const page = textDraft(messageDraftKey({ kind: 'chief', id: 'chief' }));
+  page.text = 'Use Postgres, please.';
+  expect(composer.text).toBe(page.text);
   await composer.send(3);
   await vi.waitFor(() => expect(composer.accepted).toEqual({ through: 3 }));
+  expect(page.text).toBe('');
   expect(composer.replies).toEqual([]);
   expect(composer.sending).toBe(false);
   expect(sentMessageLedgerFor({ kind: 'chief', id: 'chief' }).messages.map(message => [message.sentFrom, message.fate.kind]))

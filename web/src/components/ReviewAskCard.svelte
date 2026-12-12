@@ -39,14 +39,20 @@
     type ConversationView,
     type UserInputAnswers
   } from "../lib/conversation/wire";
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { executorAnswerAvailable, executorAnswerSentence } from "../lib/conversation/executorEvidence";
   import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
     pendingAnswerAttachments,
     emptyUserInputDraft,
+    finishUserInputDraft,
+    recallUserInputDraft,
+    rememberUserInputDraft,
+    withOwnAnswer,
     toggleUserInputChoice,
     userInputAnswerFor,
+    type SavedUserInputDraft,
     type UserInputDraft
   } from "../lib/conversation/userInput";
 
@@ -72,6 +78,7 @@
   const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
   const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
+  let savedDraft: SavedUserInputDraft | null = null;
   let draftRequestId = $state("");
   let attachmentDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>({});
   let attachmentReadBusy = $derived(Object.values(attachmentDrafts).some((value) => value.busy));
@@ -108,13 +115,24 @@
     const active = busy || attachmentReadBusy;
     untrack(() => onBusy?.(active, conversationId));
   });
+  function editAnswer(next: UserInputDraft, step: number): void {
+    if (!userInput) return;
+    draft = next;
+    // Open the conversation at the question just edited. Keep its saved file references.
+    rememberUserInputDraft(conversationId, {
+      requestId: draftRequestId, step, draft, inheritedText: savedDraft?.inheritedText,
+      attachmentsByQuestion: savedDraft?.attachmentsByQuestion ?? {}
+    });
+  }
   function prepareQuestionDraft(next: ConversationView): void {
     const id = next.pending_user_input?.request_id ?? "";
     if (id === draftRequestId) return;
     releaseAttachments();
     draftRequestId = id;
-    draft = emptyUserInputDraft();
-    attachmentDrafts = Object.fromEntries((next.pending_user_input?.questions ?? []).map((question) => [question.question_id, { images: [], files: [], uploads: [], busy: false }]));
+    const questions = next.pending_user_input?.questions ?? [];
+    savedDraft = id ? recallUserInputDraft(conversationId, { requestId: id, questions }) : null;
+    draft = savedDraft?.draft ?? emptyUserInputDraft();
+    attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { images: [], files: [], uploads: [], busy: false }]));
   }
 
   async function load(): Promise<void> {
@@ -177,11 +195,14 @@
     note = null;
     noteSaved = false;
     try {
-      const { fate } = await answerUserInput(conversationId, request.request_id, answers);
+      const submitted = answers;
+      const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
+      const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
       if (fate !== "refused") answered = request.request_id;
       note = sentence(fate, "The backend did not take those answers. You can try again.");
-      if (fate !== "refused") releaseAttachments();
       if (fate === "refused") return;
+      finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, submitted, key);
+      releaseAttachments();
       await withinScreenWait(load());
       resolveIfClosed();
     } catch (problem) {
@@ -219,7 +240,7 @@
             {/each}
           </div>
         {:else if userInput}
-          {#each userInput.questions as question (question.question_id)}
+          {#each userInput.questions as question, step (question.question_id)}
             <div class="ask-question" data-review-ask-question={question.question_id}>
               {#if question.header}<div class="ask-header">{question.header}</div>{/if}
               <p class="ask-lead">{question.question}</p>
@@ -229,7 +250,7 @@
                     <button type="button" class="ask-choice" data-review-ask-choice={option.label}
                       aria-pressed={(draft.selected[question.question_id] ?? []).includes(option.label)}
                       disabled={busy || !available}
-                      onclick={() => { draft = toggleUserInputChoice(draft, question, option.label); }}>
+                      onclick={() => { editAnswer(toggleUserInputChoice(draft, question, option.label), step); }}>
                       <span class="ask-choice-text"><span>{option.label}</span>{#if option.description}<span class="ask-choice-description">{option.description}</span>{/if}</span>
                       <span class="ask-number" aria-hidden="true">{index + 1}</span>
                     </button>
@@ -250,12 +271,7 @@
                     onError={(problem) => { error = problem; }}
                     bind:value={
                       () => draft.other[question.question_id] ?? "",
-                      (text) => {
-                        draft = {
-                          selected: question.multi_select ? draft.selected : { ...draft.selected, [question.question_id]: [] },
-                          other: { ...draft.other, [question.question_id]: text }
-                        };
-                      }
+                      (text) => editAnswer(withOwnAnswer(draft, question, text), step)
                     }
                     placeholder={question.options.length ? "Or answer in your own words…" : "Type your answer…"}
                     label="Your answer"

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
   /** A managed file outside an existing conversation pane belongs beside its owner's
    * current conversation. Opening the file leaves that conversation at rest. */
@@ -78,7 +79,7 @@
         {#if owner && !ownerError}
           {#key identity}
             <LiveConversation bind:conversationState conversationId={owner.conversationId}
-              persistenceKey={`owner:${owner.kind}:${owner.id}`} uploadOwner={{kind: owner.kind, id: owner.id}}
+              persistenceKey={messageDraftKey(owner)} uploadOwner={{kind: owner.kind, id: owner.id}}
               label={owner.title} title={owner.title} locale={"locale" in owner ? owner.locale : undefined}
               composerPlaceholder={`Message ${owner.title}...`} {backends} startValues={startValues ?? null}
               senderLabel="owner" {sendMessage} />
