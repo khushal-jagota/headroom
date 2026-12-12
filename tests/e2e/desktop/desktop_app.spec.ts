@@ -185,6 +185,21 @@ test('the screens reach the server through the app, and links leave it', async (
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });
     await expect(title).toHaveText('Desktop ticket after the change', { timeout: WAIT_MS });
 
+    await test.step('native resume opens a fresh live socket through the sandboxed preload', async () => {
+      const liveOpens = () => page.evaluate(() =>
+        (window as unknown as { __plannerDebug: { sseOpens: number } }).__plannerDebug.sseOpens);
+      const before = await liveOpens();
+      const liveUrl = new URL('/api/live', server.base);
+      liveUrl.protocol = 'ws:';
+      const started = performance.now();
+      await Promise.all([
+        page.waitForEvent('websocket', { predicate: socket => socket.url() === liveUrl.href, timeout: WAIT_MS }),
+        desktop.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume'); }),
+      ]);
+      await expect.poll(liveOpens, { timeout: WAIT_MS }).toBe(before + 1);
+      console.log(`DESKTOP_WAKE_RECONNECT_MS ${Math.round(performance.now() - started)}`);
+    });
+
     // Write: a write from the screens' own relative path passes the server's rules.
     const write = await page.evaluate(async (ticket) => {
       const response = await fetch('/api/tickets', {

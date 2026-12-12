@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
 import type { LiveClientFrame, LiveEnvelope, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { PanelsBridge } from "../../../desktop/src/bridge";
@@ -20,6 +20,10 @@ import { CONNECTION_PROBE_TIMEOUT_MS, UPDATE_RECOVERY_POLL_MS } from "./updates/
 
 /** The page's own reopen delay after a drop of a socket that had been ready. */
 const REOPEN_AFTER_DROP_MS = 1_000;
+
+const WAKE_RECOVERY_MS = 8_000;
+const WAKE_RETRY_MS = 1_000;
+const WAKE_ATTEMPT_MS = 2_000;
 
 /** The wait before a feed asks again after the server refused or broke that one feed. */
 export const LIVE_FEED_RETRY_MS = 1_500;
@@ -74,6 +78,13 @@ let wasReady = false;
 let lastSeq = 0;
 let opening = false;
 let attemptId = 0;
+let attemptStartedAt = 0;
+let attemptNeedsNetworkRetry = false;
+let networkWasOffline = false;
+let onlineAttemptId: number | null = null;
+let wakeRetryUntil = 0;
+let wakeAttemptTimer: number | null = null;
+let stopWatchingResume: (() => void) | undefined;
 let silenceTimer: number | null = null;
 let reopenTimer: number | null = null;
 let watch: ReturnType<typeof watchStream> | null = null;
@@ -94,7 +105,9 @@ export function startLiveSocket(next: LiveSocketHandlers): void {
   startConnectionLog();
   window.addEventListener("offline", onNetworkOffline);
   window.addEventListener("online", onNetworkOnline);
-  connectionStatus.set(navigator.onLine === false ? "offline" : "connecting");
+  stopWatchingResume = desktopBridge()?.onResume?.(onResume);
+  networkWasOffline = navigator.onLine === false;
+  connectionStatus.set(networkWasOffline ? "offline" : "connecting");
   ensureSocket();
 }
 
@@ -105,6 +118,10 @@ export function stopLiveSocket(): void {
   stopConnectionLog();
   window.removeEventListener("offline", onNetworkOffline);
   window.removeEventListener("online", onNetworkOnline);
+  stopWatchingResume?.();
+  stopWatchingResume = undefined;
+  wakeRetryUntil = 0;
+  onlineAttemptId = null;
   clearReopen();
   closeSocket();
   connectionStatus.set("connecting");
@@ -146,7 +163,10 @@ export async function probeServer(): Promise<boolean> {
  */
 function socketLost(hadBeenReady: boolean): void {
   if (handlers === null) return;
-  if (navigator.onLine === false) return setStatus("offline");
+  if (navigator.onLine === false) {
+    networkWasOffline = true;
+    return setStatus("offline");
+  }
   setStatus("unreachable");
   if (!hadBeenReady || probing) return;
   probing = true;
@@ -155,18 +175,46 @@ function socketLost(hadBeenReady: boolean): void {
 
 /** The operating system's own word that the network went or came back. */
 function onNetworkOffline(): void {
+  networkWasOffline = true;
+  attemptNeedsNetworkRetry = true;
   setStatus("offline");
 }
 
 function onNetworkOnline(): void {
-  if (get(connectionStatus) !== "offline") return;
-  setStatus("unreachable");
-  retryLiveSocket();
+  if (!networkWasOffline) return;
+  networkWasOffline = false;
+  if (handlers === null) return;
+  if (updateNeeded) return setStatus("connected");
+  // The route can already be usable when resume reaches the page, before this event arrives.
+  const reuseAttempt = hasCurrentAttempt() && !attemptNeedsNetworkRetry;
+  if (!ready || !reuseAttempt) setStatus("unreachable");
+  if (!reuseAttempt) replaceSocket();
+  onlineAttemptId = attemptId;
 }
 
-/** The same path serves the reopen timer, the return of the network and the owner's Try now. */
+function hasCurrentAttempt(): boolean {
+  return opening || socket !== null;
+}
+
+function onResume(resumedAt: number): void {
+  if (handlers === null || updateNeeded) return;
+  // Keep the post-wake attempt that the online edge already picked.
+  const reuseAttempt = hasCurrentAttempt() && !attemptNeedsNetworkRetry &&
+    onlineAttemptId === attemptId && attemptStartedAt >= resumedAt;
+  if (reuseAttempt && ready) return;
+  wakeRetryUntil = resumedAt + WAKE_RECOVERY_MS;
+  if (reuseAttempt) return armWakeAttempt(attemptId);
+  if (ready) socketLost(true);
+  replaceSocket();
+}
+
+/** The owner's Try now can explicitly retry after an update-required close. */
 export function retryLiveSocket(): void {
   updateNeeded = false;
+  replaceSocket();
+}
+
+function replaceSocket(): void {
   clearReopen();
   closeSocket();
   ensureSocket();
@@ -227,10 +275,14 @@ function ensureSocket(): void {
   void openSocket();
 }
 
+/** The desktop app's preload gives the page its bridge. A browser has none. */
+function desktopBridge(): PanelsBridge | undefined {
+  return (globalThis as { panels?: PanelsBridge }).panels;
+}
+
 /** The server address and who the app is. The desktop page cannot use its own origin for this. */
 async function target(): Promise<{ url: string; identity: LiveClientFrame & { op: "hello" } } | null> {
-  // The desktop app's preload gives the page its bridge. A browser has none.
-  const bridge = (globalThis as { panels?: PanelsBridge }).panels;
+  const bridge = desktopBridge();
   if (bridge !== undefined) {
     const connection = await bridge.liveConnection();
     if (connection === null) return null;
@@ -248,6 +300,9 @@ function socketUrl(base: string): string {
 async function openSocket(): Promise<void> {
   const attempt = ++attemptId;
   opening = true;
+  attemptStartedAt = Date.now();
+  attemptNeedsNetworkRetry = navigator.onLine === false;
+  armWakeAttempt(attempt);
   let where: Awaited<ReturnType<typeof target>>;
   try {
     where = await target();
@@ -268,10 +323,7 @@ async function openSocket(): Promise<void> {
   }
   if (where === null || opened === null) {
     own.ended("close");
-    wasReady = false;
-    scheduleReopen();
-    loseSubscribers("dropped");
-    socketLost(false);
+    failOpening();
     return;
   }
   const hello = where.identity;
@@ -296,6 +348,15 @@ async function openSocket(): Promise<void> {
   };
 }
 
+function failOpening(): void {
+  clearWakeAttempt();
+  opening = false;
+  wasReady = false;
+  scheduleReopen();
+  loseSubscribers("dropped");
+  socketLost(false);
+}
+
 function receive(own: WebSocket, raw: unknown): void {
   let envelope: LiveEnvelope;
   try {
@@ -314,6 +375,8 @@ function receive(own: WebSocket, raw: unknown): void {
       armSilence(own);
       ready = true;
       wasReady = true;
+      wakeRetryUntil = 0;
+      clearWakeAttempt();
       watch?.opened();
       for (const subscription of subscriptions.values()) if (!subscription.sent) sendSubscribe(subscription);
       flushConnectionEvents();
@@ -334,6 +397,29 @@ function receive(own: WebSocket, raw: unknown): void {
   subscription.subscriber.frame(envelope.kind, envelope.data);
 }
 
+/** A wake attempt gets two seconds to reach ready, including the bridge lookup. */
+function armWakeAttempt(attempt: number): void {
+  clearWakeAttempt();
+  const deadline = attemptStartedAt + WAKE_ATTEMPT_MS;
+  // Keep the ordinary deadline if the shorter deadline would fall outside wake recovery.
+  if (deadline >= wakeRetryUntil || Date.now() >= wakeRetryUntil) return;
+  wakeAttemptTimer = window.setTimeout(() => {
+    wakeAttemptTimer = null;
+    if (attempt !== attemptId || ready || Date.now() >= wakeRetryUntil) return;
+    if (socket !== null) {
+      end(socket, "silence", undefined, "drop");
+    } else {
+      attemptId += 1;
+      failOpening();
+    }
+  }, Math.max(0, deadline - Date.now()));
+}
+
+function clearWakeAttempt(): void {
+  if (wakeAttemptTimer !== null) window.clearTimeout(wakeAttemptTimer);
+  wakeAttemptTimer = null;
+}
+
 /** A socket that sends no frame for two and a half heartbeats counts as lost. */
 function armSilence(own: WebSocket): void {
   if (silenceTimer !== null) window.clearTimeout(silenceTimer);
@@ -346,6 +432,7 @@ function armSilence(own: WebSocket): void {
 /** The one place a socket ends. Every subscriber is told, and the consumers recover themselves. */
 function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, how: "drop" | "update_needed"): void {
   if (socket !== own) return;
+  clearWakeAttempt();
   own.onopen = own.onmessage = own.onclose = null;
   try { own.close(); } catch { /* already closed */ }
   socket = null;
@@ -356,6 +443,7 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
   watch = null;
   if (how === "update_needed") {
     updateNeeded = true;
+    wakeRetryUntil = 0;
     loseSubscribers("dropped");
     // The server answered, so Panels is reachable. The existing update prompt reads the status.
     setStatus("connected");
@@ -370,6 +458,7 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
 function closeSocket(): void {
   attemptId += 1;
   opening = false;
+  clearWakeAttempt();
   const own = socket;
   if (own === null) return;
   own.onopen = own.onmessage = own.onclose = null;
@@ -393,10 +482,13 @@ function loseSubscribers(loss: LiveLoss): void {
 /** The page reopens a lost socket while the change stream runs or a subscriber waits. */
 function scheduleReopen(): void {
   if ((handlers === null && subscriptions.size === 0) || reopenTimer !== null) return;
+  const delay = Date.now() + WAKE_RETRY_MS < wakeRetryUntil
+    ? WAKE_RETRY_MS
+    : wasReady ? REOPEN_AFTER_DROP_MS : UPDATE_RECOVERY_POLL_MS;
   reopenTimer = window.setTimeout(() => {
     reopenTimer = null;
     ensureSocket();
-  }, wasReady ? REOPEN_AFTER_DROP_MS : UPDATE_RECOVERY_POLL_MS);
+  }, delay);
 }
 
 function clearReopen(): void {
