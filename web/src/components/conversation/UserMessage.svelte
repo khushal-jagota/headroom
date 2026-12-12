@@ -293,7 +293,7 @@
   .c2-undelivered-actions button:hover:not(:disabled) { color: var(--cv-hover-ink); }
   .c2-undelivered-actions button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; border-radius: var(--cv-r-sm); }
   .c2-undelivered-actions button:disabled { color: var(--cv-system-ink); cursor: default; }
-  .c2-undelivered-actions .c2-undelivered-resend { color: #ffffff; font-weight: var(--cv-weight-label); }
+  .c2-undelivered-actions .c2-undelivered-resend { color: var(--cv-t1); font-weight: var(--cv-weight-label); }
 
   .message-status-window { align-self: stretch; margin-block-start: calc(var(--cv-gap-bubble-stack) * -1); }
   .message-status { display: flex; flex-direction: column; }

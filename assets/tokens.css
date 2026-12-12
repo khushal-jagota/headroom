@@ -1,8 +1,4 @@
-/* The single token file. The app's entire personality is tunable here — no other
- * file hardcodes a colour, radius, duration, spacing step, border width, size, or
- * font. Near black values: restrained neutral-dark surfaces, one deliberate slate-blue
- * brand accent meaning "needs the human", a shared sans type scale. No new
- * categories without evidence of need (PRINCIPLES.md, SPEC §10). */
+/* Shared colors, typography, spacing and motion for Panels. */
 
 /* Inter, self-hosted (OFL; see THIRD_PARTY_NOTICES.md). Macs keep the system face
  * through the stack's first entries; every other platform renders Inter. */
@@ -60,6 +56,10 @@
 }
 
 :root {
+  color-scheme: light dark;
+  --font-display: "Source Serif 4", Georgia, serif;
+  --card-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  --sun: #f5b272;
   --setup-column-width: 560px;
   --setup-bar-height: 76px;
   --setup-top-max: 72px;
@@ -105,33 +105,24 @@
 
   /* Surfaces — two general neutral planes and one deliberately recessed plane.
    * Ink remains for knockout marks and the retired Day card. */
-  --surface-1: #121212;
-  --surface-2: #1a1a1a;
-  --surface-recessed: #0e0e0e;
+  --surface-1: #171d21;
+  --surface-2: #20282d;
+  --surface-recessed: #11171b;
   /* The workspace rail: one close step above the page; the step alone divides them. */
-  --surface-rail: #1b1b1b;
-  /* The secondary action's fill (Direction v2: 13% white, no border). Older callers that
-   * paint a secondary action with it land on the shared button's secondary fill. */
+  --surface-rail: #1c2429;
   --fill-secondary: var(--button-secondary-fill);
   /* Inline code: a translucent lift that reads on every surface it lands on. */
-  --surface-code: rgb(255 255 255 / 3%); /* round 17: quieter, so code in prose does not break its texture */
+  --surface-code: var(--state-step);
   /* Popovers, menus, tooltips and hover previews: the one raised plane. It carries a 1px
    * ring (--border-raised) and --shadow-float. */
-  --surface-raised: #242424;
-  /* The scale (owner's colour pass), solid steps, never a white layer over whatever is beneath:
-   *   #0e0e0e recessed · #121212 page · #1b1b1b sidebar bubbles · #202020 hover previews ·
-   *   #242424 raised (tooltips, a preview's band) · #272727 hover · #2a2a2a input (composer,
-   *   secondary buttons, the selected segment) · #303030 selected (and a secondary button's hover).
-   * Hover and selection stand clearly off the bubble (+12 and +21) and apart from each other. */
-  --surface-hover: #272727;
-  --surface-input-hover: #303030;
-  --surface-selected: #353535; /* round 16: one step clearer of hover, so the two never read alike */
-  --border-raised: rgb(255 255 255 / 10%);
-  /* The composer field: one clear step above the page, its fill alone (no edge: on the dark
-   * page the fill separates it; the focus ring stays). */
-  --surface-input: #2a2a2a;
+  --surface-raised: #273137;
+  --surface-hover: #293339;
+  --surface-input-hover: #39474d;
+  --surface-selected: #23443f;
+  --border-raised: color-mix(in srgb, var(--tone-strong) 16%, transparent);
+  --surface-input: #303b42;
   --border-input: transparent;
-  --surface-ink: #111318;
+  --surface-ink: var(--button-primary-ink);
 
   /* Relative effects. Hover is an image layer over an element's own surface;
    * scrim dims everything behind an open layer. They are intentionally not a
@@ -146,7 +137,7 @@
    * its sentence; pictures and videos keep their own shape and open one at a time in
    * a near-black expanded view. Media overlays sit on arbitrary pictures, so they are
    * fixed black and white rather than surface tones. */
-  --link-artifact: #a9bde6;
+  --link-artifact: var(--accent-bright);
   --link-artifact-weight: 500;
   --link-artifact-underline-offset: 3px;
   --media-max-width: min(100%, 28rem);
@@ -178,18 +169,18 @@
   --text-faint: var(--tone-secondary);
   --text-faintest: var(--tone-tertiary);
 
-  /* Accent — THE one brand accent (Soft Steel slate blue). Means "needs the human". */
-  --accent-bright: #9aadd2;
-  --accent-surface: #222a38;
+  /* Jade highlights the active selection and work that needs attention. */
+  --accent-bright: #85dec3;
+  --accent-surface: #1d3934;
   /* The rail's needs-you count (the icon bar's review badge): the accent itself at low alpha
    * behind the accent's text, so the badge is the accent on the rail, not a separate navy.
    * A page list's needs-you count is --count-needs-you-fill below. */
-  --accent-badge: rgb(154 173 210 / 16%);
-  --error-surface: #382226;
+  --accent-badge: color-mix(in srgb, var(--accent-bright) 14%, transparent);
+  --error-surface: #422925;
   /* The fill of small marked things — a chip, a pill, the primary button. Dark enough
    * that it barely lifts off the page, which is what makes it right for them. */
-  --accent-text: #dce6f8;
-  --accent-attention: #d4ab6c; /* at risk, or due today */
+  --accent-text: #bbf5dc;
+  --accent-attention: #f3be79;
   /* A chart's reading numeral stands on the page-title role: no seventh size. */
   --type-chart-reading: var(--type-page-title);
   /* A yes-or-no reading ('Not done', 'Done') is a reading like a chart's number: the
@@ -197,32 +188,31 @@
   --type-chart-completion: var(--page-reading);
   /* Approved chart-sheet surfaces and category palettes. These remain separate
    * from the shell so the production renderer preserves the approved examples. */
-  /* A standalone chart card's fill: the page card's (4.5% white over the page), opaque. */
-  --chart-surface: #1d1d1d;
+  --chart-surface: var(--surface-2);
   /* A trend line says its status as staging did: green where it meets its target, red
    * where it is below, amber where it is due. */
   --chart-line-good: var(--chart-good);
   --chart-line-bad: var(--chart-bad);
   --chart-line-attention: var(--chart-attention);
-  --chart-surface-raised: #252525;
-  --chart-surface-muted: #1b1b1b;
+  --chart-surface-raised: var(--surface-raised);
+  --chart-surface-muted: var(--surface-recessed);
   --chart-card-border: transparent;
   /* Gridlines a step firmer (10%) so the plot has an edge; axis labels 11px in the tertiary tone,
    * quieter than the card's text (round 17). */
-  --chart-grid: #ffffff1a;
+  --chart-grid: var(--border-color);
   /* An empty plot's frame: the grid a step fainter, so it reads as room kept, not as a chart. */
-  --chart-grid-faint: #ffffff10;
+  --chart-grid-faint: var(--state-step);
   --chart-axis-size: 11px;
-  --chart-border-strong: #ffffff24;
+  --chart-border-strong: var(--border-hover);
   /* Chart text: labels, captions, legends and axes are Small text in the tertiary tone. */
   --chart-secondary: var(--tone-secondary);
   --chart-muted: var(--tone-tertiary);
   --chart-legend: var(--tone-tertiary);
-  --chart-reference: #777777;
-  --chart-sample-control: #222222;
-  --chart-meter-track: #242424;
-  --chart-budget-track: #424242;
-  --chart-budget-remaining: #676767;
+  --chart-reference: var(--tone-tertiary);
+  --chart-sample-control: var(--surface-recessed);
+  --chart-meter-track: var(--surface-input);
+  --chart-budget-track: var(--surface-input-hover);
+  --chart-budget-remaining: var(--tone-tertiary);
   /* Shared chart mark palette. Named series retain their hue. */
   --chart-series-blue: #0064bb;
   --chart-series-orange: #c66828;
@@ -243,11 +233,9 @@
   --chart-ring-swatch-radius: 2px;
   --chart-progress-radius: 4px;
   --chart-inactive-opacity: .45;
-  --accent-done: #7fa564;  /* the green done marks */
-  --accent-error: #c97c77; /* red marks for errored ticket stages */
-  /* The one pure white in the palette: the row dot for a worker waiting on a permission
-   * ask. Nothing else is this bright, so "only you can answer this" reads at a glance. */
-  --accent-needs-me: #fff;
+  --accent-done: #8ed8ac;
+  --accent-error: #ff9687;
+  --accent-needs-me: var(--tone-strong);
 
   /* Radius scale — the preview card adds the approved 24px step. */
   --radius-sm: 4px;
@@ -293,16 +281,15 @@
   --seam-project-7: #6b2bd9; /* violet */
   --seam-chief: #f5cc00;
   --seam-review: var(--accent-bright);
-  /* The bottom card's places: a deep tile on hover, one colour each, the glyph in its partner. */
-  --place-tile-review: #1f46e0;
-  --place-tile-review-glyph: #f2b600;
+  --place-tile-review: #065441;
+  --place-tile-review-glyph: #baf2dc;
   --place-tile-review-ink: #fbf3e1;
-  --place-tile-settled: #0b6b3a;
-  --place-tile-settled-glyph: #ffa3c4;
-  --place-tile-usage: #ff5a1f;
-  --place-tile-usage-glyph: #1c2a8a;
-  --place-tile-settings: #f5cc00;
-  --place-tile-settings-glyph: #0d5c33;
+  --place-tile-settled: #065441;
+  --place-tile-settled-glyph: #baf2dc;
+  --place-tile-usage: #065441;
+  --place-tile-usage-glyph: #baf2dc;
+  --place-tile-settings: #065441;
+  --place-tile-settings-glyph: #baf2dc;
   /* The Focus switch's pulse: Focus is cobalt with a gold knob, Managers only green with pink. */
   --focus-pulse-1-track: #1f46e0;
   --focus-pulse-1-knob: #f2b600;
@@ -310,35 +297,27 @@
   --focus-pulse-2-track: #0c7a44;
   --focus-pulse-2-knob: #f0418a;
   --focus-pulse-2-stop: rgb(240 65 138 / 62%);
-  /* Inline links in text: pink at rest, a cobalt block with white words on hover. */
-  --link-ink: #ff5fa2;
-  --link-underline: color-mix(in srgb, #ff5fa2 55%, transparent);
-  --link-hover-block: #1c48ff;
+  /* Inline links in text: jade at rest, a green block with white words on hover. */
+  --link-ink: var(--accent-bright);
+  --link-underline: color-mix(in srgb, var(--accent-bright) 55%, transparent);
+  --link-hover-block: #065441;
   --link-hover-ink: #fff;
-  /* Controls that take the new colours on hover (owner, 11 Dec). Each is a colour above, named
-   * for its control. At rest each control keeps its own look. */
-  --control-send-fill-hover: var(--seam-project-6); /* cobalt: a ready send arrow under the pointer */
-  --control-stop-fill-hover: var(--seam-project-1); /* pink: Stop */
-  --control-open-fill-hover: var(--seam-project-1); /* pink: the dock's Open and Close */
-  --control-sidebar-fill-hover: var(--seam-project-7); /* violet: show or hide the sidebar */
-  --control-decision-fill-hover: var(--seam-project-6); /* cobalt: Approve and Send it back */
+  --control-send-fill-hover: #065441;
+  --control-stop-fill-hover: #ac382e;
+  --control-open-fill-hover: #065441;
+  --control-sidebar-fill-hover: #065441;
+  --control-decision-fill-hover: #065441;
   --control-lit-ink: #fff;
   /* Review's count of cards left: grey at rest, the needs-you accent as it counts down. */
-  --review-count-rest: #2a2a2a;
+  --review-count-rest: #73958e;
   --review-count-flash: var(--accent-bright);
-  /* The cut-out square on Review's final page: five designed spots, one colour each. */
-  --final-square-1: #e3186a; /* pink, halfway up the left */
-  --final-square-2: #1f3fd0; /* cobalt, high on the right */
-  --final-square-3: #f2b705; /* gold, resting on the composer */
-  --final-square-4: #0f6b3a; /* green, cut by the right edge */
-  --final-square-5: #d8401c; /* vermilion, the bottom-right corner */
 
   /* The hidden rail grip starts at this vertical scale before its reveal. */
   --rail-grip-rest-scale: 0.6;
 
   /* Skeleton fills and the shared swap duration. */
-  --skeleton-line:rgba(255,255,255,.045);
-  --skeleton-block:rgba(255,255,255,.028);
+  --skeleton-line: color-mix(in srgb, var(--tone-strong) 13%, transparent);
+  --skeleton-block: color-mix(in srgb, var(--tone-strong) 7%, transparent);
   --skeleton-fade:300ms;
   --skeleton-delay:200ms;
 
@@ -367,8 +346,8 @@
   /* Borders — widths plus the hairline seam colour */
   --border-hairline: 1px;
   --border-strong: 2px;
-  --border-color: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.13);
+  --border-color: color-mix(in srgb, var(--tone-strong) 14%, transparent);
+  --border-hover: color-mix(in srgb, var(--tone-strong) 24%, transparent);
   /* THE focus ring, drawn the same way on every focusable control: staging's 2px line in
    * the accent, 2px off the control. An outline follows the control's own
    * radius, so at a 2px offset its radius is the control's radius + 2. It is a line, never a
@@ -390,10 +369,9 @@
   --type-md: var(--type-body);
   --type-lg: var(--type-page-section);
   --type-prose-lg: var(--type-body);
-  /* The page title: the page system's title size, --type-page-title. */
   --type-display: var(--type-page-title);
-  --type-review-hero: 44px;
-  --type-review-hero-compact: 31px;
+  --type-review-hero: 58px;
+  --type-review-hero-compact: 42px;
   --tracking-review-hero: -0.025em;
   --type-hero: var(--type-page-title);
   /* Inline code and other monospace runs inside text: Small size, so a mono run never looks
@@ -412,25 +390,21 @@
   --tracking-mono: 0.03em;
 }
 
-/* The shared controls (Direction v2, Outcome 5): one button, one segmented control. Every
- * step is white over the control's own surface; a hover adds one step (6%). */
 :root {
   /* Never shorter than staging's: a page's own actions were 27-29px there, its main
    * actions (Mark done, Approve, Send it back) 37-39px. */
   --button-height: 30px;
   --button-main-height: 40px;
-  --button-radius: var(--radius-md);
+  --button-radius: 9px;
   --button-pad-x: 12px;
   --button-gap: 6px;
   --button-icon: 14px;
   --type-button: var(--type-row);
-  --weight-button: var(--weight-small);
-  --state-step: rgb(255 255 255 / 6%);
-  /* Primary: inverse. */
-  --button-primary-fill: rgb(255 255 255 / 88%);
-  --button-primary-fill-hover: rgb(255 255 255 / 94%);
-  --button-primary-ink: #121212;
-  /* Secondary: the input step's fill (#2a2a2a), no border, a secondary-tone label. */
+  --weight-button: 550;
+  --state-step: color-mix(in srgb, var(--tone-strong) 6%, transparent);
+  --button-primary-fill: #86debe;
+  --button-primary-fill-hover: #a0eccf;
+  --button-primary-ink: #102d25;
   --button-secondary-fill: var(--surface-input);
   --button-secondary-fill-hover: var(--surface-input-hover);
   /* Ghost: no fill until hovered. */
@@ -476,7 +450,7 @@
    * only the open item is lit. The faintest fill (3%) is a page table's column wash. */
   --wash-selected: var(--surface-selected);
   --wash-hover: var(--surface-hover);
-  --wash-context: rgb(255 255 255 / 3%);
+  --wash-context: var(--state-step);
   /* Rail geometry, measured from the references (notes/ref-spec.md section 4). Every fill
    * (a Manager's header, a Ticket, Settled) sits --rail-edge in from the column on
    * both sides; every text stands --rail-pad inside its fill, so all of it shares one left
@@ -502,13 +476,13 @@
    * split 5/3 for the same reason, its dot moving with its words. */
   --rail-row-pad-top: 2px;
   --rail-row-pad-bottom: 2px;
-  --rail-title-nudge: 2px;
+  --rail-title-nudge: 0px;
   --rail-heading-nudge: 0px;
   --rail-heading-line: 16px;
   --rail-head-pad: 4px;
   --rail-title-line: 24px;
-  --rail-header-clear: 12px;
-  --rail-group-gap: 12px;
+  --rail-header-clear: 8px;
+  --rail-group-gap: 9px;
   --rail-heading-gap: 2px;
   --rail-block-gap: var(--rail-bubble-gap);
   /* Bubbles (this version): the column takes the page's colour and every Manager, the Chief
@@ -520,7 +494,7 @@
   --rail-bubble-fill: var(--surface-rail);
   --rail-bubble-gap: 8px;
   --rail-bubble-pad: 4px;
-  --rail-bubble-radius: 12px;
+  --rail-bubble-radius: 9px;
   /* The page list's rows (ManagerChildren) still stand 2px apart. */
   --rail-row-gap: 2px;
   /* The unread dot's column, kept on every row whether or not a dot is in it, so every
@@ -529,43 +503,25 @@
   /* The rail's label voice for the project eyebrow (and Settled's count): 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;
-  /* A group heading is a label to read, not a whisper: in capitals as staging (owner), 11/500
-   * at 64% white, opened 0.06em as capitals need (600 made them the loudest texture). */
-  --rail-heading-size: 11px;
-  --rail-heading-weight: 500;
-  --rail-heading-tracking: 0.06em;
-  /* Round 16: headings sit just under the dim rows (#8c8c8c, 5.1:1), so they recede beneath the work. */
+  --rail-heading-size: 10.5px;
+  --rail-heading-weight: 620;
+  --rail-heading-tracking: .075em;
   --rail-tone-heading: var(--rail-tone-label);
   /* The list's two ends are one rule: at rest the end bubble stands one bubble gap (8px) from
    * its card, and the list dissolves this deep into the card only while more of it is scrolled
    * out of sight past that end. */
   --rail-edge-fade: 24px;
-  /* Rail text, as white over the page. Brightness has exactly two levels, shared by Manager
-   * names and rows alike: 92% for anything that needs the person, 50% for anything that does
-   * not (white at 92% and 50% over the rail). Size and weight make a Manager lead its block
-   * (18/600 against a row's 13.5/400). Group headings are labels to read (12/600, 64%, above);
-   * the project eyebrow, the headline tag and small counts stay quiet (12px at 54%). */
-  --rail-tone-bright: #ececec;
-  --rail-tone-rest: #949494; /* round 16: a shade lighter, so a dim Manager name reads as calm, not disabled */
+  --rail-tone-bright: var(--tone-strong);
+  --rail-tone-rest: var(--tone-secondary);
   --rail-tone-title-bright: var(--rail-tone-bright);
   /* A row that needs you takes the rows' one tone (Step up, owner). */
-  --rail-tone-attention: var(--rail-tone-rest);
-  /* Step up (owner): a Manager's name rests a step above the dim level, so it always leads its
-   * rows; every Ticket row has one tone, a row that needs you no brighter than the rest (its
-   * group's heading and its mark say so). A Manager that needs you, and any hovered or open
-   * item, is full white. */
-  --rail-tone-title: #c2c2c2;
+  --rail-tone-attention: var(--tone-primary);
+  --rail-tone-title: var(--tone-strong);
   /* A Manager's name: the largest words in the rail. */
-  --type-rail-title: 18px;
-  /* 5.1:1 on a bubble: no rail text reads under 4.5:1 at rest. */
-  --rail-tone-label: #8c8c8c;
-  /* The rail's floating surfaces (hover previews and the icon bar's tooltips): the scale's
-   * raised plane (#242424, one step under the old #2a2a2a, owner) and a soft shadow, no ring.
-   * The fill's step over the bubbles and the page is its edge. */
+  --type-rail-title: 16px;
+  --rail-tone-label: var(--tone-tertiary);
   --rail-float-surface: var(--surface-raised);
-  /* A hover preview floats over cards of nearly its own tone: a hairline of light defines its edge
-   * and a short, soft shadow lifts it, instead of a broad dark one (round 16). */
-  --rail-preview-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 4px 12px rgb(0 0 0 / 22%);
+  --rail-preview-shadow: var(--shadow-float);
   /* The hover previews (a Manager's, a Ticket's): the icon bar's tooltips stay on the raised
    * plane, as they open over the dock's bubble. Owner: a preview is the sidebar's own colour
    * (#1b1b1b), one tone throughout; its recap field is recessed to the page's colour (#121212). */
@@ -599,9 +555,9 @@
    * darker than the page holds three surfaces, each --stage-gap from the window's edges and
    * from each other: the sidebar's top card (the window's own controls), the list and its
    * bottom card, and the page, one inset panel with rounded corners. */
-  --stage-ground: #090909;
+  --stage-ground: var(--surface-rail);
   --stage-gap: 8px;
-  --stage-radius: 12px;
+  --stage-radius: 10px;
   /* The top card's height, and the page's top line's: their words share one centre line. */
   --stage-card-height: 44px;
   /* The page's top line: its place 20px in, its last action 14px from the panel's edge, and a
@@ -613,8 +569,8 @@
    * 50px tall, a recap's line and its meta line. The page's body starts 28px further, so it
    * starts at one height on every page; only a longer recap pushes it down. */
   --page-sub-gap: 10px;
-  --page-head-height: 92px;
-  --page-body-gap: 28px;
+  --page-head-height: 84px;
+  --page-body-gap: 22px;
   /* The sidebar button's place in the top card: 6px in, as the bottom card's places stand, or
    * after the window buttons in the desktop app. */
   --stage-toggle-left: 6px;
@@ -637,10 +593,10 @@
   --page-block-gap: 32px;
   --page-head-gap: 14px;
   /* Page type: the page-title role and the section-head role. */
-  --type-page-title: 26px;
+  --type-page-title: clamp(28px, 2.6vw, 36px);
   --weight-page-title: 600;
-  --tracking-page-title: -0.01em;
-  --type-page-section: 15px;
+  --tracking-page-title: -.035em;
+  --type-page-section: 16px;
   --weight-page-section: 600;
   /* A card's lead paragraph: the section-head size, one step lighter than its title. */
   --weight-page-lead: 500;
@@ -650,8 +606,8 @@
   --page-reading: 22px;
   /* One card: a fill alone, 4.5% white over the page (no edge: the fill separates it), radius
    * 12, padding 20. Nothing inside a card draws a surface of its own. */
-  --page-card-fill: rgb(255 255 255 / 4.5%);
-  --page-card-edge: transparent;
+  --page-card-fill: var(--surface-2);
+  --page-card-edge: var(--border-color);
   --page-card-radius: 12px;
   --page-card-pad: 20px;
   /* A page list row: the rail's row at body size. Its fill reaches this far past the
@@ -660,8 +616,8 @@
   /* A checklist's progress is staging's ring: 40px, a 3px stroke in staging's strong tone
    * (#f2f2f2) on staging's 10% track. Its checks are 14px circles. */
   --page-ring-size: 40px;
-  --page-ring-fill: #f2f2f2;
-  --page-ring-track: rgb(255 255 255 / 10%);
+  --page-ring-fill: var(--tone-strong);
+  --page-ring-track: var(--border-color);
   /* A checklist's check is staging's: a 22px circle on a 40px target (never smaller). */
   --page-check-size: 22px;
   --page-check-target: 40px;
@@ -684,24 +640,20 @@
    * is drawn at the same size in the same tone. */
   --composer-mark: 12.5px;
   /* The run chip's quieter word (the effort) on the composer's #2a2a2a: 4.85:1. */
-  --composer-quiet-tone: #969696;
+  --composer-quiet-tone: var(--tone-tertiary);
   --composer-zone: calc(var(--composer-status-height) + var(--conversation-composer-rest-height) + var(--space-4));
   /* Counts are plain small numerals after their label, in the label's own tone. */
   --count-needs-you-fill: transparent;
 }
 
-/* === Direction v2 roles (Manager-owned; notes/design-direction.md) ==========
-   Six type roles and five text tones for the whole app. Hierarchy comes from tone,
-   not from many sizes and weights. Tones are solid greys computed as white at the
-   stated alpha over a #181818 page; the page is now #121212 (owner: darker, all backgrounds evenly), so text reads a step crisper. Change these only through the Manager. */
+/* Text hierarchy */
 :root {
-  --tone-strong: #ececec;    /* 92%: titles, needs-you items, hovered/selected text */
-  --tone-primary: #dadada;   /* 84%: body prose, recaps, card content, section heads */
-  --tone-secondary: #a7a7a7; /* 62%: dimmed sidebar titles and rows at rest */
-  /* Small text: headings, eyebrows, meta, dates, axes. At least 4.5:1 on every surface it
-   * sits on: 5.6 on the page, 5.1 on a card, 4.6 on the raised plane. */
-  --tone-tertiary: #8c8c8c;
-  --tone-faint: #626262;     /* 32%: placeholders and disabled only */
+  --tone-strong: #f4f2e9;
+  --tone-primary: #dfe5e3;
+  --tone-secondary: #bac6c6;
+
+  --tone-tertiary: #9dacb1;
+  --tone-faint: #859296;
   --type-body: 14px;         /* 400, line-height 1.55 */
   --type-row: 13.5px;        /* 400; 500 when the item needs the person */
   --type-small: 12.5px;      /* 450, tabular numerals */
@@ -721,46 +673,46 @@
    pane. Contrast is WCAG 2.x on each surface. */
 :root {
   /* Surfaces: four levels plus one floating plane. A container never sits on its own level. */
-  --cv-canvas: #121212;  /* page, transcript, header, dock; the command well inside an ask */
-  --cv-well: #191919;    /* block shell: code, chart, tool detail, callout, task pill, segment track */
-  --cv-raised: #212121;  /* what the person must act on: the drop face over the composer */
-  --cv-control: #2a2a2a; /* secondary button, selected segment/option */
-  --cv-control-hover: #333333;
-  --cv-float: #262626;   /* popovers, menus, tooltips: the only planes with a shadow */
-  --cv-line: rgb(255 255 255 / 7%);
-  --cv-line-strong: rgb(255 255 255 / 12%);
-  --cv-shadow-float: 0 12px 32px rgb(0 0 0 / 50%);
+  --cv-canvas: var(--surface-1);
+  --cv-well: var(--surface-recessed);
+  --cv-raised: var(--surface-2);
+  --cv-control: var(--surface-input);
+  --cv-control-hover: var(--surface-input-hover);
+  --cv-float: var(--surface-raised);
+  --cv-line: var(--border-color);
+  --cv-line-strong: var(--border-hover);
+  --cv-shadow-float: var(--shadow-float);
 
   /* Text: three tones and the placeholder (contrast on canvas / well / raised / control / float). */
-  --cv-t1: #f2f2f2; /* 16.7 15.7 14.4 12.8 13.5 titles, user text, bold, links, active */
-  --cv-t2: #d9d9d9; /* 13.3 12.5 11.4 10.2 10.7 agent prose, verbs, ghost labels */
-  --cv-t3: #a3a3a3; /*  7.4  7.0  6.4  5.7  6.0 meta, targets, descriptions, headers, disabled */
-  --cv-placeholder: #8c8c8c;
+  --cv-t1: var(--tone-strong);
+  --cv-t2: var(--tone-primary);
+  --cv-t3: var(--tone-secondary);
+  --cv-placeholder: var(--tone-tertiary);
 
   /* One accent ("needs you"), two status colours. Working has no colour. */
-  --cv-accent: #a9bbe3;
-  --cv-accent-wash: rgb(169 187 227 / 12%);
-  --cv-accent-line: rgb(169 187 227 / 45%);
-  --cv-danger: #ec8a83;
-  --cv-caution: #dcb069;
+  --cv-accent: var(--accent-bright);
+  --cv-accent-wash: var(--accent-badge);
+  --cv-accent-line: color-mix(in srgb, var(--accent-bright) 45%, transparent);
+  --cv-danger: var(--accent-error);
+  --cv-caution: var(--accent-attention);
 
   /* Primary button: the one action that commits in a decision area. */
-  --cv-primary-fill: #ededed;
-  --cv-primary-ink: #141414;
+  --cv-primary-fill: var(--button-primary-fill);
+  --cv-primary-ink: var(--button-primary-ink);
 
   /* Links: t1 with a soft underline. */
-  --cv-link-underline: rgb(255 255 255 / 35%);
+  --cv-link-underline: color-mix(in srgb, var(--tone-strong) 35%, transparent);
 
   /* Charts: the grid under the plot. */
-  --cv-chart-grid: rgb(255 255 255 / 6%);
+  --cv-chart-grid: var(--state-step);
 
   /* Syntax: code only, all at least 5.2:1 on the well. */
-  --cv-code-ink: #cfcfcf;
-  --cv-syntax-keyword: #b9a7e6;
-  --cv-syntax-string: #a9c99b;
-  --cv-syntax-number: #e2b47c;
-  --cv-syntax-type: #92bbd8;
-  --cv-syntax-comment: #8c8c8c;
+  --cv-code-ink: var(--tone-primary);
+  --cv-syntax-keyword: #c5adfc;
+  --cv-syntax-string: #a9d5a5;
+  --cv-syntax-number: #efbe8c;
+  --cv-syntax-type: #a0c6ed;
+  --cv-syntax-comment: var(--tone-tertiary);
 
   /* Type: Inter for everything; JetBrains Mono only for code, commands, paths, URLs, output.
      Body 14, headings 15, code and controls 12.5, the system line 13. Leadings sit on the 4px
@@ -817,10 +769,9 @@
   --cv-mark-slot: 16px;
   --cv-transcript-pad-top: 28px;
   --cv-transcript-pad-bottom: 32px;
-  /* The system line: Inter 13/20, its ink, its actions, and the one failure red. */
-  --cv-system-ink: #8f8f8f;
-  --cv-system-action-ink: #d0d0d0;
-  --cv-failure-ink: #ff8f85;
+  --cv-system-ink: var(--tone-tertiary);
+  --cv-system-action-ink: var(--tone-primary);
+  --cv-failure-ink: var(--accent-error);
 
   /* Layout: the opened transcript, header, composer, and asks share this reading column. */
   --cv-col: 760px;
@@ -848,39 +799,87 @@
 /* The pane, Review replies, a key request in Review and every composer share the same
    conversation controls and surfaces, so they look the same on whatever page they stand. */
 [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
-  --cv-accent: #bccbf0;
-  --cv-accent-wash: rgb(188 203 240 / 12%);
-  --cv-accent-line: rgb(188 203 240 / 45%);
-  --cv-danger: #f08a7e;       /* failure only */
-  --cv-t3: #b0b0b0;          /* also status details and descriptions */
-  --cv-placeholder: #9e9e9e;
+  --cv-accent: var(--accent-bright);
+  --cv-accent-wash: var(--accent-badge);
+  --cv-accent-line: color-mix(in srgb, var(--accent-bright) 45%, transparent);
+  --cv-danger: var(--accent-error);
+  --cv-t3: var(--tone-secondary);
+  --cv-placeholder: var(--tone-tertiary);
 
   /* Ink */
-  --cv-ink: #ececec;          /* agent final messages, user words, status labels, secondary ink */
-  --cv-hover-ink: #ffffff;
-  --cv-quiet-ink: #bdbdbd;    /* quiet buttons, icons */
-  --cv-narration-ink: #c4c4c4;
-  --cv-narration-code-ink: #dcdcdc;
-  --cv-narration-compact-ink: #b4b4b4;
+  --cv-ink: var(--tone-strong);
+  --cv-hover-ink: var(--tone-strong);
+  --cv-quiet-ink: var(--tone-secondary);
+  --cv-narration-ink: var(--tone-primary);
+  --cv-narration-code-ink: var(--tone-primary);
+  --cv-narration-compact-ink: var(--tone-secondary);
   --cv-leading-narration-compact: 22px;
-  --cv-list-marker: #8f8f8f;
-  --cv-inline-code-surface: #232323;
-  --cv-inline-code-ink: #e0e0e0;
+  --cv-list-marker: var(--tone-tertiary);
+  --cv-inline-code-surface: var(--surface-input);
+  --cv-inline-code-ink: var(--tone-primary);
 
   /* Surfaces: the composer, an ask, the newest error, attachment cards and charts are one
      Surface; code blocks sit on their own. */
-  --cv-surface: #1c1c1c;
-  --cv-bubble: #242424;       /* the person's message */
-  --cv-surface-edge: #2a2a2a;
-  --cv-surface-radius: 20px;
-  --cv-code-surface: #1a1a1a;
-  --cv-control-edge: #3a3a3a;
-  --cv-media-edge: rgb(255 255 255 / 16%);
-  --cv-spinner-track: #4a4a4a;
+  --cv-surface: var(--surface-2);
+  --cv-bubble: var(--accent-surface);
+  --cv-surface-edge: var(--border-hover);
+  --cv-surface-radius: 14px;
+  --cv-code-surface: var(--surface-recessed);
+  --cv-control-edge: var(--border-hover);
+  --cv-media-edge: var(--border-hover);
+  --cv-spinner-track: var(--border-hover);
 
   /* Charts draw their two series in the accent and a warm amber. */
-  --cv-data-1: #bccbf0;
-  --cv-data-2: #e0b36b;
+  --cv-data-1: var(--accent-bright);
+  --cv-data-2: var(--accent-attention);
 
   --cv-dur-status-icon: 150ms;
+}
+
+/* Light mode uses warm paper under the reading column and white for editable surfaces. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --surface-1: #fbfaf6;
+    --surface-2: #ffffff;
+    --surface-rail: #f0f0e9;
+    --surface-recessed: #eeece5;
+    --surface-raised: #ffffff;
+    --surface-hover: #e5e8e1;
+    --surface-selected: #d2e7dc;
+    --surface-input: #e7eae5;
+    --surface-input-hover: #dbe1db;
+    --tone-strong: #192e30;
+    --tone-primary: #293a3b;
+    --tone-secondary: #4c5e60;
+    --tone-tertiary: #5d6b6d;
+    --tone-faint: #798384;
+    --accent-bright: #08684f;
+    --accent-text: #064c3d;
+    --accent-surface: #dceee5;
+    --accent-attention: #8d4a0f;
+    --accent-error: #ab3226;
+    --accent-done: #226945;
+    --error-surface: #fbe7df;
+    --button-primary-fill: #09654f;
+    --button-primary-fill-hover: #034936;
+    --button-primary-ink: #ffffff;
+    --cv-syntax-keyword: #773d91;
+    --cv-syntax-string: #316c40;
+    --cv-syntax-number: #944914;
+    --cv-syntax-type: #175695;
+    --review-count-rest: #517975;
+    --machine-jade: #317565;
+    --machine-orchid: #88528f;
+    --machine-sand: #7b603c;
+    --machine-cyan: #136f84;
+    --machine-rose: #a04460;
+    --machine-plum: #7656a4;
+    --machine-lime: #536e25;
+    --machine-stone: #5d6b6d;
+    --sun: #e58942;
+    --card-shadow: 0 2px 5px rgb(39 54 46 / 5%);
+    --shadow-float: 0 8px 26px rgb(26 39 34 / 15%), 0 1px 3px rgb(26 39 34 / 10%);
+    --scrim: rgb(17 33 32 / 30%);
+    --interaction-hover: linear-gradient(var(--state-step), var(--state-step));
+  }
 }

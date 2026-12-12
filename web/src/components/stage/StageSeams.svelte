@@ -221,7 +221,7 @@
 
 <style>
   /* Inside the Stage's isolated shell, over its ground and under every card and the page. */
-  .stage-seams { position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
+  .stage-seams { opacity:.075; position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
   .stage-seams > div, .stage-seams :global(.stage-seam-sheet) { position:absolute; inset:0; }
   /* A phone has no ground between panels. */
   @media (max-width:720px) { .stage-seams { display:none; } }

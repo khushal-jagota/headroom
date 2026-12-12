@@ -32,6 +32,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Source Serif 4
+
+The workspace uses the Latin variable font from `@fontsource-variable/source-serif-4` version 5.3.2.
+The unmodified font is in `web/src/assets/SourceSerif4.woff2`.
+See [the SIL Open Font License, version 1.1](third_party/source-serif-4/LICENSE.txt).
+
 ## Inter
 
 The interface typeface is Inter, self-hosted as `assets/fonts/InterVariable.woff2` and

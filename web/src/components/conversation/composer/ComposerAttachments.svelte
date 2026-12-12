@@ -118,10 +118,10 @@
   .preview-status { position: absolute; inset: auto 4px 4px; padding: 2px; background: var(--cv-surface); }
   .preview-status .chat-att-name { display: none; }
   .chat-att-name { color: var(--cv-ink); font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); font-weight: var(--cv-weight-label); }
-  .chat-att-meta { color: #b8b8b8; font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); font-variant-numeric: tabular-nums; }
+  .chat-att-meta { color: var(--cv-t3); font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); font-variant-numeric: tabular-nums; }
   .chat-att.failed .chat-att-meta { color: var(--cv-danger); }
   .chat-att-again { flex: none; margin-inline-start: auto; }
-  .chat-att-progress { position: absolute; inset: auto var(--cv-s2) 4px var(--cv-s2); height: 2px; border-radius: 1px; background: rgb(255 255 255 / 10%); overflow: hidden; }
+  .chat-att-progress { position: absolute; inset: auto var(--cv-s2) 4px var(--cv-s2); height: 2px; border-radius: 1px; background: var(--cv-line-strong); overflow: hidden; }
   .chat-att-progress::after { content: ""; display: block; width: var(--chat-att-progress, 0%); height: 100%; background: var(--cv-t2); transition: width var(--cv-dur-base) linear; }
   .chat-att-x {
     top: 6px;
@@ -133,7 +133,7 @@
     border-radius: 50%;
     background: rgb(20 20 20 / 85%);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 24%);
-    color: var(--cv-ink);
+    color: var(--media-overlay-text);
     z-index: 1;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
   }

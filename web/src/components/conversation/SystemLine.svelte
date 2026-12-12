@@ -91,7 +91,7 @@
     height: 12px;
     border-radius: var(--cv-r-pill);
     border: 2px solid var(--cv-spinner-track);
-    border-top-color: #d9d9d9;
+    border-top-color: var(--cv-t2);
     transform: rotate(35deg);
   }
   .cv-system-line-spinner.is-turning { animation: cv-system-line-spin var(--cv-spin) linear infinite; }
@@ -103,7 +103,7 @@
     gap: var(--cv-s4);
     margin-inline-start: var(--cv-s2);
   }
-  /* Actions are text on the line: no fill, no pill, #d0d0d0, brighter on hover. */
+  /* Actions are text on the line: no fill, no pill, var(--cv-t2), brighter on hover. */
   .cv-system-line-actions :global(button) {
     display: inline-flex;
     align-items: center;

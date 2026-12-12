@@ -195,7 +195,7 @@
     border: 0;
     border-radius: var(--cv-r-pill);
     background: none;
-    color: #c4c4c4;
+    color: var(--cv-t2);
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
@@ -204,7 +204,7 @@
   .chat-qrow-more[aria-expanded="true"], .chat-qrow-more[aria-expanded="true"]:hover:not(:disabled) {
     position: relative;
     z-index: 31;
-    background: var(--cv-control-edge);
+    background: var(--cv-control-hover);
     color: var(--cv-t1);
   }
   .chat-qrow-more:disabled { cursor: default; }

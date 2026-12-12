@@ -423,7 +423,13 @@
             {/if}
             <div class="worker-bands">
               <details class="worker-steps" data-stage-fold bind:open={stepsOpen}>
-                <summary data-stage-fold-open>Steps<span class="band-count">{completedFields.length} of {lc.fieldIds.length} done</span></summary>
+                <summary data-stage-fold-open>Steps
+                  <span class="step-progress" aria-hidden="true">
+                    {#each lc.fieldIds as field, index (field)}
+                      <span class:complete={index < completedFields.length}></span>
+                    {/each}
+                  </span>
+                  <span class="band-count">{completedFields.length} of {lc.fieldIds.length} done</span></summary>
                 {#if stepsOpen}
                 <div class="worker-step-rows">
                   {#each stepFields as name (`${detail.id}:${name}`)}
@@ -529,6 +535,7 @@
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
   .worker-current { margin-top:var(--space-6); }
+  @media (max-width:720px) { .worker-current { margin-top:var(--space-2); } }
   .worker-live-card { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   .worker-live-card h2 { margin:0; letter-spacing:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); line-height:20px; color:var(--tone-primary); }
   .worker-ceiling-line { margin-top:var(--space-3); }
@@ -541,7 +548,12 @@
   .worker-steps > summary { display:flex; align-items:center; gap:var(--space-3); padding:14px var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-sm); font-size:var(--type-small); font-weight:var(--weight-title); color:var(--tone-secondary); cursor:pointer; list-style:none; }
   .worker-steps > summary::-webkit-details-marker { display:none; }
   .worker-steps > summary:hover { background-image:var(--interaction-hover); color:var(--tone-strong); }
-  .band-count { margin-left:auto; font-weight:var(--weight-small); color:var(--tone-tertiary); }
+  .step-progress { display:flex; width:clamp(48px, 12%, 90px); gap:3px; margin-left:auto; }
+  .step-progress span { height:5px; flex:1; border-radius:var(--radius-pill); background:var(--border-color); }
+  .step-progress .complete { background:var(--accent-bright); }
+  .worker-steps > summary::after { content:""; width:6px; height:6px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(-45deg); }
+  .worker-steps[open] > summary::after { transform:translateY(-2px) rotate(45deg); }
+  .band-count { font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .worker-step-rows { padding-bottom:var(--space-4); }
   .worker-step-rows :global(.disclosure--stage) { margin:0; border:0; }
   .worker-step-rows :global(.disclosure--stage > .disclosure-summary) { padding:var(--space-2); margin-inline:calc(-1 * var(--space-2)); border-radius:var(--radius-md); font-size:var(--type-body); color:var(--tone-secondary); }

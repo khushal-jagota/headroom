@@ -39,7 +39,7 @@
   @keyframes settings-page-in { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }
   /* In the wide layout the title is the page's first line, at the Stage's title position. */
   .settings-page-title-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); margin-top:0; }
-  .settings-page-title-row h1 { margin:0; min-width:0; font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); line-height:1.25; color:var(--tone-strong); }
+  .settings-page-title-row h1 { margin:0; min-width:0; font-family:var(--font-display); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); line-height:1.25; color:var(--tone-strong); }
   .settings-page-head { margin-bottom:var(--page-block-gap); }
   .settings-page-sub { margin-top:var(--page-sub-gap); }
   /* The head holds its height and the body starts under it, as on every page. */

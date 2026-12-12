@@ -13,7 +13,7 @@
 </div>
 
 <style>
-  .settings-well { position:relative; margin-top:var(--space-3); padding:var(--space-4) var(--space-5); background:var(--surface-recessed); border-radius:var(--radius-lg); box-shadow:inset 0 1px 3px rgb(0 0 0 / 45%); max-height:520px; overflow-y:auto; font-size:var(--type-body); line-height:1.6; color:var(--tone-primary); }
+  .settings-well { position:relative; margin-top:var(--space-3); padding:var(--space-4) var(--space-5); background:var(--surface-recessed); border-radius:var(--radius-lg); box-shadow:inset 0 0 0 1px var(--border-color); max-height:520px; overflow-y:auto; font-size:var(--type-body); line-height:1.6; color:var(--tone-primary); }
   .settings-well :global(.markdown-block > :first-child) { margin-top:0; }
   .settings-well :global(:is(h1, h2, h3, h4)) { margin:var(--space-5) 0 var(--space-2); font-size:var(--type-page-section); font-weight:var(--weight-page-section); color:var(--tone-strong); line-height:1.35; }
   .settings-well :global(:is(h3, h4)) { font-size:var(--type-body); }

@@ -254,7 +254,7 @@
   /* A running call says so in words ("Running", 500), not a spinner, and a step under white,
      so only the Working line reads as the live status. Under the pointer it lights as every
      row does. */
-  .acp-step[data-conversation-tool-status="running"] .c2-tool-verb { color: #c4c4c4; font-weight: var(--cv-weight-label); }
+  .acp-step[data-conversation-tool-status="running"] .c2-tool-verb { color: var(--cv-narration-ink); font-weight: var(--cv-weight-label); }
   .acp-step[data-conversation-tool-status="running"]:is(:hover, :focus-visible) .c2-tool-verb { color: var(--cv-ink); }
   .c2-tool-outcome { display: flex; justify-content: flex-end; min-width: 0; }
   .c2-tool-state {

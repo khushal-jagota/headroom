@@ -287,19 +287,23 @@
 <style>
   /* The card before #1444, with two refinements: closed headings stack with no gap, and a row's
      mark sits on the title's first line. */
-  .manager-children { box-sizing:border-box; padding:0 var(--space-2) var(--space-2); border-radius:var(--rail-bubble-radius); background:var(--surface-rail); }
+  .manager-children { box-sizing:border-box; padding:0 var(--space-2) var(--space-2); border-radius:var(--page-card-radius); background:var(--page-card-fill); border:1px solid var(--page-card-edge); box-shadow:var(--card-shadow); }
   /* The card's own title, set as a page card's: 15/600, 20px from the card's top and
      left (the card's 8px plus a row's 12px). */
   .manager-children-title { margin:0; padding:var(--page-card-pad) var(--space-3) var(--space-2); font-size:var(--type-page-section); font-weight:var(--weight-page-section); line-height:20px; letter-spacing:0; color:var(--tone-primary); }
   .group-heading { margin:0; font:inherit; }
-  .group-head { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; width:100%; min-height:28px; margin:0; padding:0 var(--space-3); border:0; border-radius:var(--radius-md); background:none; text-align:left; font-family:var(--font-ui); font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
+  .group-head { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; width:100%; min-height:36px; margin:0; padding:0 var(--space-3); border:0; border-radius:var(--radius-md); background:none; text-align:left; font-family:var(--font-ui); font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
+  .group[data-tone="attention"] .group-head { color:var(--accent-bright); }
+  .group + .group { border-top:1px solid var(--border-color); }
+  .group-head::before { content:""; width:6px; height:6px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(-45deg); }
+  .group-head[aria-expanded="true"]::before { transform:translateY(-2px) rotate(45deg); }
   .group-head:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .group-label { flex:1; min-width:0; }
   /* A closed group's total, in the heading's color, so it brightens with the heading on hover. */
   .group-count { flex:none; min-width:var(--space-3); font-size:var(--type-small); font-weight:500; letter-spacing:normal; text-align:right; font-variant-numeric:tabular-nums; color:inherit; }
   .group-body { padding:0 0 var(--space-1); }
   .row { position:relative; }
-  .manager-children :global(.ticket-row) { box-sizing:border-box; width:100%; min-height:28px; margin:0; padding:2px var(--space-3); gap:var(--space-3); border-radius:var(--radius-md); font-size:var(--type-body); font-weight:var(--weight-body); line-height:24px; align-items:flex-start; color:var(--rail-tone-rest); background:none; }
+  .manager-children :global(.ticket-row) { box-sizing:border-box; width:100%; min-height:36px; margin:0; padding:6px var(--space-3); gap:var(--space-3); border-radius:var(--radius-md); font-size:var(--type-body); font-weight:var(--weight-body); line-height:24px; align-items:flex-start; color:var(--tone-primary); background:none; }
   .manager-children :global(.ticket-row:hover) { background:var(--wash-hover); color:var(--tone-strong); }
   .manager-children :global(.ticket-row:focus-visible) { color:var(--tone-strong); }
   .manager-children :global(.ticket-row--quiet) { color:var(--tone-tertiary); }

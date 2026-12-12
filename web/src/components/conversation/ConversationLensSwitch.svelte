@@ -16,10 +16,10 @@
 <style>
   /* A quiet track with the shown lens filled: 28 tall, its segments 24, radius 8 and 6. */
   .cv-segmented { display:inline-flex; flex:none; gap:2px; padding:2px; border-radius:var(--cv-r-md); background:var(--cv-surface); }
-  .cv-segment { height:24px; padding:0 10px; border:0; border-radius:6px; background:transparent; color:#d0d0d0;
+  .cv-segment { height:24px; padding:0 10px; border:0; border-radius:6px; background:transparent; color:var(--cv-t2);
     font:var(--cv-weight-body) 12.5px/24px var(--cv-font); cursor:pointer;
     transition:color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out); }
-  .cv-segment:hover { background:#242424; color:var(--cv-ink); }
-  .cv-segment[aria-pressed="true"], .cv-segment[aria-pressed="true"]:hover { background:#3a3a3a; color:#ffffff; font-weight:var(--cv-weight-label); }
+  .cv-segment:hover { background:var(--cv-control); color:var(--cv-ink); }
+  .cv-segment[aria-pressed="true"], .cv-segment[aria-pressed="true"]:hover { background:var(--cv-control-hover); color:var(--cv-t1); font-weight:var(--cv-weight-label); }
   .cv-segment:focus-visible { outline:var(--cv-focus-width) solid var(--cv-accent); outline-offset:var(--cv-focus-offset); }
 </style>

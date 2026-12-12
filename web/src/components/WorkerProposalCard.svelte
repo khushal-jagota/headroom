@@ -251,7 +251,7 @@
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
     <!-- What this is, then who approves it, as one pair (owner): 'Design · Approver User ⌄', the
          reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
-    <span class="proposal-line-sep" aria-hidden="true">·</span>
+
     <div class="approver">
       <span class="approver-label">Approver</span>
       <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
@@ -280,8 +280,7 @@
         <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
           onclick={() => void sendItBack()}>Send it back</Button>
       {/if}
-      <!-- Approve wears Send it back's fill (owner): its place, furthest right, marks it. -->
-      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
+      <Button variant="primary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
         onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
         onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : openApproval(event.currentTarget as HTMLElement)}>Approve</Button>
     </div>
@@ -299,18 +298,18 @@
      the most important furthest right; 8px between buttons. */
   .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   /* Standing in for the conversation composer: the note and decisions sit bare, like it does. */
+  .worker-proposal:not(.composer-only) { box-shadow:var(--card-shadow); }
   .worker-proposal.composer-only { padding:0; background:none; border:0; border-radius:0; }
   .worker-proposal.composer-only > .revision { margin-top:0; }
   .proposal-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
-  h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
-  /* The header: the stage, a dot, then its approver, one pair at the left. */
-  .proposal-line-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
-  .approver { display:inline-flex; align-items:baseline; gap:2px; }
+  h2 { margin:0; font:inherit; font-weight:650; letter-spacing:.055em; text-transform:uppercase; color:var(--accent-bright); }
+  .proposal-line { gap:var(--space-2); padding-bottom:var(--space-3); margin-bottom:var(--space-4); border-bottom:1px solid var(--border-color); }
+  .approver { margin-left:auto; display:inline-flex; align-items:baseline; gap:2px; }
   .approver-label { color:var(--tone-tertiary); }
   .approver .reviewer { padding:0 var(--space-1) 0 6px; }
   /* The proposal's first paragraph leads at the section-head size, at 500 so the page title stays the one peak; the rest
      is body text, all in the primary tone and never wider than the prose measure. */
-  .proposal-prose { max-width:var(--page-prose-measure); margin-top:var(--space-2); color:var(--tone-primary); }
+  .proposal-prose { max-width:var(--page-prose-measure); color:var(--tone-primary); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
@@ -326,8 +325,7 @@
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
-  /* Approve and Send it back turn cobalt on hover; at rest both keep the secondary fill. */
-  .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
+  .decision :global(.button[data-accept]) { font-weight:var(--weight-title); }
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
@@ -348,7 +346,15 @@
   .worker-proposal:has(> .revision) > .actions { grid-column:2; margin-top:0; }
   /* Beside the note the decisions are the composer's height at rest (one line, 52px), so their edges line up. */
   .worker-proposal:has(> .revision) > .actions .decision :global(.button) { height:52px; }
+  /* A visible sidebar can leave the ticket as narrow as the phone layout. */
+  @container ticket-pane (max-width:590px) {
+    .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
+  }
   @media (max-width:720px) {
+    .proposal-line { padding-bottom:var(--space-2); margin-bottom:var(--space-3); }
+    .worker-proposal:not(.composer-only) { padding:var(--space-4); }
+    .decision { flex:1; flex-wrap:wrap; }
+    .decision :global(.button) { flex:1; padding-inline:var(--space-2); }
     .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */

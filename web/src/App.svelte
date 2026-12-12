@@ -317,9 +317,9 @@
     {/if}
     {@render updateCard()}
     <div class="compact-bar-row">
-      <a href="#/review" class="bar-item" data-screen="review" onclick={selectReview} aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
-      <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}>Workspace</a>
-      <button type="button" class="bar-item" data-screen="more" bind:this={moreButtonElement} aria-expanded={moreOpen} aria-controls="destination-sheet" onclick={toggleMore}>More <span class="bar-caret" aria-hidden="true">▾</span></button>
+      <a href="#/review" class="bar-item" data-screen="review" onclick={selectReview} aria-current={selectedDestination === "review" ? "page" : undefined}><DestinationIcon name="review" />Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
+      <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}><DestinationIcon name="workspace" />Workspace</a>
+      <button type="button" class="bar-item" data-screen="more" bind:this={moreButtonElement} aria-expanded={moreOpen} aria-controls="destination-sheet" onclick={toggleMore}><DestinationIcon name="more" />More</button>
     </div>
   </nav>
 </div>

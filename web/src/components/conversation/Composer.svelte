@@ -612,8 +612,8 @@
   }
   :global(:is(.c2-composer, .chat-box) .cv-btn--small) { height: 28px; padding: 0 10px; }
   /* The conversation's one primary style (app.css, .cv-button--primary). */
-  :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: #f2f2f2; color: #121212; }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: #ffffff; }
+  :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: var(--cv-primary-fill); color: var(--cv-primary-ink); }
+  :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: var(--button-primary-fill-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary) { background: var(--cv-control); color: var(--cv-t1); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--ghost) { background: transparent; color: var(--cv-t2); }
@@ -727,7 +727,7 @@
     box-sizing: border-box;
     padding: 9px;
   }
-  .chat-box.keyboard-focus, .chat-box:not(.is-compact) { border-color: var(--cv-control-edge); outline: none; }
+  .chat-box.keyboard-focus, .chat-box:not(.is-compact):focus-within { border-color: var(--cv-accent); outline: none; }
   .chat-box.is-compact > .chat-ta { flex: 1 1 0; order: 1; min-width: 0; padding-inline: var(--cv-s1) var(--cv-s2); }
   .chat-box.is-compact > .chat-foot { display: contents; }
   .chat-box.is-compact > .chat-foot > :global(*) { order: 2; }
@@ -773,21 +773,21 @@
     margin-inline-start: var(--cv-s2);
     padding-inline: var(--cv-s3) var(--cv-s2);
     border-radius: 20px 0 0 20px;
-    background: #141414;
-    box-shadow: inset 1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-well);
+    box-shadow: inset 1px 0 0 var(--cv-line-strong), inset 0 1px 0 var(--cv-line-strong), inset 0 -1px 0 var(--cv-line-strong);
   }
-  .chat-box.has-ask.is-compact:not(:has(.chat-voice-mic, .chat-ask-send)) > .chat-ta { border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333; }
+  .chat-box.has-ask.is-compact:not(:has(.chat-voice-mic, .chat-ask-send)) > .chat-ta { border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 var(--cv-line-strong), inset 0 1px 0 var(--cv-line-strong), inset 0 -1px 0 var(--cv-line-strong); }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic) {
     align-self: stretch;
     width: 32px;
     height: auto;
     min-height: 40px;
     border-radius: 0;
-    background: #141414;
-    box-shadow: inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-well);
+    box-shadow: inset 0 1px 0 var(--cv-line-strong), inset 0 -1px 0 var(--cv-line-strong);
   }
-  .chat-box.has-ask.is-compact:not(:has(.chat-ask-send)) > .chat-foot :global(.chat-submit > .chat-voice-mic) { width: 40px; padding-inline-end: var(--cv-s1); border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333; }
-  .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic:hover:not(:disabled)) { background: #141414; color: var(--cv-t1); }
+  .chat-box.has-ask.is-compact:not(:has(.chat-ask-send)) > .chat-foot :global(.chat-submit > .chat-voice-mic) { width: 40px; padding-inline-end: var(--cv-s1); border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 var(--cv-line-strong), inset 0 1px 0 var(--cv-line-strong), inset 0 -1px 0 var(--cv-line-strong); }
+  .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic:hover:not(:disabled)) { background: var(--cv-well); color: var(--cv-t1); }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send),
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send:hover:not(:disabled)) {
     align-self: stretch;
@@ -797,11 +797,11 @@
     margin: 0 var(--cv-s2) 0 0;
     padding: 0 var(--cv-s1) 0 0;
     border-radius: 0 20px 20px 0;
-    background: #141414;
-    box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-well);
+    box-shadow: inset -1px 0 0 var(--cv-line-strong), inset 0 1px 0 var(--cv-line-strong), inset 0 -1px 0 var(--cv-line-strong);
   }
   /* Grown to two rows, the draft itself is the well and the send stands on its own. */
-  .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: #141414; box-shadow: inset 0 0 0 1px #333; }
+  .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: var(--cv-well); box-shadow: inset 0 0 0 1px var(--cv-line-strong); }
   .chat-box.has-ask:not(.is-compact) :global(.chat-ask-send) { background: none; }
   /* The ask's send round: the composer's send, with nothing to send a quiet control fill. */
   :global(.chat-ask-send-round) {
@@ -811,10 +811,10 @@
     height: 32px;
     border-radius: 50%;
     background: var(--cv-control);
-    color: #9a9a9a;
+    color: var(--cv-t3);
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global(.chat-ask-send.on .chat-ask-send-round) { background: #f2f2f2; color: #121212; }
+  :global(.chat-ask-send.on .chat-ask-send-round) { background: var(--cv-primary-fill); color: var(--cv-primary-ink); }
   :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 

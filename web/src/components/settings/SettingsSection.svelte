@@ -27,7 +27,7 @@
   .settings-section { margin-top:var(--page-section-gap); }
   .settings-section--first { margin-top:var(--page-block-gap); }
   .settings-section-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); min-height:var(--button-height); padding-bottom:var(--space-2); border-bottom:var(--border-hairline) solid var(--border-color); }
-  .settings-section-head h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); color:var(--tone-primary); }
+  .settings-section-head h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); color:var(--accent-bright); }
   .settings-section--headless > .settings-list { border-top:var(--border-hairline) solid var(--border-color); }
   .settings-section-note { margin:var(--space-2) 0 0; font-size:var(--type-small); color:var(--tone-tertiary); }
   .settings-list > :global(* + *) { border-top:var(--border-hairline) solid var(--border-color); }

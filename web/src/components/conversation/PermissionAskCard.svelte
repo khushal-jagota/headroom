@@ -168,7 +168,7 @@
     border: 1px solid var(--cv-control-edge);
     border-radius: var(--cv-r-lg);
     background: var(--cv-code-surface);
-    color: #e0e0e0;
+    color: var(--cv-t1);
     font: var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono);
     white-space: pre-wrap;
     overflow-wrap: normal;
@@ -180,7 +180,7 @@
   /* The declining row's label is the failure red; the first option's label (Allow once) is
      white and 500. Nothing is preselected: the row itself looks like every other row. */
   .c2-ask-choice[data-conversation-ask-emphasis="decline"] :global(.cv-ask-label) { color: var(--cv-failure-ink); }
-  .c2-ask-choice[data-conversation-ask-emphasis="primary"] :global(.cv-ask-label) { color: #ffffff; font-weight: var(--cv-weight-label); }
+  .c2-ask-choice[data-conversation-ask-emphasis="primary"] :global(.cv-ask-label) { color: var(--cv-t1); font-weight: var(--cv-weight-label); }
   .c2-ask-note {
     margin: var(--cv-s3) 0 0;
     color: var(--cv-t3);

@@ -76,7 +76,7 @@
   .action:has(.ask-label):hover .content, .action:has(.ask-label):focus-visible .content { opacity:0; }
   .ask-label { position:absolute; inset:0; display:grid; place-items:center; opacity:0; transition:opacity var(--motion-base) var(--motion-ease); }
   .action:hover .ask-label, .action:focus-visible .ask-label { opacity:1; }
-  .shimmer { position:absolute; inset:0; background:linear-gradient(105deg,#1d1d1d 25%,#393939 48%,#1d1d1d 71%); background-size:230% 100%; animation:shimmer 1.8s ease-in-out infinite; }
+  .shimmer { position:absolute; inset:0; background:linear-gradient(105deg,var(--surface-rail) 25%,var(--surface-input-hover) 48%,var(--surface-rail) 71%); background-size:230% 100%; animation:shimmer 1.8s ease-in-out infinite; }
   @keyframes shimmer { from { background-position:100% 0; } to { background-position:-80% 0; } }
   .waiting-label, .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   @media (prefers-reduced-motion:reduce) { .action, .content, .ask-label { transition:none; } .shimmer { animation:none; background:var(--surface-hover); } .waiting-label { position:absolute; inset:0; width:auto; height:auto; margin:0; clip:auto; display:grid; place-items:center; white-space:normal; } }

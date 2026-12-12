@@ -502,14 +502,14 @@
     gap: var(--cv-s4);
     padding: 6px var(--cv-s3);
     border-radius: var(--cv-r-pill);
-    color: #e0e0e0;
+    color: var(--cv-t1);
     font-family: var(--cv-font);
     font-size: var(--cv-type-control);
     font-weight: var(--cv-weight-label);
     line-height: var(--cv-leading-control);
   }
-  :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: #2a2a2a; background-image: none; color: var(--cv-ink); }
-  :global([data-conversation-composer]) .compact .listbox-picker-option.cursor { background: #2a2a2a; color: var(--cv-ink); }
+  :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: var(--cv-control); background-image: none; color: var(--cv-ink); }
+  :global([data-conversation-composer]) .compact .listbox-picker-option.cursor { background: var(--cv-control); color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-option.on { color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-list:focus-visible .listbox-picker-option.cursor {
     box-shadow: inset 0 0 0 var(--cv-focus-width) var(--cv-accent);

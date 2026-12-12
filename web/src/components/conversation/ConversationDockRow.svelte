@@ -58,7 +58,7 @@
       aria-label={opened ? "Close the conversation" : "Open the conversation full height"}
       {...shortcutAttributes("conversation", opened ? "Close" : "Open")}
       onclick={(event) => { event.stopPropagation(); onToggle(); }}>
-      <span class="c2-rest-control-label">{opened ? "Close" : "Open"}</span>
+      <span class="c2-rest-control-label">{opened ? "Close" : "Conversation"}</span>
       <!-- The one exception to the no-chevron rule: a 12px arrow after the label says which way
            the conversation moves. It turns over when the conversation is open. -->
       <svg class="c2-rest-control-arrow" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow><path d="m4 10 4-4 4 4" /></svg>
@@ -90,10 +90,11 @@
   /* Open and Close are a quiet text control: no fill and no edge at rest, pink on hover.
      Its label keeps one width, so the control does not move when it changes. */
   .c2-rest-control { flex:none; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px 0 14px;
-    border:0; border-radius:999px; background:transparent; color:#d0d0d0; cursor:pointer;
+    border:0; border-radius:999px; background:transparent; color:var(--cv-accent); cursor:pointer;
     font:var(--cv-weight-label) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
     transition:color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out); }
   .c2-rest-control-label { min-width:36px; }
+  @media(max-width:370px) { .c2-rest-control { padding-inline:var(--space-1); } }
   .c2-rest-control-arrow { flex:none; width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round;
     transition:transform var(--cv-dur-fast) var(--cv-ease-out); }
   .c2-rest--opened .c2-rest-control-arrow { transform:rotate(180deg); }

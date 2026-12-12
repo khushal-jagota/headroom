@@ -1,0 +1,8 @@
+/* Latin variable subset from @fontsource-variable/source-serif-4 5.3.2, SIL OFL 1.1. */
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./SourceSerif4.woff2") format("woff2");
+}

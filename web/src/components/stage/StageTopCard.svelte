@@ -26,14 +26,18 @@
     <span class="stage-offline-dot" class:stage-offline-dot--shown={stageSidebar.hidden && unreachable} aria-hidden="true" data-stage-offline-dot></span>
     {#if reviewCount > 0 && !unreachable}<span class="stage-review-pip" class:stage-review-pip--shown={stageSidebar.hidden} aria-hidden={!stageSidebar.hidden} data-stage-review-pip>{reviewCount}</span>{/if}
   </button>
+  <span class="workspace-name" aria-hidden="true">Panels</span>
   <div class="stage-top-card-focus" aria-hidden={stageSidebar.hidden} inert={stageSidebar.hidden}><RailFocusSwitch /></div>
 </div>
 
 <style>
+  .workspace-name { position:absolute; left:var(--stage-chip-width); right:78px; overflow:hidden; font:650 20px/var(--stage-card-height) var(--font-display); letter-spacing:-.04em; color:var(--tone-strong); pointer-events:none; }
+  .stage-top-card--away .workspace-name { visibility:hidden; }
+  @container (max-width:230px) { .workspace-name { display:none; } }
   .window-drag-region { position:absolute; z-index:0; top:0; left:0; right:0; height:var(--window-top-row); -webkit-app-region:drag; }
   /* The card: the list's bubbles' colour, the gap from the window's top and left, as wide as the
      list's bubbles. With the sidebar away it narrows to the sidebar button and its fill goes. */
-  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail);
+  .stage-top-card { container-type:inline-size; position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail);
     transition:width var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
   /* The sidebar button: the glyph alone at rest, a fill under the pointer. Its glyph stands on

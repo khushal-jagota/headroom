@@ -127,7 +127,7 @@
     font-variant-numeric: tabular-nums;
   }
   .cv-ask-context :global(.cv-icon-button) { width: 32px; height: 32px; }
-  .cv-ask-context :global(.cv-icon-button:disabled) { color: #7a7a7a; cursor: default; pointer-events: none; }
+  .cv-ask-context :global(.cv-icon-button:disabled) { color: var(--cv-t3); cursor: default; pointer-events: none; }
   .cv-ask-context :global(.count) { margin-inline: 0 var(--cv-s1); }
   .cv-ask-title {
     margin: var(--cv-s2) 0 0;
@@ -201,14 +201,14 @@
     border: 0;
     border-radius: var(--cv-r-lg);
     background: var(--cv-control);
-    box-shadow: inset 0 0 0 1px #363636;
+    box-shadow: inset 0 0 0 1px var(--cv-line-strong);
     color: var(--cv-t1);
     cursor: pointer;
     font: var(--cv-weight-body) var(--cv-type-ui)/22px var(--cv-font);
     text-align: start;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), box-shadow var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible)) { background: #303030; box-shadow: inset 0 0 0 1px rgb(188 203 240 / 55%); }
+  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible)) { background: var(--cv-control-hover); box-shadow: inset 0 0 0 1px var(--cv-accent-line); }
   :global([data-conversation-pane] .cv-ask-row:focus-visible) { outline: none; }
   :global([data-conversation-pane] .cv-ask-row:disabled) { cursor: default; }
   :global([data-conversation-pane] .cv-ask-key) {
@@ -219,7 +219,7 @@
     height: 24px;
     box-sizing: border-box;
     border-radius: var(--cv-r-sm);
-    background: var(--cv-control-edge);
+    background: var(--cv-surface);
     color: var(--cv-t2);
     font: var(--cv-weight-label) var(--cv-type-control)/1 var(--cv-font);
   }
@@ -228,7 +228,7 @@
   :global([data-conversation-pane] .cv-ask-words) { display: grid; gap: 2px; flex: 1; min-width: 0; }
   :global([data-conversation-pane] .cv-ask-label) { overflow-wrap: anywhere; color: var(--cv-ink); }
   :global([data-conversation-pane] .cv-ask-sub) {
-    color: #c4c4c4;
+    color: var(--cv-narration-ink);
     font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
     overflow-wrap: anywhere;
   }

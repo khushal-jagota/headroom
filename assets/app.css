@@ -272,9 +272,11 @@ strong {
   .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); border-top:var(--border-hairline) solid var(--border-color); padding-bottom:env(safe-area-inset-bottom); }
   .compact-bar-row { display:flex; align-items:stretch; }
   .bar-item { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:var(--shell-nav-height); padding:var(--space-3) var(--space-2); border:0; background:transparent; color:var(--text-faintest); font:inherit; font-size:var(--type-sm); cursor:pointer; text-decoration:none; }
-  .bar-item[aria-current="page"] { color:var(--text-strong); font-weight:var(--weight-title); }
+  .bar-item svg { width:20px; height:20px; flex:none; }
+  .bar-item[aria-current="page"], .bar-item[aria-expanded="true"] { color:var(--accent-bright); font-weight:var(--weight-title); }
   .bar-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
   .bar-item .count-badge { position:static; box-shadow:none; }
+  @media(max-width:370px) { .bar-item { gap:var(--space-1); padding-inline:var(--space-1); } }
   .bar-caret { color:var(--text-faintest); font-size:var(--type-small); }
   .destination-sheet { animation:shell-panel-in var(--motion-base) var(--motion-ease); position:absolute; z-index:14; inset:auto 0 100%; max-height:calc(100dvh - var(--shell-nav-height)); overflow:auto; padding:var(--space-2) var(--space-3) var(--space-5); border-top:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg) var(--radius-lg) 0 0; background:var(--surface-2); box-shadow:var(--shadow-float); }
   .sheet-grab { display:block; }
@@ -1065,6 +1067,7 @@ button.list-row:hover .list-row-title {
 /* An error is one sentence in its own quiet tint. The code is for tests and logs, not for
  * the person reading. */
 .error-line {
+  border-inline-start:3px solid var(--accent-error);
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -1193,7 +1196,13 @@ select {
   gap: var(--space-2);
 }
 
-/* The keyboard hint, centered and faint, at the foot of the chamber. */
+@media (max-width:720px) {
+  .review-page-head { margin-bottom:var(--space-4); }
+  .review-screen--final [data-page-line] { margin-inline:var(--space-4); }
+  .review-screen .review-keys { display:none; }
+}
+
+/* Keyboard shortcuts for the current card. */
 .review-keys {
   margin-top: auto;
   padding-top: var(--space-5);
@@ -1202,8 +1211,6 @@ select {
   color: var(--text-faintest);
 }
 
-/* The chamber fills the viewport so the key hints anchor to the bottom edge
- * (mockup: .keys { margin-top: auto }). */
 .review-keys kbd {
   display: inline-block;
   min-width: 20px;
@@ -1222,7 +1229,7 @@ select {
 
 /* Display title, brand-accent hover, still the ticket link. */
 .review-ticket-title {
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-size: var(--type-display);
   font-weight: var(--weight-title);
   letter-spacing: -0.02em;
@@ -3201,6 +3208,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
    name) and every group stand 12px apart; all of it on the rail's 4px grid. */
 .workspace-ticket-bucket { display:flex; flex-direction:column; margin-top:var(--rail-group-gap); }
 .manager-card > :not(.workspace-ticket-bucket) + .workspace-ticket-bucket { margin-top:var(--rail-header-clear); }
+.workspace-ticket-bucket[data-tone="attention"] .bucket-label { color:var(--accent-bright); }
+.workspace-ticket-bucket .worker-row[aria-current="page"] .ticket-row-title { color:var(--accent-text); font-weight:var(--weight-title); }
 .workspace-ticket-bucket .bucket-label { box-sizing:border-box; display:block; min-height:var(--rail-heading-line); padding:0 var(--rail-pad); margin:0 0 var(--rail-heading-gap); position:relative; top:var(--rail-heading-nudge); border:0; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); overflow-wrap:anywhere; }
 /* A Ticket row: 13.5/400 on a 20px line inside its 24px fill (padding 2/2), on the rail's one text edge,
    the unread dot in a fixed column at the right. A row that needs the person is bright; every
@@ -3403,11 +3412,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: block;
   margin: var(--space-1) 0 0;
   color: var(--tone-strong);
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-size: var(--type-page-title);
   font-weight: var(--weight-page-title);
   letter-spacing: var(--tracking-page-title);
-  line-height: 32px;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 /* As staging, a Manager's title carries its conversation marks (working, unread) after its words. */
@@ -3467,7 +3476,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: var(--type-page-title);
   font-weight: var(--weight-page-title);
   letter-spacing: var(--tracking-page-title);
-  line-height: 32px;
+  line-height: 1.15;
 }
 .review-screen .review-recap {
   max-width: var(--page-prose-measure);
@@ -3699,7 +3708,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-overflow-menu,
 .chat-menu,
 .chat-add-menu,
-[data-conversation-composer] .listbox-picker-panel { --cv-control: rgb(255 255 255 / 9%); --cv-control-hover: rgb(255 255 255 / 13%); }
+[data-conversation-composer] .listbox-picker-panel { --cv-control:var(--surface-input); --cv-control-hover:var(--surface-input-hover); }
 .chat-overflow-actions { display: grid; }
 .chat-overflow-item {
   display: flex;
@@ -3787,7 +3796,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
 }
 .cv-jump svg { width: var(--cv-s4); height: var(--cv-s4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.cv-jump:hover { background: var(--cv-control-edge); color: var(--cv-ink); }
+.cv-jump:hover { background: var(--cv-control-hover); color: var(--cv-ink); }
 .cv-jump:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
 @keyframes cv-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cv-jump { animation: none; } }
@@ -3817,8 +3826,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .cv-button svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .cv-button--small { min-height: 28px; padding: 0 10px; }
-.cv-button--primary { border-radius: 18px; padding-inline: var(--cv-s4); background: #f2f2f2; color: #121212; }
-.cv-button--primary:hover:not(:disabled) { background: #ffffff; }
+.cv-button--primary { border-radius: 18px; padding-inline: var(--cv-s4); background: var(--cv-primary-fill); color: var(--cv-primary-ink); }
+.cv-button--primary:hover:not(:disabled) { background: var(--button-primary-fill-hover); }
 .cv-button--secondary { background: var(--cv-control); color: var(--cv-t1); }
 .cv-button--secondary:hover:not(:disabled) { background: var(--cv-control-hover); }
 .cv-button--ghost { color: var(--cv-t2); }
@@ -4142,7 +4151,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: 0.85em;
   padding: 0.1em 0.35em;
   border-radius: 4px;
-  background: rgb(255 255 255 / 9%);
+  background: var(--cv-control);
   color: var(--cv-inline-code-ink);
 }
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 0.15em; }
@@ -4172,7 +4181,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* A short cell keeps its words together: "about 6.5 s" never leaves the "s" alone. */
 .chat-thread .chat-a .markdown :is(td, th).cv-cell-short { white-space: nowrap; }
 
-.chat-thread .chat-a .markdown blockquote { padding: 0 0 0 12px; border-inline-start: 2px solid rgb(255 255 255 / 22%); color: var(--cv-t2); }
+.chat-thread .chat-a .markdown blockquote { padding: 0 0 0 12px; border-inline-start: 2px solid var(--cv-line-strong); color: var(--cv-t2); }
 
 /* Charts: the Surface, the title at the meta size, the key straight under it, quiet grid and
  * axes. The selectors outrank the Markdown heading and
@@ -4283,11 +4292,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border: 1px solid var(--cv-surface-edge);
   border-radius: var(--cv-surface-radius);
   background: var(--cv-surface);
+  box-shadow: var(--card-shadow);
   transition: border-color var(--cv-dur-fast) var(--cv-ease-out), box-shadow var(--cv-dur-fast) var(--cv-ease-out), border-radius var(--cv-dur-base) var(--cv-ease-out);
 }
-/* Focused, one lighter edge and no outer ring. */
+/* Show focus on the whole composer. */
 .chat-box:focus-within {
-  border-color: var(--cv-control-edge);
+  border-color: var(--cv-accent);
+  box-shadow: 0 0 0 3px var(--cv-accent-wash);
   outline: none;
 }
 /* The composer also renders on its own; it measures itself, not the window. */
@@ -4494,7 +4505,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   padding: 0 12px;
   border: 0;
   border-radius: var(--cv-r-pill);
-  background: #232323;
+  background: var(--cv-well);
   color: var(--cv-t2);
   font-family: var(--cv-font);
   font-size: var(--cv-type-control);
@@ -4511,7 +4522,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-composer] .chat-foot .listbox-picker-trigger.is-open:hover:not(:disabled) {
   position: relative;
   z-index: 41;
-  background: var(--cv-control-edge);
+  background: var(--surface-selected);
   color: var(--cv-t1);
 }
 [data-conversation-composer] .chat-foot .listbox-picker-trigger:disabled { opacity: 1; }
@@ -4520,6 +4531,33 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-composer] .chat-foot .model-picker-face { color: inherit; font-weight: inherit; }
 [data-conversation-composer] .chat-foot .model-picker-effort { color: inherit; font-weight: inherit; text-transform: capitalize; }
 [data-conversation-composer] .chat-foot .model-picker-effort::before { content: "· "; }
+/* Keep the backend mark on the trigger. Its accessible name and menu retain the full choice. */
+@container (max-width: 470px) {
+  .chat-box.is-compact .chat-foot [data-conversation-model-picker] .listbox-picker-trigger:has(.model-picker-mark) {
+    padding-inline: 9px;
+  }
+  .chat-box.is-compact .chat-foot .listbox-picker-trigger:has(.model-picker-mark) .model-picker-face { display:none; }
+  .chat-box.is-compact:has([data-conversation-send-mode]) .chat-ta::placeholder { font-size:var(--type-row); }
+  [data-conversation-composer] .chat-box.is-compact .chat-foot [data-conversation-send-mode] > .listbox-picker-trigger { padding-inline:var(--space-2); }
+}
+/* Make room for a full line of text above the controls on very narrow screens. */
+@container (max-width: 339px) {
+  [data-conversation-composer] .chat-box.is-compact:not(.has-ask):has([data-conversation-send-mode]) > .chat-ta {
+    order:-1;
+    flex-basis:100%;
+  }
+}
+@container (max-width: 300px) {
+  [data-conversation-composer] .chat-box.is-compact:not(.has-ask) > .chat-ta {
+    order:-1;
+    flex-basis:100%;
+  }
+}
+@container (max-width: 339px) {
+  [data-conversation-composer] .chat-box.is-compact:not(.has-ask) > .chat-foot > [data-conversation-model-picker] {
+    margin-inline-start:auto;
+  }
+}
 .chat-submit {
   flex: none;
   display: flex;
@@ -4541,7 +4579,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border: 0;
   border-radius: 50%;
   background: var(--cv-control);
-  color: #9a9a9a;
+  color: var(--cv-t3);
   cursor: pointer;
   line-height: 1;
   display: grid;
@@ -4558,9 +4596,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chat-send.on { background: #f2f2f2; color: #121212; }
+.chat-send.on { background: var(--cv-primary-fill); color: var(--cv-primary-ink); }
 .chat-send.on:hover:not(:disabled) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
-.chat-send.stop { background: var(--cv-ink); color: #141414; }
+.chat-send.stop { background: var(--cv-ink); color: var(--cv-canvas); }
 .chat-send.stop:hover { background: var(--control-stop-fill-hover); color: var(--control-lit-ink); }
 /* The stop square: the voice take's stop draws it at 2.5px round, the turn's Stop at 2px. */
 .chat-send-fill {

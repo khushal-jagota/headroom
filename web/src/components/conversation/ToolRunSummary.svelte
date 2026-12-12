@@ -86,7 +86,7 @@
     border: 0;
     border-radius: var(--cv-r-pill);
     background: transparent;
-    color: #c4c4c4;
+    color: var(--cv-narration-ink);
     font-family: var(--cv-font);
     font-size: var(--cv-type-control);
     line-height: var(--cv-leading-control);
@@ -124,11 +124,11 @@
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: #c4c4c4;
+    color: var(--cv-narration-ink);
     font-weight: var(--cv-weight-body);
   }
   .c2-run-summary.is-live .c2-run-verb { margin-inline-end: 2px; color: var(--cv-ink); font-weight: var(--cv-weight-label); }
-  .c2-run-summary.is-live .c2-run-subject { color: #c4c4c4; }
+  .c2-run-summary.is-live .c2-run-subject { color: var(--cv-narration-ink); }
   .c2-run-subject {
     flex: 0 1 auto;
     white-space: nowrap;

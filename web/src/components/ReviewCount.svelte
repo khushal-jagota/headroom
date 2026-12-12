@@ -66,9 +66,11 @@
 <style>
   /* --review-count-ink is registered in tokens.css, so the flash eases from the accent to grey. */
   .review-count { position:absolute; right:22px; top:58px; width:72px; height:104px; pointer-events:none; }
+  /* Leave the whole reading column clear, even with multiple digits. */
+  @container (max-width:1010px) { .review-count { display:none; } }
   /* Heavy condensed digits with a fine hatch cut into their ink. */
-  .review-count :global(.review-count-digit) { --review-count-ink:var(--review-count-rest); position:absolute; right:0; top:-20px; line-height:1;
-    font-family:"Archivo Folio", var(--font-ui); font-weight:900; font-size:132px; letter-spacing:-.02em; font-variant-numeric:tabular-nums;
-    background-color:var(--review-count-ink); background-image:repeating-linear-gradient(-58deg, rgb(0 0 0 / 0) 0 3px, rgb(0 0 0 / .5) 3px 4.5px);
+  .review-count :global(.review-count-digit) { --review-count-ink:var(--review-count-rest); position:absolute; right:0; top:0; line-height:1;
+    font-family:"Archivo Folio", var(--font-ui); font-weight:900; font-size:84px; letter-spacing:-.02em; font-variant-numeric:tabular-nums;
+    background-color:var(--review-count-ink); background-image:repeating-linear-gradient(-58deg, rgb(0 0 0 / 0) 0 3px, var(--surface-1) 3px 4.5px);
     -webkit-background-clip:text; background-clip:text; color:transparent; }
 </style>

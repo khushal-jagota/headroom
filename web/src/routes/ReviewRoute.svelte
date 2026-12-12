@@ -16,7 +16,6 @@
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import ReviewCount from "../components/ReviewCount.svelte";
-  import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamMoments, SEAM_REVIEW } from "../lib/stage/seams";
   import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
   import { reviewMessageHref } from "../lib/review/messages";
@@ -564,7 +563,6 @@
 <div class="review-root" data-review-root bind:this={rootElement}>
   <div class="review-character" aria-hidden="true">
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
-    {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}
   </div>
   <div class="review-scroll" data-deck-scroll data-page-scroll>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -643,7 +641,7 @@
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
   /* Behind the page (just over the panel's own fill), and cut by the panel's edges. A phone has
      no room for it. */
-  .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
+  .review-character { container-type:inline-size; position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
   @media (max-width:720px) { .review-character { display:none; } }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }

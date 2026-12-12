@@ -22,6 +22,8 @@
   </div>{/if}
 </details>
 <style>
+  summary::after { content:""; width:6px; height:6px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(-45deg); }
+  details[open] > summary::after { transform:translateY(-2px) rotate(45deg); }
   .empty { margin:var(--space-2) 0; font-size:var(--type-small); color:var(--text-faintest); }
   .body :global(.artifact-strip) { display:block; padding:0; margin:0; border:0; }
   .body :global(.artifact-catalog-window) { margin-inline:calc(-1 * var(--space-2)); padding-inline:var(--space-2); }

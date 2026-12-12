@@ -32,7 +32,7 @@
   .settings-sections-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); }
   /* A phone's first Settings screen: the page title, then the sections as a list of rows. */
   .settings-sections--page { gap:0; padding:var(--space-4) var(--page-gutter) var(--space-page-tail); }
-  .settings-sections-title { margin:var(--space-3) 0 var(--space-2); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
+  .settings-sections-title { margin:var(--space-3) 0 var(--space-2); font-family:var(--font-display); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
   .settings-sections--page .settings-sections-group { margin-top:var(--space-5); padding:0; }
   .settings-sections--page .settings-sections-item { height:44px; padding:0; border-radius:0; color:var(--tone-primary); font-size:var(--type-body); }
   .settings-sections--page .settings-sections-item + .settings-sections-item { border-top:var(--border-hairline) solid var(--border-color); }

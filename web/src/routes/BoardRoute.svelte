@@ -33,6 +33,7 @@
   import StageTopLine from "../components/stage/StageTopLine.svelte";
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
+  import Horizon from "../components/Horizon.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
   import { projectSeamColour, SEAM_CHIEF, SEAM_REVIEW, type SeamPlace } from "../lib/stage/seams";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
@@ -448,7 +449,15 @@
           </LazyRegion>
           {:else}
             <div class="board-workspace-empty-inspector">
-              <span>Select a manager or Worker to inspect it.</span>
+              <Horizon />
+              <h1>Workspace</h1>
+              <p>Choose a Manager or Ticket from the sidebar.</p>
+              <div class="workspace-start">
+                {#if reviewCount > 0}
+                  <a class="button button--primary" href="#/review" onclick={selectReview}>Review {reviewCount} {reviewCount === 1 ? "item" : "items"}</a>
+                {/if}
+                <a class="button button--secondary" href={workspaceAddress({kind:"chief"})}>Open Chief</a>
+              </div>
             </div>
           {/if}
           {#if wideLayout.current}<StageTopLine />{/if}
@@ -459,6 +468,13 @@
 
 <WorkspaceRailHover headline={hoverHeadline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={currentHoverTitle} kicker={currentHoverKicker} signal={hoverSignal} conversationId={hoverConversationId} worker={hoverWorker} recap={hoverRecap} recapUpdatedAt={hoverChief ? chiefSettings.data?.recap_updated_at : hoveredItem?.recap_updated_at} rail={railElement} recapTarget={hoverRecapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
 <style>
+  .board-workspace-empty-inspector { flex-direction:column; padding:var(--space-5); text-align:center; overflow:auto; }
+  .board-workspace-empty-inspector h1 { font:600 var(--type-page-title)/1.2 var(--font-display); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); margin:var(--space-4) 0 0; }
+  .board-workspace-empty-inspector p { margin:var(--space-2) 0 var(--space-5); font-size:var(--type-body); }
+  .workspace-start { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--space-2); }
+  .workspace-start a { height:var(--button-main-height); padding-inline:var(--space-4); }
+  @media(max-height:500px) { .board-workspace-empty-inspector :global(svg) { display:none; } }
+
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
   .workspace-rail { position:relative; z-index:1; }
@@ -469,7 +485,7 @@
      next. The list's Managers are bubbles in the cards' colour. */
   @media(min-width:721px) {
     .approved-rail-shell { background:var(--stage-ground); }
-    .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
+    .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); box-shadow:0 0 0 1px var(--border-color); overflow:clip; }
     .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
     .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--motion-slow) var(--motion-ease); }
   }

@@ -106,7 +106,7 @@
     cursor: pointer;
   }
   .chat-add-item:hover:not(:disabled),
-  .chat-add-item:focus-visible { color: var(--cv-ink); background: #2a2a2a; }
+  .chat-add-item:focus-visible { color: var(--cv-ink); background: var(--cv-control); }
   .chat-add-item:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
   .chat-add-item:disabled { color: var(--cv-t3); cursor: default; }
   .chat-add-item svg {
