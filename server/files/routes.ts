@@ -1,5 +1,5 @@
 import { requestOrigin } from '../core/http/origin.ts';
-import { mimeType } from './mime.ts';
+import { file_type } from './mime.ts';
 import { open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -9,6 +9,7 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
+import { file_response_etag } from '../core/http/gzip.ts';
 import {
   dictionaryBody,
   integerQuery,
@@ -32,7 +33,7 @@ import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
 /** Sends one resolved managed file with its validators and range support. */
 async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
-  const mime = mimeType(file);
+  const { mime, precompressed } = file_type(file);
   const filename = basename(file),
     encoded = encodeURIComponent(filename).replace(
       /[!'()*]/g,
@@ -48,46 +49,50 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
     .header('cache-control', 'private, no-cache');
   const contentType = mime.startsWith('text/') ? mime + '; charset=utf-8' : mime;
   if (!request.headers.range && !/^(audio|video)\//.test(mime)) {
+    const bytes = Buffer.alloc(REUSE_MEMORY_BOUND_BYTES + 1);
+    let length = 0;
+    let modified: string;
     const handle = await open(file, 'r');
     try {
-      const info = await handle.stat(),
-        bytes = Buffer.alloc(REUSE_MEMORY_BOUND_BYTES + 1);
+      modified = (await handle.stat()).mtime.toUTCString();
       // Read through EOF or one byte over the bound, even if the file grows.
-      let length = 0;
       while (length < bytes.length) {
         const read = await handle.read(bytes, length, bytes.length - length, null);
         if (!read.bytesRead) break;
         length += read.bytesRead;
       }
-      if (length <= REUSE_MEMORY_BOUND_BYTES) {
-        const body = bytes.subarray(0, length),
-          etag = '"' + createHash('sha256').update(body).digest('hex') + '"';
-        reply.header('etag', etag);
-        const named = request.headers['if-none-match'];
-        if (
-          named
-            ?.split(',')
-            .map((v) => v.trim().replace(/^W\//, ''))
-            .some((v) => v === '*' || v === etag)
-        ) {
-          reply.removeHeader('content-disposition');
-          reply.code(304).send();
-          return;
-        }
-        reply
-          .header('content-type', contentType)
-          .header('content-length', body.length)
-          .header('last-modified', info.mtime.toUTCString())
-          .header('accept-ranges', 'bytes')
-          .send(request.method === 'HEAD' ? Buffer.alloc(0) : body);
-        return;
-      }
     } finally {
       await handle.close();
+    }
+    if (length <= REUSE_MEMORY_BOUND_BYTES) {
+      const body = bytes.subarray(0, length);
+      const original_etag = '"' + createHash('sha256').update(body).digest('hex') + '"';
+      reply.header('content-type', contentType);
+      const etag = file_response_etag(request, reply, length, original_etag, precompressed);
+      reply.header('etag', etag);
+      const named = request.headers['if-none-match'];
+      const tag = etag.replace(/^W\//, '');
+      if (
+        named
+          ?.split(',')
+          .map((v) => v.trim().replace(/^W\//, ''))
+          .some((v) => v === '*' || v === tag)
+      ) {
+        reply.removeHeader('content-disposition');
+        reply.code(304).send();
+        return;
+      }
+      await reply
+        .header('content-length', length)
+        .header('last-modified', modified)
+        .header('accept-ranges', 'bytes')
+        .send(request.method === 'HEAD' ? Buffer.alloc(0) : body);
+      return;
     }
   }
   await sendFile(request, reply, file, {
     mime: contentType,
+    precompressed,
     rangeErrorHeaders: ['cache-control', 'content-disposition'],
   });
 }

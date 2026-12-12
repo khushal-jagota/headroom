@@ -1,7 +1,6 @@
 import { is_body_read } from './body_reads.ts';
 import type { WriteAdmission } from '../../environments/write_admission.ts';
-import { gzipSync, createGzip } from 'node:zlib';
-import { Transform, Readable, pipeline } from 'node:stream';
+import { Transform } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.ts';
@@ -23,6 +22,7 @@ import { is_executor_link_connection } from './executor_link.ts';
 import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
+import { gzip_response } from './gzip.ts';
 const SEND_PATHS = [
   /^\/api\/conversation\/conversations\/[^/]+\/send$/,
   /^\/api\/conversation\/conversations\/[^/]+\/user-input-answers$/,
@@ -337,48 +337,6 @@ export function installMiddleware(
     if (String(reply.getHeader('content-type') ?? '').startsWith('application/json'))
       reply.header('content-type', 'application/json');
     if (reply.statusCode === 307 || reply.statusCode === 304) reply.removeHeader('content-type');
-    const marked = (
-      request.routeOptions.config as {
-        uncompressed?: boolean;
-      }
-    ).uncompressed;
-    if (
-      marked ||
-      reply.hasHeader('content-encoding') ||
-      String(reply.getHeader('content-type') ?? '').startsWith('text/event-stream')
-    )
-      return payload;
-    if (payload instanceof Readable) {
-      const vary = reply.getHeader('vary');
-      reply.header('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding');
-      if (!String(request.headers['accept-encoding'] ?? '').includes('gzip')) return payload;
-      reply.header('content-encoding', 'gzip').removeHeader('content-length');
-      const gzip = createGzip({ level: 4 });
-      const response = reply.raw;
-      const cancel = () => {
-        if (!response.writableFinished) gzip.destroy();
-      };
-      response.once('close', cancel);
-      gzip.once('close', () => response.off('close', cancel));
-      // The pipeline cancels upstream and joins the source's cleanup even after
-      // Fastify can no longer write the compressed output.
-      const compress = () =>
-        new Promise<void>((resolve) => {
-          pipeline(payload, gzip, () => resolve());
-          if (response.destroyed) cancel();
-        });
-      if (lifetime) void lifetime.track(http_route_label(request), 'gzip pipeline', compress);
-      else void compress();
-      return gzip;
-    }
-    if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
-    const bytes = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
-    if (bytes.length < 1024) return payload;
-    const vary = reply.getHeader('vary');
-    reply.header('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding');
-    if (!String(request.headers['accept-encoding'] ?? '').includes('gzip')) return payload;
-    const compressed = gzipSync(bytes, { level: 4 });
-    reply.header('content-encoding', 'gzip').header('content-length', compressed.length);
-    return compressed;
+    return gzip_response(request, reply, payload, lifetime);
   });
 }
