@@ -47,18 +47,25 @@ import { notice_keys_step } from './ts_20261214_notice_keys.ts';
 import { conversation_message_search_step } from './ts_20261215_conversation_message_search.ts';
 import { completion_notices_step } from './ts_20261216_completion_notices.ts';
 import { manager_terms_step } from './ts_20261217_manager_terms.ts';
+import { manager_ids_step } from './ts_20261218_manager_ids.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
   run(sql: string): void;
 }
 
+/** Data changes can read their stopped database and define migration-local transformations. */
+export interface SchemaDataAccess {
+  all<Row>(sql: string): Row[];
+  text_function(name: string, transform: (value: string) => string): void;
+}
+
 /** What an author writes. The chain adds the link to the step before it. */
 export interface SchemaStepBody {
   /** The new alembic_version value, unique and unnumbered, e.g. 'ts_20261202_dataset_reports_every'. */
   readonly revision: string;
-  /** Literal DDL only. Never derived at run time. */
-  apply(transaction: SchemaTransaction): void;
+  /** Synchronous schema and data changes. */
+  apply(transaction: SchemaTransaction, data?: SchemaDataAccess): void;
 }
 
 export interface SchemaStep extends SchemaStepBody {
@@ -141,6 +148,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   conversation_message_search_step,
   completion_notices_step,
   manager_terms_step,
+  manager_ids_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

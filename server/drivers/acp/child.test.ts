@@ -216,6 +216,24 @@ const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const turn_ended = (peer: ReturnType<typeof scripted>) =>
   peer.events.some((event) => event instanceof TurnEnded);
 
+// A moved Manager home must send the retained session and the relocated path in one request.
+test('a relocated workspace loads its existing ACP session', async () => {
+  const peer = scripted({}, ordinary);
+  const start = new ResolvedConversationStart({
+    ...peer.resolved,
+    workspace_folder: '/private/files/managers/m_manager',
+  });
+  try {
+    await peer.child.start(start, { vendor_session_cursor: SESSION });
+    expect(peer.requests('session/load')).toMatchObject([
+      { params: { sessionId: SESSION, cwd: start.workspace_folder } },
+    ]);
+    expect(peer.requests('session/new')).toEqual([]);
+  } finally {
+    await peer.child.stop();
+  }
+});
+
 // Risk: an agent that ended while idle fails the next prompt instead of being replaced. The core
 // rebinds only on NeedsRebind with failed_child_recovery (as Codex and Claude raise it).
 test('a child whose agent ended while idle asks the core for a fresh child', async () => {

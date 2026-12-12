@@ -38,14 +38,16 @@ async function fixture(
   scope: ArtifactSyncOptions['scope'] = 'ticket',
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'artifact-sync-')));
-  const ticket = join(root, 'owners', scope);
+  const tickets = join(root, 'owners');
+  const former = join(root, 'former-server', 'files', 'sprint-items');
+  const ticket = join(scope === 'manager' ? former : tickets, scope);
   mkdirSync(join(ticket, 'artifacts'), { recursive: true });
   if (scope === 'manager')
     writeFileSync(join(root, 'manager-workspaces.json'), JSON.stringify({ m_new: scope }));
   const paths = new ExecutorPaths(root, {
-    tickets: join(root, 'owners'),
+    tickets,
     chief: join(root, 'chief'),
-    managers: join(root, 'owners'),
+    managers: former,
   });
   if (scope === 'ticket') mkdirSync(join(ticket, 'logs'));
   const store = await OutboxStore.open(join(root, 'spool'), clock, stop_options(), () => {});
@@ -66,11 +68,14 @@ async function fixture(
       },
       ...transfer,
     },
-    owners_root: join(root, 'owners'),
+    owners_root: scope === 'manager' ? paths.managers : paths.ticket_folders,
     ...(scope === 'manager'
       ? {
           owner_for_folder: (folder: string) => paths.manager_workspaces.owner_for_folder(folder),
           home_for_owner: (owner: string) => paths.manager_home(owner),
+          inventory_owner: (owner: string) =>
+            paths.manager_workspaces.existing_folder(owner) ?? owner,
+          former_owners_root: paths.former_manager_root,
         }
       : {}),
     now_ns: clock.now_ns,
@@ -209,9 +214,9 @@ test("a Manager's artifacts use its current identity after it binds its existing
   f.store.note_manager_activity('m_new');
   await f.sync.settled();
   expect(f.removals).toEqual(['deep/b.txt']);
-  expect(f.store.home_files('manager', 'm_new').map((row) => row.relative_path)).toEqual([
+  expect(f.store.home_files('manager', 'manager').map((row) => row.relative_path)).toEqual([
     'page.md',
   ]);
   expect(f.store.home_files('ticket', 'manager')).toEqual([]);
-  expect(f.store.home_files('manager', 'manager')).toEqual([]);
+  expect(f.store.home_files('manager', 'm_new')).toEqual([]);
 });

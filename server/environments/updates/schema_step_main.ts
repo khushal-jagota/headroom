@@ -9,6 +9,9 @@ import {
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';
 import { export_goal_files, remove_goal_files } from './retired_goal_files.ts';
+import { move_manager_folders } from './manager_folders.ts';
+import { MANAGER_IDS_REVISION } from '../../core/database/schema_steps/ts_20261218_manager_ids.ts';
+import { manager_terms_step } from '../../core/database/schema_steps/ts_20261217_manager_terms.ts';
 const args = process.argv.slice(2);
 if (args.length !== 2 || (args[1] !== 'backup' && args[1] !== 'no-backup')) {
   process.stderr.write('expected database and backup|no-backup\n');
@@ -36,6 +39,8 @@ if (args.length !== 2 || (args[1] !== 'backup' && args[1] !== 'no-backup')) {
     refuse_pending: args[1] === 'no-backup',
     baseline: PYTHON_BASELINE_SEED,
   });
+  if (outcome.applied.includes(MANAGER_IDS_REVISION))
+    move_manager_folders(database, !outcome.applied.includes(manager_terms_step.revision));
   remove_goal_files(database);
   process.stdout.write(JSON.stringify(outcome) + '\n');
 }

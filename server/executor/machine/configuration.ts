@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import fs from 'node:fs';
 import { ExecutorValidationError } from '../protocol_errors.ts';
 import { local_server_address } from '../../server_link/logic.ts';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { homedir } from 'node:os';
 import { resolve_path_sync } from '../../core/path_resolution.ts';
@@ -139,13 +139,27 @@ export class ExecutorPaths {
   get chief_home(): string {
     return this.server_folders?.chief ?? join(this.root, 'chief');
   }
-  /** The folder that holds one home folder per Manager. */
+  /** A former home can still have sessions tied to this private tree. */
+  get former_manager_root(): string | null {
+    const root = this.server_folders?.managers;
+    return root && basename(root) === 'sprint-items' ? root : null;
+  }
+  /** New Manager homes always start under a canonical root. */
   get managers(): string {
-    return this.server_folders?.managers ?? join(this.root, 'managers');
+    const former = this.former_manager_root;
+    return former === null
+      ? (this.server_folders?.managers ?? join(this.root, 'managers'))
+      : join(dirname(former), 'managers');
   }
   manager_home(manager_id: string): string {
     const id = safe_component(manager_id);
-    return join(this.managers, this.manager_workspaces.existing_folder(id) ?? id);
+    const folder = this.manager_workspaces.existing_folder(id) ?? id;
+    const former = this.former_manager_root;
+    if (former !== null) {
+      const saved = join(former, folder);
+      if (fs.lstatSync(saved, { throwIfNoEntry: false })) return saved;
+    }
+    return join(this.managers, folder);
   }
   get message_files_anchor(): string {
     return join(this.root, 'artifacts', 'message-files.db');

@@ -39,7 +39,7 @@ function tree(root: string): Record<string, string> {
 
 export async function manager_files_lifecycle(db_path: string) {
   const root = join(dirname(db_path), 'files');
-  const managers = join(root, 'sprint-items');
+  const managers = join(root, 'managers');
   const owner = join(managers, 'si_proof');
   const outside = tree(join(root, 'outside'));
   const before = tree(root);
@@ -53,7 +53,7 @@ export async function manager_files_lifecycle(db_path: string) {
   const second = quarantine_manager_files(db_path, 'si_proof');
   purge_quarantined_files(second);
   const purged = tree(root);
-  const quarantine_empty = readdirSync(join(root, '.sprint-item-quarantine')).length === 0;
+  const quarantine_empty = readdirSync(join(root, '.manager-quarantine')).length === 0;
 
   renameSync(managers, managers + '-saved');
   symlinkSync('absent', managers);
@@ -130,7 +130,7 @@ export async function manager_deletion(db_path: string) {
     database.write((sql) => sql.run('DROP TRIGGER fail_manager_deletion'));
     const deleted = await delete_manager(system, database, 'si_delete', db_path);
     const after = snapshot();
-    const quarantine_empty = readdirSync(join(root, '.sprint-item-quarantine')).length === 0;
+    const quarantine_empty = readdirSync(join(root, '.manager-quarantine')).length === 0;
     return { before, failure, rollback, deleted, after, quarantine_empty };
   } finally {
     database.close();

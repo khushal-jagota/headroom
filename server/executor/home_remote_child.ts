@@ -111,6 +111,7 @@ export class MachineRemoteChild implements BackendChild {
   private readonly initial_puts = new Set<Promise<boolean>>();
   private readonly delivery_cancellation = new AbortController();
   private readonly pending_prompt: WireTypes['ChildCommand'] | null;
+  private readonly previous_manager_id: string | null;
   private stop_task: Promise<void> | null = null;
   private stop_settlement: Promise<void> = Promise.resolve();
   constructor(
@@ -122,9 +123,11 @@ export class MachineRemoteChild implements BackendChild {
       initial_history_complete?: boolean;
       pending_prompt?: WireTypes['ChildCommand'] | null;
       workspace_repository_supplier?: WorkspaceRepositorySupplier;
+      previous_manager_id?: string | null;
     } = {},
   ) {
     this.pending_prompt = options.pending_prompt ?? null;
+    this.previous_manager_id = options.previous_manager_id ?? null;
     if (this.pending_prompt !== null) this.delivery_commands.push(this.pending_prompt);
     this.reference = reference;
     this.commands = commands;
@@ -208,6 +211,9 @@ export class MachineRemoteChild implements BackendChild {
     }
     const command = this.command({
       kind: 'start',
+      ...(this.previous_manager_id === null
+        ? {}
+        : { previous_manager_id: this.previous_manager_id }),
       canonical_skill_snapshot: snapshot,
       resolved_start: {
         ...start,

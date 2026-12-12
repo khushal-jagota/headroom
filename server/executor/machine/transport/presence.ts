@@ -181,6 +181,7 @@ export class MachineLeaseLoop {
       recorded_usage: true,
       ticket_previews: true,
       prepare_steer_files: true,
+      manager_workspace_handoff: true,
     };
   }
   lease_once(): Promise<boolean> {

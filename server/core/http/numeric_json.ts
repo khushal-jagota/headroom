@@ -26,14 +26,20 @@ const rawJSON = (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON;
 
 /** Explicit numeric metadata survives document validation and emits a JSON number on the wire. */
 export class JsonNumber {
+  readonly #source: string;
   readonly kind: JsonNumberKind;
   readonly integer: bigint | null;
   readonly value: number;
   constructor(source: string) {
+    this.#source = source;
     this.kind = /[.eE]/.test(source) ? 'float' : 'integer';
     this.integer = this.kind === 'integer' ? BigInt(source) : null;
     this.value = Number(source);
     Object.freeze(this);
+  }
+  /** Preserve the original token when a migration edits adjacent JSON fields. */
+  original_json(): unknown {
+    return rawJSON(this.#source);
   }
   toJSON(): unknown {
     if (this.integer !== null) return rawJSON(String(this.integer));

@@ -22,6 +22,7 @@ import type {
 import { scoped_message_attachments } from '../message_delivery/message_attachments.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { current_manager_id } from '../managers/id_replacements.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
 import {
   read_agent_message,
@@ -175,8 +176,14 @@ export function write_ticket_mutation(
   clock: Clock,
 ): Json {
   const args = write.arguments;
-  const body = args.body;
-  if (!is_json_object(body)) throw new PlannerError('validation', 'ticket mutation needs a body');
+  if (!is_json_object(args.body))
+    throw new PlannerError('validation', 'ticket mutation needs a body');
+  const body = { ...args.body };
+  for (const key of ['manager', 'ceiling_holder']) {
+    const target = body[key];
+    if (is_json_object(target) && target.kind === 'manager' && typeof target.id === 'string')
+      body[key] = { ...target, id: current_manager_id(tx, target.id) };
+  }
   let route = '/api/tickets/{ticket_id}',
     method = 'PATCH';
   let params: Record<string, string> = { ticket_id: args.ticket_id as string };
@@ -357,15 +364,20 @@ export class AgentWrites {
     identity: ExecutorIdentity,
     published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
-    const body = write.arguments.body;
-    if (!is_json_object(body))
+    const input = write.arguments.body;
+    if (!is_json_object(input))
       throw new PlannerError('validation', 'message body must be an object');
+    const target = message_principal(input.target);
+    const recipient =
+      target.kind === 'manager'
+        ? { ...target, id: this.store.database.read((sql) => current_manager_id(sql, target.id)) }
+        : target;
+    const body: Record<string, unknown> = { ...input, target: recipient };
     if ('files' in body && (!Array.isArray(body.files) || body.files.length))
       throw new PlannerError(
         'validation',
         'Update the sending machine to send message attachments.',
       );
-    const recipient = message_principal(body.target);
     if (recipient.kind === 'owner') {
       if ('attachment_upload_ids' in body)
         throw new PlannerError('validation', 'Files require an agent recipient.');

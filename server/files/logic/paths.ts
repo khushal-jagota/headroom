@@ -84,10 +84,7 @@ export function server_files_folder(data_folder: string): string {
 }
 /** The served root of one owner kind, from the server's data folder. */
 export function served_files_root(data_folder: string, kind: OwnerKind): string {
-  return join(
-    server_files_folder(data_folder),
-    { ticket: 'tickets', manager: 'sprint-items' }[kind],
-  );
+  return join(server_files_folder(data_folder), { ticket: 'tickets', manager: 'managers' }[kind]);
 }
 export function filesRoot(db: string, kind: OwnerKind): string {
   return served_files_root(dirname(db), kind);
