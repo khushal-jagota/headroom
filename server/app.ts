@@ -45,6 +45,8 @@ export interface HttpExposure {
   maxLiveConnections: number;
   maxLiveSubscriptions: number;
   executorTransport: boolean;
+  /** The sentence a client shows when this surface refuses a route or body. */
+  refusalMessage: string;
 }
 export interface AppServices {
   /** Publish the real instance before registration can fail or await. */
@@ -79,13 +81,20 @@ export async function createApp(config: Config, services: AppServices): Promise<
   if (exposure) {
     app.addHook('onRequest', async (request, reply) => {
       if (!exposure.admitTraffic())
-        await reply.code(429).header('retry-after', '1').send({ detail: 'Too many requests.' });
+        await reply
+          .code(429)
+          .header('retry-after', '1')
+          .send({ error: { code: 'too_many_requests', message: 'Too many requests.' } });
       else if (!exposure.allows(request.method, request.routeOptions.url ?? ''))
-        await reply.code(404).send({ detail: 'This route is unavailable in this home.' });
+        await reply
+          .code(404)
+          .send({ error: { code: 'unavailable_in_this_home', message: exposure.refusalMessage } });
     });
     app.addHook('preValidation', async (request, reply) => {
       if (!exposure.allowsBody(request.method, request.routeOptions.url ?? '', request.body))
-        await reply.code(403).send({ detail: 'This request body is unavailable in this home.' });
+        await reply
+          .code(403)
+          .send({ error: { code: 'unavailable_in_this_home', message: exposure.refusalMessage } });
     });
   }
   install_slow_task_logging(app);

@@ -1,7 +1,7 @@
 import type { LiveSink } from '../live_updates/contracts.ts';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import type { AreaServices, PreparedAreaRoutes } from '../core/authority/register.ts';
 import type {
   CurrentAuthority,
@@ -12,6 +12,7 @@ import type { NavigationAuthority } from './contracts.ts';
 import { ScopedDelivery } from './delivery/runtime.ts';
 import { SnapshotFences } from './delivery/snapshot_fence.ts';
 import { DELIVERY } from './delivery/configuration.ts';
+import { VIEW_CONFIG } from './views/configuration.ts';
 import { parseView } from './logic/view.ts';
 import { NavigationUnavailable } from './logic/errors.ts';
 import { HttpError, log_server_error } from '../core/http/errors.ts';
@@ -35,7 +36,7 @@ function query(values: Record<string, string>, names: string[]): Record<string, 
 }
 function view(raw: Record<string, unknown>): ViewRequest {
   const value = query(scalarQueries(raw) as Record<string, string>, ['view']);
-  if (Buffer.byteLength(value.view) > 128 * 1024)
+  if (Buffer.byteLength(value.view) > VIEW_CONFIG.maximum_request_bytes)
     throw new HttpError(413, 'navigation view request is too large');
   try {
     return parseView(JSON.parse(value.view));
@@ -102,8 +103,11 @@ export function createRoutes(): PreparedAreaRoutes {
       closed = true;
       delivery.close();
     });
-    app.get('/snapshot', async (request, reply) => {
-      const value = view(request.query as Record<string, unknown>);
+    const sendSnapshot = async (
+      request: FastifyRequest,
+      reply: FastifyReply,
+      value: ViewRequest,
+    ) => {
       const authority: NavigationAuthority | undefined = services.signalAuthority;
       if (!authority) return reply.code(503).send({ detail: 'navigation view is unavailable' });
       try {
@@ -115,7 +119,23 @@ export function createRoutes(): PreparedAreaRoutes {
         log_server_error(request, 503, error);
         return reply.code(503).send({ detail: 'navigation view is unavailable' });
       }
-    });
+    };
+    app.get('/snapshot', async (request, reply) =>
+      sendSnapshot(request, reply, view(request.query as Record<string, unknown>)),
+    );
+    app.post(
+      '/snapshot',
+      { bodyLimit: VIEW_CONFIG.maximum_request_bytes },
+      async (request, reply) => {
+        let value: ViewRequest;
+        try {
+          value = parseView(request.body);
+        } catch (error) {
+          throw new HttpError(400, (error as Error).message);
+        }
+        return sendSnapshot(request, reply, value);
+      },
+    );
     /** Authority comes first, before any stream header. A failure is the old route's answer. */
     const begin_events = () => {
       const authority: NavigationAuthority | undefined = services.signalAuthority;

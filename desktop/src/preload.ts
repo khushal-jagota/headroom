@@ -5,9 +5,10 @@ import type { DesktopWindowState, PanelsBridge } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
+const RESUME_CHANNEL = 'panels:resume';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends keyof PanelsBridge>(
+function call<Method extends Exclude<keyof PanelsBridge, 'onResume'>>(
   method: Method,
   ...args: Parameters<PanelsBridge[Method]>
 ): ReturnType<PanelsBridge[Method]> {
@@ -23,6 +24,11 @@ const bridge: PanelsBridge = {
   returnToServer: () => call('returnToServer'),
   storedServerAddress: () => call('storedServerAddress'),
   liveConnection: () => call('liveConnection'),
+  onResume: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, resumedAt: number) => listener(resumedAt);
+    ipcRenderer.on(RESUME_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
+  },
   useServerAddress: (address) => call('useServerAddress', address),
 };
 

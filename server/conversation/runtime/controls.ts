@@ -3,6 +3,8 @@ import {
   mark_recipient_attempt,
   finish_recipient_delivery,
   recipient_attempts_for,
+  read_steer_file_preparation,
+  require_recipient_target,
   with_recipient_attempts,
 } from '../../message_delivery/data/recipient_deliveries.ts';
 import { note_pending_owner_sends } from '../record/owner_send_receipts.ts';
@@ -14,13 +16,21 @@ import {
   PromptWriteFailed,
   PromptWriteRefused,
 } from '../backends/contracts.ts';
-import type { BackendChild, BackendSteerOutcome, TurnToken } from '../backends/contracts.ts';
+import type {
+  BackendChild,
+  BackendSteerOutcome,
+  SteerFilePreparation,
+  TurnToken,
+} from '../backends/contracts.ts';
+import { recorded_failure_detail } from '../logic/backend_events.ts';
+import { record_send_refusal } from './send.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import {
   backend_supports_active_steering,
   PromptDeliveryInjected,
   PromptDeliveryMode,
   PromptDeliveryQueued,
+  PromptDeliveryRefused,
   PromptDeliveryRefusalReason as R,
   PromptDeliveryStarted,
   PromptDeliverySuppressed,
@@ -34,6 +44,7 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecycle.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
+import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
 import { Deferred } from '../../core/deferred.ts';
@@ -47,6 +58,8 @@ import {
   PromptDiscardedEventPayload,
 } from '../events.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { same_reference } from '../../executor/child_reference.ts';
+import { decode_json } from '../../executor/protocol.ts';
 
 function settle_phase(state: ConversationState): void {
   set_phase(state, state.running_turn === null ? 'idle' : 'running');
@@ -343,7 +356,9 @@ async function attempt_steer(
   token: TurnToken,
   child: BackendChild,
   message: Message,
+  files: SteerFilePreparation | null,
 ): Promise<SteerAttempt> {
+  const prepared_files_command_id = files?.kind === 'ready' ? files.command_id : undefined;
   const attempt = await host.begin_attempt(state, token, O.steer);
   const decisions = await state.lock.run(async () => {
     const { decisions: result } = await host.persist(state, () =>
@@ -402,6 +417,7 @@ async function attempt_steer(
         child.steer(token, message.content, {
           sender_content: message.content,
           sender_label: message.sender_label,
+          ...(prepared_files_command_id === undefined ? {} : { prepared_files_command_id }),
         }),
       ),
     );
@@ -564,12 +580,96 @@ async function record_steer_outcome(
   }
   return fate;
 }
+function has_files(message: Message): boolean {
+  return message.content.some((piece) => !(piece instanceof MessageText));
+}
+
+function prepare_steer_files(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  child: BackendChild,
+  turn: TurnToken,
+  resume: boolean,
+): Promise<SteerFilePreparation> {
+  const database = host.options.store.start_admission_database;
+  const attempts = recipient_attempts_for(database, state.record.conversation_id, [message]);
+  const prepare = child.prepare_steer_files?.bind(child);
+  if (attempts.length === 0 || prepare === undefined)
+    return Promise.resolve({ kind: 'unavailable' });
+  let command_id: string | undefined;
+  if (resume) {
+    const prior = database.read((sql) => read_steer_file_preparation(sql, attempts[0]!));
+    if (prior !== undefined) {
+      const command = decode_json(prior.command_json, 'MailboxCommand').child_command!;
+      if (
+        !child.reference ||
+        !same_reference(command.child, child.reference) ||
+        !same_turn(command.turn, turn)
+      )
+        return Promise.resolve({ kind: 'unavailable' });
+      command_id = command.command_id;
+    }
+  }
+  return with_recipient_attempts(attempts, () => prepare(turn, message.content, command_id));
+}
+
+async function prepare_active_steer(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  target: { child: BackendChild; turn: TurnToken; backend: BackendInstanceId },
+  resume: boolean,
+): Promise<{ lease: LockLease; files: SteerFilePreparation }> {
+  const { child, turn, backend } = target;
+  const prepared = await prepare_steer_files(host, state, message, child, turn, resume);
+  const lease = await host.acquire_settled(state);
+  try {
+    if (state.restart_retired)
+      throw new PlannerError('retry_later', 'This Worker conversation was restarted');
+    host.options.store.start_admission_database.read((sql) =>
+      require_recipient_target(sql, `${state.record.conversation_id}:${message.sender_message_id}`),
+    );
+    if (state.child === child && state.record.backend_key === backend && !state.being_killed) {
+      if (prepared.kind === 'refused') return { lease, files: prepared };
+      if (
+        prepared.kind === 'ready' &&
+        same_turn(state.running_turn?.token ?? null, turn) &&
+        active_steer_hold_reason(host, state, message) === null &&
+        host.execution_refusal(state.record.conversation_id) === null
+      )
+        return { lease, files: prepared };
+    }
+    return { lease, files: { kind: 'unavailable' } };
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
+}
+
+async function refuse_steer_files(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  reason: string,
+): Promise<PromptDeliveryRefused> {
+  const refusal_reason = R.write_to_backend_failed;
+  await record_send_refusal(
+    host,
+    state,
+    message,
+    refusal_reason,
+    recorded_failure_detail(reason) ?? undefined,
+  );
+  return new PromptDeliveryRefused({ refusal_reason });
+}
+
 export function active_steer_hold_reason(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
 ): PromptQueueReason | null {
-  if (message.content.some((piece) => !(piece instanceof MessageText)))
+  if (has_files(message) && !state.child?.supports_steer_file_preparation?.())
     return PromptQueueReason.attachment;
   if (message.selection_change !== null) return PromptQueueReason.run_change;
   if (
@@ -588,7 +688,8 @@ export async function steer(
   state: ConversationState,
   message: Message,
 ): Promise<PromptDeliveryFate> {
-  const lease = await host.acquire_settled(state);
+  let lease: LockLease | null = await host.acquire_settled(state);
+  let files: SteerFilePreparation | null = null;
   let reservation: ReservedTurn | null = null;
   let queued: PromptDeliveryQueued | null = null;
   let child: BackendChild | null = null;
@@ -613,8 +714,24 @@ export async function steer(
       if (reason !== null) queued = host.hold_prompt(state, { ...message, queue_reason: reason });
     }
     if (!reservation && !queued) {
-      child = state.child;
+      child = state.child!;
       token = state.running_turn!.token;
+      if (has_files(message)) {
+        const target = { child, turn: token, backend: state.record.backend_key };
+        lease.release();
+        lease = null;
+        ({ lease, files } = await prepare_active_steer(host, state, message, target, true));
+        if (files.kind === 'refused') {
+          lease.release();
+          lease = null;
+          return refuse_steer_files(host, state, message, files.reason);
+        }
+        if (files.kind === 'unavailable')
+          return host.hold_prompt(state, {
+            ...message,
+            queue_reason: PromptQueueReason.steer_refused,
+          });
+      }
       held_before = state.held_prompts.map((held) => held.held_prompt_id);
       await host.persist(state, () =>
         host.options.store.all_sender_messages_are_manager_notices(state.record.conversation_id, [
@@ -625,12 +742,12 @@ export async function steer(
       state.steer_settlements.add(barrier);
     }
   } finally {
-    lease.release();
+    lease?.release();
   }
   if (reservation) return host.deliver_and_finalize(state, reservation, [message], false);
   if (queued) return queued;
   try {
-    const result = await attempt_steer(host, state, token!, child!, message);
+    const result = await attempt_steer(host, state, token!, child!, message, files);
     if (result.outcome instanceof PromptDeliverySuppressed) return result.outcome;
     if (result.outcome instanceof BackendSteerRefused) {
       await host.persist(state, () =>
@@ -671,7 +788,8 @@ export async function promote_held_prompt(
   identity: string,
   mode: HeldPromptPromotionMode,
 ): Promise<PromptDeliveryFate | null> {
-  const lease = await host.acquire_settled(state);
+  let lease: LockLease | null = await host.acquire_settled(state);
+  let files: SteerFilePreparation | null = null;
   let message: Message | null = null;
   let reservation: ReservedTurn | null = null;
   let child: BackendChild | null = null;
@@ -722,6 +840,12 @@ export async function promote_held_prompt(
     } else {
       if (message.selection_change !== null)
         return new PromptDeliveryQueued({ queue_position: index + 1 });
+      if (
+        has_files(message) &&
+        state.child?.reference &&
+        !state.child.supports_steer_file_preparation?.()
+      )
+        return new PromptDeliveryQueued({ queue_position: index + 1 });
       begin_held(state, message);
       held_before = state.held_prompts.slice(0, index).map((held) => held.held_prompt_id);
       state.held_prompts.splice(index, 1);
@@ -736,19 +860,61 @@ export async function promote_held_prompt(
           : null;
       if (reason) immediate = keep_refused_promotion(host, state, message, held_before, reason);
       else {
-        child = state.child;
+        child = state.child!;
         token = state.running_turn!.token;
-        await host.persist(state, () =>
-          host.options.store.all_sender_messages_are_manager_notices(state.record.conversation_id, [
-            message!.sender_message_id,
-          ]),
-        );
-        barrier = new Deferred<void>();
-        state.steer_settlements.add(barrier);
+        if (has_files(message) && child.reference) {
+          const target = { child, turn: token, backend: state.record.backend_key };
+          lease.release();
+          lease = null;
+          try {
+            ({ lease, files } = await prepare_active_steer(host, state, message, target, false));
+          } catch (error) {
+            await state.lock.run(() => {
+              if (state.restart_retired || state.closing) finish_held(state, message!);
+              else
+                keep_refused_promotion(
+                  host,
+                  state,
+                  message!,
+                  held_before,
+                  R.remote_steer_not_delivered,
+                );
+            });
+            host.schedule_drain(state);
+            throw error;
+          }
+          if (files.kind === 'refused') {
+            lease.release();
+            lease = null;
+            try {
+              return await refuse_steer_files(host, state, message, files.reason);
+            } finally {
+              await state.lock.run(() => finish_held(state, message!));
+            }
+          }
+          if (files.kind === 'unavailable')
+            immediate = keep_refused_promotion(
+              host,
+              state,
+              message,
+              held_before,
+              R.remote_steer_not_delivered,
+            );
+        }
+        if (immediate === null) {
+          await host.persist(state, () =>
+            host.options.store.all_sender_messages_are_manager_notices(
+              state.record.conversation_id,
+              [message!.sender_message_id],
+            ),
+          );
+          barrier = new Deferred<void>();
+          state.steer_settlements.add(barrier);
+        }
       }
     }
   } finally {
-    lease.release();
+    lease?.release();
   }
   if (reservation) {
     try {
@@ -763,7 +929,7 @@ export async function promote_held_prompt(
     return immediate;
   }
   try {
-    const result = await attempt_steer(host, state, token!, child!, message!);
+    const result = await attempt_steer(host, state, token!, child!, message!, files);
     if (result.outcome instanceof PromptDeliverySuppressed) return result.outcome;
     if (result.outcome instanceof BackendSteerRefused) {
       const { refusal_reason } = result.outcome;

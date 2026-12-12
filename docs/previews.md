@@ -26,6 +26,10 @@ A restarted app can keep its address. If the listener disappears, the machine gi
 
 A generation ends if the machine cannot verify a replacement in time, the Ticket or worktree becomes unavailable, or the Chief stops the preview or prepares a new one. A lost relay, a machine restart, or a home restart also ends it. The home keeps the latest reason in memory. The old address and `panels preview show` report that reason until the next preparation.
 
+Each end carries its reason. The side that ends a channel sends the reason in the close frame, and a stopping machine sends "The preview machine stopped.". A channel can also close with no reason, for example when the network drops. The home then records the close code and whether the machine is still present. It reports "The preview machine disconnected." only when the machine is gone. The machine logs its own cause, such as a socket error or a missed heartbeat.
+
+Each relay has its own connection to the home. It never borrows a socket from the machine's shared request pool. A pooled socket can carry that pool's idle timer, and the timer once closed live previews about 15 seconds after a workspace read.
+
 Previews need trusted Tailscale ingress to be configured on the live host. Without it there are none. Previews run on the Ticket's assigned machine, on Linux x86_64 or Apple Silicon. Machine code keeps native process evidence. The server keeps the destination, generation, and preview state. The Tickets of the server's own machine also run through machine code, so they use the same path. The server never checks an application folder or process on its own disk. If the machine's code is too old for this request, the server asks for an update first.
 
 ## Native Mac evidence
@@ -57,5 +61,6 @@ Preview traffic passes through the server and machine code. Panels caps concurre
 
 - `server/previews/`: registry, proxy, process checks on Linux and the Mac, and the CLI. Limits are in `config.ts` and `limits.ts`.
 - `server/executor/registry.ts`: the mailbox request to the Ticket's machine. `server/previews/machine.ts` answers it on the machine.
+- `server/tests/preview_soak.ts`: a manual soak on private homes, outside the test suite. Its header gives the usage.
 
-_Last verified: 2026-11-30._
+_Last verified: 2026-12-11._

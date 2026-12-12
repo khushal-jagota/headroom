@@ -21,9 +21,15 @@ import type {
   MachineCommandServiceContract,
   OwedOutput,
 } from './command_contracts.ts';
-import { input_file_ids } from '../inputs.ts';
+import { command_input_file_ids } from '../../input_files.ts';
 import { dispatch_command } from './commands.ts';
-import { error_message, error_outcome, owed_outputs, same_wire } from './logic/outcomes.ts';
+import {
+  error_message,
+  error_outcome,
+  outcome,
+  owed_outputs,
+  same_wire,
+} from './logic/outcomes.ts';
 
 class Record implements MachineCommandRecordView {
   readonly command: ChildCommand;
@@ -175,7 +181,22 @@ export class MachineCommandService implements MachineCommandServiceContract {
     const command = record.command;
     if (this.withdrawn.has(command.command_id))
       throw new MachineChildAdmissionRefused(withdrawal_message);
-    if (command.operation !== 'stop' && input_file_ids(command).length) {
+    const file_ids = command_input_file_ids(command);
+    if (command.arguments.kind === 'steer' && command.arguments.prepared_files_command_id) {
+      const prepared = this.commands.get(command.arguments.prepared_files_command_id);
+      if (
+        prepared?.command.arguments.kind !== 'prepare_steer_files' ||
+        prepared.outcome?.disposition !== 'succeeded' ||
+        !same_reference(prepared.command.child, command.child) ||
+        command.turn === null ||
+        prepared.command.turn === null ||
+        !same_wire(prepared.command.turn, command.turn, 'TurnToken') ||
+        !file_ids.every((id) => command_input_file_ids(prepared.command).includes(id))
+      )
+        throw new MachineChildAdmissionRefused('Verified steer inputs are unavailable');
+      return;
+    }
+    if (file_ids.length) {
       const preparation = new AbortController();
       record.preparation = preparation;
       try {
@@ -201,13 +222,12 @@ export class MachineCommandService implements MachineCommandServiceContract {
     let result: CommandOutcome;
     try {
       await this.prepare(record);
-      result = await dispatch_command(
-        this.dependencies,
-        record.command,
-        this.start_failed,
-        this,
-        () => this.mark_invoking(record),
-      );
+      result =
+        record.command.operation === 'prepare_steer_files'
+          ? outcome(record.command, 'succeeded', {})
+          : await dispatch_command(this.dependencies, record.command, this.start_failed, this, () =>
+              this.mark_invoking(record),
+            );
     } catch (error) {
       result = error_outcome(record.command, error);
     }

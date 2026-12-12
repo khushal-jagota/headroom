@@ -18,7 +18,7 @@ The sidebar follows one saved Manager order across web, desktop, and iPhone. The
 
 Each Manager conversation and the Chief run through the machine code of their machine, as Tickets do. At install that machine is the server's machine, and a new conversation keeps the machine of the one it replaces. Each child receives its own credential from that machine code. `PLAN_ACTOR=manager` and `PLAN_MANAGER_ID` describe its role and workspace, but do not establish authority. The server resolves the Manager from its canonical conversation association. The CLI sends each request through machine code automatically, including through `panels api` for an operation without a dedicated command.
 
-A Manager's home is its files folder on its machine. Each new Manager conversation sets it up the same way as a Ticket folder: a `logs/` folder where the Manager notes problems, an empty `rules/` folder for how this Manager works, and a CLAUDE.md and an AGENTS.md. The two files hold the same short router: that the Manager's job is in the `panels-manager` skill, where things go in the home, and what to read next. The Manager's start prompt says only to load the skills, and where the repositories are. Panels writes each of these only when it is missing, and never changes it after that. The home is the Manager's own, and the Manager keeps its router current. Manager files retain `/files/sprint-items/` addresses so that existing Ticket links still open. The Chief's home has its own [read-only address](conversations.md). Historical migration backfills remain isolated from current navigation writes.
+A Manager's home is its files folder on its machine. Each new Manager conversation sets it up the same way as a Ticket folder: a `logs/` folder where the Manager notes problems, an empty `rules/` folder for how this Manager works, and a CLAUDE.md and an AGENTS.md. The two files hold the same short router: that the Manager's job is in the `panels-manager` skill, where things go in the home, and what to read next. The Manager's start prompt says only to load the skills, and where the repositories are. Panels writes each of these only when it is missing, and never changes it after that. The home is the Manager's own, and the Manager keeps its router current. Panels publishes Manager files under `/files/managers/`. Existing links still open. The Chief's home has its own [read-only address](conversations.md). Historical migration backfills remain isolated from current navigation writes.
 
 ## Chief
 
@@ -48,7 +48,8 @@ The owner, Chief, Managers, and Workers talk through Send Message, which deliver
 
 Some events become **notices**, real prompts sent to the responsible Chief or Manager conversation:
 
-- a Ticket proposal parked for that Manager or for Chief;
+- a Ticket proposal parked for that Manager or for Chief, with the mover's name if the review changed hands;
+- a review that someone other than either holder moves away from that Manager or Chief;
 - a worker step erroring on an ordinary Manager's child Ticket;
 - a Ticket turn failing when an agent holds that Ticket's review;
 - a [measure source](measures.md) failing when that Manager or Chief is responsible for it;
@@ -76,7 +77,7 @@ The Workspace shows Chief first, then active Managers with their Tickets grouped
 
 The web sidebar saves its Focus choice. All shows the available Ticket groups. Focus hides agent-owned work and Tickets that need an agent's approval, with an exception for Tickets with a message for the owner. Managers only shows Chief and Manager cards without their Tickets. Settled works the same in all three views.
 
-The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and Needs your approval and Yours start open. The choice lasts for the visit. A group with no Tickets is not shown. A closed group shows how many Tickets it holds. A closed active group also keeps the rows that wait on the owner's approval or hold a message for the owner. Its unread Tickets come from the parent's own unread list, so the group keeps them even past the rows it has loaded. A closed Backlogged or Done group shows no rows. Each active group reads its own window of rows, on Manager pages and on the Chief page alike.
+The Tickets box appears below the header, before the page document. It uses the sidebar's group labels, order and row marks and shows its Tickets regardless of the sidebar's Focus choice. Backlogged and Done are groups at the end. Each group heading opens and closes its group, and Needs your approval and Yours start open. The choice lasts for the visit. A group with no Tickets is hidden. Open groups load one page of rows at a time. Closed groups request their counts. Needs your approval also requests its rows when closed. Closed active groups keep unread rows from the parent's unread list. Backlogged and Done load their rows when opened.
 
 Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 

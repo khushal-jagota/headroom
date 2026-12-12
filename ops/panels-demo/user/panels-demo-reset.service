@@ -1,0 +1,6 @@
+[Unit]
+Description=Restore the Panels Apple review sample data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user try-restart panels-demo.service

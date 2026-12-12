@@ -109,7 +109,7 @@ export function managed_href(href: string, origin: string): string | null {
     kind === 'tickets'
       ? /^t_[a-z0-9]+$/
       : kind === 'managers'
-        ? /^si_[a-z0-9]+$/
+        ? /^(?:si|m)_[a-z0-9]+$/
         : kind === 'chief'
           ? /^$/
           : null;

@@ -180,6 +180,7 @@ export class MachineLeaseLoop {
       backend_controls: true,
       recorded_usage: true,
       ticket_previews: true,
+      prepare_steer_files: true,
     };
   }
   lease_once(): Promise<boolean> {

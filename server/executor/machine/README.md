@@ -48,7 +48,9 @@ Shutdown retains this task until its filesystem work settles.
 
 Managed starts use the shared Ticket workspace preparation and repository selector.
 An unmapped executor-default start creates a plain work folder.
-The Chief and each Manager start in their own home: the server's `data/files/chief` and `data/files/sprint-items/<id>` on the server's own machine code, otherwise `chief/` and `managers/<id>/` under the executor root. A Manager's home always has `artifacts/`, and outside the server's folder it gets the same home files the server writes. Any other conversation keeps the workspace its start names.
+The Chief and each Manager start in their own home. Local machine code uses the server's served folders. Joined machines use `chief/` and `managers/<id>/` under the executor root. A Manager's home always has `artifacts/`, and outside the server's folder it gets the same home files the server writes. Any other conversation keeps the workspace its start names.
+An ID migration can bind a replacement Manager ID to an existing folder in `manager-workspaces.json` in the stopped executor root. This map uses Manager IDs as keys and single folder names as values. It cannot bind the same folder twice or create a missing bound home. The new Manager keeps its working directory and provider session cursor. Artifact sync uses its current ID. Ordinary starts do not write bindings.
+
 The runner registers the physical identity before provider creation and checks that identity again under the workspace lock.
 Registration waits release that lock so another Ticket can prepare its own folder.
 Cleanup uses the same lock and the shared `stop_and_publish` owner before physical retirement.

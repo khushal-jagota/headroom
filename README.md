@@ -16,7 +16,9 @@ Use your existing Codex or Claude login, including subscription access where you
 
 The agents run on the host machine. You use the browser on your phone or computer to give instructions, answer questions, read results, and approve work.
 
-Add it to your home screen. Dictate a message or a change to a plan. Get a notification when something needs approval or an agent needs your help. Choose which notifications you want.
+The native [Panels for iPhone](ops/mac-home/installation.md#panels-for-iphone) beta uses TestFlight and connects to the same home.
+
+Add the browser app to your home screen. Dictate a message or a change to a plan. Get a notification when something needs approval or an agent needs your help. Choose which notifications you want.
 
 Your host needs to stay running and be reachable from your phone. Phone push notifications need HTTPS; on iPhone, they use the home-screen app.
 

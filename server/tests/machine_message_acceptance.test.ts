@@ -697,6 +697,143 @@ test('a Worker message is accepted, shown and answered around a stalled owner PN
   );
 }, 60_000);
 
+// A single private Mac destination and existing peer prove that independent mailbox and
+// conversation lanes really remain free while the authenticated file response is held.
+test('active steers prepare verified files before native delivery and preserve one message on fallback', async () => {
+  const started = performance.now();
+  const notes = 'proof.txt';
+  const picture = 'proof.png';
+  const note_bytes = Buffer.from('Private attachment bytes');
+  await writeFile(join(root, notes), note_bytes);
+  await writeFile(join(root, picture), Buffer.from(PNG, 'base64'));
+  const send = async (text: string, names: string[] = []) => {
+    const line = await panels(chief_conversation, [
+      'send-message',
+      '--ticket',
+      worker.ticket_id,
+      '--json',
+      '--message',
+      text,
+      ...names.flatMap((name) => ['--file', join(root, name)]),
+    ]);
+    const result = JSON.parse(line);
+    expect(result.fate).toBe('accepted');
+    return result.message_id as string;
+  };
+  const status = async (id: string) =>
+    JSON.parse(await panels(chief_conversation, ['message', 'status', id, '--json']));
+  const reaches = (id: string, outcome: string) =>
+    until(
+      () => status(id),
+      (value) => value.outcome === outcome,
+    );
+  const input_for = async (text: string) =>
+    (await calls()).attachment_inputs.filter((item: any) => item.text.includes(text));
+  const ending = async () => {
+    await command('emit', { kind: 'end', conversation_id: worker.conversation_id });
+    await until(
+      () => server!.core.is_running(worker.conversation_id),
+      (running) => !running,
+    );
+  };
+  await command('configure', { fail_download: false });
+  if (await server!.core.is_running(worker.conversation_id)) await ending();
+
+  const idle = await send('Idle file proof', [notes]);
+  await reaches(idle, 'delivered');
+  const [idle_input] = await input_for('Idle file proof');
+  const note = { name: notes, media_type: 'text/plain', base64: note_bytes.toString('base64') };
+  expect(idle_input).toMatchObject({ mode: 'prompt', attachments: [note] });
+
+  try {
+    await command('configure', { hold_download: true });
+    const before_download = (await calls()).downloads.length;
+    const multiple = await send('Active files proof', [notes, picture]);
+    await reaches(multiple, 'preparing_files');
+    expect(await panels(chief_conversation, ['message', 'status', multiple])).toBe(
+      `preparing files on the recipient machine · ${multiple}`,
+    );
+    await until(calls, (value) => value.downloads.length === before_download + 1);
+    const text = await send('Text passes the slow download');
+    await reaches(text, 'delivered');
+    expect(events_for(worker.conversation_id, text)).toEqual([{ kind: 'prompt', mode: 'steer' }]);
+    // The existing ten-second steer deadline would have elapsed during this download.
+    await pause(10_100);
+    expect(await input_for('Active files proof')).toEqual([]);
+    const downloads = (await calls()).downloads.length;
+    await command('configure', { hold_download: false });
+    await reaches(multiple, 'delivered');
+    expect(await input_for('Active files proof')).toEqual([
+      expect.objectContaining({
+        mode: 'steer',
+        turn: idle_input.turn,
+        attachments: [note, { name: picture, media_type: 'image/png', base64: PNG }],
+      }),
+    ]);
+    expect((await calls()).downloads).toHaveLength(downloads + 1);
+
+    await command('configure', { fail_download: true });
+    const failed = await send('Unverifiable file proof', [notes]);
+    const refusal = await reaches(failed, 'refused');
+    expect(refusal.reason).toContain('executor download lacks its length or digest');
+    expect(await input_for('Unverifiable file proof')).toEqual([]);
+
+    await command('configure', { fail_download: false, hold_download: true });
+    const changed = await send('Turn ended during download', [notes]);
+    await reaches(changed, 'preparing_files');
+    await ending();
+    await command('configure', { hold_download: false });
+    await reaches(changed, 'delivered');
+    expect(await input_for('Turn ended during download')).toEqual([
+      expect.objectContaining({
+        mode: 'prompt',
+        turn: expect.objectContaining({ turn_number: idle_input.turn.turn_number + 1 }),
+        attachments: [note],
+      }),
+    ]);
+
+    await command('configure', { uncertain_steer: true });
+    const message_id = randomUUID();
+    const send_uncertain = () =>
+      http(`/api/tickets/${worker.ticket_id}/conversation/send`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: [
+            { piece: 'text', text: 'Uncertain file steer' },
+            { piece: 'image', data: PNG, media_type: 'image/png', file_name: picture },
+          ],
+          mode: 'steer',
+          sender_label: 'You',
+          sender_message_id: message_id,
+        }),
+      });
+    expect(await send_uncertain()).toMatchObject({ fate: 'accepted', message_id });
+    await until(
+      () => events_for(worker.conversation_id, message_id),
+      (events) => events.some((event) => event.kind === 'prompt_delivery_uncertain'),
+    );
+    await send_uncertain();
+    await ending();
+    expect(await input_for('Uncertain file steer')).toEqual([
+      expect.objectContaining({ mode: 'steer' }),
+    ]);
+    expect(await pending_ids(worker.conversation_id)).not.toContain(message_id);
+    expect(events_for(worker.conversation_id, message_id)).toEqual([
+      { kind: 'prompt_delivery_uncertain', mode: 'steer' },
+    ]);
+  } finally {
+    await command('configure', {
+      hold_download: false,
+      fail_download: false,
+      uncertain_steer: false,
+    });
+  }
+  console.info('ACTIVE_ATTACHMENT_BOUNDARY', {
+    elapsed_ms: Math.round(performance.now() - started),
+    extra_hosts: 0,
+  });
+}, 90_000);
+
 // A real process exit and the executor's ordered outbox must not deadlock a rebind.
 test.each(['SIGTERM', 'SIGKILL'] as const)(
   'a stopped Manager child recovers its conversation after %s',

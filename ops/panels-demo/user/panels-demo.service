@@ -1,0 +1,31 @@
+[Unit]
+Description=Panels Apple review demo
+Requires=panels-demo.socket
+After=panels-demo.socket
+
+[Service]
+Type=simple
+WorkingDirectory=%h/panels-demo/app
+EnvironmentFile=%h/panels-demo/app/revision.env
+# The socket unit opens the port on the host and hands it over as descriptor 3.
+ExecStart=/usr/bin/env -i HOME=%h/panels-demo/state TMPDIR=%h/panels-demo/state PATH=/usr/bin:/bin /usr/bin/node server/demo/main.ts %h/panels-demo/state 18867 ${PANELS_DEMO_REVISION} 3
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=90
+UMask=0077
+PrivateUsers=yes
+PrivateNetwork=yes
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/panels-demo/app
+TemporaryFileSystem=%h/panels-demo/state:rw,size=64M,nr_inodes=4096,mode=0700
+ProtectSystem=strict
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=64
+SystemCallArchitectures=native
+SystemCallFilter=~connect
+RestrictAddressFamilies=none

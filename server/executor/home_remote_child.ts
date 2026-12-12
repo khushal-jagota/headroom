@@ -6,6 +6,7 @@ import type {
   BackendChild,
   BackendEventSink,
   ChildReference,
+  SteerFilePreparation,
   TurnToken,
 } from '../conversation/backends/contracts.ts';
 import {
@@ -20,6 +21,7 @@ import { recorded_failure_detail } from '../conversation/logic/backend_events.ts
 import { pure_posix_path } from '../core/python_path.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
+import { stored_file_ids } from './input_files.ts';
 import { now_ms } from './clock.ts';
 import { ProtocolRefused, ExecutorValidationError } from './protocol.ts';
 import { inspect } from 'node:util';
@@ -47,6 +49,10 @@ export interface RemoteChildCommands {
     options: { signal: AbortSignal },
   ): Promise<WireTypes['CommandOutcome']>;
   machine_is_present(): boolean;
+  supports_steer_file_preparation?(child: ChildReference): boolean;
+  prepare_steer_files?(
+    command: WireTypes['ChildCommand'],
+  ): Promise<WireTypes['CommandOutcome'] | null>;
   deliver_steer(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | LateSteer | null>;
@@ -283,6 +289,42 @@ export class MachineRemoteChild implements BackendChild {
       agent_acceptance_proven: outcome.result.agent_acceptance_proven === true,
     });
   }
+  supports_steer_file_preparation(): boolean {
+    return this.commands.supports_steer_file_preparation?.(this.reference) === true;
+  }
+  async prepare_steer_files(
+    turn: TurnToken,
+    content: MessageContent,
+    existing_command_id?: string,
+  ): Promise<SteerFilePreparation> {
+    if (!this.supports_steer_file_preparation() || !this.commands.prepare_steer_files)
+      return { kind: 'unavailable' };
+    const command = this.command(
+      { kind: 'prepare_steer_files', stored_file_ids: stored_file_ids(content) },
+      turn,
+    );
+    let outcome: WireTypes['CommandOutcome'] | null;
+    try {
+      outcome = await this.commands.prepare_steer_files(
+        existing_command_id === undefined
+          ? command
+          : { ...command, command_id: existing_command_id },
+      );
+    } catch (error) {
+      if (error instanceof ProtocolRefused) return { kind: 'unavailable' };
+      throw error;
+    }
+    if (outcome === null || !this.supports_steer_file_preparation()) return { kind: 'unavailable' };
+    if (outcome.disposition === 'succeeded')
+      return { kind: 'ready', command_id: outcome.command_id };
+    if (
+      outcome.disposition === 'refused' &&
+      outcome.result.error_type === 'PromptWriteRefused' &&
+      typeof outcome.result.error_message === 'string'
+    )
+      return { kind: 'refused', reason: outcome.result.error_message };
+    return { kind: 'unavailable' };
+  }
   async steer(
     turn: TurnToken,
     content: MessageContent,
@@ -298,6 +340,7 @@ export class MachineRemoteChild implements BackendChild {
         this.command(
           {
             kind: 'steer',
+            prepared_files_command_id: options.prepared_files_command_id,
             content: [...content],
             sender_content: options.sender_content == null ? null : [...options.sender_content],
             sender_label: options.sender_label,

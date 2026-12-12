@@ -107,7 +107,3 @@ Today membership is retired. Preserve all other continuation rules. Do not creat
 or Sprint planning Tickets, restore calendar writers, or invent replacement activation
 or recurring review machinery. Historical records remain readable. Cancelled planning
 Workers preserve their original history and proposals without actionable approvals.
-
-
-If PLAN_MANAGER_ID is absent, use the retained PLAN_SPRINT_ITEM_ID for the same Manager. If both differ, stop and report the identity conflict.
-

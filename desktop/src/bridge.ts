@@ -52,6 +52,8 @@ export interface PanelsBridge {
    * The page opens its own WebSocket with them: a socket cannot pass through the `panels://` relay.
    */
   liveConnection(): Promise<LiveConnection | null>;
+  /** Subscribe to native resume events and return a function that removes the listener. */
+  onResume?(listener: (resumedAt: number) => void): () => void;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
 }
@@ -64,6 +66,9 @@ export interface DesktopWindowState {
 
 /** The channel that carries `DesktopWindowState` from the main process to the page. */
 export const WINDOW_STATE_CHANNEL = 'panels:window-state';
+
+/** The channel that carries the native resume time to the workspace. */
+export const RESUME_CHANNEL = 'panels:resume';
 
 /** Each call travels on the channel `panels:<method name>`. */
 export function bridgeChannel(method: keyof PanelsBridge): string {

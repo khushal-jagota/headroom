@@ -226,7 +226,7 @@ export function managerFileTarget(
   managerId: string,
   path: string
 ): Extract<FilePreviewTarget, { kind: "manager-file" }> | null {
-  if (!/^si_[a-z0-9]+$/.test(managerId) || !safeManagedPath(path)) return null;
+  if (!/^(?:si|m)_[a-z0-9]+$/.test(managerId) || !safeManagedPath(path)) return null;
   return { kind: "manager-file", managerId, path };
 }
 

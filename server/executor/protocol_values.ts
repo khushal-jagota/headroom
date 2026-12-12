@@ -23,7 +23,7 @@ function command_admission(command: ChildCommand): boolean {
   const args = command.arguments;
   if (args.kind !== command.operation)
     throw new ExecutorValidationError('Command operation conflicts with its arguments.');
-  if ((args.kind === 'write_prompt' || args.kind === 'steer') && command.turn === null)
+  if (['write_prompt', 'steer', 'prepare_steer_files'].includes(args.kind) && command.turn === null)
     throw new ExecutorValidationError('Prompt commands require their exact turn.');
   if (args.kind === 'answer_permission_ask' || args.kind === 'answer_user_input') {
     const answer = args.answer;

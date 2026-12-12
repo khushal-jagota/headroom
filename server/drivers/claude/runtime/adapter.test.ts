@@ -1,3 +1,4 @@
+import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
 import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
@@ -11,6 +12,7 @@ import { ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import {
   AgentMessageCompleted,
   BackendStreamEnded,
+  BackendSteerAccepted,
   BackendSpawnFailed,
   BackendInitializationTimeout,
   NeedsRebind,
@@ -592,6 +594,56 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
     expect(after_first_end.some((event) => event instanceof TokenUsageReported)).toBe(true);
   } finally {
     await child.stop();
+  }
+});
+
+// Capture the SDK's input, including the bytes encoded for its native image block.
+it.each(attachment_cases)('Claude sends %s in both a new turn and a steer', async (shape) => {
+  const conversation_id = 'attachment-input';
+  const input = await attachment_inputs(conversation_id, shape);
+  const content: unknown[] = [];
+  const state = await live_child(conversation_id, {
+    message_files: input.files,
+    client: {
+      async query(prompt) {
+        if (typeof prompt === 'string') content.push([{ type: 'text', text: prompt }]);
+        else for await (const user of prompt) content.push(user.message.content);
+      },
+    },
+  });
+  const turn = { conversation_id, turn_number: 1 };
+  const options = { sender_label: 'Owner', sender_content: input.content };
+  try {
+    await state.child.write_prompt(turn, input.content, {
+      ...options,
+      mode: 'steer',
+      selection_change: null,
+    });
+    await expect(state.child.steer(turn, input.content, options)).resolves.toBeInstanceOf(
+      BackendSteerAccepted,
+    );
+    const pieces = [
+      { type: 'text', text: expect.stringContaining(input.text) },
+      ...(input.file_path
+        ? [{ type: 'text', text: expect.stringContaining(input.file_path) }]
+        : []),
+      ...(input.image_path
+        ? [
+            {
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: 'image/png',
+                data: input.image.toString('base64'),
+              },
+            },
+          ]
+        : []),
+    ];
+    expect(content).toEqual([pieces, pieces]);
+  } finally {
+    await state.child.stop();
+    await input.close();
   }
 });
 

@@ -148,6 +148,8 @@ export interface World {
   settle(options?: { busy_supervisors?: boolean }): Promise<void>;
   advance(seconds: number): void;
   ticket(id: string): Promise<any>;
+  /** Text the owner sees in the Ticket conversation. */
+  owner_messages(ticket: string): Promise<string[]>;
   /** The revision an open browser reads for the Ticket's workspace. */
   workspace_revision(ticket: string): Promise<string>;
   review(): Promise<any>;
@@ -655,6 +657,16 @@ export async function open_world(): Promise<World> {
       clock.set(now);
     },
     ticket: read_ticket,
+    async owner_messages(ticket) {
+      const conversation_id = ticket_conversation(ticket);
+      if (conversation_id === null) throw new Error('Ticket has no conversation');
+      const { events } = ok(
+        await call('GET', `/conversation/conversations/${conversation_id}/events`, undefined, null),
+      );
+      return (events as { kind: string; payload: { text: string } }[])
+        .filter((event) => event.kind === 'message_to_owner')
+        .map((event) => event.payload.text);
+    },
     async workspace_revision(ticket) {
       const key = `/api/tickets/${ticket}/workspace`;
       const keys = encodeURIComponent(JSON.stringify([key]));
