@@ -5,31 +5,6 @@ enum AppDestination: Hashable {
     case review, chief, manager(String), settings
 }
 
-/// What sits below an open artifact, chosen by where it was opened from: the composer
-/// of that page's conversation, or the Review card's own note or reply.
-enum ArtifactDock: Hashable {
-    case conversation(ConversationOwner)
-    case reviewProposal(itemID: String)
-    case reviewMessage(itemID: String)
-}
-
-enum AppRoute: Hashable {
-    case chief
-    /// The full conversation page. `linked` marks a link to one exact conversation,
-    /// which reads as history once a newer conversation becomes current.
-    case conversation(owner: ConversationOwner, id: String?, linked: Bool = true)
-    case orchestrator(String)
-    case ticket(String)
-    case artifact(owner: ArtifactOwner, path: String, title: String, dock: ArtifactDock)
-    case usage, vps, settings, updates
-}
-
-extension AppRoute {
-    static func artifact(_ target: ArtifactTarget, dock: ArtifactDock) -> AppRoute {
-        .artifact(owner: target.owner, path: target.path, title: target.title, dock: dock)
-    }
-}
-
 /// Pushes a route onto the current destination's page path, so the page
 /// survives a move to another destination and back.
 struct OpenRouteAction {
@@ -47,6 +22,23 @@ struct CloseArtifactsAction {
 extension EnvironmentValues {
     @Entry var openRoute = OpenRouteAction { _ in }
     @Entry var closeArtifacts = CloseArtifactsAction {}
+}
+
+struct ProseLinkNavigation: ViewModifier {
+    let conversationOwner: ConversationOwner
+    @Environment(AppStore.self) private var store
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
+
+    func body(content: Content) -> some View {
+        content.environment(\.openURL, OpenURLAction { url in
+            guard let route = AppRoute.proseLink(url, baseURL: store.baseURL, conversationOwner: conversationOwner)
+            else { return .systemAction }
+            if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
+            else { openRoute(route) }
+            return .handled
+        })
+    }
 }
 
 /// A NavigationStack whose pushes all go through one page path. A page and the full
@@ -73,6 +65,8 @@ struct RouteStack<Root: View>: View {
 struct RouteDestination: View {
     let route: AppRoute
     @Environment(AppStore.self) private var store
+    @Environment(ReviewSavedWork.self) private var savedReviewWork
+    @Environment(ReviewSession.self) private var reviewSession
     private var pageEdits: PageSessionRoute { store.pageEdits }
     var body: some View {
         destination
@@ -82,6 +76,9 @@ struct RouteDestination: View {
     @ViewBuilder private var destination: some View {
         switch route {
         case .chief: ChiefView(editOwner: pageEdits)
+        case .review:
+            ReviewView(savedWork: savedReviewWork, session: reviewSession, startsOnSummary: true)
+                .toolbar(.visible, for: .navigationBar)
         case .conversation(let owner, let id, let linked):
             ConversationScreen(owner: owner, conversationID: id, linked: linked)
         case .orchestrator(let id): OrchestratorView(managerID: id, editOwner: pageEdits)

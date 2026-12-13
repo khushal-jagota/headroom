@@ -1,3 +1,4 @@
+import type { ExecutorCancellation } from '../cancellations.ts';
 /**
  * Backend children report facts. The core owns delivery and queue semantics.
  *
@@ -7,8 +8,8 @@
  *
  * Event rules every child keeps:
  * 1. Every in-turn event carries its `TurnToken`. Only `VendorSessionCursorRebound`,
- *    `ComposerCatalogReported`, `SystemNoticeReported`, `BackgroundTaskStarted`, `BackgroundTaskEnded` and
- *    `AgentTurnStarted` and `BackendStreamEnded` carry null.
+ *    `ComposerCatalogReported`, `SystemNoticeReported`, `BackgroundTaskStarted`, `BackgroundTaskEnded`,
+ *    `NativeTimersReported`, `AgentTurnStarted` and `BackendStreamEnded` carry null.
  * 2. Every accepted `write_prompt` and agent-started turn produces exactly one `TurnEnded` for its token.
  *    `start_agent_turn` returns a core-owned token, or null when another turn owns the conversation.
  * 3. Live deltas (`AgentMessageDelta`, `ModelThinkingHappened`, `ToolCallProgress`) are never
@@ -334,8 +335,22 @@ export class ComposerCatalogReported {
 }
 export class AgentTurnStarted {
   readonly reason: string;
-  constructor(values: { reason: string }) {
+  /** The backend's own scheduler started this turn. The Ticket turn rule applies to it. */
+  readonly native_timer: boolean;
+  constructor(values: { reason: string; native_timer?: boolean }) {
     this.reason = values.reason;
+    this.native_timer = values.native_timer ?? false;
+  }
+}
+/**
+ * Whether a timer that the agent scheduled with its backend's own tool can still fire in this
+ * child. True after a successful scheduling call, and whenever the backend says so. False only
+ * when the backend says that no timer is left.
+ */
+export class NativeTimersReported {
+  readonly timers_can_fire: boolean;
+  constructor(values: { timers_can_fire: boolean }) {
+    this.timers_can_fire = values.timers_can_fire;
   }
 }
 export class BackgroundTaskStarted {
@@ -381,10 +396,20 @@ export type BackendEventValue =
   | AgentTurnStarted
   | BackgroundTaskStarted
   | BackgroundTaskEnded
+  | NativeTimersReported
   | BackendStreamEnded;
 export interface BackendEventSink {
   /** Retain activation until its token is installed. Child shutdown cancels the receipt wait. */
-  start_agent_turn?(reason: string, signal?: AbortSignal): Promise<TurnToken | null>;
+  start_agent_turn?(
+    reason: string,
+    signal?: AbortSignal,
+    options?: { native_timer: boolean },
+  ): Promise<TurnToken | null>;
+  /**
+   * The core applies the Ticket rule to native timer turns and decodes `NativeTimersReported`.
+   * Without it, a refused timer turn may only mean an older home, so the child lets it run.
+   */
+  admits_native_timers?(): boolean;
   report(turn: TurnToken | null, event: BackendEventValue): Promise<void>;
   record_local_child_supervision?(path: string): Promise<void>;
   record_local_child_custody?(identity: LocalChildIdentity): Promise<void>;
@@ -447,7 +472,7 @@ export interface BackendChild {
       prepared_files_command_id?: string;
     },
   ): Promise<BackendSteerOutcome>;
-  cancel_running_turn(): Promise<void>;
+  cancel_running_turn(cancellation?: ExecutorCancellation): Promise<void | boolean>;
   answer_permission_ask(
     ask_id: string,
     option_id: string,
@@ -458,7 +483,7 @@ export interface BackendChild {
     answers: readonly UserInputAnswer[],
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
-  stop(options?: StopOptions): Promise<void>;
+  stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {
   (options: {

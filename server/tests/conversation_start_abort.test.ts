@@ -62,7 +62,10 @@ test.each(['chief', 'manager_synthetic'])(
     await sending;
     controller.abort();
     await expect(task).rejects.toMatchObject({ name: 'AbortError' });
-    expect(system.kill).toHaveBeenCalledWith('new_agent');
+    expect(system.kill).toHaveBeenCalledWith('new_agent', {
+      reason: 'conversation_start_cleanup',
+      subsystem: 'conversation_runtime',
+    });
     expect(read_agent_conversation(db, key)).toBeNull();
   },
 );

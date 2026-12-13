@@ -726,8 +726,21 @@ export function applySchemaSteps(
             connection.prepare(sql).run();
           },
         });
+        const data = Object.freeze({
+          all<Row>(sql: string): Row[] {
+            if (!active) throw new TypeError('schema step transaction is no longer active');
+            const statement = connection.prepare(sql);
+            if (!statement.readonly || firstWord(sql) !== 'SELECT')
+              throw new TypeError('schema step reads require SELECT');
+            return statement.all() as Row[];
+          },
+          text_function(name: string, transform: (value: string) => string): void {
+            if (!active) throw new TypeError('schema step transaction is no longer active');
+            connection.function(name, { deterministic: true, directOnly: true }, transform);
+          },
+        });
         try {
-          assertSynchronous(step.apply(transaction));
+          assertSynchronous(step.apply(transaction, data));
         } finally {
           active = false;
         }

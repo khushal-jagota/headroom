@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../cancellations.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
 import type {
@@ -105,6 +106,12 @@ export class ConversationRecord implements ConversationRecordValues {
     });
   }
 }
+/**
+ * `reserved`: the child now holds a slot. `held`: it held one already. `machine_full`: every
+ * slot on its machine is taken. `not_permitted`: the Ticket rule refuses Panels' own work here.
+ */
+export type NativeTimerSlotReservation = 'reserved' | 'held' | 'machine_full' | 'not_permitted';
+
 export interface StoredConversationEvent {
   readonly conversation_id: string;
   readonly sequence: number;
@@ -187,10 +194,14 @@ export interface AttentionChange {
   readonly occurred_at: number;
 }
 export type PreparedAttention = (tx: TransactionSql, change: AttentionChange) => void;
-export interface DeliverySettlement {
+export interface DeliveryEvidence {
+  readonly composed_content_delivered?: boolean;
+  readonly sender_message_ids?: readonly (string | null)[];
+  readonly failure_reason?: string | null;
+}
+export interface DeliverySettlement extends DeliveryEvidence {
   readonly facts: readonly LifecycleFact[];
   readonly now: number;
-  readonly composed_content_delivered?: boolean;
 }
 /** Each callback uses the record's existing transaction and never commits or awaits. */
 export interface RecordParticipants {
@@ -200,13 +211,14 @@ export interface RecordParticipants {
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null,
+    sender_message_ids: readonly (string | null)[],
   ) => void;
   readonly admit_bound_recovery?: (
     tx: TransactionSql,
     conversation_id: string,
     turn_number: number,
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
-    now: number,
+    sender_message_ids: readonly (string | null)[],
   ) => string | null;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
@@ -229,7 +241,7 @@ export interface RecordParticipants {
     sql: ReadSql,
     conversation_id: string,
     sender: Principal | null,
-    reason: 'message' | 'idle_compaction',
+    reason: 'message' | 'idle_compaction' | 'native_timer',
   ) => string | null;
   /**
    * Asked just before a held message leaves the queue: a message that carries a need goes only
@@ -268,6 +280,7 @@ export interface RecordParticipants {
     context?: {
       readonly blocked: readonly CapturedTurn[];
       readonly proven: readonly CapturedTurn[];
+      readonly open_runs: ReadonlyMap<string, OpenRunTurn>;
     },
   ) => void;
 }
@@ -318,7 +331,7 @@ export interface ConversationRecordStore {
   ): Promise<boolean>;
   settle_recorded_source(
     conversation_id: string,
-    options?: { inspect_only?: boolean; deadline?: number },
+    options?: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin },
   ): Promise<RecordedSourceSettlement | null>;
   settled_recorded_turn(conversation_id: string): TurnToken | null;
   prepare_reconciliation(open_runs: ReadonlyMap<string, OpenRunTurn>): Promise<void>;
@@ -333,6 +346,7 @@ export interface ConversationRecordStore {
     turn_number: number,
     references?: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids?: ReadonlyMap<string, string> | null,
+    sender_message_ids?: readonly (string | null)[],
   ): void;
   settle_recording<T>(
     conversation_id: string,
@@ -390,7 +404,11 @@ export interface ConversationRecordStore {
     payloads: readonly ConversationEventPayload[],
     options?: AppendOptions,
   ): readonly StoredConversationEvent[];
-  transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void;
+  transition_lifecycle(
+    conversation_id: string,
+    facts: readonly LifecycleFact[],
+    delivery?: DeliveryEvidence,
+  ): void;
   update_session_in_transaction(
     tx: TransactionSql,
     conversation_id: string,
@@ -466,6 +484,15 @@ export interface ConversationRecordStore {
   ): readonly string[];
   read_live_background_task_ids(): ReadonlyMap<string, readonly string[]>;
   conversation_ids_with_live_background_tasks(): ReadonlySet<string>;
+  native_timer_turn_refusal(tx: ReadSql, conversation_id: string): string | null;
+  reserve_native_timer_slot_in_transaction(
+    tx: TransactionSql,
+    conversation_id: string,
+    slots_per_machine: number,
+  ): NativeTimerSlotReservation;
+  release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void;
+  release_native_timer_slot(conversation_id: string): void;
+  read_native_timer_slots(): ReadonlyMap<string, string | null>;
   read_answer_events_in_transaction(
     tx: TransactionSql,
     conversation_id: string,

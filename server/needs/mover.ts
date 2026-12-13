@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../conversation/cancellations.ts';
 /**
  * The mover: the one loop that carries out open needs.
  *
@@ -398,7 +399,12 @@ export class Mover {
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
-          await conversation_system.interrupt(stop.conversation_id);
+          await conversation_system.interrupt(
+            stop.conversation_id,
+            stop.turn_stop_origin === null
+              ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
+              : (JSON.parse(stop.turn_stop_origin) as CancellationOrigin),
+          );
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
         console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);

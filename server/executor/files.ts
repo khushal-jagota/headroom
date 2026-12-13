@@ -1,8 +1,21 @@
 import { counter } from './logic/counters.ts';
-/** Linux procfs capabilities: async byte work, retained parents and bounded publication. */
-import { constants, lstatSync, read, renameSync } from 'node:fs';
+/** Home file intake: async byte work, retained parents and bounded publication. */
+import { constants, fstat, fsync, lstatSync, read, readFile, renameSync, write } from 'node:fs';
+import type { BigIntStats } from 'node:fs';
 import { link, lstat, mkdir, open, rename, rmdir, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
+import {
+  close_native_descriptor,
+  darwin_regular_file_version,
+  directory_open_flags,
+  link_relative,
+  mkdir_relative,
+  open_relative,
+  rename_relative,
+  rename_relative_async,
+  rmdir_relative,
+  unlink_relative_async,
+} from './machine/platform.ts';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -79,12 +92,9 @@ function at(parent: DirectoryHandle, leaf: string): string {
   if (parent.fd < 0) throw new ExecutorValidationError('directory descriptor is closed');
   return `/proc/self/fd/${parent.fd}/${component(leaf)}`;
 }
-/** A path that another thread of this process can open while the parent stays held. */
-export function held_path(location: HeldFileLocation): string {
-  return at(location.parent, location.leaf);
-}
 /** Refuse before intake. This checks the actual capability namespace, without a fallback. */
 export async function assert_file_support(): Promise<void> {
+  if (process.platform === 'darwin') return;
   require_linux();
   const root = await open('/', constants.O_RDONLY | constants.O_DIRECTORY);
   await with_cleanup(
@@ -160,21 +170,19 @@ export async function directory_descriptor(
   const parts = absolute.split('/').filter((part) => part !== '');
   for (const part of parts) component(part);
   await assert_file_support();
-  let held = await open('/', constants.O_RDONLY | constants.O_DIRECTORY);
+  let held: DirectoryHandle = await open('/', constants.O_RDONLY | constants.O_DIRECTORY);
   try {
     for (const part of parts) {
       if (options.create) {
         try {
-          await mkdir(at(held, part), { mode: 0o700 });
+          if (process.platform === 'darwin') mkdir_relative(held.fd, part);
+          else await mkdir(at(held, part), { mode: 0o700 });
           await held.sync();
         } catch (error) {
           if (!has_code(error, 'EEXIST')) throw error;
         }
       }
-      const child = await open(
-        at(held, part),
-        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-      );
+      const child = await open_at(held, part, directory_open_flags);
       try {
         await held.close();
       } catch (error) {
@@ -211,17 +219,89 @@ async function with_location<T>(
     () => parent.close(),
   );
 }
+export interface ReadableFileHandle extends InputFileReader {
+  readonly fd: number;
+  stat(options: { bigint: true }): Promise<BigIntStats>;
+  readFile(): Promise<Buffer>;
+}
+export type WritableFileHandle = Pick<FileHandle, 'close' | 'sync'> & {
+  write(
+    bytes: Uint8Array,
+    offset?: number,
+    length?: number,
+    position?: number | null,
+  ): Promise<{ bytesWritten: number }>;
+};
+
+const read_descriptor = promisify(read);
+const write_descriptor = promisify(write);
+const read_descriptor_file = promisify(readFile);
+const sync_descriptor = promisify(fsync);
+/** Libc owns the open and close. Node's async I/O borrows the descriptor for each call. */
+class DarwinFileHandle implements DirectoryHandle, ReadableFileHandle, WritableFileHandle {
+  fd: number;
+
+  constructor(fd: number) {
+    this.fd = fd;
+  }
+
+  read(buffer: Buffer, offset: number, length: number, position: number | null) {
+    return read_descriptor(this.fd, buffer, offset, length, position);
+  }
+
+  write(
+    bytes: Uint8Array,
+    offset = 0,
+    length = bytes.byteLength - offset,
+    position: number | null = null,
+  ) {
+    return write_descriptor(this.fd, bytes, offset, length, position);
+  }
+
+  readFile() {
+    return read_descriptor_file(this.fd);
+  }
+
+  stat(): Promise<BigIntStats> {
+    return new Promise((resolve, reject) => {
+      fstat(this.fd, { bigint: true }, (error, status) => {
+        if (error) reject(error);
+        else resolve(status);
+      });
+    });
+  }
+
+  sync() {
+    return sync_descriptor(this.fd);
+  }
+
+  async close() {
+    if (this.fd < 0) return;
+    const fd = this.fd;
+    this.fd = -1;
+    close_native_descriptor(fd);
+  }
+}
+
+async function open_at(parent: DirectoryHandle, leaf: string, flags: number, mode?: number) {
+  if (process.platform === 'darwin')
+    return new DarwinFileHandle(open_relative(parent.fd, component(leaf), flags, mode));
+  return await open(at(parent, leaf), flags, mode);
+}
 /** The returned file handle belongs to the caller. A path's parent can close after open. */
-export async function regular_descriptor(source: string | HeldFileLocation): Promise<FileHandle> {
-  let incoming: FileHandle | undefined;
+export async function regular_descriptor(
+  source: string | HeldFileLocation,
+): Promise<ReadableFileHandle> {
+  let incoming: ReadableFileHandle | undefined;
   try {
     return await with_location(source, async (location) => {
-      const handle = await open(
-        at(location.parent, location.leaf),
+      const handle = await open_at(
+        location.parent,
+        location.leaf,
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       );
       try {
-        if (!(await handle.stat()).isFile())
+        if (!(await handle.stat({ bigint: true })).isFile())
           throw new ExecutorValidationError('artifact is not regular file');
         incoming = handle;
         return handle;
@@ -246,22 +326,13 @@ export async function regular_descriptor(source: string | HeldFileLocation): Pro
     throw error;
   }
 }
-const read_descriptor = promisify(read);
-/** The Mac home can serve command inputs using the same no-follow open as the Mac machine. */
-export async function command_input_reader(path: string): Promise<InputFileReader> {
-  if (process.platform !== 'darwin') return regular_descriptor(path);
-  const { open_regular_descriptor, close_native_descriptor } =
-    await import('./machine/platform.ts');
-  const fd = open_regular_descriptor(path);
-  return {
-    read: (buffer, offset, length, position) =>
-      read_descriptor(fd, buffer, offset, length, position),
-    close: async () => close_native_descriptor(fd),
-  };
+export function command_input_reader(path: string): Promise<InputFileReader> {
+  return regular_descriptor(path);
 }
-export function create_file_at(target: HeldFileLocation): Promise<FileHandle> {
-  return open(
-    at(target.parent, target.leaf),
+export function create_file_at(target: HeldFileLocation): Promise<WritableFileHandle> {
+  return open_at(
+    target.parent,
+    target.leaf,
     constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
     0o600,
   );
@@ -285,8 +356,8 @@ export async function descriptor_hash(
 }
 /** Outgoing is a newly created inode at offset zero. Writes consume each block before reuse. */
 export async function copy_hashed(
-  incoming: FileHandle,
-  outgoing: FileHandle,
+  incoming: ReadableFileHandle,
+  outgoing: WritableFileHandle,
   options: FileOperationOptions & { byte_limit?: number } = {},
 ): Promise<readonly [string, number]> {
   const hash = createHash('sha256');
@@ -377,15 +448,21 @@ export async function install_verified(
     },
   );
 }
-export async function file_digest(
+export async function with_regular_descriptor<T>(
+  source: string | HeldFileLocation,
+  work: (incoming: ReadableFileHandle) => Promise<T>,
+): Promise<T> {
+  const incoming = await regular_descriptor(source);
+  return await with_cleanup(
+    () => work(incoming),
+    () => incoming.close(),
+  );
+}
+export function file_digest(
   source: string | HeldFileLocation,
   options: FileOperationOptions = {},
 ): Promise<readonly [string, number]> {
-  const incoming = await regular_descriptor(source);
-  return await with_cleanup(
-    () => descriptor_hash(incoming, options),
-    () => incoming.close(),
-  );
+  return with_regular_descriptor(source, (incoming) => descriptor_hash(incoming, options));
 }
 export async function verified_version(
   source: string | HeldFileLocation,
@@ -421,6 +498,8 @@ export async function verified_version(
 /** Synchronous metadata only. Byte work stays outside writers. */
 export function file_version_at(parent: DirectoryHandle, leaf: string): FileVersion | null {
   try {
+    if (process.platform === 'darwin')
+      return darwin_regular_file_version(parent.fd, component(leaf));
     const status = lstatSync(at(parent, leaf), { bigint: true });
     return status.isFile() ? version(status) : null;
   } catch (error) {
@@ -434,7 +513,9 @@ export async function rename_at(
   to: DirectoryHandle,
   target_leaf: string,
 ): Promise<void> {
-  await rename(at(from, source_leaf), at(to, target_leaf));
+  if (process.platform === 'darwin')
+    await rename_relative_async(from.fd, component(source_leaf), to.fd, component(target_leaf));
+  else await rename(at(from, source_leaf), at(to, target_leaf));
 }
 /** Publication only: caller retains parents and pins overwritten inodes before its writer. */
 export function rename_at_sync(
@@ -443,7 +524,9 @@ export function rename_at_sync(
   to: DirectoryHandle,
   target_leaf: string,
 ): void {
-  renameSync(at(from, source_leaf), at(to, target_leaf));
+  if (process.platform === 'darwin')
+    rename_relative(from.fd, component(source_leaf), to.fd, component(target_leaf));
+  else renameSync(at(from, source_leaf), at(to, target_leaf));
 }
 /** link() refuses an occupied hold name. No target bytes are copied or opened. */
 export async function link_at(
@@ -451,7 +534,9 @@ export async function link_at(
   source_leaf: string,
   hold_leaf: string,
 ): Promise<void> {
-  await link(at(parent, source_leaf), at(parent, hold_leaf));
+  if (process.platform === 'darwin')
+    await link_relative(parent.fd, component(source_leaf), component(hold_leaf));
+  else await link(at(parent, source_leaf), at(parent, hold_leaf));
 }
 export async function unlink_at(
   parent: DirectoryHandle,
@@ -459,7 +544,8 @@ export async function unlink_at(
   options: { missing_ok?: boolean } = {},
 ): Promise<void> {
   try {
-    await unlink(at(parent, leaf));
+    if (process.platform === 'darwin') await unlink_relative_async(parent.fd, component(leaf));
+    else await unlink(at(parent, leaf));
   } catch (error) {
     if (!options.missing_ok || !has_code(error, 'ENOENT')) throw error;
   }
@@ -470,7 +556,8 @@ export async function remove_empty_directory_at(
   leaf: string,
 ): Promise<boolean> {
   try {
-    await rmdir(at(parent, leaf));
+    if (process.platform === 'darwin') rmdir_relative(parent.fd, component(leaf));
+    else await rmdir(at(parent, leaf));
     return true;
   } catch (error) {
     if (['ENOTEMPTY', 'EEXIST', 'ENOENT'].some((code) => has_code(error, code))) return false;

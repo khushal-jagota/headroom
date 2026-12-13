@@ -1,6 +1,6 @@
 /** Lists that cannot come from a driver still hold every driver. (T3 ManagedPolicy.test.ts pattern) */
 import { existsSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { load_executor_drivers } from '../../executor/machine/adapters.ts';
 import { shipped_worker_types } from '../../worker_types/shipped.ts';
 import { BUILT_IN_DRIVERS } from '../built_in.ts';
@@ -69,14 +69,11 @@ const EVERY_DRIVER_LISTS: readonly EveryDriverList[] = [
   },
 ];
 
-describe.each(BUILT_IN_DRIVERS.map((driver) => [driver.driver_kind, driver] as const))(
-  '%s',
-  (_kind, driver) => {
-    it.each(EVERY_DRIVER_LISTS.map((list) => [list.name, list] as const))('%s', (_name, list) => {
-      expect(list.covers(driver)).toBe(true);
-    });
-  },
-);
+it.each(EVERY_DRIVER_LISTS.map((list) => [list.name, list] as const))('%s', (_name, list) => {
+  for (const driver of BUILT_IN_DRIVERS) {
+    expect(list.covers(driver), driver.driver_kind).toBe(true);
+  }
+});
 
 it('every shipped worker type defaults to a built-in backend', () => {
   const built_in = new Set<string>(default_instance_configs(BUILT_IN_DRIVERS).keys());
@@ -93,8 +90,4 @@ it('every built-in driver loads an executor half', async () => {
   expect(loaded.map((driver) => driver.driver_kind)).toEqual(
     BUILT_IN_DRIVERS.map((driver) => driver.driver_kind),
   );
-  for (const driver of loaded) {
-    expect(typeof driver.executor.child_factory).toBe('function');
-    expect(typeof driver.executor.catalog).toBe('function');
-  }
 });

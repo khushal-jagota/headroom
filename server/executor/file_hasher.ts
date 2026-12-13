@@ -11,13 +11,13 @@ export class FileHasher {
   private sequence = 0;
   private readonly waiting = new Map<number, Waiter>();
 
-  /** The path must name a held inode, such as a leaf below an open directory descriptor. */
-  digest(path: string): Promise<readonly [string, number]> {
+  /** The caller retains the open file descriptor until this promise settles. */
+  digest(fd: number): Promise<readonly [string, number]> {
     return new Promise((resolve, reject) => {
       const id = ++this.sequence;
       this.waiting.set(id, { resolve, reject });
       try {
-        this.start().postMessage({ id, path });
+        this.start().postMessage({ id, fd });
       } catch (error) {
         this.waiting.delete(id);
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -30,7 +30,8 @@ export class FileHasher {
     const worker = new Worker(new URL('./file_hash_worker.ts', import.meta.url), { execArgv: [] });
     worker.unref();
     const ended = (error: Error) => {
-      if (this.worker === worker) this.worker = undefined;
+      if (this.worker !== worker) return;
+      this.worker = undefined;
       for (const waiter of this.waiting.values()) waiter.reject(error);
       this.waiting.clear();
     };

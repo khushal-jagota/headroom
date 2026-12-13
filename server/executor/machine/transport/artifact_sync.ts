@@ -9,15 +9,16 @@ import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { FileManifest } from '../../wire.generated.ts';
 import {
   FILE_MODIFIED_WINDOW_NS,
+  MAX_ARTIFACT_UPLOADS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
 } from '../configuration.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
 import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
+import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
 import { ExecutorHttpError } from './errors.ts';
 import type { MachineFileTransport } from './files.ts';
 
@@ -47,8 +48,11 @@ export interface ArtifactSyncOptions {
   readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
+  readonly former_owners_root?: string | null;
   readonly owner_for_folder?: (folder: string) => string;
   readonly home_for_owner?: (owner: string) => string;
+  /** Private inventory follows the same directory across an identity handoff. */
+  readonly inventory_owner?: (owner: string) => string;
   readonly now_ns: () => bigint;
   readonly warn: (message: string) => void;
 }
@@ -57,6 +61,9 @@ interface FoundFile {
   readonly source: string;
   readonly byte_count: number;
   readonly modified_ns: bigint;
+}
+function file_version(file: FoundFile): string {
+  return `${file.byte_count}:${file.modified_ns}`;
 }
 function describe(error: unknown): string {
   if (error instanceof ExecutorHttpError)
@@ -82,6 +89,7 @@ const unreadable = (error: unknown) =>
 export class MachineArtifactSync {
   private readonly options: ArtifactSyncOptions;
   private readonly cancellation = new AbortController();
+  private readonly upload_slots = new ArtifactUploadSlots();
   /** A present owner has a running pass. True means that another pass must follow it. */
   private readonly again = new Map<string, boolean>();
   private readonly passes = new Set<Promise<void>>();
@@ -111,15 +119,17 @@ export class MachineArtifactSync {
     if (this.closed || this.startup) return;
     this.options.store.pending_events.on(this.activity, this.request);
     this.startup = (async () => {
-      let names: string[];
-      try {
-        names = await readdir(this.options.owners_root);
-      } catch (error) {
-        if (!absent(error))
-          this.options.warn(`${this.options.scope} file sync cannot list: ${describe(error)}`);
-        return;
+      const folders = new Set<string>();
+      for (const root of [this.options.owners_root, this.options.former_owners_root]) {
+        if (!root) continue;
+        try {
+          for (const name of await readdir(root)) folders.add(name);
+        } catch (error) {
+          if (!absent(error))
+            this.options.warn(`${this.options.scope} file sync cannot list: ${describe(error)}`);
+        }
       }
-      for (const name of names) if (/^[A-Za-z0-9_-]+$/.test(name)) this.request(name);
+      for (const name of folders) if (/^[A-Za-z0-9_-]+$/.test(name)) this.request(name);
     })();
   }
   private async run(owner_id: string): Promise<void> {
@@ -127,6 +137,11 @@ export class MachineArtifactSync {
     let delay = OUTBOX_RETRY_INITIAL_SECONDS;
     try {
       while (!this.closed) {
+        const current = this.options.owner_for_folder?.(owner_id) ?? owner_id;
+        if (current !== owner_id) {
+          this.request(current);
+          return;
+        }
         this.again.set(owner_id, false);
         let complete = false;
         try {
@@ -202,11 +217,12 @@ export class MachineArtifactSync {
   /** Returns false when a file changed under the pass, so another pass must follow. */
   private async pass(owner_id: string, signal: AbortSignal): Promise<boolean> {
     const { scope, store, files, transfer, warn } = this.options;
+    const inventory_owner = this.options.inventory_owner?.(owner_id) ?? owner_id;
     const checked_ns = this.options.now_ns();
     const { found, whole } = await this.scan(owner_id);
     const held = new Map(
       store
-        .home_files(scope, owner_id)
+        .home_files(scope, inventory_owner)
         .map(
           (row) =>
             [
@@ -242,31 +258,31 @@ export class MachineArtifactSync {
           );
           continue;
         }
-        store.forget_home_file(scope, owner_id, row.relative_path);
+        store.forget_home_file(scope, inventory_owner, row.relative_path);
       }
     }
-    for (const file of found) {
+    const changed = found.filter((file) => {
       const row = held.get(file.relative_path);
-      if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) continue;
-      const refusal = `${owner_id}/${file.relative_path}`,
-        version = `${file.byte_count}:${file.modified_ns}`;
-      if (this.refusals.get(refusal) === version) continue;
+      if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) return false;
+      return this.refusals.get(`${owner_id}/${file.relative_path}`) !== file_version(file);
+    });
+    const pending = changed.values();
+    const upload = async (file: FoundFile) => {
       signal.throwIfAborted();
       try {
         const [sha256, byte_count] = await files.file_digest(file.source);
-        if (row?.sha256 !== sha256 || row.byte_count !== byte_count) {
-          const manifest: FileManifest = {
-            scope,
-            owner_id,
-            relative_path: wire_path(scope, file.relative_path),
-            sha256,
-            byte_count,
-          };
-          await transfer.upload_ticket_file(manifest, file.source, signal);
-        }
+        signal.throwIfAborted();
+        const row = held.get(file.relative_path);
+        const relative_path = wire_path(scope, file.relative_path);
+        if (row?.sha256 !== sha256 || row.byte_count !== byte_count)
+          await transfer.upload_ticket_file(
+            { scope, owner_id, relative_path, sha256, byte_count },
+            file.source,
+            signal,
+          );
         store.record_home_file(scope, {
-          owner_id,
-          relative_path: wire_path(scope, file.relative_path),
+          owner_id: inventory_owner,
+          relative_path,
           sha256,
           byte_count,
           // A file written this recently can change again without a new timestamp.
@@ -278,11 +294,24 @@ export class MachineArtifactSync {
       } catch (error) {
         if (signal.aborted) throw error;
         warn(`File not sent ${scope}=${owner_id} ${file.relative_path}: ${describe(error)}`);
-        // A refused or unreadable file waits for a change. Any other failure retries this
-        // file in the next pass, and the files after it still go now.
-        if (refused(error) || unreadable(error)) this.refusals.set(refusal, version);
+        // A refusal or an unreadable file waits for a new version. Other failures retry.
+        if (refused(error) || unreadable(error))
+          this.refusals.set(`${owner_id}/${file.relative_path}`, file_version(file));
         else settled = false;
       }
+    };
+    if (scope === 'manager') {
+      for (const file of pending) await upload(file);
+    } else {
+      // A following pass can replace or delete these paths only after all uploads settle.
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(MAX_ARTIFACT_UPLOADS, changed.length) }, async () => {
+          for (const file of pending)
+            await this.upload_slots.run(owner_id, signal, () => upload(file));
+        }),
+      );
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     }
     return settled;
   }

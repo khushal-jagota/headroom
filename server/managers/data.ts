@@ -2,7 +2,7 @@ import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
-import { newId } from '../core/ids.ts';
+import { ID_PREFIXES, newId } from '../core/ids.ts';
 import { validate_launch_configuration } from './launch_settings.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -138,7 +138,7 @@ export function create_manager(
   options: { title: string; project_id: string; goal?: string; clock: Clock },
 ): Manager {
   if (!options.title) throw new PlannerError('validation', 'item title is required', {});
-  const id = newId('si');
+  const id = newId(ID_PREFIXES.manager);
   const now = options.clock.nowUnix();
   if (!tx.get('SELECT 1 FROM projects WHERE id=?', [options.project_id])) {
     throw new PlannerError('validation', 'invalid project_id', { project_id: options.project_id });

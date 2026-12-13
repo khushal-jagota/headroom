@@ -248,6 +248,7 @@ export class MachinePresenceService {
     const server_move = this.closed ? null : this.server_move_notice();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
+      native_timers: true,
       accepted_at_vps_ms: now,
       away_after_seconds: MACHINE_AWAY_AFTER_SECONDS,
       update: await this.check_update(),

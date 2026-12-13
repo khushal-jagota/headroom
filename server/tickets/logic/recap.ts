@@ -4,6 +4,7 @@ import { ID_PREFIXES, SLUG_ALPHABET } from '../../core/ids.ts';
 export const RECAP_MAX_CHARS = 80;
 const prefixes = [
   ...Object.values(ID_PREFIXES),
+  'si',
   'block',
   'chart',
   'credential',

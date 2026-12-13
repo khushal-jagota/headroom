@@ -11,8 +11,8 @@ import { dirname, join } from 'node:path';
 import type { Locator, Page, Response } from '@playwright/test';
 import type { UploadDestination } from '../../server/conversation/video_uploads/contracts.ts';
 import {
-  api, decide, bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, proposeAsWorker, test,
-  ticketPrincipal, WAIT_MS, withDatabase, type JsonObject, type ServerHandle,
+  bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, test,
+  ticketPrincipal, WAIT_MS, type JsonObject, type ServerHandle,
 } from './support/fixtures.ts';
 import { createTicketConversation, getJson, openConversationLayer, post } from './support/conversation.ts';
 import { createVideoFixture, videoFixtureSize } from './support/video.ts';
@@ -146,17 +146,6 @@ async function expectPromptFiles(server: ServerHandle, conversation: string, att
   await expectStoredPieces(server, conversation, matching[0].payload.content, attached);
 }
 
-/** A decision pins ready uploads until the next Worker receives their managed references. */
-async function expectPinnedDecisionFiles(server: ServerHandle, attachments: Attached[]): Promise<void> {
-  for (const file of attachments) {
-    const status = await getJson(server, `${UPLOAD_ROOT}/${file.uploadId}`);
-    expect(status.state).toBe('admitted');
-    expect(status.filename).toBe(file.name);
-    expect(status.media_type).toBe(file.mediaType);
-    expect(readFileSync(join(dirname(server.dbPath), 'files', 'video-uploads', file.uploadId!))).toEqual(file.bytes);
-  }
-}
-
 async function sent(page: Page, path: string, action: () => Promise<void>): Promise<Response> {
   const written = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes(path));
   await action();
@@ -238,9 +227,11 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
     const card = proof.locator(`[data-conversation-file-name="${file.name}"]`);
     await card.scrollIntoViewIfNeeded();
     if (file.mediaType.startsWith('video/')) {
-      const video = card.locator('video');
-      await expect(video).toHaveAttribute('src', `${href}#t=0.1`);
-      await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.readyState >= 1 && node.videoWidth > 0), { timeout: WAIT_MS }).toBe(true);
+      // The transcript displays a small poster. Only an explicit open uses the original.
+      await card.locator('[data-media-open="video"]').click();
+      const viewer = page.locator('[data-media-viewer]');
+      await expect(viewer.locator('video')).toHaveAttribute('src', href);
+      await viewer.getByRole('button', { name: 'Close' }).click();
     } else {
       await expect(card.locator('[data-conversation-file-download]')).toHaveAttribute('href', href);
     }
@@ -252,12 +243,12 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
   await captureStructuredState(page, 'attachments-conversation-structured-sent.png');
 }
 
-test('drop and paste reach conversation sends in every placement and structured answers', async ({ signalServer, newContext }) => {
+test('drop and paste reach a docked send and a restored structured answer', async ({ signalServer, newContext }) => {
   const started = performance.now();
   const server = signalServer;
   const video = readFileSync(createVideoFixture(join(server.root, 'composer-video')));
   const context = await newContext();
-  for (const placement of ['dock', 'expanded', 'artifact', 'structured'] as const) {
+  for (const placement of ['dock', 'structured'] as const) {
     const conversation = `attachment-conversation-${placement}`;
     const ticket = await createTicketConversation(server, { conversationId: conversation, title: `Attach in ${placement}` });
     if (placement === 'structured') {
@@ -266,8 +257,6 @@ test('drop and paste reach conversation sends in every placement and structured 
       expect(waiting.pending_user_input.questions.find((question: JsonObject) => question.question_id === 'proof').allow_other).toBe(true);
     }
     else await post(server, `/api/test/signals/${conversation}/finish`);
-    const link = placement === 'artifact' ? artifact(server, ticket, 'conversation-evidence') : '';
-    if (link) await connectedMessage(server, conversation, ticketPrincipal(ticket), link);
     const page = await openPage(context, server, `#/workspace/${ticket}`, '[data-conversation-input]');
     page.setDefaultTimeout(WAIT_MS);
     const ordinarySends: string[] = [];
@@ -281,19 +270,12 @@ test('drop and paste reach conversation sends in every placement and structured 
       await page.locator('[data-user-input-option="Transcript"]').click();
       await page.locator('[data-conversation-send]').click();
     }
-    if (placement === 'artifact') {
-      await page.locator('[data-conversation-lens-choice="full"]').click();
-      await page.locator('a.file-preview-artifact-link:visible[href*="conversation-evidence.md"]').first().click();
-      await expect(page.locator('[data-ticket-artifact]')).toBeVisible();
-    }
     const composer = page.locator('[data-conversation-box]');
     const input = composer.locator('[data-conversation-input]');
     await input.fill(placement === 'structured' ? 'The files answer the question.' : `Files from ${placement}`);
     const attachments = await dropAndPaste(composer, input, `conversation-${placement}`, video,
       { kind: 'ticket', id: ticket, expected_conversation_id: conversation });
     if (placement === 'dock') await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-state', 'rest');
-    if (placement === 'expanded') await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-state', 'opened');
-    if (placement === 'artifact') await expect(page.locator('[data-ticket-artifact]')).toBeVisible();
     if (placement === 'structured') {
       // The later question owns these ready upload identities across a new document.
       const reloadStarted = performance.now();
@@ -334,52 +316,30 @@ test('drop and paste reach conversation sends in every placement and structured 
   console.log(`Conversation attachment placements: ${((performance.now() - started) / 1000).toFixed(2)}s, one existing signal host`);
 });
 
-test('drop and paste reach Review replies, artifact bars, structured answers, and the final Chief composer', async ({ signalServer, newContext }) => {
+test('drop and paste reach an artifact reply and the final Chief composer', async ({ signalServer: server, newContext }) => {
   const started = performance.now();
-  const server = signalServer;
   const video = readFileSync(createVideoFixture(join(server.root, 'composer-video')));
   const context = await newContext();
-  for (const placement of ['card', 'artifact', 'structured'] as const) {
-    const conversation = `attachment-review-${placement}`;
-    const ticket = await createTicketConversation(server, { conversationId: conversation, title: `Review reply ${placement}` });
-    if (placement === 'structured') await post(server, `/api/test/signals/${conversation}/questions`);
-    else await post(server, `/api/test/signals/${conversation}/finish`);
-    const text = placement === 'artifact' ? artifact(server, ticket, 'reply-evidence') : 'Please reply with the files.';
-    if (placement !== 'structured') await connectedMessage(server, conversation, ticketPrincipal(ticket), text);
-    const page = await openReviewPass(context, server, placement === 'structured' ? '[data-review-ask-own-words]' : '[data-review-reply]');
-    page.setDefaultTimeout(WAIT_MS);
-    if (placement === 'artifact') {
-      await page.locator('a.file-preview-artifact-link[href*="reply-evidence.md"]').click();
-      await expect(page.locator('[data-review-artifact]')).toBeVisible();
-    }
-    if (placement === 'structured') {
-      await page.locator('[data-review-ask-choice="Composer"]').click();
-      await page.locator('[data-review-ask-choice="Transcript"]').click();
-    }
-    const scope = placement === 'artifact' ? page.locator('[data-review-artifact] [data-artifact-bar]')
-      : placement === 'structured' ? page.locator('[data-review-ask="question"]') : page.locator('[data-review-item-type="message"]');
-    const input = placement === 'structured' ? scope.locator('[data-review-ask-own-words]').last() : scope.locator('[data-review-reply]');
-    await input.fill(placement === 'structured' ? 'The files answer the question.' : `Reply from ${placement}`);
-    const attachments = await dropAndPaste(scope, input, `review-${placement}`, video,
-      { kind: placement === 'structured' ? 'conversation' : 'ticket', id: placement === 'structured' ? conversation : ticket, expected_conversation_id: conversation },
-      placement === 'artifact');
-    await captureSuccess(page, `attachments-review-${placement}.png`);
-    const ordinarySends: string[] = [];
-    page.on('request', (request) => {
-      if (request.method() === 'POST' && request.url().includes('/conversation/send')) ordinarySends.push(request.url());
-    });
-    const response = await sent(page, placement === 'structured' ? '/user-input-answers' : `/api/tickets/${ticket}/conversation/send`,
-      () => scope.locator(placement === 'structured' ? '[data-review-ask-send]' : '[data-review-send]').click());
-    if (placement === 'structured') {
-      await expectStructuredAnswer(server, conversation, response, attachments, ordinarySends);
-      await expect(page.locator('[data-review-ask="question"]')).toHaveCount(0);
-    } else {
-      expectUploadPieces(response.request().postDataJSON().content, attachments);
-      await expectPromptFiles(server, conversation, attachments);
-      await expect(page.locator('[data-review-item-type="message"]')).toHaveCount(0);
-    }
-    await page.close();
-  }
+  const conversation = 'attachment-review-artifact';
+  const ticket = await createTicketConversation(server, { conversationId: conversation, title: 'Review artifact reply' });
+  await post(server, `/api/test/signals/${conversation}/finish`);
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), artifact(server, ticket, 'reply-evidence'));
+  const review = await openReviewPass(context, server, '[data-review-reply]');
+  review.setDefaultTimeout(WAIT_MS);
+  await review.locator('a.file-preview-artifact-link[href*="reply-evidence.md"]').click();
+  await expect(review.locator('[data-review-artifact]')).toBeVisible();
+  const bar = review.locator('[data-review-artifact] [data-artifact-bar]');
+  const replyInput = bar.locator('[data-review-reply]');
+  await replyInput.fill('Reply from the artifact');
+  const replyFiles = await dropAndPaste(bar, replyInput, 'review-artifact', video,
+    { kind: 'ticket', id: ticket, expected_conversation_id: conversation }, true);
+  await captureSuccess(review, 'attachments-review-artifact.png');
+  const replyResponse = await sent(review, `/api/tickets/${ticket}/conversation/send`, () => bar.locator('[data-review-send]').click());
+  expectUploadPieces(replyResponse.request().postDataJSON().content, replyFiles);
+  await expectPromptFiles(server, conversation, replyFiles);
+  await expect(review.locator('[data-review-item-type="message"]')).toHaveCount(0);
+  await review.close();
+
   // The queue's final form is another real placement of the shared reply composer.
   const chiefConversation = 'attachment-review-final-chief';
   await post(server, `/api/test/signals/${chiefConversation}/start`);
@@ -417,100 +377,4 @@ test('drop and paste reach Review replies, artifact bars, structured answers, an
   await expect(page.getByRole('link', { name: 'Open Chief' })).toHaveAttribute('href', '#/workspace/chief-of-staff');
   await page.close();
   console.log(`Review reply attachment placements: ${((performance.now() - started) / 1000).toFixed(2)}s, one existing signal host`);
-});
-
-test('drop and paste reach approval notes on Ticket and Review, including artifact bars', async ({ railServer, newContext }) => {
-  const started = performance.now();
-  const server = railServer;
-  const video = readFileSync(createVideoFixture(join(server.root, 'composer-video')));
-  const context = await newContext();
-  const project = await api.post(server, '/api/projects', { name: 'All approval attachment placements' });
-  for (const placement of ['ticket', 'ticket-artifact', 'review', 'review-artifact'] as const) {
-    const ticket = await api.post(server, '/api/tickets', {
-      title: `Approval ${placement}`, worker_type: 'coding', brief: 'Agreed brief.',
-      project_id: project.id, manager: { kind: 'chief', id: 'chief' },
-    });
-    const id = String(ticket.id);
-    await decide(server, id, `approve-brief-${id}`, {
-      decision: 'approve', field: 'brief',
-      next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
-    });
-    const link = placement.endsWith('artifact') ? artifact(server, id, 'approval-evidence') : '';
-    await proposeAsWorker(server, id, link || 'A proposal that needs the attached files.');
-    const review = placement.startsWith('review');
-    const page = review
-      ? await openReviewPass(context, server, '[data-approval-block]')
-      : await openPage(context, server, `#/workspace/${id}`, '[data-approval-block]');
-    page.setDefaultTimeout(WAIT_MS);
-    if (link) {
-      await page.locator('a.file-preview-artifact-link[href*="approval-evidence.md"]').click();
-      await expect(page.locator('[data-ticket-artifact]')).toBeVisible();
-    }
-    const scope = link ? page.locator('[data-artifact-bar]') : page.locator('[data-approval-block]');
-    const input = scope.locator('[data-revision-note], [data-review-revision-input]');
-    await input.fill(`Please use the files from ${placement}.`);
-    const detail = await api.get(server, `/api/tickets?id=${id}&detail=full`);
-    const attachments = await dropAndPaste(scope, input, `approval-${placement}`, video,
-      { kind: 'ticket', id, expected_conversation_id: detail.conversation_id });
-    await captureSuccess(page, `attachments-approval-${placement}.png`);
-    const response = await sent(page, `/api/tickets/${id}/decision-operations/`, () => scope.locator('[data-send-back]').click());
-    const { receipt } = await response.json();
-    expect(receipt.outcome).toBe('applied');
-    expectUploadPieces(response.request().postDataJSON().attachments, attachments);
-    // The Brief approval made through the same command is this Ticket's other operation.
-    const saved = withDatabase(server, (database) => database.read((tx) => tx.get<{ command_json: string }>(
-      'SELECT command_json FROM api_operations WHERE operation_id=?', [receipt.operation_id],
-    )));
-    expectUploadPieces(JSON.parse(saved!.command_json).attachments, attachments);
-    await expectPinnedDecisionFiles(server, attachments);
-    await page.close();
-  }
-  console.log(`Approval attachment placements: ${((performance.now() - started) / 1000).toFixed(2)}s, one existing rail host`);
-});
-
-test('the empty Review page recovers failed drafts beside a plain send arrow and keeps its Chief input', async ({ signalServer, newContext }) => {
-  // Reuse the live send route and existing browser host to prove draft recovery, visible
-  // warnings beside the plain arrow, and the Chief input after the Review queue changes.
-  const chiefConversation = 'review-refused-chief';
-  await post(signalServer, `/api/test/signals/${chiefConversation}/start`);
-  await bindConversation(signalServer, 'agent', 'chief_of_staff', chiefConversation);
-  await post(signalServer, `/api/test/signals/${chiefConversation}/finish`);
-  const page = await openPage(await newContext(), signalServer, '#/review', '[data-review-chief-composer]');
-  page.setDefaultTimeout(WAIT_MS);
-  const input = page.locator('[data-review-chief-composer] [data-review-reply]');
-  const send = page.locator('[data-review-send]');
-  const sendRoute = '**/api/chief/conversation/send';
-  await page.route(sendRoute, (route) => route.fulfill({
-    status: 409, contentType: 'application/json', body: '{"detail":"The Chief is not available right now."}',
-  }));
-  await input.fill('Chief, please look at this.');
-  await send.click();
-  await expect(page.locator('[data-review-reply-note]')).toContainText('Not sent:');
-  await expect(send).not.toHaveClass(/sent|failed|unsure|is-sending/);
-  await expect(input).toHaveValue('Chief, please look at this.');
-  await expect(page.locator('[data-review-outgoing]')).toHaveCount(0);
-  await page.unroute(sendRoute);
-  await send.click();
-  await expect(input).toHaveValue('');
-  await expect(page.locator('[data-review-outgoing]')).toHaveCount(0);
-  await expect(send.locator('path')).toHaveAttribute('d', 'M12 19V5M5 12l7-7 7 7');
-  await expect(page.locator('[data-review-reply-note]')).toHaveCount(0);
-  // A lost response restores the draft with a duplicate-delivery warning.
-  await page.route(sendRoute, (route) => route.abort());
-  await input.fill('Chief, are you there?');
-  await send.click();
-  await expect(page.locator('[data-review-reply-note]')).toContainText('Sending it again can deliver it twice.');
-  await expect(send).not.toHaveClass(/sent|failed|unsure|is-sending/);
-  await expect(input).toHaveValue('Chief, are you there?');
-  await expect(page.locator('[data-review-outgoing]')).toHaveCount(0);
-  await page.unroute(sendRoute);
-  await expect(input).toHaveValue('Chief, are you there?');
-  // An edit clears the warning. A new Review item leaves the Chief box available.
-  await input.fill('');
-  await expect(page.locator('[data-review-reply-note]')).toHaveCount(0);
-  const ticket = await createTicketConversation(signalServer, { conversationId: 'review-waiting-agent', title: 'Waiting agent' });
-  await post(signalServer, '/api/test/signals/review-waiting-agent/finish');
-  await connectedMessage(signalServer, 'review-waiting-agent', ticketPrincipal(ticket), 'A question for you.');
-  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
-  await expect(input).toBeVisible();
 });

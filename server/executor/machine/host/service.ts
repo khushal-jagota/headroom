@@ -160,6 +160,7 @@ export class MachineHostService {
       journal,
       outbox,
       supports_agent_turns: () => this.presence.agent_started_turns,
+      supports_native_timers: () => this.presence.native_timers,
       confirm_agent_turn: async (submission_id, cancelled) => {
         const signal = AbortSignal.any([this.controller.signal, cancelled]);
         while (!signal.aborted) {
@@ -253,6 +254,9 @@ export class MachineHostService {
               owner_for_folder: (folder: string) =>
                 configuration.paths.manager_workspaces.owner_for_folder(folder),
               home_for_owner: (owner: string) => configuration.paths.manager_home(owner),
+              inventory_owner: (owner: string) =>
+                configuration.paths.manager_workspaces.existing_folder(owner) ?? owner,
+              former_owners_root: configuration.paths.former_manager_root,
             }
           : {}),
         now_ns: () => BigInt(Date.now()) * 1_000_000n,

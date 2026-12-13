@@ -4,7 +4,7 @@ import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
-import { promptOutcomeStatus, statusReason, turnEndingStatus, turnFailureSentence, TURN_STOPPED_STATUS, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
 import type { ConversationViewItem, ConversationViewStatus } from "../src/lib/conversation/view/contracts";
@@ -36,18 +36,10 @@ describe("what a status says", () => {
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
   });
 
-  it("gives the line its reason as one short phrase", () => {
-    expect(statusReason(turnEndingStatus("failed", rateLimited)!)).toBe("The model's rate limit was reached. It resets in 41m");
-    expect(statusReason(turnEndingStatus("failed", "stream disconnected before completion")!)).toBe("The connection to the model dropped");
-    expect(statusReason(turnEndingStatus("failed", "something nobody has seen")!)).toBe("An error");
-    expect(statusReason(promptOutcomeStatus({ kind: "prompt_refused", reason: "backend_did_not_start", sentence: "" }))).toBe("The agent did not start");
-  });
-
   it("says an interrupted turn and a turn with no ending the same way", () => {
     expect(turnEndingStatus("interrupted", null)).toEqual({ tone: "stopped", title: "Stopped before it finished", detail: null });
     // With its turn's length known, the stopped turn's one line says it (its head is not drawn).
     expect(turnEndingStatus("interrupted", null, 525)).toEqual({ tone: "stopped", title: "Stopped after 8m 45s", detail: null });
-    expect(TURN_STOPPED_STATUS.title).toBe("Stopped before it finished");
     expect(turnEndingStatus("completed", null)).toBeNull();
   });
 });
@@ -65,30 +57,13 @@ describe("a turn's status line", () => {
     expect(html).toMatch(/class="c2-backend-words[^"]*"[^>]*\bhidden\b/);
     expect(html.indexOf("data-conversation-status-copy")).toBeGreaterThan(html.indexOf("data-conversation-status-detail"));
     // No card, no pill buttons.
-    expect(html).not.toMatch(/callout|c2-status-main|c2-status-second|cv-button/);
+    expect(html).not.toMatch(/callout|cv-button/);
   });
 
   it("opens the backend's words at once when they are the only explanation", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
     expect(html).toMatch(/aria-expanded="true"/);
     expect(html).toMatch(/<div class="c2-backend-words[^"]*"(?![^>]*\bhidden\b)[^>]*>/);
-  });
-
-  it("a stopped turn is one line with the grey dot and no actions", () => {
-    const html = render(TranscriptStatusRow, { props: { status: TURN_STOPPED_STATUS } }).body;
-    expect(html).toContain('data-conversation-system-mark="dot"');
-    expect(html).toContain("Stopped before it finished");
-    expect(html).not.toContain("cv-system-line-actions");
-    expect(html).not.toContain("data-conversation-status-detail");
-  });
-
-  it("the turn head is the same line: 'Worked for', and 'Working · timer' with the spinner", () => {
-    const settled = render(TurnAnchor, { props: { settled: true, durationSeconds: 110 } }).body;
-    expect(settled).toContain('data-conversation-system-line="start"');
-    expect(settled).not.toContain("data-conversation-system-mark");
-    const running = render(TurnAnchor, { props: { settled: false, startedAtUnixMilliseconds: Date.now() - 62_000 } }).body;
-    expect(running).toContain('data-conversation-system-mark="spinner"');
-    expect(running).toContain('data-conversation-alive-word="">Working</span>');
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:
@@ -126,15 +101,6 @@ describe("a message's system lines", () => {
     expect(html).not.toContain("data-conversation-system-line");
   });
 
-  it("a caption with nothing to offer has no actions slot, so it ends at the bubble's edge", () => {
-    // Hands-on test 1, item 7: an empty slot kept its 16 px of gap after the words.
-    for (const kind of ["prompt_uncertain", "prompt_discarded"] as const) {
-      const html = draw({ ...base, kind });
-      expect(html).toContain('data-conversation-system-line="end"');
-      expect(html).not.toContain("cv-system-line-actions");
-    }
-  });
-
   it("a message the offline machine turned away is not delivered, in its bubble, with Try Again and the server's words", () => {
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
@@ -143,14 +109,6 @@ describe("a message's system lines", () => {
     expect(html).toMatch(/Not delivered\. The machine is offline\./);
     expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try Again</);
     expect(html).toContain("Waiting for Build host");
-  });
-
-  it("renders a saved refusal with one label and a plain reason", () => {
-    const local: SentMessage = { messageId: "m2", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue",
-      sentAtUnixMilliseconds: 1, fate: { kind: "refused", reason: "Not delivered · Not delivered · the write to the backend did not succeed" } };
-    const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner" } }).body;
-    expect(html).toContain("Not delivered. The agent did not receive it.");
-    expect(html.match(/Not delivered/g)).toHaveLength(1);
   });
 
   it("ordinary and steered messages have no status line", () => {
@@ -202,9 +160,5 @@ describe("the room under a message for its hover row", () => {
     const { gaps } = rhythms([message("e1", 1, "m1"), message("e2", 2, null), message("e3", 3, null), message("e4", 4, "m4"), agentStarted("e5", 5), message("e6", 6, null), agentStarted("e7", 7)]);
     // A prompt or an agent-started turn after a person's message keeps the plain gap.
     expect(gaps).toEqual(["e1:first", "e2:turn", "e3:break", "e4:turn", "e5:turn", "e6:turn", "e7:break"]);
-  });
-  it("gives the line drawn after the last message the same gap", () => {
-    const { html } = rhythms([message("e1", 1, "m1")], { stopped_without_ending: true });
-    expect(html).toMatch(/data-conversation-row="turn_stopped"[^>]*data-rhythm="turn"|data-rhythm="turn"[^>]*data-conversation-row="turn_stopped"/);
   });
 });

@@ -12,6 +12,7 @@ import {
   BackgroundTaskEnded,
   PermissionAskRaised,
   BackendSpawnFailed,
+  NativeTimersReported,
   NeedsRebind,
   PromptWriteFailed,
   PromptWriteRefused,
@@ -35,6 +36,7 @@ import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -215,6 +217,24 @@ const ordinary = (method: string): Answer =>
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const turn_ended = (peer: ReturnType<typeof scripted>) =>
   peer.events.some((event) => event instanceof TurnEnded);
+
+// A moved Manager home must send the retained session and the relocated path in one request.
+test('a relocated workspace loads its existing ACP session', async () => {
+  const peer = scripted({}, ordinary);
+  const start = new ResolvedConversationStart({
+    ...peer.resolved,
+    workspace_folder: '/private/files/managers/m_manager',
+  });
+  try {
+    await peer.child.start(start, { vendor_session_cursor: SESSION });
+    expect(peer.requests('session/load')).toMatchObject([
+      { params: { sessionId: SESSION, cwd: start.workspace_folder } },
+    ]);
+    expect(peer.requests('session/new')).toEqual([]);
+  } finally {
+    await peer.child.stop();
+  }
+});
 
 // Risk: an agent that ended while idle fails the next prompt instead of being replaced. The core
 // rebinds only on NeedsRebind with failed_child_recovery (as Codex and Claude raise it).
@@ -563,6 +583,66 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   expect(peer.tokens.filter((value) => value !== null).every((value) => value === token)).toBe(
     true,
   );
+  await peer.child.stop();
+});
+
+// Risk: an agy timer neither kept its child nor met the Ticket rule, or its end started a turn.
+// Shapes from a recorded agy 1.5.30 run: the schedule call stays in progress while the schedule
+// lives, a fire is plain activity, and the call completes when the schedule is killed.
+test('an open schedule call keeps a timer, idle activity asks as a timer, and its end frees it', async () => {
+  let number = 1;
+  const start_agent_turn = vi.fn(
+    async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) => ({
+      conversation_id: 'scripted',
+      turn_number: ++number,
+    }),
+  );
+  const peer = scripted({ schedules_native_timer: antigravity_schedules_native_timer }, ordinary, {
+    start_agent_turn,
+  });
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const timers = () =>
+    peer.events
+      .filter((event) => event instanceof NativeTimersReported)
+      .map((event) => event.timers_can_fire);
+  const schedule = {
+    toolCallId: 'schedule',
+    title: 'Run schedule',
+    kind: 'other' as const,
+    rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'Write FIRED' },
+  };
+  // A sub-agent launch also has a Prompt. It is no timer.
+  peer.update({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'subagent',
+    title: 'Run subagent',
+    status: 'in_progress',
+    rawInput: { Prompt: 'Look around', Role: 'Probe', TypeName: 'self' },
+  });
+  peer.update({ sessionUpdate: 'tool_call', status: 'in_progress', ...schedule });
+  await vi.waitFor(() => expect(timers()).toEqual([true]));
+  expect(start_agent_turn.mock.calls[0]?.[2]).toEqual({ native_timer: false });
+  await peer.child.cancel_running_turn();
+  await peer.ended;
+
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'FIRED' } });
+  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(2));
+  expect(start_agent_turn.mock.calls[1]?.[2]).toEqual({ native_timer: true });
+  await vi.waitFor(() => expect(timers()).toEqual([true, true]));
+  const turns = peer.events.filter((event) => event instanceof TurnEnded).length;
+  await peer.child.cancel_running_turn();
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(turns + 1),
+  );
+
+  // The schedule ends outside any turn. That frees the slot and starts no turn.
+  // agy can send that end twice.
+  peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
+  peer.update({ sessionUpdate: 'tool_call_update', status: 'completed', ...schedule });
+  await vi.waitFor(() => expect(timers()).toEqual([true, true, false]));
+  await tick();
+  expect(start_agent_turn).toHaveBeenCalledTimes(2);
+  expect(timers()).toEqual([true, true, false]);
   await peer.child.stop();
 });
 

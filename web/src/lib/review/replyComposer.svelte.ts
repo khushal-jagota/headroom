@@ -1,9 +1,10 @@
 import { onDestroy, tick, untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
-import { readComposerDraft, writeComposerDraft } from '../conversation/composerDraft';
+import { messageDraftKey, textDraft } from '../conversation/composerDraft';
 import { mintSentMessageId } from '../conversation/outgoing';
-import { AGENT_DID_NOT_CONFIRM, type SentMessage } from '../conversation/sentMessages/fate';
+import { watchReplyRecovery } from './replyRecovery.svelte';
+import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
 import { heldPromptIsInLens } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
@@ -19,13 +20,6 @@ import { readReviewDraft, saveReviewDraft } from './messages';
 /** A reply home has taken: accepted, held for a busy agent, or delivered. */
 function homeHasIt(reply: SentMessage): boolean {
   return reply.fate.kind === 'accepted' || reply.fate.kind === 'held' || reply.fate.kind === 'delivered';
-}
-
-/** Why a reply came back to the box, in Review's words. */
-export function replyEndNote(reply: SentMessage): string {
-  if (reply.fate.kind === 'refused') return reply.fate.reason;
-  if (reply.fate.kind === 'uncertain') return AGENT_DID_NOT_CONFIRM;
-  return 'Panels did not confirm the send.';
 }
 
 type Options = {
@@ -63,10 +57,11 @@ export class ReviewReplyComposer {
   #stopHearing: () => void;
   #editing = $state(false);
   #saving = $state(0);
-  #watchUploads: (() => void) | null = null;
+  #watchReplies: (() => void) | null = null;
   #watchQueue: (() => void) | null = null;
   #refreshQueue?: () => Promise<void>;
-  #text = $state('');
+  #draft: ReturnType<typeof textDraft>;
+  returnedNote = $state<string>();
   #files = $state.raw<PendingConversationFile[]>([]);
   #images = $state.raw<PendingConversationImage[]>([]);
   #uploads = $state.raw<PendingAttachment[]>([]);
@@ -85,7 +80,7 @@ export class ReviewReplyComposer {
   constructor(options: Options) {
     this.#options = options;
     this.#key = options.draftKey;
-    this.#text = readComposerDraft(this.#key);
+    this.#draft = textDraft(messageDraftKey(options.owner));
     this.uploadDestination = { ...options.owner, expected_conversation_id: options.legacyConversationId ?? null };
     this.#ledger = sentMessageLedgerFor(options.owner);
     // A reply home takes now shows as sent. One it had taken before this composer heard of it
@@ -139,10 +134,9 @@ export class ReviewReplyComposer {
       && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
   }
   get #transfers() { return attachmentTransfersFor(this.draftKey, videoUploadAdapter); }
-  get text() { return this.#text; }
+  get text() { return this.#draft.text; }
   set text(value: string) {
-    this.#text = value;
-    writeComposerDraft(this.#key, value);
+    this.#draft.text = value;
   }
   get files() { return this.#files; }
   set files(value: PendingConversationFile[]) {
@@ -178,7 +172,9 @@ export class ReviewReplyComposer {
     entry.mounts += 1;
     if (entry.mounts === 1) {
       const scope = this.#mountsAbort = new AbortController();
-      if (!this.#watchUploads) this.#watchUploads = $effect.root(() => {
+      // A send can finish after the card closes. Its recovery lives with the composer.
+      if (!this.#watchReplies) this.#watchReplies = $effect.root(() => {
+        watchReplyRecovery(this);
         $effect(() => {
           for (const reply of this.replies) {
             for (const upload of reply.uploads ?? []) {
@@ -278,9 +274,8 @@ export class ReviewReplyComposer {
 
   #disposeIfIdle(): void {
     const entry = mounted.get(this.#key);
-    if (entry?.references !== 0 || entry.mounts !== 0 || this.submitting || this.#saving > 0
-      || this.replies.some(reply => reply.fate.kind === 'waiting')) return;
-    this.#watchUploads?.();
+    if (entry?.references !== 0 || entry.mounts !== 0 || this.#editing || this.sending) return;
+    this.#watchReplies?.();
     this.#stopHearing();
     releasePendingImages(this.#images);
     mounted.delete(this.#key);
@@ -394,6 +389,7 @@ export class ReviewReplyComposer {
       this.#updateUploadDestination(reply.conversationId);
     }
     void this.#refreshQueue?.();
+    this.#disposeIfIdle();
   }
 
   /** Ask home what became of replies that have no settled answer. */
@@ -433,9 +429,6 @@ export class ReviewReplyComposer {
         sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }) },
       fate: { kind: 'waiting' }
     };
-    // Empty the field now. Keep its stored words until the reply has a durable copy, and
-    // never erase a newer draft saved during that write.
-    this.#text = '';
     this.#clearAttachments(true);
     this.#saving += 1;
     // A reply with nothing ahead of it in the destination's line goes now, and the send waits for
@@ -444,13 +437,15 @@ export class ReviewReplyComposer {
     if (goesNow) Object.assign(reply, { fate: { kind: 'sending' }, postedAtUnixMilliseconds: sentAtUnixMilliseconds });
     const refusal = await this.#ledger.add(reply, { pump: !goesNow });
     this.#saving -= 1;
+    // The ledger or the refusal below now owns these words. Keep any later edits.
+    this.#draft.clearSubmitted(originalText);
     if (refusal) {
       // Nothing was kept, so the reply comes back to the box with the reason, as a refused one does.
       await this.#ledger.apply({ kind: 'add', message: { ...reply, fate: { kind: 'refused', reason: refusal, local: true } } }, false);
+      await tick();
       this.#disposeIfIdle();
       return;
     }
-    if (this.text === '' && readComposerDraft(this.draftKey) === originalText) writeComposerDraft(this.draftKey, '');
     void this.#saveAttachments();
     if (goesNow) {
       await this.#ledger.post(messageId);

@@ -28,6 +28,7 @@ import { manager_lifecycle_lock, delete_manager } from './service.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
+import { current_manager_id } from './id_replacements.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -232,7 +233,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (id !== undefined) {
         requireFullForOne(level);
         rejectParameters('id', { search, settled, project, project_id, limit, offset });
-        const row = views.manager_detail(sql, id);
+        const row = views.manager_detail(sql, current_manager_id(sql, id));
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
@@ -357,6 +358,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           conversations(services),
           database,
           item.manager_agent_key,
+          services.identity(request).principal,
         );
         return { conversation_id };
       }),
@@ -368,6 +370,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database,
       request.params.item_id,
       services.config.db_path,
+      services.identity(request).principal,
     )),
   }));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id', async (request, reply) => {

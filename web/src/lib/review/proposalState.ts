@@ -1,5 +1,5 @@
 import type { PendingTicketProposal, Principal } from "../types";
-import type { SavedDecision } from "./contracts";
+import { textDraft } from "../conversation/composerDraft";
 import type { SentMessagePiece } from "../conversation/wire";
 import type { ReviewDecision } from "./decision";
 
@@ -10,50 +10,9 @@ export function proposalContentIdentity(
   return JSON.stringify([proposal.field, proposal.created_at, proposal.proposed_by, proposal.body]);
 }
 
-export type ProposalDraftState = {
-  lastIdentity: string | null;
-  lastRecalledKey: string | null;
-  revisionText: string;
-  resolved: boolean;
-  error: unknown;
-};
-
-export type ProposalDraftSyncInput = {
-  identity: string;
-  decisionKey: string;
-};
-
-/** Synchronize proposal card draft state across identity changes and revision bumps.
- *
- *  A holder change increments `proposal.proposal_id` without changing `identity`, so an unsaved
- *  `revisionText` stays intact unless a saved decision exists for `decisionKey`.
- */
-export function syncProposalDraftState(
-  current: ProposalDraftState,
-  next: ProposalDraftSyncInput,
-  recall: (decisionKey: string) => SavedDecision | null
-): ProposalDraftState {
-  let { lastIdentity, lastRecalledKey, revisionText, resolved, error } = current;
-  if (next.identity !== lastIdentity) {
-    const first = lastIdentity === null;
-    lastIdentity = next.identity;
-    lastRecalledKey = null;
-    if (!first) revisionText = "";
-    resolved = false;
-    error = null;
-  }
-  if (next.decisionKey !== lastRecalledKey) {
-    lastRecalledKey = next.decisionKey;
-    try {
-      const pending = recall(next.decisionKey);
-      if (pending) {
-        revisionText = pending.command.message ?? "";
-      }
-    } catch (recoveryError) {
-      error = recoveryError;
-    }
-  }
-  return { lastIdentity, lastRecalledKey, revisionText, resolved, error };
+/** Both the Ticket and Review can show the same note under an open file. */
+export function proposalNote(ticketId: string, proposal: PendingTicketProposal) {
+  return textDraft(`proposal:${ticketId}:${proposalContentIdentity(proposal)}`);
 }
 
 /** Build the canonical approve payload from the card's current revision and note. */

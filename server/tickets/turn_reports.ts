@@ -7,7 +7,7 @@
  *
  * A turn belongs to the attempt only once the attempt's opener has reached the conversation. A
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
- * The opener's own turn, and any later turn, follow it.
+ * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
@@ -22,6 +22,7 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { apply } from './core/apply.ts';
+import { record_resume_attempt } from '../conversation/deploy_interruptions/resume_attempt.ts';
 
 interface OpenAttempt {
   readonly attempt_id: number;
@@ -82,7 +83,10 @@ export function report_ticket_turns(
   for (const fact of transition.facts)
     if (fact.kind === 'turn' && (turn === undefined || fact.turn_number > turn.turn_number))
       turn = fact;
-  if (turn === undefined) return;
+  const steer = transition.facts.find(
+    (fact) => fact.kind === 'attempt' && fact.operation === 'steer' && fact.status === 'injected',
+  );
+  if (turn === undefined && steer === undefined) return;
   const attempt = tx.get<OpenAttempt>(
     'SELECT a.attempt_id,a.state,a.turn_number,a.opener_message_id FROM tickets t JOIN ticket_step_attempts a ' +
       "ON a.ticket_id=t.id AND a.state IN ('active','waiting') WHERE t.conversation_id=?",
@@ -90,11 +94,20 @@ export function report_ticket_turns(
   );
   if (attempt === undefined) return;
   const attempt_id = Number(attempt.attempt_id);
+  if (turn === undefined) {
+    if (
+      steer &&
+      attempt.turn_number === null &&
+      opener_reached(tx, transition.conversation_id, attempt)
+    )
+      apply(tx, 'attempt_started', attempt_id, steer.turn_number, now);
+    return;
+  }
   const follows = attempt.state === 'active' && attempt.turn_number === turn.turn_number;
   switch (turn.status) {
     case 'running': {
       if (!follows) {
-        if (opener_reached(tx, transition.conversation_id, attempt))
+        if (attempt.turn_number !== null || opener_reached(tx, transition.conversation_id, attempt))
           apply(tx, 'attempt_started', attempt_id, turn.turn_number, now);
         return;
       }
@@ -118,33 +131,31 @@ export function report_ticket_turns(
         );
       return;
     case 'interrupted':
+    case 'unavailable': {
       if (!follows) return;
       if (stop_was_asked(transition, turn.turn_number))
         apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
-      else
-        apply(
+      else {
+        const resume_attempt_id = apply(
           tx,
           'attempt_interrupted',
           attempt_id,
           turn.turn_number,
-          'the agent stopped before the turn ended',
+          turn.status === 'interrupted'
+            ? 'the agent stopped before the turn ended'
+            : 'Panels restarted while the turn ran',
           now,
         );
+        if (resume_attempt_id !== undefined)
+          record_resume_attempt(
+            tx,
+            transition.conversation_id,
+            turn.turn_number,
+            resume_attempt_id,
+          );
+      }
       return;
-    case 'unavailable':
-      if (!follows) return;
-      if (stop_was_asked(transition, turn.turn_number))
-        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
-      else
-        apply(
-          tx,
-          'attempt_interrupted',
-          attempt_id,
-          turn.turn_number,
-          'Panels restarted while the turn ran',
-          now,
-        );
-      return;
+    }
     default:
       return;
   }

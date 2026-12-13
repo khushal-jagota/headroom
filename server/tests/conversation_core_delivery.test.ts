@@ -656,6 +656,7 @@ function failing_claude(): BackendChildFactory {
         user_message_is_settled: () => true,
         wait_for_user_message_settlement: unreachable,
         interrupt_and_cancel_queued: unreachable,
+        interrupt_running_command: unreachable,
         apply_reasoning_effort: unreachable,
         async disconnect() {},
       }),

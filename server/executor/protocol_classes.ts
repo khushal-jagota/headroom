@@ -35,6 +35,7 @@ export const wire_classes = {
   AgentTurnStarted: Backend.AgentTurnStarted,
   BackgroundTaskStarted: Backend.BackgroundTaskStarted,
   BackgroundTaskEnded: Backend.BackgroundTaskEnded,
+  NativeTimersReported: Backend.NativeTimersReported,
   BackendStreamEnded: Backend.BackendStreamEnded,
   BackendPermissionAsk: Backend.BackendPermissionAsk,
   BackendUserInputRequest: Backend.BackendUserInputRequest,

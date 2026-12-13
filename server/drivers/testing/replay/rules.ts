@@ -22,6 +22,7 @@ export const NULL_TOKEN_CLASSES: ReadonlySet<string> = new Set([
   'ComposerCatalogReported',
   'BackgroundTaskStarted',
   'BackgroundTaskEnded',
+  'NativeTimersReported',
   'BackendStreamEnded',
 ]);
 /** Rule 3: the live deltas, never stored. */

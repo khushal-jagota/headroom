@@ -633,6 +633,14 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       throw unconfirmed();
     return [raw_uuid_set(receipt.value.cancelled), raw_uuid_set(receipt.value.still_queued)];
   }
+  async interrupt_running_command(): Promise<void> {
+    if (this.cli === null) throw new PromptWriteFailed('claude is not connected');
+    const receipt = await observe_promise(
+      this.cli.interrupt(),
+      CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS * 1000,
+    );
+    if (!receipt.completed) throw new PromptWriteFailed('claude did not confirm the interrupt');
+  }
   async apply_reasoning_effort(level: EffortLevel): Promise<void> {
     if (this.cli === null || this.cleanup_started)
       throw new Error('Not connected. Call connect() first.');

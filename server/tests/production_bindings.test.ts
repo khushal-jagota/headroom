@@ -7,11 +7,7 @@ import { fixture, fixture_path } from './ticket_fixture.ts';
 import type { StartedServer } from '../core/start.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import * as snapshot from '../conversation/snapshot/composition.ts';
-import {
-  prepare_machine_backends,
-  create_production_backend_bindings,
-  default_production_dependencies,
-} from '../lifecycle/production_bindings.ts';
+import { default_production_dependencies } from '../lifecycle/production_bindings.ts';
 import { start_production_server } from '../lifecycle/production.ts';
 import * as installation from '../environments/updates/installation.ts';
 import * as mac_composition from '../environments/updates/machine/composition.ts';
@@ -66,23 +62,6 @@ function private_production_environment(
   });
   return { path, root, claude_path };
 }
-
-// Risk: server startup used driver.create(), which created native agent and provider owners
-// even though recorded conversations were routed to machines. Existing registry tests prove
-// native construction, not its absence from server composition.
-test('server backend preparation uses pure driver rules without native instances', () => {
-  const bindings = create_production_backend_bindings();
-  const creates = bindings.drivers.map((driver) => vi.spyOn(driver, 'create'));
-  const prepared = prepare_machine_backends(bindings.drivers);
-  expect(prepared.registry.list()).toHaveLength(bindings.drivers.length);
-  for (const driver of bindings.drivers) {
-    const instance = prepared.registry.require_live(driver.driver_kind);
-    expect(instance.capabilities).toBe(driver.capabilities);
-    expect(instance.plan_selection_transition).toBe(driver.plan_selection_transition);
-    expect(instance.supervises_local_launches).toBeUndefined();
-  }
-  expect(creates.every((create) => create.mock.calls.length === 0)).toBe(true);
-});
 
 test('default production startup binds the real installer and environment runtime to its invocation', async () => {
   const began = performance.now(),

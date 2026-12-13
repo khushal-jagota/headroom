@@ -222,7 +222,7 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
       page_revision: number;
     };
   // A holder page keeps its blocks and gains the goal as one section.
-  const wren = JSON.parse(holder('si_wren').page);
+  const wren = JSON.parse(holder('m_wren').page);
   assert.deepEqual(
     wren.blocks.map((block: { id: string }) => block.id),
     ['w1', 'wl', 'wren_list', 'goal_wren'],
@@ -237,13 +237,13 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   );
   assert.deepEqual(wren.headline, { block_id: 'goal_wren.wl', deadline: '2026-11-12' });
   assert.doesNotThrow(() => prepare_document(wren, () => 'new'));
-  assert.equal(holder('si_wren').page_revision, 5);
+  assert.equal(holder('m_wren').page_revision, 5);
   // A Manager with no page gets one, titled after the Manager.
-  const ui = JSON.parse(holder('si_ui').page);
+  const ui = JSON.parse(holder('m_ui').page);
   assert.equal(ui.title, 'Core UI');
   assert.deepEqual(ui.headline, { block_id: 'ul' });
-  assert.deepEqual(JSON.parse(holder('si_backend').page).headline, { block_id: 'bl' });
-  assert.deepEqual(JSON.parse(holder('si_conversation').page).headline, { block_id: 'cl' });
+  assert.deepEqual(JSON.parse(holder('m_backend').page).headline, { block_id: 'bl' });
+  assert.deepEqual(JSON.parse(holder('m_conversation').page).headline, { block_id: 'cl' });
   // The Chief goal is not copied into the Chief page.
   const chief = db.prepare('SELECT page,page_revision FROM chief_page').get() as {
     page: string;
@@ -265,7 +265,7 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
       .pluck()
       .all(),
     [
-      '{"sender":{"kind":"manager","id":"si_wren"},"recipient":{"kind":"owner","id":"owner"},"sender_label":"Ship Wren","n":1.10}',
+      '{"sender":{"kind":"manager","id":"m_wren"},"recipient":{"kind":"owner","id":"owner"},"sender_label":"Ship Wren","n":1.10}',
       '{"sender":{"kind":"chief","id":"chief"},"recipient":{"kind":"chief","id":"chief"},"text":"x"}',
     ],
   );

@@ -25,12 +25,12 @@
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
-  import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalContentIdentity, syncProposalDraftState } from "../lib/review/proposalState";
+  import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalNote } from "../lib/review/proposalState";
   import type { SavedDecision } from "../lib/review/contracts";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, composerOnly = false }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -43,9 +43,7 @@
     disabled?: boolean;
     /** The Review screen's voice-enabled note field beside the decision controls.
      *  What is written there goes with Send it back, and with Approve. */
-    revisionEditor?: Snippet<[() => void, boolean]>;
-    /** What is written in that line now. */
-    revisionText?: string;
+    revisionEditor?: Snippet<[() => void, boolean, ReturnType<typeof proposalNote>]>;
     /** Pictures and files attached beside the note. They go with Send it back, and with Approve. */
     revisionImages?: PendingConversationImage[];
     revisionFiles?: PendingConversationFile[];
@@ -96,23 +94,31 @@
     void decisionRow.offsetWidth;
     decisionRow.classList.add("flash");
   }
+  let note = $derived(proposalNote(ticketId, proposal));
   let pendingDecision = $state<SavedDecision | null>(null);
   $effect(() => {
     const key = decisionKey;
     busy; terminalRefusal;
-    untrack(() => { try { pendingDecision = recallReviewDecision(key); } catch (problem) { error = problem; } });
+    untrack(() => {
+      try {
+        pendingDecision = recallReviewDecision(key);
+        if (pendingDecision && !note.text) note.text = pendingDecision.command.message ?? "";
+      } catch (problem) { error = problem; }
+    });
   });
   async function checkDecision(): Promise<void> {
     const saved = pendingDecision;
     if (!saved || busy || disabled) return;
     const key = decisionKey;
+    const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
       if (!await recoverReviewDecision(saved)) return;
+      submittedNote.clearSubmitted(saved.command.message ?? "");
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
-      if (!mounted) return;
-      revisionText = ""; clearAttachments(); resolved = true;
+      if (!mounted || decisionKey !== key) return;
+      clearAttachments(); resolved = true;
     } catch (problem) { if (!(problem instanceof DecisionRefusedError)) decisionFailures.set(key, problem); }
     finally { done(); }
   }
@@ -120,49 +126,12 @@
   let error = $state<unknown>(null);
   // A refusal names the Ticket and field, so it survives replacement of the reviewed proposal.
   let terminalRefusal = $derived($decisionRefusals.filter(entry => entry.saved.ticketId === ticketId && entry.saved.command.field === proposal.field).slice(-1)[0]?.error);
-  let lastKey: string | null = null;
-  let lastRecalledKey: string | null = null;
   let newStage = $derived(advanceTargetFor(lifecycle, stage, ""));
   let nextCeiling = $derived(preferredScopeCeilingFor(lifecycle, newStage));
   let finalApproval = $derived(finalApprovalFor(lifecycle, stage));
-  let identity = $derived(JSON.stringify([
-    ticketId,
-    proposalContentIdentity(proposal),
-    lifecycle.workerType,
-    newStage,
-    finalApproval,
-    lifecycle.stageOrder,
-    lifecycle.ceilingRange,
-    manager?.id || ""
-  ]));
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
   let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
-  $effect(() => {
-    const nextIdentity = identity;
-    const nextDecisionKey = decisionKey;
-    untrack(() => {
-      const synced = syncProposalDraftState(
-        {
-          lastIdentity: lastKey,
-          lastRecalledKey,
-          revisionText,
-          resolved,
-          error
-        },
-        {
-          identity: nextIdentity,
-          decisionKey: nextDecisionKey
-        },
-        recallReviewDecision
-      );
-      lastKey = synced.lastIdentity;
-      lastRecalledKey = synced.lastRecalledKey;
-      revisionText = synced.revisionText;
-      resolved = synced.resolved;
-      error = synced.error;
-    });
-  });
   function reviewerLabel(value: Principal): string {
     return value.kind === "owner" ? "User" : value.kind === "chief" ? "Chief" : value.kind === "ticket" ? "Worker" : "Manager";
   }
@@ -171,8 +140,9 @@
     // Capture the exact proposal displayed for this gesture before awaiting any write.
     const proposalId = proposal.proposal_id;
     const key = decisionKey;
-    const text = revisionText;
+    const text = note.text;
     const attachments = attachmentPieces;
+    const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
@@ -185,11 +155,11 @@
           nextCeiling: change.ceiling,
           nextHolder: change.holder
         }));
+        submittedNote.clearSubmitted(text);
         // Run onAccept before checking mounted/decisionKey: the refresh that
         // submitReviewDecision starts can clear pending_proposal and unmount this bar first.
         await onAccept();
         if (!mounted || decisionKey !== key) return;
-        revisionText = "";
         clearAttachments();
         resolved = true;
       } else {
@@ -202,6 +172,7 @@
     if (proposal.field === "brief" || disabled || !canReturn || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
     const attachments = attachmentPieces;
     const key = decisionKey;
+    const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     const proposalId = proposal.proposal_id;
@@ -211,9 +182,9 @@
         message,
         attachments
       }));
+      submittedNote.clearSubmitted(message);
       await onReturn();
       if (!mounted || decisionKey !== key) return;
-      revisionText = "";
       clearAttachments();
       resolved = true;
     }
@@ -224,10 +195,10 @@
   // Send it back needs a note. Asked for with none, the note takes the caret and says so, until
   // something is written in it.
   let askingForNote = $state(false);
-  $effect(() => { if (revisionText.trim() || hasAttachments) askingForNote = false; });
+  $effect(() => { if (note.text.trim() || hasAttachments) askingForNote = false; });
   function sendItBack(): void {
     if (!canReturn || holdDecisions || attachmentReadBusy) return;
-    const message = revisionText;
+    const message = note.text;
     if (message.trim() || hasAttachments) void sendBack(message);
     else {
       askingForNote = true;
@@ -263,8 +234,8 @@
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
-    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
-      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
+      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
         placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}

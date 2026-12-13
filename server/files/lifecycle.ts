@@ -13,7 +13,7 @@ export function quarantine_manager_files(db: string, owner: string): Quarantined
   if (symlink(root)) throw new Error('managed Manager file root is a symlink');
   const original = join(root, owner);
   if (!existsSync(original) && !symlink(original)) return null;
-  const quarantines = join(dirname(root), '.sprint-item-quarantine');
+  const quarantines = join(dirname(root), '.manager-quarantine');
   mkdirSync(quarantines, { recursive: true });
   const target = join(quarantines, owner + '.' + randomUUID().replaceAll('-', ''));
   renameSync(original, target);

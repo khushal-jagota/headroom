@@ -1,7 +1,6 @@
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { read_canonical_skill_snapshot } from '../executor/data/skills.ts';
 import {
   drivers_of_factories,
   for_every_built_in_backend,
@@ -560,8 +559,7 @@ test("a remote Ticket start follows its machine's advertised driver kinds, or th
         now: 100,
       }),
     );
-    const local = vi.fn(),
-      remote = Object.assign(vi.fn(), { recover: () => null, retained_runs: () => [] });
+    const remote = Object.assign(vi.fn(), { recover: () => null, retained_runs: () => [] });
     const factory = new LocaleBackendChildFactory(database, remote);
     const start_remote = (backend: string) =>
       factory.create({
@@ -607,7 +605,6 @@ test("a remote Ticket start follows its machine's advertised driver kinds, or th
     store_lease(['hermes']);
     expect(() => start_remote('codex')).toThrow(BackendSpawnFailed);
     expect(remote).not.toHaveBeenCalled();
-    expect(local).not.toHaveBeenCalled();
     store_lease(['hermes', 'codex']);
     // A machine that still advertises a driver this build lacks cannot run it.
     expect(() => start_remote('hermes')).toThrow(
@@ -619,7 +616,6 @@ test("a remote Ticket start follows its machine's advertised driver kinds, or th
     store_lease();
     expect(() => start_remote('claude')).toThrow(BackendSpawnFailed);
     expect(remote).toHaveBeenCalledTimes(1);
-    expect(local).not.toHaveBeenCalled();
   } finally {
     database.close();
   }
@@ -676,8 +672,7 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
         ORIGINAL_MAC_MACHINE_ID,
       );
     });
-    const local = vi.fn(),
-      remote = Object.assign(vi.fn(), { recover: () => null, retained_runs: () => [] });
+    const remote = Object.assign(vi.fn(), { recover: () => null, retained_runs: () => [] });
     const factory = new LocaleBackendChildFactory(database, remote);
     for (const resolved_start of [chief, generic])
       factory.create({
@@ -686,16 +681,12 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
         message_files: {} as never,
       });
     expect(remote).toHaveBeenCalledTimes(2);
-    expect(local).not.toHaveBeenCalled();
     database.write((tx) =>
       tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='chief_of_staff'"),
     );
     database.read((sql) => {
       expect(agent_machine_id(sql, { kind: 'chief' })).toBe(ORIGINAL_MAC_MACHINE_ID);
       expect(agent_machine_id(sql, { kind: 'manager', id: 'never-started' })).toBe(HOME_MACHINE_ID);
-      expect(
-        read_canonical_skill_snapshot(sql, { kind: 'chief', id: 'chief' }).required_skill_names,
-      ).toEqual(['panels', 'panels-chief-of-staff']);
     });
   } finally {
     database.close();

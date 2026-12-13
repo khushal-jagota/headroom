@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { it } from 'vitest';
-import { application_schema_seed } from '../admission.ts';
 import { applySchemaSteps, createDatabaseFromSeed } from '../index.ts';
 import { PYTHON_BASELINE_SEED } from './baseline.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
@@ -17,6 +16,7 @@ it('converts old Manager principals and history without changing IDs or message 
     0,
     SCHEMA_STEPS.findIndex((step) => step.revision === manager_terms_step.revision),
   );
+  const preparation = SCHEMA_STEPS.slice(0, before.length + 1);
   function step(steps: typeof SCHEMA_STEPS, expected_statements: readonly string[] | null) {
     applySchemaSteps(path, steps, {
       head_revision: steps.at(-1)!.revision,
@@ -63,10 +63,7 @@ it('converts old Manager principals and history without changing IDs or message 
       db.close();
     }
 
-    assert.throws(
-      () => step(SCHEMA_STEPS, application_schema_seed.statements),
-      /Conflicting saved Manager identity/,
-    );
+    assert.throws(() => step(preparation, null), /Conflicting saved Manager identity/);
     db = new BetterSqlite3(path);
     try {
       assert.equal(
@@ -87,7 +84,7 @@ it('converts old Manager principals and history without changing IDs or message 
       db.close();
     }
 
-    step(SCHEMA_STEPS, application_schema_seed.statements);
+    step(preparation, null);
     db = new BetterSqlite3(path, { readonly: true });
     try {
       const row = db.prepare('SELECT * FROM conversations').get() as Record<string, string>;

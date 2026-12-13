@@ -80,7 +80,7 @@ function begin_shutdown(
   });
   void host.shutdown_task.catch(() => {});
   host.shutting_down = true;
-  host.background_task_notices.seal();
+  host.agent_notices.seal();
   if (host.deferred_start_timer !== null) clearTimeout(host.deferred_start_timer);
   host.deferred_start_timer = null;
   host.deferred_start_conversations.clear();
@@ -118,6 +118,7 @@ function begin_shutdown(
   host.shutdown_controller.abort();
   // Detach every child before waiting for a raw call. Exit can settle that call.
   const detaching = detach_children(
+    host,
     states,
     [...host.child_stop_ownership].map(([child, state]) => ({ child, state })),
     options,

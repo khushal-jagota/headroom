@@ -172,9 +172,13 @@ test('Manager configuration updates choices, pins existing backends, and applies
     });
     expect(created.statusCode, created.body).toBe(200);
     const target_id = created.json().id as string;
+    const legacy_id = 'si_configured';
+    database.write((tx) =>
+      tx.run('INSERT INTO manager_id_replacements VALUES (?,?)', [legacy_id, target_id]),
+    );
     const update = await app.inject({
       method: 'PUT',
-      url: `/api/managers/${target_id}/launch-defaults`,
+      url: `/api/managers/${legacy_id}/launch-defaults`,
       payload: {
         employee_backend: 'codex',
         employee_launch_model: 'gpt-6-luna',
@@ -246,7 +250,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
     for (const headers of [actor_headers, worker_headers]) {
       const denied = await app.inject({
         method: 'PUT',
-        url: `/api/managers/${target_id}/launch-defaults`,
+        url: `/api/managers/${legacy_id}/launch-defaults`,
         headers,
         payload: {
           employee_backend: 'codex',
@@ -255,7 +259,10 @@ test('Manager configuration updates choices, pins existing backends, and applies
         },
       });
       expect(denied.statusCode).toBeGreaterThanOrEqual(400);
-      expect(denied.json().error.code).toBe('agent_forbidden');
+      expect(denied.json().error).toMatchObject({
+        code: 'agent_forbidden',
+        detail: { target_kind: 'manager', target_id },
+      });
     }
   } finally {
     await app.close();

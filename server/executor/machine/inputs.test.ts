@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { setTimeout as backoff } from 'node:timers/promises';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
 import type { ChildCommand, MessageContent } from '../wire.generated.ts';
 import { ExecutorPaths } from './configuration.ts';
@@ -11,6 +12,12 @@ import { FilesService } from './files.ts';
 import { MachineInputs } from './inputs.ts';
 import { MachineCommandService } from './runner/service.ts';
 import type { MachineCommandDependencies } from './runner/command_contracts.ts';
+
+// The input-download retry backoff sleeps through timers/promises, which fake timers do not reach.
+vi.mock('node:timers/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:timers/promises')>();
+  return { ...real, setTimeout: vi.fn(real.setTimeout) };
+});
 
 const roots: string[] = [];
 const services: FilesService[] = [];
@@ -115,13 +122,15 @@ describe('MachineInputs.download_inputs', () => {
   test('a failed attachment settles and the next prompt can receive its file', async () => {
     const { inputs, requests, served, store } = world();
     served.delete('f_image');
+    // The two retry backoffs between the three attempts end at once instead of after 1 s and 2 s.
+    vi.mocked(backoff).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
     await expect(
       inputs.download_inputs(write_prompt([image]), AbortSignal.timeout(6000)),
     ).rejects.toThrow(/f_image.*3 attempts/);
     expect(requests).toHaveLength(3);
     await inputs.download_inputs(write_prompt([file]), new AbortController().signal);
     expect(readFileSync(store.path_of('c', 'f_file'))).toEqual(served.get('f_file'));
-  }, 10000);
+  });
 
   test('a text-only prompt downloads nothing', async () => {
     const { inputs, requests } = world();

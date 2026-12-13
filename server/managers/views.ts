@@ -4,6 +4,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Manager } from './contracts.ts';
 import { read_manager } from './data.ts';
+import { previous_manager_id } from './id_replacements.ts';
 import { page_json } from './pages.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { blocked_ticket_ids } from '../tickets/data/blocks.ts';
@@ -150,5 +151,11 @@ export function manager_workspace_document(sql: ReadSql, id: string) {
     recap_requested_at: number | null;
   }>('SELECT goal,recap,recap_updated_at,recap_requested_at FROM managers WHERE id=?', [id]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  return { ...row, machine_id: agent_machine_id(sql, { kind: 'manager', id }) };
+  const previous = previous_manager_id(sql, id);
+  return {
+    ...row,
+    id,
+    ...(previous === null ? {} : { previous_manager_id: previous }),
+    machine_id: agent_machine_id(sql, { kind: 'manager', id }),
+  };
 }

@@ -14,6 +14,7 @@ cp ios/Panels/Features/Pages/Models/*.swift ios/Panels/Features/Pages/Logic/*.sw
 cp ios/Panels/Features/More/Updates/UpdateModels.swift ios/Panels/Features/More/Updates/UpdateAPI.swift ios/Panels/Features/More/Settings/SettingsModels.swift "$build/Sources/Panels/"
 cp ios/Panels/Features/Chief/ChiefAPI.swift ios/Panels/Features/Ticket/Networking/TicketAPI.swift ios/Panels/Features/Ticket/Models/TicketLifecycle.swift ios/Panels/Features/Ticket/Logic/TicketPresentation.swift "$build/Sources/Panels/"
 cp ios/Panels/Features/Orchestrator/RecapAPI.swift ios/Panels/Features/Orchestrator/Logic/WorkerGroups.swift ios/Panels/Features/Artifacts/Logic/ArtifactMarkdown.swift "$build/Sources/Panels/"
+cp ios/Panels/App/AppRoute.swift "$build/Sources/Panels/"
 cp ios/PanelsTests/VideoPreparationTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/UpdateTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/NotificationTests.swift ios/PanelsTests/ArtifactLogicTests.swift ios/PanelsTests/WorkerScreenTests.swift ios/PanelsTests/PageTests.swift ios/PanelsTests/NavigationViewTests.swift ios/PanelsTests/ResourceRefreshTests.swift ios/PanelsTests/LiveSocketTests.swift ios/PanelsTests/ReviewMessageTests.swift ios/PanelsTests/ReviewChiefMessageTests.swift ios/PanelsTests/ReviewDecisionTests.swift ios/PanelsTests/ReviewQueueTests.swift ios/PanelsTests/ReviewSkipsTests.swift ios/PanelsTests/OfflineTests.swift ios/PanelsTests/ReviewSavedWorkTests.swift ios/PanelsTests/ConversationTests.swift ios/PanelsShareTests/ShareRetryTests.swift "$build/Tests/PanelsTests/"

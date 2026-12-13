@@ -3,6 +3,7 @@ import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { move_manager } from './logic/order.ts';
+import { current_manager_id } from './id_replacements.ts';
 import type { ManagerOrderEntry, ManagerOrderPlacement } from './contracts.ts';
 
 export function read_manager_order(sql: ReadSql): ManagerOrderEntry[] {
@@ -22,7 +23,7 @@ export function order_manager(
   requireOwnerOrChief(context);
   if ((placement.before === undefined) === (placement.after === undefined))
     throw new PlannerError('validation', 'Choose exactly one of before or after');
-  const anchor = (placement.before ?? placement.after)!;
+  const anchor = current_manager_id(tx, (placement.before ?? placement.after)!);
   if (anchor === id)
     throw new PlannerError('validation', 'A Manager cannot move relative to itself');
   const ids = read_manager_order(tx).map((row) => row.id);

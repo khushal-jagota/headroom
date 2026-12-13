@@ -1,3 +1,5 @@
+import { read_cancellations } from '../conversation/cancellations.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
 /** Ordered ownership risks that HTTP lists cannot pause at internal receipt barriers. */
 import { spawn } from 'node:child_process';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -170,11 +172,22 @@ test('a send during native kill cancellation runs after the kill', async () => {
   await f.send();
   const child = await f.child;
   await child.configure('cancel_running_turn', { barrier: 'cancel' });
-  const killed = f.core.kill('core');
+  const turn = f.core.runtime_turn('core')!.token;
+  const killed = f.core.kill('core', { reason: 'explicit_kill', principal: OWNER });
   await child.wait_for_barrier('cancel');
+  const records = () => f.database.read((sql) => read_cancellations(sql, 'core', 10, 0));
+  const [intent] = records();
+  expect(intent).toMatchObject({
+    turn_number: turn.turn_number,
+    child_id: expect.any(String),
+    principal_kind: 'owner',
+    reason: 'explicit_kill',
+    finished_at_ms: null,
+  });
   expect(await f.send('after kill', 'later')).toBeInstanceOf(PromptDeliveryQueued);
   await child.release('cancel');
   await killed;
+  expect(records()).toEqual([expect.objectContaining({ id: intent.id, outcome: 'succeeded' })]);
   await f.core.wait_until_quiescent();
   expect(f.children).toHaveLength(2);
   expect((await f.children[1].inspect()).delivered_text).toEqual(['after kill']);
@@ -193,12 +206,27 @@ test('two promotions of one held id have one winner', async () => {
   await f.send();
   await f.send('promote me', 'promoted');
   const identity = (await f.core.held_prompts('core'))[0].held_prompt_id;
+  const original_turn = f.core.runtime_turn('core')!.token;
   const results = await Promise.all([
-    f.core.promote_held_prompt('core', identity, 'send_now'),
-    f.core.promote_held_prompt('core', identity, 'send_now'),
+    f.core.promote_held_prompt('core', identity, 'send_now', {
+      reason: 'held_prompt_promotion',
+      principal: CHIEF,
+    }),
+    f.core.promote_held_prompt('core', identity, 'send_now', {
+      reason: 'held_prompt_promotion',
+      principal: OWNER,
+    }),
   ]);
   expect(results.filter((result) => result instanceof PromptDeliveryStarted)).toHaveLength(1);
   expect(results.filter((result) => result === null)).toHaveLength(1);
+  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
+    expect.objectContaining({
+      turn_number: original_turn.turn_number,
+      reason: 'held_prompt_promotion',
+      principal_kind: results[0] instanceof PromptDeliveryStarted ? 'chief' : 'owner',
+      outcome: 'succeeded',
+    }),
+  ]);
   expect(
     (await (await f.child).inspect()).calls.filter((call) => call.command === 'write_prompt'),
   ).toHaveLength(2);
@@ -753,9 +781,31 @@ test('unadmitted send_now and promotion preserve the running turn then drain onc
         )
         .map((row) => row.kind),
     ).toEqual(['prompt']);
+    const cancelled = f.core.runtime_turn('core')!.token;
+    await f.core.send('core', text_message_content('private replacement prompt'), {
+      sender: CHIEF,
+      sender_label: 'Untrusted caption',
+      mode: 'send_now',
+    });
+    const [record] = f.database.read((sql) => read_cancellations(sql, 'core', 10, 0));
+    expect(record).toMatchObject({
+      turn_number: cancelled.turn_number,
+      principal_kind: 'chief',
+      reason: 'send_now',
+      outcome: 'succeeded',
+    });
+    expect(JSON.stringify(record)).not.toMatch(/private replacement prompt|Untrusted caption/);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
+  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toContainEqual(
+    expect.objectContaining({
+      reason: 'home_shutdown',
+      subsystem: 'home_lifecycle',
+      operation: 'detach',
+      outcome: 'succeeded',
+    }),
+  );
 });
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
@@ -771,16 +821,28 @@ test('restart holds source proof through unlink and fences the old prompt queue'
   const writes = vi.spyOn(f.children[0], 'write_prompt');
   const finishing = new Deferred<void>();
   const release = new Deferred<void>();
-  const restarted = f.core.kill_for_restart('core', ticket.id, async (check) => {
-    expect(f.core.conversations.get('core')!.lock.locked).toBe(true);
-    finishing.resolve();
-    await release.promise;
-    f.database.write((tx) => {
-      check?.(tx);
-      tx.run('UPDATE tickets SET conversation_id=NULL WHERE id=?', [ticket.id]);
-    });
-  });
+  const restarted = f.core.kill_for_restart(
+    'core',
+    ticket.id,
+    async (check) => {
+      expect(f.core.conversations.get('core')!.lock.locked).toBe(true);
+      finishing.resolve();
+      await release.promise;
+      f.database.write((tx) => {
+        check?.(tx);
+        tx.run('UPDATE tickets SET conversation_id=NULL WHERE id=?', [ticket.id]);
+      });
+    },
+    { reason: 'worker_restart', principal: CHIEF },
+  );
   await finishing.promise;
+  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
+    expect.objectContaining({
+      principal_kind: 'chief',
+      reason: 'worker_restart',
+      outcome: 'succeeded',
+    }),
+  ]);
   const late = f.send('must not run', 'late').then(
     () => null,
     (error) => error as Error,
@@ -818,6 +880,13 @@ test('a permanent save error gives up, fails the turn, stops the child, and refu
     ending: 'failed',
     error_summary: expect.stringContaining('could not save this conversation'),
   });
+  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
+    expect.objectContaining({
+      subsystem: 'conversation_runtime',
+      reason: 'conversation_save_failure',
+      outcome: 'succeeded',
+    }),
+  ]);
   // The stopped child has closed its scripted process.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(f.core.conversations.get('core')!.child).toBeNull();

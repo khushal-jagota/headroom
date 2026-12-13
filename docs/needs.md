@@ -9,7 +9,7 @@ Every change to a Ticket goes through the core door, `apply()`, in one SQLite tr
 - a need the rules call for, with no row, opens;
 - an open or finished need the rules no longer call for goes, and is never sent;
 - a notice already handed to delivery moves to `stopping`, and goes once delivery settles it;
-- a step already running is the Worker's turn. A send back or Done moves it to `stopping`, and the mover interrupts the turn. Any other change lets the turn finish.
+- a step already running is the Worker's turn. A send-back without guidance or a move to Done asks the mover to interrupt the turn. A send-back with guidance opens a step that can steer into that turn.
 
 The rule set derives:
 

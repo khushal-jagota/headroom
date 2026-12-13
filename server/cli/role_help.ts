@@ -43,6 +43,7 @@ const MANAGER_CARD: Card = [
 /** The Chief also moves Tickets and creates, asks, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
+  ['Diagnostics', ['conversation cancellations']],
   DECIDE,
   [
     'Create and steer',

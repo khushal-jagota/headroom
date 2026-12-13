@@ -16,6 +16,7 @@
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewDeck from "../components/ReviewDeck.svelte";
   import ReviewCount from "../components/ReviewCount.svelte";
+  import ReviewFinalDots from "../components/ReviewFinalDots.svelte";
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamMoments, SEAM_REVIEW } from "../lib/stage/seams";
   import { ARRIVAL_DELAY_MS, Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
@@ -46,9 +47,6 @@
   let pass = $state<'new' | 'skipped'>('new');
   let passKeys = $state<ReadonlySet<string>>(new Set());
 
-  // The note and edited text of the proposal on screen. The card and the bar under its
-  // artifact are one decision, so they read and write the same draft.
-  let proposalDraft = $state<{ identity: string; text: string } | null>(null);
   // Local optimistic masks so handled items leave at once while the server refresh catches up.
   let decidedProposals = $state<Record<string, boolean>>({});
   let answeredAsks = $state<Record<string, boolean>>({});
@@ -325,10 +323,6 @@
       busyConversations = { ...busyConversations, [conversationId]: busy };
   }
 
-  function covered(composerOnly: boolean): boolean {
-    return !composerOnly && Boolean(artifact.shown);
-  }
-
   function proposalResolved(identity: string): void {
     const item = currentItem;
     void afterTheFile(() => {
@@ -540,9 +534,7 @@
   {@const identity = reviewProposalIdentity(proposal)}
   {#key identity}
     <ReviewProposalCard identity={proposal} embedded {composerOnly} ticketId={proposal.ticket_id} field={proposal.field}
-      title={proposal.title} onResolved={() => proposalResolved(identity)}
-      initialRevisionDraft={proposalDraft?.identity===identity ? proposalDraft.text : ""}
-      onRevisionDraftChange={text=>{if(covered(composerOnly))return;proposalDraft={identity,text};}}/>
+      title={proposal.title} onResolved={() => proposalResolved(identity)} />
   {/key}
 {/snippet}
 
@@ -562,6 +554,8 @@
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <div class="review-root" data-review-root bind:this={rootElement}>
+  <!-- The corner dots sit under the square and show on a phone too, so they stay outside it. -->
+  {#if opened && showFinal}<ReviewFinalDots animate={moved} />{/if}
   <div class="review-character" aria-hidden="true">
     {#if opened}<ReviewCount left={countLeft} view={viewKey} />{/if}
     {#if opened && showFinal}<ReviewFinalSquare animate={moved} />{/if}

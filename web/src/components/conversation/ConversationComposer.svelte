@@ -47,7 +47,7 @@
     type ComposerSendAttempt
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
-  import { readComposerDraft, writeComposerDraft } from "../../lib/conversation/composerDraft";
+  import { textDraft } from "../../lib/conversation/composerDraft";
   import {
     applyComposerRunSelectionIntent,
     composerPlaceholderFor,
@@ -61,7 +61,7 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { answeredUploadIds, pendingAnswerAttachments, typedFirstAnswer, userInputUploadDraftKey } from "../../lib/conversation/userInput";
+  import { answeredUploadIds, pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import {
     createVoiceCapture,
@@ -225,19 +225,20 @@
     onFieldChosen?: () => void;
   } = $props();
 
-  // Restored before the first paint, so a rebuilt composer comes back with the words
-  // in it rather than empty.
-  let text = $state(untrack(() => readComposerDraft(draftKey)));
-  let draftKeyOnScreen = untrack(() => draftKey);
-  $effect(() => {
-    const key = draftKey;
-    if (key === untrack(() => draftKeyOnScreen)) return;
-    draftKeyOnScreen = key;
-    text = readComposerDraft(key);
-    // A send still on its way belongs to the conversation it was written in.
-    sentText = null;
-  });
-  $effect(() => { writeComposerDraft(draftKey, text); });
+  // The field doubles as a typed answer. Keep those words out of the message
+  // draft so Review can show a question and a reply side by side.
+  let messageDraft = $derived(textDraft(draftKey));
+  let answer = $state.raw<{ requestId: string; text: string } | null>(null);
+  let answeredRequestId = $state<string | null>(null);
+  let activeQuestionId = $state<string | null>(null);
+  let typingAnswer = $derived(userInput && userInput.requestId !== answeredRequestId
+    && !listedAnswersOnly(userInput.questions, activeQuestionId));
+  let text = $derived(typingAnswer && answer && answer.requestId === userInput?.requestId
+    ? answer.text : messageDraft.text);
+  function setText(value: string): void {
+    if (typingAnswer && userInput) answer = { requestId: userInput.requestId, text: value };
+    else messageDraft.text = value;
+  }
   let deliveryMode = $state<PromptDeliveryMode>("steer");
   let runSelection = $state<ComposerRunSelection>(null);
   let runSelectionDraftKey = untrack(() => draftKey);
@@ -245,6 +246,8 @@
     const key = draftKey;
     if (key === untrack(() => runSelectionDraftKey)) return;
     runSelectionDraftKey = key;
+    answer = null;
+    sentText = null;
     runSelection = null;
   });
   let inputElement = $state<HTMLTextAreaElement | null>(null);
@@ -346,30 +349,20 @@
    *  send to go on once something is chosen (questionCommitReady). */
   let questionCommitReady = $state(false);
   let questionTakesOwnAnswer = $state(false);
-  let activeQuestionId = $state<string | null>(null);
   $effect(() => { userInput?.requestId; activeQuestionId; pendingVideos; untrack(() => { if (userInput && activeQuestionId) rememberCurrentUploadDraft(); }); });
   let questionAttachments = $derived(pendingAnswerAttachments(pendingImages, pendingFiles, pendingVideos));
   // Only an answer waits for its files. A follow-up's file still on its way holds no listed answer.
   let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingVideos.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
-  /** The unsent follow-up, its words and its files, that the composer held when the waiting
-   *  question arrived. The composer is a question's answer field only on a question that
-   *  takes typed answers. A question with listed answers only shows this follow-up, and the
-   *  answer gives back whatever of it did not go out. It is saved per question, because the
-   *  box's own saved draft holds answer words while a question waits. Plain, not reactive:
-   *  nothing draws it, and its uploads must stay the objects their transfers update. */
-  type HeldFollowUp = { requestId: string; text: string; uploads: PendingVideo[] };
+  /** Keep the follow-up files while a question borrows the composer. */
+  type HeldFollowUp = { requestId: string; uploads: PendingVideo[] };
   let followUp: HeldFollowUp | null = null;
-  /** The question whose answer went through: the box is no longer its answer field. */
-  let answeredRequestId: string | null = null;
   const followUpKey = (requestId: string) => `${localStorageKey}:follow-up:${requestId}`;
   function saveFollowUp(held: HeldFollowUp): void {
-    writeComposerDraft(followUpKey(held.requestId), JSON.stringify({ text: held.text }));
     rememberDraftVideo(followUpKey(held.requestId), held.uploads);
   }
   function forgetFollowUp(requestId: string): void {
-    writeComposerDraft(followUpKey(requestId), "");
     rememberDraftVideo(followUpKey(requestId), []);
   }
   /** Files recalled from storage are checked again before they can go. */
@@ -380,17 +373,15 @@
   }
   function followUpFor(requestId: string): HeldFollowUp | null {
     if (followUp?.requestId === requestId) return followUp;
-    const saved = readComposerDraft(followUpKey(requestId));
-    if (saved) {
-      let words = "";
-      try { words = String(JSON.parse(saved).text ?? ""); } catch { /* a damaged copy keeps no words */ }
-      followUp = { requestId, text: words, uploads: checkRecalled(recallDraftVideo(followUpKey(requestId))) };
+    const saved = recallDraftVideo(followUpKey(requestId));
+    if (saved.length) {
+      followUp = { requestId, uploads: checkRecalled(saved) };
       return followUp;
     }
     if (userInput?.requestId !== requestId || answeredRequestId === requestId) return null;
     // The box's own saved files, when this box has not drawn them yet (it opened under the question).
     const unseen = recallDraftVideo(localStorageKey).filter((stored) => !pendingVideos.some((live) => live.id === stored.id || (live.uploadId !== undefined && live.uploadId === stored.uploadId)));
-    followUp = { requestId, text, uploads: [...pendingVideos, ...checkRecalled(unseen)] };
+    followUp = { requestId, uploads: [...pendingVideos, ...checkRecalled(unseen)] };
     saveFollowUp(followUp);
     return followUp;
   }
@@ -404,7 +395,7 @@
   /** Under a question with listed answers only, the box is the follow-up: keep what it holds. */
   function keepFollowUpOnScreen(held: HeldFollowUp | null, questions: readonly UserInputQuestion[]): void {
     if (!held || !listedAnswersOnly(questions, activeQuestionId)) return;
-    held.text = text; held.uploads = pendingVideos;
+    held.uploads = pendingVideos;
     saveFollowUp(held);
   }
   function videoOrder(videos: readonly PendingVideo[]): ComposerAttachmentReference[] {
@@ -419,14 +410,14 @@
     forgetFollowUp(requestId);
     followUp = null;
     const sentUploads = answeredUploadIds(answers);
-    const backText = ours && !typedFirstAnswer(questions, answers) ? ours.text : "";
+    answer = null;
     const backUploads = ours ? ours.uploads.filter((attachment) => !(attachment.uploadId && sentUploads.has(attachment.uploadId))) : [];
     releasePendingImages(pendingImages);
     for (const attachment of pendingVideos) if (!backUploads.includes(attachment)) releaseLocalPreview(attachment);
     pendingImages = []; pendingFiles = []; pendingVideos = backUploads; attachmentOrder = videoOrder(backUploads);
     rememberDraftVideo(localStorageKey, backUploads);
     for (const question of questions) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, question.question_id), []);
-    text = backText; cursorAt = backText.length;
+    cursorAt = messageDraft.text.length;
     recordDraftChange();
   }
 
@@ -439,7 +430,7 @@
     if (!preservePendingUploads) for (const attachment of pendingVideos) if (!heldUploads.includes(attachment)) releaseLocalPreview(attachment);
     if (held && listedAnswersOnly(userInput?.questions ?? [], questionId)) {
       pendingImages = []; pendingFiles = [];
-      text = held.text; cursorAt = held.text.length;
+      cursorAt = messageDraft.text.length;
       pendingVideos = held.uploads; attachmentOrder = videoOrder(held.uploads);
       videoChanged();
       recordDraftChange();
@@ -457,7 +448,7 @@
     attachmentOrder = [...pendingImages.map((image) => ({ kind: "image" as const, id: image.id })), ...pendingFiles.map((file) => ({ kind: "file" as const, id: file.id })), ...videoOrder(pendingVideos)];
     for (const attachment of pendingVideos) if (attachment.phase === "validating") void transfers.validate(attachment);
     videoChanged();
-    text = words; cursorAt = words.length;
+    setText(words); cursorAt = words.length;
     recordDraftChange();
   }
   /** A free-text question uses this draft, including files, as its answer. Other asks keep
@@ -594,7 +585,7 @@
   }
 
   function applyComposerDraft(draft: ComposerDraft): void {
-    text = draft.text;
+    setText(draft.text);
     attachmentOrder = [...(draft.attachmentOrder ?? [])];
     pendingImages = [...draft.pendingImages];
     pendingFiles = [...draft.pendingFiles];
@@ -693,15 +684,16 @@
     sentText = null;
     const words = attempt.draftBeforeSend.text;
     if (outcome !== "accepted" && (destroyed || draftKey !== sentFromKey)) {
-      const stored = readComposerDraft(sentFromKey);
-      writeComposerDraft(sentFromKey, stored.trim() === "" ? words : `${words}\n\n${stored}`);
+      const original = textDraft(sentFromKey);
+      const stored = original.text;
+      original.text = stored.trim() === "" ? words : `${words}\n\n${stored}`;
       return;
     }
     if (destroyed) return;
     if (outcome !== "accepted") {
       // Words that came in behind the greyed box (a queued message taken back) stay after them.
       if (!await restoreRefusedAttempt(attempt) && words.trim() !== "") {
-        text = text.trim() === "" ? words : `${words}\n\n${text}`;
+        setText(text.trim() === "" ? words : `${words}\n\n${text}`);
         recordDraftChange();
       }
       return;
@@ -940,7 +932,7 @@
     recordDraftChange();
     const rest = text.slice(underway.end);
     const preservedRest = written.endsWith(" ") && rest.startsWith(" ") ? rest.slice(1) : rest;
-    text = text.slice(0, underway.start) + written + preservedRest;
+    setText(text.slice(0, underway.start) + written + preservedRest);
     menuWasDismissed = true;
     const cursorGoes = underway.start + written.length;
     await tick();
@@ -962,7 +954,7 @@
    */
   async function startWritingACommand(): Promise<void> {
     recordDraftChange();
-    if (!text.startsWith("/")) text = `/${text}`;
+    if (!text.startsWith("/")) setText(`/${text}`);
     menuWasDismissed = false;
     await tick();
     const input = inputElement;
@@ -979,7 +971,7 @@
     if (transcript === "") return;
     recordDraftChange();
     const settled = text.trim();
-    text = settled === "" ? transcript : `${settled}\n\n${transcript}`;
+    setText(settled === "" ? transcript : `${settled}\n\n${transcript}`);
     await tick();
     const input = inputElement;
     if (input === null) return;
@@ -1033,7 +1025,7 @@
   export function takeBackQueuedWords(words: string): void {
     deliveryMode = "queue";
     const settled = text.trimEnd();
-    text = settled === "" ? words : `${settled}\n\n${words}`;
+    setText(settled === "" ? words : `${settled}\n\n${words}`);
     recordDraftChange();
     void tick().then(() => {
       const input = inputElement;
@@ -1080,7 +1072,7 @@
   <div class="chat-box-stack">
     {@render queue?.()}
     <Composer
-      bind:text
+      bind:text={() => text, setText}
       bind:input={inputElement}
       placeholder={shownPlaceholder}
       inputAttributes={{ "data-conversation-input": "" }}
@@ -1122,6 +1114,7 @@
         {#if userInput}
           <UserInputQuestionPanel
             bind:this={questionPanel}
+            messageKey={draftKey}
             bind:acceptsOwnAnswer={questionTakesOwnAnswer}
             bind:activeQuestionId
             bind:commitReady={questionCommitReady}

@@ -383,6 +383,7 @@ export function createManagedMarkdownSurface(
           target: slot,
           // A bare URL's text is the URL itself, so only written words are kept.
           props: { target, depth, visited: [...visited],
+            chatMedia: mode === "read-only" && presentsCodeBlocks(host),
             linkText: !isImage && label !== href ? label : undefined }
         }),
         unmounted: false

@@ -20,7 +20,6 @@ struct TicketView: View {
     @State private var stepsOpen = false
     @State private var configurationOpen = false
     @State private var decision = TicketDecisionState()
-    @Environment(\.openRoute) private var openRoute
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
     private var presentation: TicketPresentation? {
         guard let detail, let manifest else { return nil }
@@ -93,10 +92,7 @@ struct TicketView: View {
         .sheet(isPresented: $configurationOpen) {
             if let detail { TicketWorkerSetup(ticket: detail) { await load() } }
         }
-        .environment(\.openURL, OpenURLAction { url in
-            if let route = TicketArtifactRoute.linkedDestination(url, baseURL: store.baseURL, title: url.lastPathComponent, conversationOwner: .ticket(ticketID)) { textEntry.endEditingBeforeNavigation { openRoute(route) }; return .handled }
-            return .systemAction
-        })
+        .modifier(ProseLinkNavigation(conversationOwner: .ticket(ticketID)))
     }
 
     private var ticketMenu: some View {
@@ -115,6 +111,9 @@ struct TicketView: View {
                 .accessibilityIdentifier("ticket-title")
             TicketMachineLabel(locale: detail.locale, machineId: detail.machineId, selectable: true)
             if !detail.recap.isEmpty { TicketRecapText(text: detail.recap) }
+            if let reason = detail.workerErrorReason {
+                Text(reason).textSelection(.enabled).foregroundStyle(.red)
+            }
             if let blockers = detail.blockerSummary?.blockedBy, !blockers.isEmpty {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)

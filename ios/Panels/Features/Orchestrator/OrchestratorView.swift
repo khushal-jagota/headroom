@@ -7,11 +7,13 @@ struct OrchestratorView: View {
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ManagerDetail> { store.resources.handle(ManagerResources.detail(managerID)) }
     private var detail: ManagerDetail? { resource.value }
-    private var contentResource: ResourceHandle<ManagerDocumentContent> { store.resources.handle(ManagerResources.content(managerID)) }
+    // The workspace read resolves IDs retained in links through the home's cutover map.
+    private var currentManagerID: String { detail?.id ?? managerID }
+    private var contentResource: ResourceHandle<ManagerDocumentContent> { store.resources.handle(ManagerResources.content(currentManagerID)) }
     private var error: String? { resource.error ?? contentResource.error }
 
-    private var summary: ManagerSummary? { store.managers.first { $0.id == managerID } }
-    private var liveSignal: ConversationSignal? { store.presentation?.managersById[managerID]?.signal.conversationSignal }
+    private var summary: ManagerSummary? { store.managers.first { $0.id == currentManagerID } }
+    private var liveSignal: ConversationSignal? { store.presentation?.managersById[currentManagerID]?.signal.conversationSignal }
 
     var body: some View {
         ScrollView {
@@ -23,10 +25,10 @@ struct OrchestratorView: View {
                     }
                 }
                 if let detail {
-                    HolderContent(holder: .manager(managerID), editOwner: editOwner)
+                    HolderContent(holder: .manager(detail.id), editOwner: editOwner)
                     VStack(spacing: 0) {
                         Divider().overlay(PanelsTheme.border)
-                        ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: managerID), count: detail.artifacts.count)
+                        ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: detail.id), count: detail.artifacts.count)
                     }.font(PanelsTheme.TypeScale.body)
                 }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
@@ -34,15 +36,17 @@ struct OrchestratorView: View {
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                AgentPageMenu(target: Principal(kind: "manager", id: managerID), settled: detail?.settled ?? false) { await load(); await store.refresh() }
+                AgentPageMenu(target: Principal(kind: "manager", id: currentManagerID), settled: detail?.settled ?? false) { await load(); await store.refresh() }
             }
         }
         .panelsScreen()
-        .conversationNavigation(owner: .manager(managerID), conversationID: detail?.manager.conversationId, refreshError: error, retry: { await load() })
+        .conversationNavigation(owner: .manager(currentManagerID), conversationID: detail?.manager.conversationId, refreshError: error, retry: { await load() })
+        .navigationDemand("manager:\(currentManagerID)", selected: .manager(currentManagerID), windows: [NavigationScope.children(of: .manager(currentManagerID))])
+        // Rebind the dock and navigation demand if the workspace replaces the link's ID.
+        .id(currentManagerID)
         .resourceDemand(resource)
         .resourceDemand(contentResource)
-        .task(id: store.baseURL.absoluteString + (store.managerStamp(managerID) ?? "")) { await resource.refresh() }
-        .navigationDemand("manager:\(managerID)", selected: .manager(managerID), windows: [NavigationScope.children(of: .manager(managerID))])
+        .task(id: store.baseURL.absoluteString + (store.managerStamp(currentManagerID) ?? "")) { await resource.refresh() }
         .panelsRefreshable { await load() }
         .screenLoadState("orchestrator", hasContent: detail != nil, error: error) { await load() }
         .accessibilityIdentifier("orchestrator-screen")

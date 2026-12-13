@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../conversation/cancellations.ts';
 /**
  * The one owner of the `needs` table.
  *
@@ -58,6 +59,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_state: string | null;
     error_reason: string | null;
     opener_message_id: string | null;
+    resumed_by_message: number | null;
     compacted_through_sequence: number | null;
     last_closed_attempt_id: number | null;
   }>(
@@ -66,6 +68,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
       'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,' +
+      '(a.turn_number IS NOT NULL AND a.opener_dispatch IS NULL) AS resumed_by_message,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
     [ticket_id],
@@ -94,6 +97,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             state: row.attempt_state!,
             error_reason: row.error_reason,
             opener_message_id: row.opener_message_id,
+            resumed_by_message: !!row.resumed_by_message,
             compacted_through_sequence:
               row.compacted_through_sequence === null
                 ? null
@@ -112,12 +116,13 @@ function insert(
     readonly source?: { id: string; episode: number; responsibility_revision: number };
     readonly state?: NeedState;
     readonly submission_id?: string | null;
+    readonly turn_stop_origin?: string | null;
   },
   now: number,
 ): void {
   tx.run(
-    'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,measure_source_id,source_episode,source_responsibility_revision,state,submission_id,created_at,updated_at) ' +
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT OR IGNORE INTO needs(need_key,kind,ticket_id,recipient_kind,recipient_id,summary,measure_source_id,source_episode,source_responsibility_revision,state,submission_id,created_at,updated_at,turn_stop_origin) ' +
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     [
       need.need_key,
       need.kind,
@@ -132,6 +137,7 @@ function insert(
       need.submission_id ?? null,
       now,
       now,
+      need.turn_stop_origin ?? null,
     ],
   );
 }
@@ -150,7 +156,7 @@ export function reconcile_ticket_needs(
   tx: TransactionSql,
   ticket_id: string,
   now: number,
-  options: { stops_live_turn?: boolean; handoff?: ReviewHandoff | null } = {},
+  options: { turn_stop_origin?: CancellationOrigin | null; handoff?: ReviewHandoff | null } = {},
 ): void {
   const facts = ticket_need_facts(tx, ticket_id);
   const derived = facts === null ? [] : derive_ticket_needs(facts);
@@ -164,20 +170,23 @@ export function reconcile_ticket_needs(
     [ticket_id, ...kinds],
   );
   const stored = new Map(rows.map((row) => [row.need_key, row.state]));
+  const turn_stop_origin = options.turn_stop_origin
+    ? JSON.stringify(options.turn_stop_origin)
+    : null;
   let turn_stopping = rows.some((row) => row.kind === 'step_opener' && row.state === 'stopping');
   for (const row of rows) {
     if (keys.has(row.need_key)) continue;
     const stop =
-      row.state === 'in_flight' && (row.kind !== 'step_opener' || !!options.stops_live_turn);
+      row.state === 'in_flight' && (row.kind !== 'step_opener' || turn_stop_origin !== null);
     if (stop) {
       // Free the current key. If the review returns before this submission settles, the old
       // submission must still drop and the new one must name the latest mover.
       tx.run(
-        "UPDATE needs SET state='stopping',updated_at=?," +
+        "UPDATE needs SET state='stopping',updated_at=?,turn_stop_origin=?," +
           'need_key=CASE WHEN ' +
           CURRENT_REVIEW +
           " THEN need_key||':stopping:'||submission_id ELSE need_key END WHERE need_key=?",
-        [now, row.need_key],
+        [now, row.kind === 'step_opener' ? turn_stop_origin : null, row.need_key],
       );
       if (row.kind === 'step_opener') turn_stopping = true;
     } else if (row.state !== 'stopping')
@@ -185,7 +194,7 @@ export function reconcile_ticket_needs(
   }
   // The turn of an attempt that already closed, such as one that filed the proposal now sent
   // back, can still be running. A change that stops a live turn stops that one too.
-  if (options.stops_live_turn && !turn_stopping && facts?.last_closed_attempt_id != null)
+  if (turn_stop_origin !== null && !turn_stopping && facts?.last_closed_attempt_id != null)
     insert(
       tx,
       {
@@ -195,6 +204,7 @@ export function reconcile_ticket_needs(
         recipient: { kind: 'ticket', id: ticket_id },
         summary: null,
         state: 'stopping',
+        turn_stop_origin,
       },
       now,
     );
@@ -219,19 +229,19 @@ export function reconcile_ticket_needs(
       continue;
     }
     const running = attempt!.state === 'active';
-    const ran = attempt!.state === 'waiting';
+    const ran = attempt!.state === 'waiting' || attempt!.resumed_by_message;
     if (state === undefined)
       insert(
         tx,
         {
           ...need,
           ticket_id,
-          state: running ? 'in_flight' : ran ? 'done' : 'open',
-          submission_id: running ? attempt!.opener_message_id : null,
+          state: ran ? 'done' : running ? 'in_flight' : 'open',
+          submission_id: running && !ran ? attempt!.opener_message_id : null,
         },
         now,
       );
-    else if (running && state === 'open')
+    else if (running && !ran && state === 'open')
       tx.run("UPDATE needs SET state='in_flight',submission_id=?,updated_at=? WHERE need_key=?", [
         attempt!.opener_message_id,
         now,
@@ -258,11 +268,14 @@ export function open_step_tickets(sql: ReadSql): string[] {
 }
 
 /** Running turns that a change asked to stop, with the conversation each runs in. */
-export function stopping_turns(
-  sql: ReadSql,
-): { need_key: string; ticket_id: string; conversation_id: string | null }[] {
+export function stopping_turns(sql: ReadSql): {
+  need_key: string;
+  ticket_id: string;
+  conversation_id: string | null;
+  turn_stop_origin: string | null;
+}[] {
   return sql.all(
-    "SELECT n.need_key,n.ticket_id,t.conversation_id FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
+    "SELECT n.need_key,n.ticket_id,t.conversation_id,n.turn_stop_origin FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
   );
 }
 
@@ -686,11 +699,12 @@ export function pre_dispatch_validate(
   }
   // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';
-  const opener = tx.get<{ state: string }>(
-    'SELECT state FROM ticket_step_attempts WHERE opener_message_id=?',
+  const opener = tx.get(
+    'SELECT 1 FROM ticket_step_attempts WHERE opener_message_id=? AND ' +
+      "(state IN ('closed','errored') OR (turn_number IS NOT NULL AND opener_dispatch IS NULL))",
     [sender_message_id],
   );
-  return opener?.state === 'closed' ? 'need_ended' : null;
+  return opener === undefined ? null : 'need_ended';
 }
 
 /**

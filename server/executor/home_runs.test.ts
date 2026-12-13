@@ -24,6 +24,8 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 
 function observe(real: Database) {
   const reads = vi.fn(),
@@ -56,6 +58,106 @@ const answer: WireValue<'ChildCommand'> = {
   arguments: { kind: 'answer_permission_ask', ask_id: 'ask', option_id: 'allow' },
   file_dependencies: [],
 };
+
+// A localizer fixture alone cannot prove that the home stops an older executor receiving a start.
+test('a rekeyed Manager waits for workspace handoff and a retired start does not dispatch', async () => {
+  const database = fixture();
+  const mailbox = new SqliteCommandMailbox(database);
+  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const runs = new MachineRuns(database, presence, mailbox);
+  const identity = {
+    protocol_version: PROTOCOL_VERSION,
+    spool_format_version: SPOOL_FORMAT_VERSION,
+    application_revision: 'workspace-handoff',
+    executor_incarnation: answer.child.executor_incarnation,
+    connection_generation: 1,
+  };
+  const lease = {
+    identity,
+    process_id: 1,
+    mac_wall_clock_ms: Date.now(),
+    queue_depth: 0,
+    oldest_item_age_ms: null,
+    waiting_conversations: [],
+    waiting_conversations_truncated: false,
+    working_turns: [],
+    admission_stopped: false,
+    cleanup_uncertainties: [],
+  };
+  const resolved_start = {
+    conversation_id: 'manager-conversation',
+    backend_key: parse_backend_instance_id('codex'),
+    model: 'gpt-6.1-sol',
+    reasoning_effort: 'high',
+    access: 'full' as const,
+    workspace_folder: '/private/fixture',
+    workspace_path_policy: 'home_relative' as const,
+    role_materials: {
+      role_text: 'Manager',
+      identity_environment_variables: [
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_existing'],
+      ] as [string, string][],
+    },
+  };
+  const options = {
+    resolved_start,
+    event_sink: { async report() {} },
+    message_files: new ConversationMessageFiles(fixture_path(database)),
+  };
+  database.write((tx) => {
+    tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
+      manager_reasoning_effort,created_at,updated_at)
+      VALUES ('m_existing','Manager','project_vylo','codex','gpt-6.1-sol','high',1,1)`);
+    tx.run("INSERT INTO agents VALUES ('manager_m_existing','manager-conversation',?)", [
+      ORIGINAL_MAC_MACHINE_ID,
+    ]);
+    tx.run("INSERT INTO manager_id_replacements VALUES ('si_existing','m_existing')");
+  });
+  try {
+    await presence.accept_lease(lease);
+    expect(() => runs.create(options)).toThrow('finish its update');
+    expect(runs.children.size).toBe(0);
+    await presence.accept_lease({ ...lease, manager_workspace_handoff: true });
+    const child = runs.create(options);
+    const old_start: WireValue<'ChildCommand'> = {
+      command_id: 'retired-manager-start',
+      operation: 'start',
+      child: child.reference,
+      turn: null,
+      file_dependencies: [],
+      arguments: {
+        kind: 'start',
+        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+        resolved_start: {
+          ...resolved_start,
+          role_materials: {
+            ...resolved_start.role_materials,
+            identity_environment_variables: [
+              ['PLAN_ACTOR', 'manager'],
+              ['PLAN_MANAGER_ID', 'si_existing'],
+            ],
+          },
+        },
+      },
+    };
+    expect(await runs.put(old_start)).toBe(true);
+    expect((await mailbox.poll(identity, 0, 0)).commands).toEqual([]);
+    await child.start(resolved_start, { vendor_session_cursor: 'retained-provider-session' });
+    const { commands } = await mailbox.poll(identity, 0, 0);
+    expect(commands.map((row) => row.child_command?.arguments)).toMatchObject([
+      {
+        kind: 'start',
+        previous_manager_id: 'si_existing',
+        vendor_session_cursor: 'retained-provider-session',
+      },
+    ]);
+  } finally {
+    const stop = { deadline: performance.now() / 1000 + 2 };
+    await Promise.all([runs.stop(stop), presence.stop(stop), mailbox.stop(stop)]);
+    await Promise.all([runs.settled(), presence.settled(), mailbox.settled()]);
+  }
+});
 
 // A missing attachment must fail before it can reconstruct drains or observe a lease.
 test('run startup refuses missing conversations before effects', async () => {

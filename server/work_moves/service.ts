@@ -5,7 +5,7 @@ import {
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** One explicit rule for an individual move and every member of a bulk move. */
 import type { Database } from '../core/database/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -41,6 +41,7 @@ export interface WorkMoveServices {
   system: ConversationSystem;
   registry: Pick<HomeExecutorRegistry, 'work_move_source'>;
   now: () => number;
+  principal?: Principal;
 }
 export async function move_work(
   services: WorkMoveServices,
@@ -89,7 +90,11 @@ export async function move_work(
         release_admission_leases();
         // The link remains current until both exact process cleanup and the Git proof succeed.
         progress('stopping');
-        if (previous.conversation_id !== null) await system.kill(previous.conversation_id);
+        if (previous.conversation_id !== null)
+          await system.kill(previous.conversation_id, {
+            reason: 'work_moved',
+            principal: services.principal,
+          });
         progress('verifying');
         const proof = await registry.work_move_source(previous.machine_id, owner);
         progress('recording');

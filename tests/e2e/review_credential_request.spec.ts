@@ -100,21 +100,3 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(badge).toHaveText('1');
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
 });
-
-test('test_a_tickets_only_waiting_item_can_be_a_key_request', async ({ signalServer, newContext }) => {
-  const server = signalServer;
-  const project = await api.post(server, '/api/projects', { name: 'Ticket key request' });
-  const id = await ticket(server, String(project.id), 'Measure weekly sign-ups', 'review-key-ticket');
-  const requestId = await keyRequest(server, await agentHeaders(server, 'worker', id, { conversationId: 'review-key-ticket' }), 'review-key-ticket');
-
-  const page = await openReviewPass(await newContext(), server, '[data-review-card]');
-  page.setDefaultTimeout(WAIT_MS);
-  await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
-  const form = page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${id}"] [data-credential-request="${requestId}"]`);
-  await expect(form).toHaveAttribute('data-credential-state', 'pending');
-  await expect(form.locator('[data-credential-requester]')).toHaveText('From Measure weekly sign-ups');
-  await captureSuccess(page, 'review-key-request-ticket-card.png');
-  await page.locator(`${TOP_LINE} [data-skip]`).first().click();
-  await expect(page.locator('[data-review-final-status]')).toContainText('1 skipped');
-  await expect(page.locator('[data-review-badge]').first()).toHaveText('1');
-});

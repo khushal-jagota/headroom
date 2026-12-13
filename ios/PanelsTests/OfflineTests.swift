@@ -193,10 +193,11 @@ import XCTest
         XCTAssertEqual(changes.withLock { $0 }, 2)
         XCTAssertEqual(store.draft(server: "a", id: "text"), "Keep the typed words")
     }
-    func testClearFinishedRemovesOnlyFinishedWorkAfterItsDayAndKeepsRefusedMessages() throws {
+    func testClearFinishedRemovesExpiredRowsAndRepairsOldOrphansAcrossReopen() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = LocalStore(url: directory.appendingPathComponent("test.store"))
+        let url = directory.appendingPathComponent("test.store")
+        let store = LocalStore(url: url)
         let outbox = Outbox(store: store)
         let now = Date(), day: TimeInterval = 24 * 60 * 60
         func work(_ id: String, _ kind: PendingWork.Kind, _ state: PendingWork.State, completedAge: TimeInterval) -> PendingWork {
@@ -208,11 +209,27 @@ import XCTest
             try outbox.save(row, server: "a")
         }
         try outbox.save(work("other-server", .message, .sent, completedAge: 2 * day), server: "b")
-        let revision = store.workRevision
-        outbox.clearFinished("a", now: now)
-        XCTAssertEqual(store.workRevision, revision + 1, "One save for the whole batch")
-        XCTAssertEqual(Set(outbox.entries("a").map(\.id)), ["recent-sent", "refused-message", "waiting", "recording"])
-        XCTAssertEqual(outbox.entries("b").map(\.id), ["other-server"])
+        try outbox.save(work("legacy-orphan", .message, .sent, completedAge: 2 * day), server: "a")
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+            configurations: [ModelConfiguration(url: url)])
+        let context = ModelContext(container)
+        let key = LocalStore.key("a", "outbox", "legacy-orphan")
+        context.delete(try XCTUnwrap(context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first))
+        try context.save()
+
+        let upgrading = LocalStore(url: url)
+        XCTAssertNotNil(try upgrading.outgoing.summary(server: "a", id: "legacy-orphan"))
+        XCTAssertNil(try upgrading.record(server: "a", kind: "outbox", id: "legacy-orphan"))
+        let revision = upgrading.workRevision
+        Outbox(store: upgrading).clearFinished("a", now: now)
+        XCTAssertEqual(upgrading.workRevision, revision + 1, "One save for the whole batch")
+
+        let reopened = LocalStore(url: url)
+        let expected: Set<String> = ["recent-sent", "refused-message", "waiting", "recording"]
+        XCTAssertEqual(Set(try reopened.outgoing.allSummaries(server: "a").map(\.id)), expected)
+        XCTAssertEqual(Set(Outbox(store: reopened).entries("a").map(\.id)), expected)
+        XCTAssertEqual(try reopened.records(server: "a", kind: "outbox").count, expected.count)
+        XCTAssertEqual(try reopened.outgoing.allSummaries(server: "b").map(\.id), ["other-server"])
     }
     func testEnqueueAndComposerClearShareDurableSave() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

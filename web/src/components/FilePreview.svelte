@@ -13,7 +13,9 @@
   } from "../lib/filePreview";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { readManagedFile } from "../lib/managedFileRead";
-  import { mediaFrame, revealWhenLoaded, type MediaSize } from "../lib/mediaFrame";
+  import { mediaFrame, type MediaSize } from "../lib/mediaFrame";
+
+  import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
   let {
     target,
@@ -24,7 +26,8 @@
     download,
     linkText,
     mediaSize = null,
-    backdrop
+    backdrop,
+    chatMedia = false
   }: {
     target: FilePreviewTarget;
     mode?: "embedded" | "full";
@@ -39,11 +42,14 @@
     mediaSize?: MediaSize | null;
     /** This browser's own copy of a picture or video it sent, drawn under the stored one. */
     backdrop?: string;
+    chatMedia?: boolean;
   } = $props();
 
   const MEDIA_FETCH_FAILED = "file fetch failed";
 
   let visible = $state(false);
+  let host: HTMLElement;
+  const inView = () => host?.dataset.visibleContentState === "active";
   function visibility(element: HTMLElement, _identity: string) {
     const stop = observeVisibleContent(element, next => { visible = next; }, { canRetain: () => !error });
     return { destroy: stop, update() { resetVisibleContentHeight(element); } };
@@ -96,15 +102,6 @@
       downloadName: download?.fileName ?? resolved.label }, event.currentTarget as HTMLElement);
   }
 
-  /** The video's length, also when its metadata loaded before this listener was attached. */
-  function readDuration(video: HTMLVideoElement) {
-    const href = resolved.href;
-    const read = () => { measuredDuration = { href, seconds: video.duration }; };
-    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) read();
-    video.addEventListener("loadedmetadata", read);
-    return { destroy: () => video.removeEventListener("loadedmetadata", read) };
-  }
-
   function onMediaError() {
     error = MEDIA_FETCH_FAILED;
   }
@@ -150,7 +147,7 @@
   class={`file-preview file-preview--${mode}${inline ? " file-preview--inline" : ""}${resolved.target.kind !== "external-link" ? " file-preview--managed" : ""}`}
   data-file-preview
   data-file-preview-kind={resolved.kind}
-  use:visibility={resolved.href}
+  bind:this={host} use:visibility={resolved.href}
   data-visible-content-failed={Boolean(error) || undefined}
 >
   {#if mode === "embedded" && showsMedia && resolved.kind === "audio"}
@@ -199,14 +196,8 @@
       aria-label={`Open ${resolved.label}`} onclick={event => openViewer(event, "image")}>
       {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
       {#if visible}
-        <img
-          class="file-preview-image"
-          src={resolved.href}
-          alt={resolved.label}
-          decoding="async"
-          use:revealWhenLoaded
-          onerror={onMediaError}
-        />
+        <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
+          preview={chatMedia} {inView} onerror={onMediaError} />
       {/if}
     </button>
   {:else if embeddedMedia && resolved.kind === "video"}
@@ -215,11 +206,9 @@
       aria-label={`Play ${resolved.label}`} onclick={event => openViewer(event, "video")}>
       {#if backdrop}<video class="file-preview-backdrop" src={`${backdrop}#t=0.1`} preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"></video>{/if}
       {#if visible}
-        <!-- The browser draws the first frame as a poster; the expanded view plays it. -->
-        <video class="file-preview-video-poster"
-          src={`${resolved.href}#t=0.1`} preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"
-          use:revealWhenLoaded use:readDuration
-          onerror={onMediaError}></video>
+        <ChatMediaImage href={resolved.href} kind="video" alt={resolved.label}
+          preview={chatMedia} {inView} onerror={onMediaError}
+          onDuration={seconds => { measuredDuration = { href: resolved.href, seconds }; }} />
       {/if}
       <span class="file-preview-media-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></svg></span>
       {#if Number.isFinite(duration) && duration > 0}<span class="file-preview-media-duration">{clock(duration)}</span>{/if}

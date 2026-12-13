@@ -61,7 +61,14 @@ jobs:
       - name: Check foundation behavior
         run: |
           cd server
-          node node_modules/vitest/vitest.mjs run
+          node node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
+      - name: Check server test ceiling
+        if: github.event_name == 'pull_request'
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-inventory.mjs --base "$PANELS_BASE_SHA" --vitest server "$RUNNER_TEMP/server-vitest.json"
       - name: Prepare the disposable native home service manager
         if: matrix.node == '22' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |

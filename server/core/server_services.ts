@@ -12,6 +12,7 @@ import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
 import { createAreasRuntime } from '../areas.ts';
 import { createApp } from '../app.ts';
+import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
@@ -437,6 +438,7 @@ export class ServerServices {
       database,
       changes,
       previews: areas.previews,
+      chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),
       uploads,
       areas: [
         ...areas.areas,
