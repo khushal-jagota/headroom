@@ -4,6 +4,7 @@
  * The nightly backup and the update snapshot both run outside the server, so neither
  * can raise an attention edge. The alarm never throws: the backup fails either way.
  */
+import { NOTIFICATION_DESTINATIONS } from '../../notifications/logic/destinations.ts';
 import { createReadAccess } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
@@ -24,7 +25,7 @@ export const BACKUP_ALARM_TEXT =
 export const BACKUP_ALARM_INTENT: NotificationIntent = {
   title: 'Panels: backup failed',
   body: BACKUP_ALARM_TEXT,
-  route: '/#/',
+  route: NOTIFICATION_DESTINATIONS.exact.home,
   tag: BACKUP_ALARM_PUSH_TAG,
   reply: null,
 };

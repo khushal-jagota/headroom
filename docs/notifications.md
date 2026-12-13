@@ -8,7 +8,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 - **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track assignments and approvals. A user stage stays assigned to the owner unless the Chief or a Manager holds its proposal for review. That handoff also stops queued assignment alerts. Only proposals that await the owner's decision trigger approval alerts.
 - **Edges.** A flag flipping from false to true is an edge. Apart from the Panels alarms below, an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
-- **Devices.** Each browser or installed app that enabled notifications is a Web Push subscription. A service worker on the device shows the push and opens the link. The iPhone app uses APNs. A running desktop app holds a live stream instead; see [Desktop app](#desktop-app).
+- **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Panels home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.
 - **Panels alarms.** Panels itself is a subject with two switches, Stalled work and Backup failed. The stall watchdog unit sends the first when work stops moving or the server's stall checker stops. A backup sends the second when its copy of the database fails SQLite's integrity check, in the nightly backup or the update snapshot. Both run outside the server, so they have no edge and do not pass the policy, but each reads its switch. Each also messages the Chief, when the server is up. See [Executor](executor.md) for the watchdog and [Backups](backups.md).
 - **The settings section.** Notifications is a section of Settings. It renders the server's catalogue of choices and does not keep its own list.
 
@@ -58,7 +58,7 @@ Panels can be installed from the browser. Pushes need HTTPS outside localhost, a
 
 - `server/notifications/`: flags and edges (`attention.ts`), the policy (`logic/policy.ts`), deliveries, preferences, Web Push, APNs, the Live Activity (`live_activity.ts`), and the desktop streams (`desktop_streams.ts`).
 - `ios/PanelsLiveActivity/`: the widget extension that draws the Lock Screen card and the Island.
-- `static/service-worker.js`: the service worker.
+- `server/notifications/service-worker.js`: the browser service worker.
 - `web/src/components/settings/NotificationSettings.svelte`: the settings section.
 
 _Last verified: 2026-12-06._
