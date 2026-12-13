@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "80c1482a0e41a6747bf66f0ca6f5c0268757b34e8033ebb72ad776bf04d66c1b",
-  "evidence": "Reviewed staging c4bb0b7d5d81cc74bbbcf67b069dc3f55d58a183 against installed home 37899aee0f2920c016b20d486c115d985cabff13 and production main 09dc239e81389108e4172e93496a31f2023b4cc7. The iPhone floor stays at 21. The candidate advertises the same home contract level that build 23 accepts on the installed home. Normal home conversation and owner-read routes, navigation snapshot GET, and owner-send requests retain their existing shapes. Part 1 keeps existing Manager IDs and file links. APNs keeps the legacy Manager notification route understood by builds 21 through 23. The release qualification replays those builds against both private homes before the readiness decision."
+  "contract_sha256": "df5cca242241acbafe62ed88fa9842576b081e2112c64cdf1883d7858ed414a1",
+  "evidence": "The Manager cutover review at ae39edb192def274f8b222237f9293a66cf307e9 verified native reads, Review Skip, conversation output, reconnect, saved Manager links, legacy notification paths, draft recovery, and build-20 refusal. The delta review at 5d12b7b7c2db3de7a370cff53402ecd0c56c4abb found additive Ticket fields and cancellation history, with existing request shapes preserved. Private HTTP and live socket probes admitted builds 21, 24, 25 and 26, accepted owner sends, and applied Review decisions. Build 20 received HTTP 426 and socket close 4001 without mutation. The iPhone floor stays at 21 and home contract level stays at 1. Signed physical-device behavior and Apple push delivery remain unverified."
 }
