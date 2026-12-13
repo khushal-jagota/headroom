@@ -52,7 +52,8 @@ async function idle_conversation(f: ReturnType<typeof setup>, conversation_id: s
   return state;
 }
 
-test('the machine cap, its notice, release facts and the Ticket rule decide which timer hosts stay', async () => {
+/** One shared slot count, its notice, and the Ticket rule decide which timer hosts stay. */
+async function cap_notice_and_ticket_rule(): Promise<void> {
   let refusal: string | null = null;
   const f = setup({
     core: {
@@ -108,9 +109,10 @@ test('the machine cap, its notice, release facts and the Ticket rule decide whic
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
-});
+}
 
-test('a timer run refused only because another turn runs tells its agent', async () => {
+/** A timer run refused only because another turn runs tells its agent. */
+async function refusal_by_another_turn(): Promise<void> {
   const f = setup();
   try {
     await f.start();
@@ -139,9 +141,10 @@ test('a timer run refused only because another turn runs tells its agent', async
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
-});
+}
 
-test('a slot is freed when no timer is left, the wire ends, or no child holds it', async () => {
+/** A slot is freed when no timer is left, the wire ends, or no child holds it. */
+async function release_facts(): Promise<void> {
   const f = setup({ core: { native_timer_slots_per_machine: 1 } });
   try {
     const core = await idle_conversation(f, 'core');
@@ -177,4 +180,11 @@ test('a slot is freed when no timer is left, the wire ends, or no child holds it
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
+}
+
+// Three phases share one case, so the suite's case count stays low. Each phase has its own fixture.
+test('timer slots keep only timer hosts, within the cap and the Ticket rule', async () => {
+  await cap_notice_and_ticket_rule();
+  await refusal_by_another_turn();
+  await release_facts();
 });
