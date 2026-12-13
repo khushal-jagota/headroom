@@ -43,7 +43,7 @@ If creation supplies Brief text, the first stage must gate the `brief` field. Th
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
-The browser, iPhone and CLI use one `decide` command for approval and send-back. The server rejects stale proposal IDs. Each new proposal or holder change gets a new ID. The `api_operations` table keeps each command and outcome for the Ticket's lifetime. A retry with the same operation ID returns the saved result even after the Ticket advances.
+The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. Retries with the same operation ID return the saved result even after the Ticket advances.
 
 Each settled stage remembers who approved it: a named person or agent, or auto-accepted when it settled below the ceiling. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
@@ -123,6 +123,6 @@ The Ticket page is the inspector: the stage ladder, the current gate with its pr
 - `server/tickets/logic/rules/`: the rules module. `stages.ts` holds the stage order, `review.ts` holds the ceiling and who reviews, `decisions.ts` holds the resolver, `blockers.ts` the blocker rules, `proposal_checks.ts` the sync checks, `workflow.ts` what makes a workflow valid, and `turns.ts` the turn rules.
 - `web/src/routes/TicketRoute.svelte` and `web/src/components/WorkerProposalCard.svelte`: the Ticket page and its gate.
 
-_Last verified: 2026-12-07._
+_Last verified: 2026-12-13._
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.
