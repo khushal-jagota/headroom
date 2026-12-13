@@ -24,7 +24,7 @@ import { createDatabase } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { HeldFileLocation, HomeFileInbox } from '../contracts.ts';
+import type { DirectoryHandle, HeldFileLocation, HomeFileInbox } from '../contracts.ts';
 import type { WireTypes } from '../wire.generated.ts';
 import { SqliteCommandMailbox } from '../home_mailbox.ts';
 import { FileStaging, HomeFiles } from '../home_files.ts';
@@ -122,7 +122,7 @@ async function outcome(work: () => Promise<unknown>): Promise<unknown> {
     return { type: error.name, message: error.message };
   }
 }
-function location(parent: FileHandle, leaf: string, path: string): HeldFileLocation {
+function location(parent: DirectoryHandle, leaf: string, path: string): HeldFileLocation {
   return { parent, leaf, path: join(path, leaf) };
 }
 

@@ -1,6 +1,5 @@
 /** Verified transfer custody. The served tree is published later by the inbox. */
 import { createHash, randomUUID } from 'node:crypto';
-import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -35,7 +34,8 @@ import {
   directory_descriptor,
   file_version_at,
   fsync_directory,
-  held_path,
+  with_regular_descriptor,
+  type WritableFileHandle,
   install_verified,
   command_input_reader,
   remove_empty_directory_at,
@@ -319,7 +319,9 @@ export class HomeFiles {
         await this.synced_file_target(manifest);
       },
       install: async (source, signal) => {
-        const [digest, count] = await this.hasher.digest(held_path(source));
+        const [digest, count] = await with_regular_descriptor(source, (incoming) =>
+          this.hasher.digest(incoming.fd),
+        );
         if (digest !== manifest.sha256 || count !== manifest.byte_count)
           throw new PlannerError('validation', 'upload is short or corrupt');
         check(signal);
@@ -423,7 +425,7 @@ export class HomeFiles {
       const parent = await directory_descriptor(this.staging, { create: true });
       const leaf = '.incoming-' + randomUUID().replaceAll('-', '');
       const source = { parent, leaf, path: join(this.staging, leaf) };
-      let output: FileHandle | undefined;
+      let output: WritableFileHandle | undefined;
       let created = false;
       let iterator: AsyncIterator<Uint8Array> | undefined;
       let pending: Promise<IteratorResult<Uint8Array>> | undefined;

@@ -11,6 +11,7 @@ import { BackendCommands } from '../../conversation/snapshot/commands.ts';
 import { backend_io_is_test } from '../../conversation/snapshot/environment.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { InspectLegacyProcess } from './cleanup_contracts.ts';
+import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
@@ -51,17 +52,38 @@ function native(signature: string) {
   }
   return callable;
 }
+function native_error(operation: string, errno: number): Error {
+  const code = getSystemErrorName(-errno);
+  return Object.assign(new Error(`${operation} failed: ${code}`), {
+    code,
+    errno: -errno,
+    syscall: operation,
+  });
+}
 function checked(operation: string, call: () => number, retry_interrupted = true): number {
   for (;;) {
     const result = call();
     if (result !== -1) return result;
     const errno = koffi.errno();
     if (errno === os_constants.errno.EINTR && retry_interrupted) continue;
-    throw Object.assign(new Error(`${operation} failed: ${getSystemErrorName(-errno)}`), {
-      code: getSystemErrorName(-errno),
-      errno: -errno,
-      syscall: operation,
+    throw native_error(operation, errno);
+  }
+}
+async function checked_async(
+  operation: string,
+  callable: ReturnType<typeof native>,
+  ...args: unknown[]
+): Promise<void> {
+  for (;;) {
+    const errno = await new Promise<number>((resolve, reject) => {
+      callable.async(...args, (error: Error | null, result: number) => {
+        // Koffi restores the syscall's errno for the duration of this callback.
+        if (error) reject(error);
+        else resolve(result === -1 ? koffi.errno() : 0);
+      });
     });
+    if (errno === 0) return;
+    if (errno !== os_constants.errno.EINTR) throw native_error(operation, errno);
   }
 }
 /** Pair libc opens with libc close; Node never registered these descriptors. */
@@ -157,7 +179,7 @@ export function open_relative(parent: number, name: string, flags: number, mode 
   );
 }
 /** XNU stat.h LP64 inode64 ABI, with fcntl.h AT_SYMLINK_NOFOLLOW. */
-export function stat_darwin_entry(parent: number, name: string) {
+function darwin_entry_status(parent: number, name: string): Buffer {
   require_relative_component(name);
   if (process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch))
     throw new Error('Relative entry metadata requires the Darwin LP64 ABI');
@@ -170,11 +192,30 @@ export function stat_darwin_entry(parent: number, name: string) {
     functions.set(symbol, fstatat);
   }
   checked('fstatat', () => fstatat(parent, name, bytes, 0x20));
+  return bytes;
+}
+export function stat_darwin_entry(parent: number, name: string) {
+  const bytes = darwin_entry_status(parent, name);
   return {
     dev: bytes.readUInt32LE(0),
     ino: Number(bytes.readBigUInt64LE(8)),
     mode: bytes.readUInt16LE(4),
   };
+}
+/** Match Node's bigint fstat version without opening the entry or following a symlink. */
+export function darwin_regular_file_version(parent: number, name: string): FileVersion | null {
+  const bytes = darwin_entry_status(parent, name);
+  if ((bytes.readUInt16LE(4) & constants.S_IFMT) !== constants.S_IFREG) return null;
+  // XNU stat.h inode64 has the modification and change times at 48 and 64, and size at 96.
+  const nanoseconds = (offset: number) =>
+    bytes.readBigInt64LE(offset) * 1_000_000_000n + bytes.readBigInt64LE(offset + 8);
+  return [
+    BigInt(bytes.readUInt32LE(0)),
+    bytes.readBigUInt64LE(8),
+    bytes.readBigInt64LE(96),
+    nanoseconds(48),
+    nanoseconds(64),
+  ];
 }
 export function mkdir_relative(parent: number, name: string, mode = 0o700): void {
   require_relative_component(name);
@@ -182,9 +223,10 @@ export function mkdir_relative(parent: number, name: string, mode = 0o700): void
   const mkdirat = native(`int mkdirat(int dirfd, const char *path, ${mode_type} mode)`);
   checked('mkdirat', () => mkdirat(parent, native_path_argument(name), mode));
 }
+const unlinkat_signature = 'int unlinkat(int dirfd, const char *path, int flags)';
 export function unlink_relative(parent: number, name: string, missing_ok = false): void {
   require_relative_component(name);
-  const unlinkat = native('int unlinkat(int dirfd, const char *path, int flags)');
+  const unlinkat = native(unlinkat_signature);
   try {
     checked('unlinkat', () => unlinkat(parent, native_path_argument(name), 0));
   } catch (error) {
@@ -194,9 +236,35 @@ export function unlink_relative(parent: number, name: string, missing_ok = false
 /** Remove only a directory entry under its retained parent, without path traversal. */
 export function rmdir_relative(parent: number, name: string): void {
   require_relative_component(name);
-  const unlinkat = native('int unlinkat(int dirfd, const char *path, int flags)');
+  const unlinkat = native(unlinkat_signature);
   const remove_directory = native_platform() === 'darwin' ? 0x80 : 0x200;
   checked('unlinkat', () => unlinkat(parent, native_path_argument(name), remove_directory));
+}
+export function unlink_relative_async(parent: number, name: string): Promise<void> {
+  require_relative_component(name);
+  return checked_async(
+    'unlinkat',
+    native(unlinkat_signature),
+    parent,
+    native_path_argument(name),
+    0,
+  );
+}
+export function link_relative(parent: number, source: string, target: string): Promise<void> {
+  require_relative_component(source);
+  require_relative_component(target);
+  const linkat = native(
+    'int linkat(int source_dirfd, const char *source, int target_dirfd, const char *target, int flags)',
+  );
+  return checked_async(
+    'linkat',
+    linkat,
+    parent,
+    native_path_argument(source),
+    parent,
+    native_path_argument(target),
+    0,
+  );
 }
 /** Enumeration opens only dot relative to the held inode and retains the stream until close succeeds. */
 const directory_readers = new Set<() => void>();
@@ -299,25 +367,40 @@ export function symlink_relative(parent: number, name: string, target: string): 
     symlinkat(native_path_argument(target), parent, native_path_argument(name)),
   );
 }
+const renameat_signature =
+  'int renameat(int source_dirfd, const char *source, int target_dirfd, const char *target)';
+function rename_relative_arguments(
+  source_parent: number,
+  source: string,
+  target_parent: number,
+  target: string,
+) {
+  require_relative_component(source);
+  require_relative_component(target);
+  return [
+    source_parent,
+    native_path_argument(source),
+    target_parent,
+    native_path_argument(target),
+  ] as const;
+}
 export function rename_relative(
   source_parent: number,
   source: string,
   target_parent: number,
   target: string,
 ): void {
-  require_relative_component(source);
-  require_relative_component(target);
-  const renameat = native(
-    'int renameat(int source_dirfd, const char *source, int target_dirfd, const char *target)',
-  );
-  checked('renameat', () =>
-    renameat(
-      source_parent,
-      native_path_argument(source),
-      target_parent,
-      native_path_argument(target),
-    ),
-  );
+  const args = rename_relative_arguments(source_parent, source, target_parent, target);
+  checked('renameat', () => native(renameat_signature)(...args));
+}
+export function rename_relative_async(
+  source_parent: number,
+  source: string,
+  target_parent: number,
+  target: string,
+): Promise<void> {
+  const args = rename_relative_arguments(source_parent, source, target_parent, target);
+  return checked_async('renameat', native(renameat_signature), ...args);
 }
 /** Directory flushes deliberately avoid libuv's Darwin full-flush/fallback policy. */
 export function sync_directory_descriptor(descriptor: number): void {

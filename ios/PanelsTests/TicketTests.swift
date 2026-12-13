@@ -3,13 +3,6 @@ import UniformTypeIdentifiers
 @testable import Panels
 
 final class TicketTests: XCTestCase {
-    func testLinkedArtifactKeepsItsActualOwner() {
-        let baseURL = URL(string: "https://ticket-stub.invalid")!
-        let link = URL(string: "/files/tickets/t_other/artifacts/proof.html")!
-        XCTAssertEqual(TicketArtifactRoute.linkedDestination(link, baseURL: baseURL, title: "Proof", conversationOwner: .ticket("t_here")),
-                       .artifact(owner: ArtifactOwner(kind: .ticket, id: "t_other"), path: "artifacts/proof.html", title: "Proof", dock: .conversation(.ticket("t_here"))))
-    }
-
     private func ticket() throws -> TicketDetail {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ticket-full", withExtension: "json"))
         return try APIClient.decoder().decode(TicketDetail.self, from: Data(contentsOf: url))

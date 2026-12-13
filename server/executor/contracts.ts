@@ -50,8 +50,8 @@ export interface MachinePresenceOptions {
   clock?: () => number;
 }
 
-/** Caller-owned Linux descriptor capabilities. Paths are diagnostic only. */
-export type DirectoryHandle = FileHandle;
+/** Caller-owned directory descriptors. Paths are diagnostic only. */
+export type DirectoryHandle = Pick<FileHandle, 'fd' | 'close' | 'sync'>;
 export interface HeldFileLocation {
   readonly parent: DirectoryHandle;
   readonly leaf: string;
@@ -66,7 +66,7 @@ export interface InputFileReader {
     buffer: Buffer,
     offset: number,
     length: number,
-    position: number,
+    position: number | null,
   ): Promise<{ bytesRead: number }>;
   close(): Promise<void>;
 }

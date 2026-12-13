@@ -4,6 +4,45 @@ import XCTest
 final class ArtifactLogicTests: XCTestCase {
     private let base = URL(string: "https://panels.example")!
 
+    func testProseRoutesLegacyAndCanonicalManagerLinksWithEitherID() throws {
+        for id in ["si_saved", "m_replacement"] {
+            for address in ["#/workspace/item/\(id)", "/#/workspace/manager/\(id)",
+                            "\(base)/#/workspace/item/\(id)", "\(base)/#/workspace/manager/\(id)"] {
+                let url = try XCTUnwrap(URL(string: address))
+                XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, conversationOwner: .ticket("t_source")), .orchestrator(id), address)
+            }
+        }
+    }
+
+    func testProseRoutesTicketChiefAndReviewLinks() throws {
+        let links: [(String, AppRoute)] = [
+            ("/#/workspace/t_linked", .ticket("t_linked")),
+            ("\(base)/#/workspace/chief-of-staff", .chief),
+            ("#/agents/chief-of-staff", .chief),
+            ("/#/review", .review),
+            ("\(base)/#/review?ticket=t_linked", .ticket("t_linked")),
+        ]
+        for (address, expected) in links {
+            let url = try XCTUnwrap(URL(string: address))
+            XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, conversationOwner: .chief), expected, address)
+        }
+    }
+
+    func testProseKeepsArtifactOwnerAndDockAndHandsOtherLinksToTheSystem() throws {
+        let owner = ConversationOwner.manager("m_source")
+        let artifact = try XCTUnwrap(URL(string: "/files/tickets/t_other/artifacts/proof.html"))
+        XCTAssertEqual(AppRoute.proseLink(artifact, baseURL: base, conversationOwner: owner),
+                       .artifact(owner: .init(kind: .ticket, id: "t_other"), path: "artifacts/proof.html",
+                                 title: "proof.html", dock: .conversation(owner)))
+
+        for address in ["https://other.example/#/workspace/item/si_saved",
+                        "https://other.example/files/tickets/t_other/artifacts/proof.html",
+                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings"] {
+            let external = try XCTUnwrap(URL(string: address))
+            XCTAssertNil(AppRoute.proseLink(external, baseURL: base, conversationOwner: owner), address)
+        }
+    }
+
     func testCatalogLinkKeepsActualOwnerAndEncodesFileNamesOnce() throws {
         let entry = ArtifactEntry(key: "linked", path: "artifacts/Plan #1.html", label: "Plan", kind: "html", href: "/files/managers/si_other/artifacts/Plan%20%231.html", directory: nil, childCount: 0)
         let target = try XCTUnwrap(ArtifactTarget.from(entry: entry, owner: .init(kind: .ticket, id: "t_catalog"), baseURL: base))
