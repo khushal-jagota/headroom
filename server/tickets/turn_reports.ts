@@ -7,7 +7,7 @@
  *
  * A turn belongs to the attempt only once the attempt's opener has reached the conversation. A
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
- * The opener's own turn, and any later turn, follow it.
+ * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
@@ -82,7 +82,10 @@ export function report_ticket_turns(
   for (const fact of transition.facts)
     if (fact.kind === 'turn' && (turn === undefined || fact.turn_number > turn.turn_number))
       turn = fact;
-  if (turn === undefined) return;
+  const steer = transition.facts.find(
+    (fact) => fact.kind === 'attempt' && fact.operation === 'steer' && fact.status === 'injected',
+  );
+  if (turn === undefined && steer === undefined) return;
   const attempt = tx.get<OpenAttempt>(
     'SELECT a.attempt_id,a.state,a.turn_number,a.opener_message_id FROM tickets t JOIN ticket_step_attempts a ' +
       "ON a.ticket_id=t.id AND a.state IN ('active','waiting') WHERE t.conversation_id=?",
@@ -90,6 +93,15 @@ export function report_ticket_turns(
   );
   if (attempt === undefined) return;
   const attempt_id = Number(attempt.attempt_id);
+  if (turn === undefined) {
+    if (
+      steer &&
+      attempt.turn_number === null &&
+      opener_reached(tx, transition.conversation_id, attempt)
+    )
+      apply(tx, 'attempt_started', attempt_id, steer.turn_number, now);
+    return;
+  }
   const follows = attempt.state === 'active' && attempt.turn_number === turn.turn_number;
   switch (turn.status) {
     case 'running': {

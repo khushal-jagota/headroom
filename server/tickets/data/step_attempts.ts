@@ -6,19 +6,20 @@
  * moves forward: queued, then active, then waiting or closed, or errored and then closed. A late
  * event names the attempt it belongs to, and an attempt that has moved on ignores it.
  *
- * A decision note is stored on the attempt that the decision opens, and that attempt's opener
- * carries it into the conversation. When an attempt closes before its opener reached the agent,
- * the next attempt of the Ticket carries its notes instead. The recipient ledger holds whether an
- * opener reached the agent.
+ * The attempt's opener carries its decision notes into the conversation. The recipient ledger
+ * confirms delivery, and the attempt keeps that receipt with its notes. Notes not yet received
+ * travel with the next attempt if they still apply.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
-import type { StepAttempt, StepAttemptState } from '../contracts.ts';
+import type { StepAttempt, StepAttemptState, Ticket } from '../contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
+import { has_feedback, latest_send_back } from './decision_messages.ts';
 
 /** The conversation answered a step opener. */
 export type StepOpenerOutcome =
   | { readonly kind: 'accepted' }
+  | { readonly kind: 'delivered' }
   | { readonly kind: 'refused'; readonly reason: string | null }
   | { readonly kind: 'discarded'; readonly reason: string | null }
   | { readonly kind: 'uncertain' };
@@ -151,6 +152,7 @@ export function close_open_attempt(tx: TransactionSql, ticket_id: string, now: n
 export interface DecisionNote {
   readonly operation_id: string;
   readonly text: string;
+  readonly received?: true;
 }
 
 function notes_of(sql: ReadSql, attempt_id: number): DecisionNote[] {
@@ -161,19 +163,71 @@ function notes_of(sql: ReadSql, attempt_id: number): DecisionNote[] {
   return row === undefined ? [] : (JSON.parse(row.decision_notes) as DecisionNote[]);
 }
 
-/**
- * The opener reached the agent. It was handed to delivery, and the recipient ledger does not hold
- * it as anything but delivered. The ledger drops a settled row after a week, and an opener whose
- * row is gone was delivered.
- */
-function opener_delivered(sql: ReadSql, row: AttemptRow): boolean {
-  if (row.state === 'waiting') return true;
-  if (row.opener_message_id === null || row.opener_dispatch !== 'dispatch_started') return false;
+/** Receipt evidence for notes saved before the attempt recorded confirmation itself. */
+function opener_delivery(sql: ReadSql, row: AttemptRow): string {
+  if (row.opener_message_id === null || row.opener_dispatch !== 'dispatch_started')
+    return 'waiting';
+  return (
+    sql.get<{ state: string }>(
+      "SELECT state FROM recipient_deliveries WHERE recipient_kind='ticket' AND recipient_id=? " +
+        "AND submission_id=conversation_id||':'||?",
+      [row.ticket_id, row.opener_message_id],
+    )?.state ??
+    (sql.get(
+      'SELECT 1 FROM ticket_conversations c JOIN conversation_events e USING(conversation_id) ' +
+        "WHERE c.ticket_id=? AND e.kind='prompt' AND json_extract(e.payload,'$.sender_message_id')=?",
+      [row.ticket_id, row.opener_message_id],
+    )
+      ? 'delivered'
+      : 'uncertain')
+  );
+}
+
+function opener_delivered(sql: ReadSql, row: AttemptRow, notes: DecisionNote[]): boolean {
+  return notes.every((note) => note.received) || opener_delivery(sql, row) === 'delivered';
+}
+
+function send_back_note(sql: ReadSql, ticket_id: string, operation_id: string): boolean {
   return (
     sql.get(
-      "SELECT 1 FROM recipient_deliveries WHERE substr(submission_id,instr(submission_id,':')+1)=? AND state!='delivered'",
-      [row.opener_message_id],
-    ) === undefined
+      'SELECT 1 FROM api_operations WHERE operation_id=? AND ticket_id=? ' +
+        "AND json_extract(receipt_json,'$.decision')='send_back' " +
+        "AND (json_extract(command_json,'$.message') IS NOT NULL OR json_array_length(command_json,'$.attachments')>0)",
+      [operation_id, ticket_id],
+    ) !== undefined
+  );
+}
+
+/** Recovery text comes from the decision, and receipt comes from the attempt that carried it. */
+export function current_send_back(sql: ReadSql, ticket: Ticket) {
+  const decision = latest_send_back(sql, ticket);
+  if (!has_feedback(decision)) return null;
+  const row = sql.get<AttemptRow>(
+    `SELECT ${ATTEMPT_COLUMNS} FROM ticket_step_attempts WHERE ticket_id=? AND EXISTS ` +
+      "(SELECT 1 FROM json_each(decision_notes) WHERE json_extract(value,'$.operation_id')=?) " +
+      'ORDER BY attempt_id DESC LIMIT 1',
+    [ticket.id, decision.operation_id],
+  );
+  const delivery =
+    row === undefined
+      ? 'unknown'
+      : notes_of(sql, row.attempt_id).some(
+            (note) => note.operation_id === decision.operation_id && note.received,
+          )
+        ? 'delivered'
+        : opener_delivery(sql, row);
+  return { ...decision, delivery };
+}
+
+/** An opener that carries the current revision can enter an already running turn. */
+export function opener_carries_send_back(sql: ReadSql, ticket: Ticket): boolean {
+  const decision = latest_send_back(sql, ticket);
+  return (
+    has_feedback(decision) &&
+    ticket.step_attempt !== null &&
+    notes_of(sql, ticket.step_attempt.attempt_id).some(
+      (note) => note.operation_id === decision.operation_id && !note.received,
+    )
   );
 }
 
@@ -195,27 +249,42 @@ export function decision_notes(sql: ReadSql, attempt_id: number): DecisionNote[]
 /**
  * The notes the next attempt must carry, taken from the latest attempt that holds notes, whether
  * it is still open or already closed (a filed proposal or a recovery closes one). They move only
- * when that attempt's opener did not reach the agent. The caller of a refusal knows that it did
- * not; otherwise the recipient ledger decides. Moving them clears the source, so they travel once.
+ * when that attempt's opener did not reach the agent. Moving them clears the source, so they
+ * travel once. A send-back for a completed stage remains in the record.
  */
 function take_undelivered_notes(
   tx: TransactionSql,
   ticket_id: string,
-  open: AttemptRow | undefined,
-  opener_not_delivered: boolean,
+  stage: string,
+  retry_uncertain: boolean,
+  unsent_attempt_id: number | undefined,
 ): DecisionNote[] {
   const source = tx.get<AttemptRow>(
     `SELECT ${ATTEMPT_COLUMNS} FROM ticket_step_attempts WHERE ticket_id=? AND decision_notes!='[]' ORDER BY attempt_id DESC LIMIT 1`,
     [ticket_id],
   );
   if (source === undefined) return [];
-  const known_lost = opener_not_delivered && source.attempt_id === open?.attempt_id;
-  if (!known_lost && opener_delivered(tx, source)) return [];
   const notes = notes_of(tx, source.attempt_id);
-  tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE attempt_id=?", [
+  if (notes.every((note) => note.received)) return [];
+  const delivery = opener_delivery(tx, source);
+  if (delivery === 'delivered') return [];
+  if (
+    !retry_uncertain &&
+    source.attempt_id !== unsent_attempt_id &&
+    (delivery === 'uncertain' || delivery === 'dispatching')
+  )
+    return [];
+  const carried = notes.filter(
+    (note) =>
+      !note.received &&
+      (source.stage === stage || !send_back_note(tx, ticket_id, note.operation_id)),
+  );
+  if (carried.length === 0) return [];
+  tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
+    JSON.stringify(notes.filter((note) => !carried.includes(note))),
     source.attempt_id,
   ]);
-  return notes;
+  return carried;
 }
 
 /**
@@ -229,6 +298,7 @@ export function open_next_attempt(
   now: number,
   options: {
     opener_not_delivered?: boolean;
+    retry_uncertain?: boolean;
     /** The new attempt resumes cut-off work: its place in a row of resumes, and why. */
     resume?: { count: number; reason: string };
   } = {},
@@ -244,7 +314,13 @@ export function open_next_attempt(
   close_open_attempt(tx, ticket_id, now);
   const facts = ticket_facts(tx, ticket_id);
   if (facts === undefined || facts.stage_is_terminal || facts.has_pending_proposal) return;
-  const carried = take_undelivered_notes(tx, ticket_id, previous, !!options.opener_not_delivered);
+  const carried = take_undelivered_notes(
+    tx,
+    ticket_id,
+    facts.stage,
+    options.retry_uncertain ?? false,
+    options.opener_not_delivered ? previous?.attempt_id : undefined,
+  );
   const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
   if (resume !== undefined)
     tx.run('UPDATE ticket_step_attempts SET resume_count=?,resume_reason=? WHERE attempt_id=?', [
@@ -269,27 +345,24 @@ export function unresolved_notes(
   ticket_id: string,
 ): { decision_id: string; status: string; message: string }[] {
   const row = open_row(sql, ticket_id);
-  if (row === undefined || row.state !== 'errored' || opener_delivered(sql, row)) return [];
-  const status =
-    (row.opener_message_id === null
-      ? undefined
-      : sql.get<{ state: string }>(
-          "SELECT state FROM recipient_deliveries WHERE substr(submission_id,instr(submission_id,':')+1)=? AND state IN ('uncertain','refused','discarded')",
-          [row.opener_message_id],
-        )?.state) ?? 'uncertain';
-  return notes_of(sql, row.attempt_id).map((note) => ({
-    decision_id: note.operation_id,
-    status,
-    message: note.text,
-  }));
+  if (row === undefined || row.state !== 'errored') return [];
+  const notes = notes_of(sql, row.attempt_id);
+  if (opener_delivered(sql, row, notes)) return [];
+  const fate = opener_delivery(sql, row);
+  const status = ['refused', 'discarded'].includes(fate) ? fate : 'uncertain';
+  return notes
+    .filter((note) => !note.received)
+    .map((note) => ({
+      decision_id: note.operation_id,
+      status,
+      message: note.text,
+    }));
 }
 
 /** The open attempt holds notes that have not reached the agent. */
 export function has_undelivered_notes(sql: ReadSql, ticket_id: string): boolean {
   const row = open_row(sql, ticket_id);
-  return (
-    row !== undefined && notes_of(sql, row.attempt_id).length > 0 && !opener_delivered(sql, row)
-  );
+  return row !== undefined && !opener_delivered(sql, row, notes_of(sql, row.attempt_id));
 }
 
 /**
@@ -346,11 +419,26 @@ export function settle_opener(
 ): void {
   const any = attempt_row(tx, attempt_id);
   if (any === undefined) return;
+  if (outcome.kind === 'delivered' && any.opener_dispatch === 'dispatch_started') {
+    const notes = notes_of(tx, attempt_id);
+    if (notes.some((note) => !note.received)) {
+      tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
+        JSON.stringify(notes.map((note) => ({ ...note, received: true }))),
+        attempt_id,
+      ]);
+    }
+  }
   const row = holds(tx, attempt_id, 'active');
   if (row === null) return;
   const paired = is_paired_stage(tx, row);
-  if (outcome.kind === 'accepted') {
-    if (paired) {
+  if (outcome.kind === 'accepted' || outcome.kind === 'delivered') {
+    if (
+      paired &&
+      (outcome.kind === 'delivered' ||
+        !notes_of(tx, attempt_id).some((note) =>
+          send_back_note(tx, row.ticket_id, note.operation_id),
+        ))
+    ) {
       set_state(tx, row, 'waiting', now);
       touch(tx, row.ticket_id, now);
     }
@@ -587,7 +675,7 @@ export function opener_outcome_from_ledger(
 ): StepOpenerOutcome | null {
   switch (state) {
     case 'delivered':
-      return { kind: 'accepted' };
+      return { kind: 'delivered' };
     case 'refused':
       return { kind: 'refused', reason };
     case 'discarded':

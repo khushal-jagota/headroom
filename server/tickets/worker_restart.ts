@@ -40,7 +40,8 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
     });
   if (
     stage_ownership_mode(ticket.stage, { worker_type_definition: ticket.workflow }) !== 'worker' &&
-    !step_attempts.has_undelivered_notes(sql, ticket_id)
+    !step_attempts.has_undelivered_notes(sql, ticket_id) &&
+    step_attempts.current_send_back(sql, ticket)?.delivery !== 'unknown'
   ) {
     throw new PlannerError('validation', 'only a Worker-owned Stage has a worker step to restart', {
       ticket_id,
@@ -130,8 +131,11 @@ export async function restart_worker(
     };
     try {
       if (killed_conversation_id !== null) {
-        revision_restarted_in_fresh_conversation = database.read((sql) =>
-          step_attempts.has_undelivered_notes(sql, ticket_id),
+        revision_restarted_in_fresh_conversation = database.read(
+          (sql) =>
+            step_attempts.has_undelivered_notes(sql, ticket_id) ||
+            (ticket.pending_proposal === null &&
+              step_attempts.current_send_back(sql, ticket)?.delivery === 'unknown'),
         );
         killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
         await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish);
