@@ -97,7 +97,6 @@ async function openTab(
   };
 }
 
-const UNSENT = 'panels:review-skips-unsent:server-1';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('unsent review skip buffer', () => {
@@ -141,10 +140,10 @@ describe('unsent review skip buffer', () => {
     const tab = await openTab(storage);
     tab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
     expect(tab.pendingIds('server-1')).toEqual(['x']);
-    expect(storage.has(UNSENT)).toBe(true);
+    expect(storage.size).toBeGreaterThan(0);
     await settle();
     expect(tab.sent.map((entries) => entries.map((entry) => entry.id))).toEqual([['x']]);
-    expect(storage.has(UNSENT)).toBe(false);
+    expect(storage.size).toBe(0);
     expect(tab.pendingIds('server-1')).toEqual([]);
     // Distinct risk: between the server's answer and the next queue read, the card counted as new.
     // The accepted skip stays in the mask until a queue read shows it.
@@ -173,14 +172,14 @@ describe('unsent review skip buffer', () => {
       tab.store.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ messages: { c: 4 } }) });
       tab.store.skip('server-1', { kind: 'conversation', id: 'c', marks: emptyMarks({ asks: { c: 9 } }) });
       await vi.advanceTimersByTimeAsync(0);
-      expect(storage.has(UNSENT)).toBe(true);
+      expect(storage.size).toBeGreaterThan(0);
       expect(tab.pendingIds('server-1').sort()).toEqual(['c', 'x']);
       online = true;
       await vi.advanceTimersByTimeAsync(2_000);
       expect(tab.sent.at(-1)!.find((entry) => entry.id === 'c')!.marks).toEqual(
         emptyMarks({ messages: { c: 4 }, asks: { c: 9 } }),
       );
-      expect(storage.has(UNSENT)).toBe(false);
+      expect(storage.size).toBe(0);
       expect(tab.pendingIds('server-1')).toEqual([]);
     } finally {
       vi.useRealTimers();
@@ -193,26 +192,42 @@ describe('unsent review skip buffer', () => {
     });
     refused.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
     await settle();
-    expect(storage.has(UNSENT)).toBe(false);
+    expect(storage.size).toBe(0);
     expect(refused.pendingIds('server-1')).toEqual([]);
   });
 
-  it('shares unsent skips across tabs, isolates servers, survives blocked storage, and cleans abandoned servers', async () => {
-    const storage = new Map<string, string>();
-    const a = await openTab(storage, { send: () => new Promise(() => {}) });
-    a.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
-    const b = await openTab(storage, { send: () => new Promise(() => {}) });
-    expect(b.pendingIds('server-1')).toEqual(['x']);
-    expect(b.pendingIds('server-2')).toEqual([]);
-    b.store.skip('server-1', { kind: 'ticket', id: 'y', marks: emptyMarks() });
-    a.hear(UNSENT, storage.get(UNSENT)!);
-    expect(a.pendingIds('server-1')).toEqual(['x', 'y']);
+  it('keeps offline skips across tabs and reloads, isolated by server', async () => {
+    const offline = { send: () => new Promise<never>(() => {}) };
+    const x = { kind: 'ticket', id: 'x', marks: emptyMarks({ messages: { cx: 5 } }) } as const;
+    const y = { kind: 'ticket', id: 'y', marks: emptyMarks({ messages: { cy: 8 } }) } as const;
+    for (const bothOpen of [false, true]) {
+      const storage = new Map<string, string>();
+      const a = await openTab(storage, offline);
+      expect(a.pendingIds('server-1')).toEqual([]);
+      if (!bothOpen) a.store.skip('server-1', x);
+      const b = await openTab(storage, offline);
+      // Without a storage event, an already open tab still sees the initial empty list.
+      expect(b.pendingIds('server-1')).toEqual(bothOpen ? [] : ['x']);
+      if (bothOpen) a.store.skip('server-1', x);
+      b.store.skip('server-1', y);
 
-    const blockedTab = await openTab(new Map(), {
-      blocked: true,
-      send: () => new Promise(() => {}),
-    });
-    blockedTab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
+      if (!bothOpen) {
+        for (const [key, value] of storage) a.hear(key, value);
+        expect(a.pendingIds('server-1')).toEqual(['x', 'y']);
+      }
+
+      const reloaded = await openTab(storage);
+      expect(reloaded.pendingIds('server-2')).toEqual([]);
+      reloaded.store.flush('server-1');
+      await settle();
+      expect(reloaded.sent.flat()).toMatchObject([x, y]);
+      expect(reloaded.pendingIds('server-1')).toEqual([]);
+      expect(reloaded.store.mask('server-1')).toMatchObject({ [skipKey(x)]: x, [skipKey(y)]: y });
+      expect(storage.size).toBe(0);
+    }
+
+    const blockedTab = await openTab(new Map(), { ...offline, blocked: true });
+    blockedTab.store.skip('server-1', x);
     expect(blockedTab.pendingIds('server-1')).toEqual(['x']);
 
     const old = Date.now() - 60 * 24 * 60 * 60 * 1000;
@@ -230,6 +245,21 @@ describe('unsent review skip buffer', () => {
     expect(cleaner.pendingIds('server-1')).toEqual([]);
     expect(cleanupStorage.has('panels:review-skips-unsent:server-old')).toBe(false);
     expect(cleanupStorage.has('panels:review-skips-unsent:server-live')).toBe(true);
+    // An older send must not clear a skip that another tab advanced before the answer.
+    // Start with a skip saved by the previous version, then reload after the upgrade.
+    expect(cleaner.pendingIds('server-live')).toEqual(['r']);
+    const sender = await openTab(cleanupStorage);
+    const later = await openTab(cleanupStorage, offline);
+    sender.store.flush('server-live');
+    const updated = { ...x, id: 'r' };
+    later.store.skip('server-live', updated);
+    await settle();
+    const retry = await openTab(cleanupStorage);
+    retry.store.flush('server-live');
+    expect(sender.sent.flat().map((entry) => entry.id)).toEqual(['r']);
+    expect(retry.sent.flat()).toMatchObject([updated]);
+    await settle();
+    expect(cleanupStorage.size).toBe(0);
   });
 });
 
