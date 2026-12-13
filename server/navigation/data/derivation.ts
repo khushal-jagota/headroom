@@ -233,9 +233,7 @@ export function derive(
         stage_label: stage.label,
         workflow_label: workflow.label,
         ceiling_label:
-          t.ceiling === 'none'
-            ? 'No further'
-            : (workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling)),
+          workflow.stages.find((item) => item.id === t.ceiling)?.label ?? String(t.ceiling),
       });
     if (version >= 3)
       Object.assign(value, {

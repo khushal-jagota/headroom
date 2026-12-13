@@ -83,7 +83,7 @@
   let ceilingTouched = $state(false);
   let holderTouched = $state(false);
   let picker = $state<ListboxPickerController>(null!);
-  let ceilingOptions = $derived(ceilingPickerChoices(lifecycle, pendingStage || newStage, pendingStage !== null));
+  let ceilingOptions = $derived(ceilingPickerChoices(lifecycle, pendingStage || newStage));
   let holders = $derived(holderOptionsFor(manager, holder).map((option) => ({
     value: option.value, name: pendingStage ? (holderLabel ? holderLabel(holderFromValue(option.value)) : option.label) : `${option.label}${option.detail ? ` · ${option.detail}` : ""}`, detail:pendingStage ? undefined : option.detail
   })));
@@ -100,7 +100,7 @@
     : ceiling === "done" ? `Until ${ceilingName}` : `Until ${ceilingName ?? "Choose ceiling"} · then ${holderName}`));
 
   function preferredCeiling(): string | null {
-    return ceiling ?? preferredScopeCeilingFor(lifecycle, newStage) ?? "none";
+    return ceiling ?? preferredScopeCeilingFor(lifecycle, newStage);
   }
 
   // Drafts start and end with the panel, so a dismissal discards them.
