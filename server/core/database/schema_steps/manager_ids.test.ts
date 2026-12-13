@@ -7,11 +7,16 @@ import { createDatabaseFromSeed, applySchemaSteps } from '../index.ts';
 import { application_schema_seed } from '../admission.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
 import { PYTHON_BASELINE_SEED } from './baseline.ts';
+import { MANAGER_IDS_REVISION } from './ts_20261218_manager_ids.ts';
 
 it('rekeys canonical Manager references and preserves conversation custody and replay input', () => {
   const root = mkdtempSync(join(tmpdir(), 'manager-ids-'));
   const path = join(root, 'panels.db');
-  const prepared = SCHEMA_STEPS.slice(0, -1);
+  // Every step before this one, so later steps can follow it.
+  const prepared = SCHEMA_STEPS.slice(
+    0,
+    SCHEMA_STEPS.findIndex((step) => step.revision === MANAGER_IDS_REVISION),
+  );
   const old = 'si_existing';
   const next = 'm_existing';
   const identity = JSON.stringify([
