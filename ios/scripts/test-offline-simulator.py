@@ -1710,7 +1710,8 @@ def main() -> int:
                             ticket["pending_proposal"]["proposal_id"] += 1
                         if mode == "settings":
                             # Rare Ticket settings need a Ticket with no proposal waiting.
-                            ticket["pending_proposal"] = None
+                            for row in tickets.values():
+                                row.update(pending_proposal=None, ceiling="done", ticket_status="agent")
                             ticket["ticket_status"] = "agent"
                             ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                         if mode == "refuse-recap":
@@ -2356,6 +2357,8 @@ def main() -> int:
                     ticket = tickets[path.split("/")[3]]
                     assert set(body) <= {"ceiling", "ceiling_holder"}
                     ticket.update(body)
+                    (output / "saved.json").write_text(json.dumps(body))
+                    ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                     state.setdefault("scope_writes", []).append(dict(path=path, body=body))
                     self.respond(ticket)
                 return

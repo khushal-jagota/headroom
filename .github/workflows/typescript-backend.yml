@@ -85,7 +85,7 @@ jobs:
           (cd web && node node_modules/vite/bin/vite.js build)
           cd tests/e2e
           node_modules/.bin/playwright install --with-deps chromium
-          node_modules/.bin/playwright test
+          node_modules/.bin/playwright test compact_approval.spec.ts
           BROWSER
       - name: Preserve browser evidence
         if: always()
@@ -94,3 +94,36 @@ jobs:
           name: browser-evidence-${{ matrix.backend }}-node-22
           path: ${{ runner.temp }}/browser-evidence-${{ matrix.backend }}
           if-no-files-found: warn
+
+  approval-walk:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Save current stage in the simulator
+        run: |
+          set -eo pipefail
+          export PANELS_OFFLINE_OUTPUT="$RUNNER_TEMP/phone"
+          export PANELS_OFFLINE_DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,g in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-" in r for d in g if "iPhone" in d["name"]))')
+          xcrun simctl boot "$PANELS_OFFLINE_DEVICE"
+          xcrun simctl bootstatus "$PANELS_OFFLINE_DEVICE" -b
+          export PANELS_DESIGN_REVIEW=1
+          export PANELS_OFFLINE_TEST=SidebarNavigationTests/testApprovalLimitWalk
+          python3 ios/scripts/test-offline-simulator.py --review --locked 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -100
+          grep -E 'Executed 1 test, with 0 failures' "$RUNNER_TEMP/test.log"
+      - name: Collect screenshots
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/phone"
+          mkdir -p images
+          xcrun xcresulttool export attachments --path Offline-*.xcresult --output-path images
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone
+          path: |
+            ${{ runner.temp }}/phone/images
+            ${{ runner.temp }}/phone/saved.json

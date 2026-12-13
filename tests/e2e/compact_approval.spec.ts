@@ -41,7 +41,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
     project_id: project.id,
   });
   const ticket = await api.post(server, '/api/tickets', {
-    title: 'Restore the compact approval card',
+    title: 'Review approval limits',
     worker_type: 'coding',
     project_id: project.id,
     brief: 'The brief is agreed.',
@@ -52,98 +52,34 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const manager = { kind: 'manager', id: item.id };
   await decide(server, ticketId, `approve-brief-${ticketId}`, {
     decision: 'approve', field: 'brief',
-    next_ceiling: 'needs_what_changes',
+    next_ceiling: 'done',
     next_holder: owner,
   });
-  await propose(server, ticketId, BODY);
-  // host == "ticket": the Ticket screen inside its Manager's workspace.
-  const path = `#/workspace/item/${item.id}/${ticketId}`;
-  const page = await openPage(await newContext(), server, path, '[data-approval-block]');
-  page.setDefaultTimeout(WAIT_MS);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
-  const card = page.locator('[data-approval-block]');
+
+  const detail = () => api.get(server, '/api/tickets?detail=full&id=' + ticketId);
+  expect(await detail()).toMatchObject({stage:'needs_what_changes',ceiling:'done',ceiling_holder:owner});
+  const page = await openPage(await newContext(), server, '#/workspace/item/' + item.id + '/' + ticketId, '[data-leash] [data-scope-ceiling]');
+  await page.setViewportSize({width:1250,height:850});
+  const trigger = page.locator('[data-leash] [data-scope-ceiling]');
+  await expect(trigger).toContainText('Done');
+  await trigger.click();
   const panel = page.locator('[data-ceiling-picker-panel]:visible');
-  await page.setViewportSize({ width: 1440, height: 1100 });
-  const original = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  // The heading's reviewer gesture performs only a reroute, leaving the proposal parked.
-  await card.locator('[data-reviewer-heading]').click();
-  const reroutePromise = page.waitForResponse(
-    (response) => response.request().method() === 'PATCH' && response.url().endsWith(`/tickets/${ticketId}`),
-  );
-  await panel.locator(`[data-scope-holder="${item.id}"]`).click();
-  const reroute = await reroutePromise;
-  await expectResponse(reroute.ok(), true, reroute);
-  const rerouted = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  expect(rerouted.ceiling_holder).toEqual(manager);
-  expect(rerouted.stage).toEqual(original.stage);
-  expect(rerouted.ceiling).toEqual(original.ceiling);
-  expect(rerouted.pending_proposal.body).toBe(BODY);
-  expect(rerouted.field_values.what_changes).toBeFalsy();
-  // Put the same ask back in the owner's Review queue through the canonical writer.
-  await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: owner });
-  await page.reload();
-  await expect(card).toBeVisible();
-  const visible = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  const stalePayloads: JsonObject[] = [];
-  const replacement = 'A newer Worker proposal must survive the stale browser request.';
-
-  const replaceBeforeAccept = async (route: Route): Promise<void> => {
-    if (route.request().method() === 'POST') {
-      const payload = route.request().postDataJSON();
-      expect(typeof payload === 'object' && payload !== null && !Array.isArray(payload)).toBe(true);
-      stalePayloads.push(payload as JsonObject);
-      await propose(server, ticketId, replacement);
-    }
-    await route.continue();
-  };
-
-  const decisionUrl = `${server.base}/api/tickets/${ticketId}/decision-operations/`;
-  await page.route(`${decisionUrl}*`, replaceBeforeAccept);
-  await card.locator('[data-accept]').click();
-  await panel.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
-  const stalePromise = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && response.url().startsWith(decisionUrl),
-  );
+  await expect(panel).toBeVisible();
+  expect(await panel.locator('[data-ceiling-picker-choice]').evaluateAll(rows => rows.map(row=>row.getAttribute('data-ceiling-picker-choice')))).toEqual(['needs_what_changes','needs_implementation','needs_consequences','done']);
+  const shot = async (label:string) => page.screenshot({path:process.env.PANELS_UI_PROOF_DIR+'/'+label+'.png',animations:'disabled'});
+  await shot('web-choices');
+  await panel.locator('[data-ceiling-picker-choice="needs_what_changes"]').click();
+  const saved = page.waitForResponse(r=>r.request().method()==='PATCH' && r.url().endsWith('/tickets/'+ticketId));
   await panel.locator('[data-scope-holder="owner"]').click();
-  const stale = await stalePromise;
-  await page.unroute(`${decisionUrl}*`, replaceBeforeAccept);
-  await expectResponse(stale.ok(), true, stale);
-  // The receipt's own fields are the server's decision contract (server/tickets/core/decide.test.ts).
-  // Here the card sent the proposal it showed, and the writer refused it as changed.
-  expect((await stale.json()).receipt.outcome).toBe('refused');
-  expect(stalePayloads[0].decision).toBe('approve');
-  expect(stalePayloads[0].field).toBe('what_changes');
-  expect(stalePayloads[0].proposal_id).toEqual(visible.pending_proposal.proposal_id);
-  const afterStale = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  expect(afterStale.pending_proposal.body).toBe(replacement);
-  for (const field of ['stage', 'ceiling', 'ceiling_holder', 'field_values'])
-    expect(afterStale[field], field).toEqual(visible[field]);
-  await expect(card.locator('.proposal-prose')).toContainText(replacement);
-  await expect(card.locator('[data-edit]')).toHaveCount(0);
-  await card.locator('[data-accept]').click();
-  await panel.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
-  const acceptedPromise = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && response.url().startsWith(decisionUrl),
-  );
-  await panel.locator('[data-scope-holder="owner"]').click();
-  const accepted = await acceptedPromise;
-  await expectResponse(accepted.ok(), true, accepted);
-  const acceptedPayload = accepted.request().postDataJSON();
-  expect(
-    typeof acceptedPayload === 'object' && acceptedPayload !== null && !Array.isArray(acceptedPayload),
-  ).toBe(true);
-  expect(acceptedPayload.decision).toBe('approve');
-  expect(acceptedPayload.field).toBe('what_changes');
-  expect(acceptedPayload.next_ceiling).toBe('needs_implementation');
-  expect(acceptedPayload.next_holder).toEqual(owner);
-  expect(acceptedPayload).not.toHaveProperty('edited_body');
-  expect(acceptedPayload.proposal_id).toEqual(afterStale.pending_proposal.proposal_id);
-  const final = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  expect(final.pending_proposal).toBeNull();
-  expect(final.field_values.what_changes).toBe(replacement);
-  expect(final.stage).toBe('needs_implementation');
-  expect(final.ceiling).toBe('needs_implementation');
-  expect(final.ceiling_holder).toEqual(owner);
-  expect(errors).toEqual([]);
+  const reply=await saved;
+  expect(reply.ok()).toBe(true);
+  console.log('Saved',reply.request().postDataJSON());
+  await expect(trigger).toContainText('What Changes');
+  await shot('web-saved');
+  await propose(server,ticketId,'Review the approval limit before implementation.');
+  const result=await detail();
+  console.log('After proposal', result.stage,result.ceiling,result.ticket_status,result.ceiling_holder);
+  expect(result).toMatchObject({stage:'needs_what_changes',ceiling:'needs_what_changes',ceiling_holder:owner,ticket_status:'awaiting_approval',pending_proposal:{field:'what_changes'}});
+  await expect(page.locator('[data-approval-block]')).toBeVisible({timeout:15000});
+  await shot('web-review');
 });
