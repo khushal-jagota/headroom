@@ -4,7 +4,6 @@ import type { LaunchConfiguration } from '../drivers/core/launch_configuration.t
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
-export const NO_FURTHER = 'none';
 export class StoredTicketIntegrityError extends PlannerError {
   constructor(ticket_id: string, reason: string) {
     super('validation', 'Ticket integrity failure', { ticket_id, reason });

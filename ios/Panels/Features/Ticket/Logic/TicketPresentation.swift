@@ -43,7 +43,7 @@ struct TicketPresentation {
         return Array(manifest.stages.dropFirst(start)).filter { manifest.ceilingRange?.contains($0.id) == true }
     }
     var ceilingLabel: String {
-        ticket.ceiling == "none" ? "No further" : manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
+        manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
     }
     func holderLabel(_ holder: Principal) -> String { ticket.holderLabel(holder) }
     var holders: [Principal] { ticket.holders }
