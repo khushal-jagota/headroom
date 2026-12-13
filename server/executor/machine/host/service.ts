@@ -160,6 +160,7 @@ export class MachineHostService {
       journal,
       outbox,
       supports_agent_turns: () => this.presence.agent_started_turns,
+      supports_native_timers: () => this.presence.native_timers,
       confirm_agent_turn: async (submission_id, cancelled) => {
         const signal = AbortSignal.any([this.controller.signal, cancelled]);
         while (!signal.aborted) {

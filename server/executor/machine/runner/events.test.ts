@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import {
+  AgentTurnStarted,
   BackgroundTaskStarted,
+  NativeTimersReported,
   AgentMessageCompleted,
   AgentMessageDelta,
   ModelThinkingHappened,
@@ -18,7 +20,8 @@ import {
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope } from '../storage/envelopes.ts';
-import type { QueuedEnvelope } from '../../wire.generated.ts';
+import type { BackendEvent, QueuedEnvelope } from '../../wire.generated.ts';
+import { decode_event_arguments } from '../../backend_events.ts';
 import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
 import { MachineRunnerEvents } from './events.ts';
 import { create_machine_output_publication } from './publication.ts';
@@ -161,6 +164,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       publication: create_machine_output_publication(store),
       live: null,
       supports_agent_turns: () => presence.agent_started_turns,
+      supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,
     }).event_sink(reference);
     // An old lease has no opt-in. Skip unsupported work before a durable item or waiter exists.
@@ -293,9 +297,32 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       null,
       new BackgroundTaskStarted({ task_id: 'legacy', task_description: 'Legacy task' }),
     );
+    // A home that cannot decode timer reports never receives one, and keeps its idle policy.
+    await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
+    expect(sink.admits_native_timers!()).toBe(false);
+    presence.accepted(true, true);
+    expect(sink.admits_native_timers!()).toBe(true);
+    await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     expect(store.pending().map((row) => row_envelope(store.sender_id, row).payload.method)).toEqual(
-      ['turn_ended', 'agent_message_completed', 'background_task_started'],
+      [
+        'turn_ended',
+        'agent_message_completed',
+        'background_task_started',
+        'native_timers_reported',
+      ],
     );
+    // The timer mark crosses the wire, so home applies the Ticket rule to the machine's timer.
+    const timer_abort = new AbortController();
+    const timer_start = sink.start_agent_turn!('A timer fired', timer_abort.signal, {
+      native_timer: true,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const timer_payload = row_envelope(store.sender_id, store.pending().at(-1)!).payload;
+    expect(decode_event_arguments(timer_payload as BackendEvent)).toEqual(
+      new AgentTurnStarted({ reason: 'A timer fired', native_timer: true }),
+    );
+    timer_abort.abort();
+    expect(await timer_start).toBeNull();
     // A pending network receipt releases source custody when native shutdown aborts it.
     presence.accepted(true);
     const shutdown = new AbortController();

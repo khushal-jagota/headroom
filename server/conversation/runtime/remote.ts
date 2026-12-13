@@ -60,7 +60,7 @@ import {
   same_turn,
   set_phase,
 } from './state.ts';
-import { background_tasks_ended_with_child } from './maintenance.ts';
+import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
 import { write_replayed_prompt } from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
@@ -711,7 +711,7 @@ export function schedule_child_retirement(
           state.child = null;
           state.child_event_sink = null;
         }
-        await background_tasks_ended_with_child(host, state);
+        await session_ended_with_child(host, state);
         if (same_reference(state.retained_child_reference, reference)) {
           state.retained_child_reference = null;
           state.child_is_quarantined = false;
@@ -772,7 +772,7 @@ async function confirm_termination(
     state.child_event_sink = null;
     state.retained_child_reference = null;
     state.child_is_quarantined = false;
-    await background_tasks_ended_with_child(host, state);
+    await session_ended_with_child(host, state);
     if (state.reserved_turn !== null) {
       state.last_ended_turn_token = state.reserved_turn.token;
       state.reserved_turn.resolved.resolve();

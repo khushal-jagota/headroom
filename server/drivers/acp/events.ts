@@ -18,6 +18,7 @@ import {
   BackgroundTaskEnded,
   ComposerCatalogReported,
   ModelThinkingHappened,
+  NativeTimersReported,
   PermissionAskRaised,
   PlanUpdated,
   TokenUsageReported,
@@ -91,6 +92,10 @@ export class AcpEvents {
   readonly first_commands = new Deferred<void>();
   private asks_raised = 0;
   private readonly background_tasks = new Set<string>();
+  /** Schedule calls not yet finished. Their input can arrive before their completion. */
+  private readonly native_timer_calls = new Set<string>();
+  /** This child scheduled a timer, so its later activity without a prompt can be that timer. */
+  scheduled_native_timer = false;
   private readonly sink: BackendEventSink;
   private readonly messages: AcpMessages;
   private readonly flavor: AcpFlavor;
@@ -153,6 +158,17 @@ export class AcpEvents {
       if (description) turn.background_candidates.set(update.toolCallId, description);
       if (update.status === 'completed' || update.status === 'failed')
         turn.background_candidates.delete(update.toolCallId);
+      if (this.flavor.schedules_native_timer?.(update))
+        this.native_timer_calls.add(update.toolCallId);
+      if (
+        (update.status === 'completed' || update.status === 'failed') &&
+        this.native_timer_calls.delete(update.toolCallId) &&
+        update.status === 'completed'
+      ) {
+        // The agent has no way to list its timers here, so the slot stays until this child stops.
+        this.scheduled_native_timer = true;
+        await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
+      }
     }
     switch (update.sessionUpdate) {
       case 'agent_thought_chunk':

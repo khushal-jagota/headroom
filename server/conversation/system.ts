@@ -53,7 +53,7 @@ import * as update_preparation from './runtime/update_preparation.ts';
 import * as system_shutdown from './runtime/system_shutdown.ts';
 import { acquire_after_steers, acquire_settled } from './runtime/synchronization.ts';
 import type { LockLease } from './runtime/synchronization.ts';
-import { IdleChildJanitor, BackgroundTaskNotices } from './runtime/maintenance.ts';
+import { IdleChildJanitor, AgentNotices } from './runtime/maintenance.ts';
 import { save_attempt } from './runtime/save_attempt.ts';
 import { ConversationState, own_settlement } from './runtime/state.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
@@ -90,7 +90,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     ConversationState
   >();
   idle_janitor: IdleChildJanitor | null = null;
-  readonly background_task_notices: BackgroundTaskNotices;
+  readonly agent_notices: AgentNotices;
   background_tasks_left_by_previous_process: ReadonlyMap<string, readonly string[]>;
   constructor(options: ConversationCoreOptions) {
     for (const entry of options.backend_registry.list())
@@ -102,7 +102,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       throw new Error('Conversation model admission is required');
     this.options = options;
     this.write_admission = options.write_admission ?? new WriteAdmission(null);
-    this.background_task_notices = new BackgroundTaskNotices(this);
+    this.agent_notices = new AgentNotices(this);
     this.start_admission = new AutomaticStartAdmission({ clock: () => this.monotonic_now() });
     const adopted = remote.initialize_retained_runs(this);
     this.background_tasks_left_by_previous_process = new Map(

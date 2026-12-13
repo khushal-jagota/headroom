@@ -14,6 +14,7 @@ import {
   BackendPromptAccepted,
   BackendSpawnFailed,
   BackendSteerRefused,
+  NativeTimersReported,
   NeedsRebind,
   PermissionAnswerWriteFailed,
   PromptWriteFailed,
@@ -236,11 +237,17 @@ export class AcpBackendChild implements BackendChild {
     const config = this.configuration;
     if (!client || !config || config.wire_ended) return;
     const signal = AbortSignal.any([this.shutdown.signal, client.signal]);
+    // The Ticket rule decides whether a timer may start work. Here any such activity can be one.
+    const native_timer = this.events.scheduled_native_timer;
     const token = await this.sink.start_agent_turn?.(
       `${this.flavor.label} sent activity without a prompt`,
       signal,
+      { native_timer },
     );
     if (!token || signal.aborted) return;
+    // A sweep that ran while the Ticket rule refused timers freed the slot. Take it again.
+    if (native_timer)
+      await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     const outcome = new Deferred<PromptResponse>();
     const failed = () => outcome.reject(signal.reason);
     signal.addEventListener('abort', failed, { once: true });

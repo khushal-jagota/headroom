@@ -90,6 +90,7 @@ export class MachineRunner implements MachineRunnerContract {
       sources,
       publication,
       supports_agent_turns: options.supports_agent_turns,
+      supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
       live:
         options.live === null

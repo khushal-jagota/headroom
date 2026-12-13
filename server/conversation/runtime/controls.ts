@@ -206,9 +206,10 @@ export async function kill(
   try {
     await kill_owned(host, state);
     if (restart && !host.shutting_down) {
-      await host.persist(state, () =>
-        host.options.store.take_background_tasks(state.record.conversation_id),
-      );
+      await host.persist(state, () => {
+        host.options.store.release_native_timer_slot(state.record.conversation_id);
+        return host.options.store.take_background_tasks(state.record.conversation_id);
+      });
       background_settled = true;
     }
     await host.confirm_killed_source(state, restart);
@@ -216,9 +217,10 @@ export async function kill(
   } finally {
     try {
       if (!host.shutting_down && !background_settled)
-        await host.persist(state, () =>
-          host.options.store.take_background_tasks(state.record.conversation_id),
-        );
+        await host.persist(state, () => {
+          host.options.store.release_native_timer_slot(state.record.conversation_id);
+          return host.options.store.take_background_tasks(state.record.conversation_id);
+        });
     } catch (error) {
       succeeded = false;
       throw error;

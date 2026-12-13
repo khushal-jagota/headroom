@@ -2,7 +2,7 @@
 import { ConversationState } from './state.ts';
 import type { BackendChild, TurnToken, ChildReference } from '../backends/contracts.ts';
 import type { CoreBackendEventSink } from './contracts.ts';
-import { background_tasks_ended_with_child } from './maintenance.ts';
+import { session_ended_with_child } from './maintenance.ts';
 import * as remote from './remote.ts';
 import type { CleanupResult } from '../../worker_supervision/contracts.ts';
 import type { WireValue } from '../../executor/contracts.ts';
@@ -43,7 +43,7 @@ export async function _confirm_local_child_stopped(
   state.local_child_retirement_proven = true;
   state.child_event_sink = null;
   host.child_stop_ownership.delete(child);
-  await background_tasks_ended_with_child(host, state);
+  await session_ended_with_child(host, state);
 }
 
 export async function discard_child(

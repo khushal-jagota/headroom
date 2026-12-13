@@ -128,6 +128,10 @@ export function decode_scripted_event(event: ScriptedEvent): BackendEventValue {
       );
     case 'BackgroundTaskEnded':
       return new backend.BackgroundTaskEnded(values as Fields<typeof backend.BackgroundTaskEnded>);
+    case 'NativeTimersReported':
+      return new backend.NativeTimersReported(
+        values as Fields<typeof backend.NativeTimersReported>,
+      );
     case 'BackendStreamEnded':
       return new backend.BackendStreamEnded();
     default:

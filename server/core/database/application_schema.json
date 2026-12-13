@@ -27,6 +27,7 @@
     "CREATE TABLE conversation_held_prompts (\n      held_prompt_id TEXT PRIMARY KEY,\n      conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id) ON DELETE CASCADE,\n      position INTEGER NOT NULL,\n      payload TEXT NOT NULL,\n      dispatching INTEGER NOT NULL DEFAULT 0 CHECK(dispatching IN (0,1)),\n      dispatch_turn INTEGER\n    )",
     "CREATE TABLE conversation_history_catalog(owner_kind TEXT NOT NULL,owner_id TEXT NOT NULL,conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id) ON DELETE CASCADE,created_at INTEGER NOT NULL,PRIMARY KEY(owner_kind,owner_id,conversation_id))",
     "CREATE TABLE \"conversation_lifecycle_facts\" (conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),kind TEXT NOT NULL CHECK(kind IN ('turn','attempt','request')),identity TEXT NOT NULL, turn_number INTEGER NOT NULL CHECK(turn_number > 0),operation TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('intent','running','pending','answering','accepted','refused','unknown','completed','failed','interrupted','unavailable','answered','started','injected','suppressed')),provider_identity TEXT, PRIMARY KEY(conversation_id,kind,identity))",
+    "CREATE TABLE conversation_native_timer_slots (conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id) ON DELETE CASCADE,machine_id TEXT NOT NULL,reserved_at INTEGER NOT NULL)",
     "CREATE TABLE conversation_runtime_epoch (singleton INTEGER PRIMARY KEY CHECK(singleton=1),epoch TEXT NOT NULL)",
     "CREATE TABLE conversation_search_documents (\n      id INTEGER PRIMARY KEY,\n      conversation_id TEXT NOT NULL,\n      sequence INTEGER NOT NULL,\n      created_at INTEGER NOT NULL,\n      kind TEXT NOT NULL,\n      sender_kind TEXT,\n      UNIQUE(conversation_id,sequence)\n    )",
     "CREATE VIRTUAL TABLE conversation_search_exact USING fts5(\n      body, conversation, content='conversation_search_content', content_rowid='id',\n      tokenize='unicode61 remove_diacritics 2', prefix='3'\n    )",
@@ -142,6 +143,7 @@
     "CREATE INDEX conversation_events_answering_prompt ON conversation_events(conversation_id,sequence) WHERE kind='prompt' AND substr(json_extract(payload,'$.sender_message_id'),1,12)='worker_step_'",
     "CREATE INDEX conversation_held_order ON conversation_held_prompts(conversation_id,position)",
     "CREATE INDEX conversation_history_order ON conversation_history_catalog(owner_kind,owner_id,created_at,conversation_id)",
+    "CREATE INDEX conversation_native_timer_slots_machine ON conversation_native_timer_slots(machine_id)",
     "CREATE INDEX conversation_owner_message_latest\n        ON conversation_events(conversation_id,sequence) WHERE kind='message_to_owner'",
     "CREATE INDEX conversation_owner_sender_message ON conversation_events(json_extract(payload,'$.sender_message_id'),conversation_id,sequence)\n      WHERE kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')",
     "CREATE INDEX conversation_view_groups_open ON conversation_view_groups(conversation_id, latest_entry_sequence, group_key, turn_key) WHERE ending_sequence IS NULL",
@@ -346,5 +348,5 @@
     "CREATE TRIGGER ticket_workspace_background_ended AFTER DELETE ON conversation_background_tasks BEGIN UPDATE ticket_workspace_lifecycle SET ended_at=unixepoch() WHERE ended_at IS NOT NULL AND deleted=0 AND ticket_id IN (SELECT json_extract(owner.value,'$[1]') FROM conversations c JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=OLD.conversation_id); END",
     "CREATE TRIGGER ticket_workspace_turn_ended AFTER UPDATE OF status ON conversation_lifecycle_facts WHEN NEW.kind='turn' AND NEW.status IN ('completed','failed','interrupted') AND NEW.status<>OLD.status BEGIN UPDATE ticket_workspace_lifecycle SET ended_at=unixepoch() WHERE ended_at IS NOT NULL AND deleted=0 AND ticket_id IN (SELECT json_extract(owner.value,'$[1]') FROM conversations c JOIN json_each(c.identity_environment_variables) owner ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=NEW.conversation_id); END"
   ],
-  "alembicRevision": "ts_20261218_manager_ids"
+  "alembicRevision": "ts_20261219_native_timer_slots"
 }

@@ -12,6 +12,7 @@ import {
   BackgroundTaskEnded,
   PermissionAskRaised,
   BackendSpawnFailed,
+  NativeTimersReported,
   NeedsRebind,
   PromptWriteFailed,
   PromptWriteRefused,
@@ -35,6 +36,7 @@ import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -581,6 +583,50 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
   expect(peer.tokens.filter((value) => value !== null).every((value) => value === token)).toBe(
     true,
   );
+  await peer.child.stop();
+});
+
+// Risk: an agy timer neither kept its child nor met the Ticket rule. The schedule call's input
+// arrives before the update that completes it, as in agy's recorded transcripts.
+test('a completed schedule call reports a timer, and later idle activity asks as a timer', async () => {
+  let number = 1;
+  const start_agent_turn = vi.fn(
+    async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) => ({
+      conversation_id: 'scripted',
+      turn_number: ++number,
+    }),
+  );
+  const peer = scripted({ schedules_native_timer: antigravity_schedules_native_timer }, ordinary, {
+    start_agent_turn,
+  });
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const timers = () => peer.events.filter((event) => event instanceof NativeTimersReported);
+  peer.update({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'subagent',
+    title: 'Run subagent',
+    status: 'in_progress',
+    rawInput: { Prompt: 'Look around', Role: 'Probe', TypeName: 'self' },
+  });
+  peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'subagent', status: 'completed' });
+  peer.update({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'schedule',
+    title: 'Run schedule',
+    status: 'in_progress',
+    rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'Write FIRED' },
+  });
+  peer.update({ sessionUpdate: 'tool_call_update', toolCallId: 'schedule', status: 'completed' });
+  await vi.waitFor(() => expect(timers()).toHaveLength(1));
+  expect(start_agent_turn.mock.calls[0]?.[2]).toEqual({ native_timer: false });
+  await peer.child.cancel_running_turn();
+  await peer.ended;
+
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'FIRED' } });
+  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledTimes(2));
+  expect(start_agent_turn.mock.calls[1]?.[2]).toEqual({ native_timer: true });
+  await vi.waitFor(() => expect(timers()).toHaveLength(2));
+  expect(timers().every((event) => event.timers_can_fire)).toBe(true);
   await peer.child.stop();
 });
 
