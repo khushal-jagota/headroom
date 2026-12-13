@@ -21,7 +21,7 @@ import { project, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
 import { orderedRows } from './ordered.ts';
 import type { OrderedRows } from './ordered.ts';
-import { record } from './review.ts';
+import { parentManagerSettled, record } from './review.ts';
 const identity = (key: Key): string => compact(key);
 function sortPairs(left: Key, right: Key): number {
   return binaryCompare(left[0], right[0]) || binaryCompare(left[1], right[1]);
@@ -131,6 +131,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
             raw.conversation_id
               ? (record(sql, ['conversation', raw.conversation_id])?.attention?.current ?? null)
               : null,
+            parentManagerSettled(sql, raw),
           ),
         );
       found.set(encoded, row);

@@ -231,6 +231,7 @@ const TICKET_HEADER_KEYS = [
   'ceiling',
   'ceiling_holder',
   'needs',
+  'awaiting_answer',
 ];
 /** The human header leads with the work summary; JSON keeps its raw fields. */
 function ticket_headers(data: Body): [Body, Body] {
@@ -247,14 +248,13 @@ function ticket_headers(data: Body): [Body, Body] {
   if ('needs' in data) human.needs = need_display(data.needs, data.ceiling_holder?.kind);
   if ('ceiling' in data) human.ceiling = data.ceiling;
   if ('ceiling_holder' in data) human.ceiling_holder = principal_text(data.ceiling_holder);
-  const blockers: Body[] = (data.blocker_summary?.blocked_by ?? []).filter(
-    (blocker: Body) => blocker.active,
-  );
+  if (data.awaiting_answer && data.needs !== 'owner_answer') human.awaiting_answer = true;
+  const blockers: Body[] = data.blocker_summary?.blocked_by ?? [];
   if (blockers.length)
     human.blocked_by = blockers
       .map((b) => `${scalar(b.title)} (${scalar(b.ticket_id)}, ${scalar(b.stage)})`)
       .join('; ');
-  const hidden = ['needs', 'ceiling_holder', 'agent_state', 'is_backlogged'];
+  const hidden = ['awaiting_answer', 'needs', 'ceiling_holder', 'agent_state', 'is_backlogged'];
   for (const [key, value] of Object.entries(header))
     if (!(key in human) && !hidden.includes(key)) human[key] = value;
   return [header, human];

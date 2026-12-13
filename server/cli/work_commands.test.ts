@@ -199,7 +199,11 @@ test('CLI validates missing native values and skips an absent optional page cont
       ticket_status: 'agent_owned',
       agent_state: 'idle',
       stage: 'needs_implementation',
-      needs: 'working',
+      needs: 'blocked',
+      awaiting_answer: true,
+      blocker_summary: {
+        blocked_by: [{ title: 'Dependency', ticket_id: 't_dependency', stage: 'plan' }],
+      },
       workflow: { fields: [] },
       field_values: {},
     });
@@ -207,9 +211,13 @@ test('CLI validates missing native values and skips an absent optional page cont
     expect(held.stdout).toContain(
       `  ticket_status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
     );
+    expect(held.stdout).toContain('  awaiting_answer: true');
+    expect(held.stdout).toContain('  blocked_by: Dependency (t_dependency, plan)');
     expect(held.stdout).toContain('  machine_id: mac\n  blocked: true');
     const wire = await run(['ticket', 'show', 't_held', '--json'], SERVER);
     expect(JSON.parse(wire.stdout).header).toMatchObject({
+      awaiting_answer: true,
+      needs: 'blocked',
       machine_id: 'mac',
       blocked: true,
       ticket_status: 'agent_owned',

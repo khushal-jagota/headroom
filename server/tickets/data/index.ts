@@ -1,4 +1,5 @@
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
+import { same_principal } from '../logic/review_transfer.ts';
 import { validate_recap } from '../logic/recap.ts';
 import { require_usable_model } from '../../conversation/backend_state.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
@@ -734,14 +735,36 @@ export function set_ticket_backlog(
     ]);
   return load_ticket_for_write(tx, id);
 }
-function release_holder(tx: TransactionSql, id: string, now: number) {
-  const t = read_ticket(tx, id);
-  if (eligible(t.ceiling_holder, t.manager_kind, t.manager_id)) return;
-  tx.run('UPDATE tickets SET ceiling_holder=?,updated_at=? WHERE id=?', [
-    principal_to_json(OWNER),
-    now,
-    id,
-  ]);
+function write_ticket_edit(
+  tx: TransactionSql,
+  t: Ticket,
+  now: number,
+  changes: Record<string, SqlValue>,
+  { manager_kind, manager_id }: Pick<Ticket, 'manager_kind' | 'manager_id'>,
+  requested_holder?: Principal,
+): Ticket {
+  if (manager_kind !== t.manager_kind) changes.manager_kind = manager_kind;
+  if (manager_id !== t.manager_id) changes.manager_id = manager_id;
+
+  let next_holder = t.ceiling_holder;
+  if (requested_holder) {
+    review_holder(tx, requested_holder, t.id, manager_kind, manager_id);
+    next_holder = requested_holder;
+  } else if (manager_id !== t.manager_id && !eligible(next_holder, manager_kind, manager_id)) {
+    next_holder = OWNER;
+  }
+  if (!same_principal(next_holder, t.ceiling_holder)) {
+    changes.ceiling_holder = principal_to_json(next_holder);
+    if (t.pending_proposal) changes.proposal_id = t.proposal_id + 1;
+  }
+  if (!Object.keys(changes).length) return t;
+  tx.run(
+    `UPDATE tickets SET ${Object.keys(changes)
+      .map((k) => k + '=?')
+      .join(',')},updated_at=? WHERE id=?`,
+    [...Object.values(changes), now, t.id],
+  );
+  return load_ticket_for_write(tx, t.id);
 }
 export function edit_ticket(
   tx: TransactionSql,
@@ -797,8 +820,6 @@ export function edit_ticket(
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
     ['project_id', old, stored],
-    ['manager_id', t.manager_id, manager_id],
-    ['manager_kind', t.manager_kind, manager_kind],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {
@@ -841,23 +862,7 @@ export function edit_ticket(
       changes.ceiling = d.ceiling;
     }
   }
-  if (e.ceiling_holder) {
-    review_holder(tx, e.ceiling_holder, id, manager_kind, manager_id);
-    if (!equal(e.ceiling_holder, t.ceiling_holder))
-      changes.ceiling_holder = principal_to_json(e.ceiling_holder);
-  }
-  const readdress = !!t.pending_proposal && 'ceiling_holder' in changes;
-  if (readdress) changes.proposal_id = t.proposal_id + 1;
-  if (!Object.keys(changes).length) return t;
-  tx.run(
-    `UPDATE tickets SET ${Object.keys(changes)
-      .map((k) => k + '=?')
-      .join(',')},updated_at=? WHERE id=?`,
-    [...Object.values(changes), o.now, id],
-  );
-  if (!e.ceiling_holder && 'manager_id' in changes) release_holder(tx, id, o.now);
-  const u = load_ticket_for_write(tx, id);
-  return u;
+  return write_ticket_edit(tx, t, o.now, changes, { manager_kind, manager_id }, e.ceiling_holder);
 }
 export function classify_ticket(
   tx: TransactionSql,
@@ -872,13 +877,13 @@ export function classify_ticket(
   if (!tx.get('SELECT project_id FROM managers WHERE id=?', [o.manager_id]))
     throw new PlannerError('not_found', 'manager not found', { manager_id: o.manager_id });
   if (t.manager_id === o.manager_id) return t;
-  tx.run(
-    "UPDATE tickets SET manager_id=?,manager_kind='manager',project_id=NULL,updated_at=? WHERE id=?",
-    [o.manager_id, o.now, id],
+  return write_ticket_edit(
+    tx,
+    t,
+    o.now,
+    { project_id: null },
+    { manager_kind: 'manager', manager_id: o.manager_id },
   );
-  release_holder(tx, id, o.now);
-  const u = load_ticket_for_write(tx, id);
-  return u;
 }
 export function unclassify_ticket(
   tx: TransactionSql,
@@ -897,13 +902,13 @@ export function unclassify_ticket(
   if (t.manager_id === null) return t;
   if (t.manager_id !== o.manager_id)
     throw new PlannerError('validation', 'Ticket has a different Manager');
-  tx.run(
-    "UPDATE tickets SET manager_id=NULL,manager_kind='chief',project_id=?,updated_at=? WHERE id=?",
-    [m.project_id, o.now, id],
+  return write_ticket_edit(
+    tx,
+    t,
+    o.now,
+    { project_id: m.project_id },
+    { manager_kind: 'chief', manager_id: null },
   );
-  release_holder(tx, id, o.now);
-  const u = load_ticket_for_write(tx, id);
-  return u;
 }
 /** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
 export function ticket_run_choice(t: Ticket): RunChoice {

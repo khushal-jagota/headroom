@@ -1,3 +1,4 @@
+import { NOTIFICATION_DESTINATIONS, ticket_destination } from './destinations.ts';
 import type { AttentionEdge, NotificationIntent } from '../contracts.ts';
 import { NOTIFICATION_TYPE_BY_ID } from '../contracts.ts';
 import { notification_label } from './preview.ts';
@@ -34,10 +35,10 @@ export function decide_notification(
     reply: message?.reply ?? null,
     route:
       kind === 'ticket'
-        ? `/#/workspace/${edge.subject.id}`
+        ? ticket_destination(edge.subject.id)
         : kind === 'chief'
-          ? '/#/agents/chief-of-staff'
-          : `/#/workspace/manager/${edge.subject.id}`,
+          ? NOTIFICATION_DESTINATIONS.exact.chief
+          : `${NOTIFICATION_DESTINATIONS.prefixes.workspace}manager/${edge.subject.id}`,
     tag: kind === 'chief' ? 'panels-agent-chief_of_staff' : `panels-${kind}-${edge.subject.id}`,
   };
 }
