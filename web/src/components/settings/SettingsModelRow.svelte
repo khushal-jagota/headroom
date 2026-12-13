@@ -13,10 +13,17 @@
     description?: string;
     rowId: string;
     value: EmployeeConfigurationSnapshot;
-    onSave: (next: EmployeeConfigurationSnapshot) => Promise<EmployeeConfigurationSnapshot>;
+    onSave: (next: EmployeeConfigurationSnapshot, original: EmployeeConfigurationSnapshot) => Promise<EmployeeConfigurationSnapshot>;
   } = $props();
 
-  const editor = createEmployeeConfigurationEditor(() => value, (next) => onSave(next));
+  // Save can finish before the query refreshes. Each open starts from the last saved value.
+  let saved = $derived(value);
+  let original: EmployeeConfigurationSnapshot;
+  const editor = createEmployeeConfigurationEditor(() => saved, async (next) => {
+    saved = await onSave(next, original);
+    original = saved;
+    return saved;
+  });
   const failure = "Could not save. Panels did not change the model.";
   let error = $derived.by(() => {
     if (editor.saveError) {
@@ -40,6 +47,7 @@
         disabled={editor.saving}
         keepOpenWhenDisabled
         attributes={{ "data-launch-defaults-picker": "" }}
+        onOpen={() => { original = saved; }}
         onRetry={() => editor.loadBackends()}
         onChooseBackend={editor.chooseBackend}
         onChooseModel={editor.chooseModel}

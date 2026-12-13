@@ -1,12 +1,9 @@
-import { require_usable_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
 import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { dictionaryBody, scalarQueries } from '../list_reads/http.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import {
@@ -115,7 +112,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return service.update_worker_launch_defaults(
         database,
         request.params.worker_type,
-        database.read((sql) => service.resolve_launch_defaults(sql, request.body)),
+        request.body,
         clock.nowUnix(),
       );
     },
@@ -136,31 +133,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post('/worker-types', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    // `edited_from` is the record this save was edited from. When it is present, the
-    // save is refused if the stored record no longer matches it.
     const { skill = null, edited_from = null, ...record } = request.body;
     const definition = definition_from_json(JSON.stringify(record));
     if (edited_from !== null && (typeof edited_from !== 'object' || Array.isArray(edited_from)))
       throw new PlannerError('validation', 'edited_from must be a Worker type record', {});
-    const profile = definition.worker_profile;
-    database.read((sql) =>
-      require_usable_model(
-        sql,
-        require_conversation_backend_key(profile.default_backend),
-        profile.default_model,
-        HOME_MACHINE_ID,
-      ),
-    );
     if (skill !== null && (typeof skill !== 'object' || Array.isArray(skill)))
       throw new PlannerError('validation', 'skill must be an object', {});
-    service.save_worker_type_definition(
+    const saved = service.save_worker_type_definition(
       database,
       definition,
       skill as Record<string, unknown> | null,
       options(),
       edited_from === null ? null : definition_from_json(JSON.stringify(edited_from)),
     );
-    return JSON.parse(definition_to_json(definition));
+    return JSON.parse(definition_to_json(saved));
   });
   app.delete<{ Params: { worker_type: string } }>('/worker-types/:worker_type', (request) => {
     service.delete_worker_type_definition(database, request.params.worker_type);

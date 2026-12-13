@@ -1108,13 +1108,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('worker-type list', 'List the Worker types.', [json_output()]);
   skill_change_command(
     'worker-type save',
-    'Save a Worker type from JSON and generate its specialist skill.',
+    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. For edits, include the original worker-type show record as edited_from.',
     [json_input(), json_output()],
   );
-  command('worker-type show', 'Print one Worker type in the shape that save takes.', [
-    argument('worker_type', '<WORKER_TYPE>', text, {}),
-    json_output(),
-  ]);
+  command(
+    'worker-type show',
+    'Print a Worker type. Keep this original record for edited_from when you save an edit.',
+    [argument('worker_type', '<WORKER_TYPE>', text, {}), json_output()],
+  );
   skill_change_command(
     'worker-type skill',
     "Change the description or Markdown body of a Worker type's skill.",

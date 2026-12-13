@@ -15,7 +15,7 @@
   /* A Worker type's workflow preset: the stage editor, and while it holds edits, a bar
      that stays at the bottom of the page with Discard and Save. A save that is refused,
      or a workflow that is not valid yet, says why in that bar.
-     `initial` is the workflow that the draft was edited from. Save sends it as
+     `loaded` is the full preset that the draft was edited from. Save sends it as
      `edited_from`, so the server refuses a save made over a newer one. A newer read
      replaces a draft that holds no edits. */
   let { workerType, name }: { workerType: string; name: string } = $props();
@@ -38,7 +38,7 @@
   });
 
   async function save(): Promise<void> {
-    if (!draft || !record.data || saving) return;
+    if (!draft || !loaded || saving) return;
     error = workflowError(draft);
     if (error) return;
     saving = true;
@@ -46,11 +46,12 @@
       const result = await mutateJson<WorkerTypeRecord>("/api/worker-types", {
         method: "POST",
         body: {
-          ...record.data,
+          ...loaded,
           ...copyWorkflow($state.snapshot(draft)),
-          edited_from: { ...record.data, ...JSON.parse(initial) }
+          edited_from: loaded
         }
       });
+      loaded = result;
       draft = copyWorkflow(result);
       initial = JSON.stringify(draft);
     } catch (caught) {
@@ -62,7 +63,8 @@
 
   function discard(): void {
     if (!record.data) return;
-    draft = copyWorkflow(record.data);
+    loaded = record.data;
+    draft = copyWorkflow(loaded);
     initial = JSON.stringify(draft);
     error = null;
   }

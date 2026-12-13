@@ -32,7 +32,9 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 The database rows are the registry. A file shipped with the code seeds an empty database and is not read again. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
-A save names the version it was edited from, and the server refuses it if a newer save landed since. Two open editors therefore cannot undo each other's edits. A preset edit changes future Tickets. Existing Tickets keep their stages, fields, ownership, approvals, guidance, and current position. Their Workers follow the Ticket's own guide, not the type's current skill.
+Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the second must reload, even if they edited different stages. A conflict leaves the entire preset and its generated guidance unchanged.
+
+A preset edit changes future Tickets. Existing Tickets keep their stages, fields, ownership, approvals, guidance, and current position. Their Workers follow the Ticket's own guide, not the type's current skill.
 
 Removing a type stops new Tickets of it. Existing Tickets keep running on their own copy, and its specialist skill stays until explicitly deleted. Tickets use their saved guide even after that skill is deleted. A type with an unfinished Ticket that saved no model cannot be removed, because that Ticket launches from the type's defaults.
 
@@ -54,4 +56,4 @@ The New worker type is how new types are made. Changes to an existing type go to
 - `server/worker_types/shipped_worker_types.json`: the seed, read by `server/worker_types/shipped.ts`.
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
 
-_Last verified: 2026-11-15._
+_Last verified: 2026-12-13._

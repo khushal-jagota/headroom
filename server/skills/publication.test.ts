@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { createDatabase } from '../core/database/index.ts';
+import { fixture } from '../tests/ticket_fixture.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_skill, save_skill } from './service.ts';
 import { render_new_skill } from './logic.ts';
@@ -83,21 +83,9 @@ test.skipIf(process.platform !== 'linux')(
 );
 
 test('incomplete publication preserves the committed source and identifies file or history failure', () => {
-  const path = root(),
-    file = join(path, 'db.sqlite3');
-  writeFileSync(file, '');
-  const database = createDatabase(file);
-  cleanup.push(() => database.close());
+  const path = root();
+  const database = fixture();
   database.write((tx) => {
-    tx.run(
-      'CREATE TABLE managed_skills (skill_name TEXT PRIMARY KEY, source_text TEXT, updated_at INTEGER)',
-    );
-    tx.run(
-      'CREATE TABLE worker_types (worker_type TEXT PRIMARY KEY, definition_json TEXT, position INTEGER, updated_at INTEGER)',
-    );
-    tx.run(
-      'CREATE TABLE managed_skill_versions (id TEXT PRIMARY KEY, skill_name TEXT, content_sha256 TEXT, content BLOB, UNIQUE(skill_name, content_sha256))',
-    );
     tx.run('INSERT INTO managed_skills VALUES (?, ?, 0)', [
       'example',
       render_new_skill('example', 'Original', 'Body'),
