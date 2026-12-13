@@ -1,6 +1,13 @@
 /** Distinct gaps: real producer commits, rollback, and attachment protocol replace idle guesses. */
 import { expect, test } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
+import { capture_conversation_attention } from '../notifications/attention.ts';
+import {
+  delivery_is_current,
+  queue_deliveries,
+  reconcile_attention,
+  set_preference,
+} from '../notifications/data.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import * as persistence from '../conversation/publication/persistence.ts';
@@ -151,17 +158,21 @@ test('runtime, asks, background work, unread, and failed acknowledgement share c
 
 // A key request stops on the owner as an ask or a question does, and outlives the turn that
 // made it. Creating and settling one appends its card event, which is what republishes it.
-test('a pending key request reads as awaiting your answer until it is settled', () => {
+test('a Chief key request keeps attention and one alert active until it is settled', () => {
   const f = setup();
   const card = (state: string) =>
     JSON.stringify({ kind: 'credential_request', request_id: 'r-1', state });
   f.saved((tx) => {
-    tx.run("INSERT INTO credential_requests VALUES('r-1','c','ticket','t','{}',?,0,0)", [
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')");
+    tx.run("INSERT INTO credential_requests VALUES('r-1','c','chief','chief','{}',?,0,0)", [
       card('pending'),
     ]);
     tx.run("INSERT INTO conversation_events VALUES('c',1,'credential_request',?,0)", [
       JSON.stringify({ request: JSON.parse(card('pending')) }),
     ]);
+    tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='c'");
+    set_preference(tx, 'chief_of_staff', 'awaiting_answer', true, 0);
+    capture_conversation_attention(tx, 'c', 0);
   });
   expect(f.attention()).toEqual({
     activity: 'idle',
@@ -178,13 +189,26 @@ test('a pending key request reads as awaiting your answer until it is settled', 
   expect(f.attention()).toMatchObject({ signal: { working: true }, awaiting_answer: true });
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', null)]);
   expect(f.attention().awaiting_answer).toBe(true);
+  // A turn-only alert check can miss the key on write or clear it at startup.
+  const allowed: Parameters<typeof queue_deliveries>[2] = [];
+  f.saved((tx) => queue_deliveries(tx, 0, allowed));
+  expect(allowed.map(({ edge }) => edge.notification_type)).toEqual(['awaiting_answer']);
+  const current = () => f.database.read((sql) => delivery_is_current(sql, allowed[0]!.edge, 1));
+  f.saved((tx) => {
+    reconcile_attention(tx);
+    expect(queue_deliveries(tx, 0)).toBe(0);
+  });
+  expect(current()).toBe(true);
   f.saved((tx) => {
     tx.run("UPDATE credential_requests SET body=? WHERE request_id='r-1'", [card('saved')]);
     tx.run("INSERT INTO conversation_events VALUES('c',2,'credential_request',?,0)", [
       JSON.stringify({ request: JSON.parse(card('saved')) }),
     ]);
+    tx.run("UPDATE conversations SET latest_sequence=2 WHERE conversation_id='c'");
+    capture_conversation_attention(tx, 'c', 1);
   });
   expect(f.attention().awaiting_answer).toBe(false);
+  expect(current()).toBe(false);
 });
 
 // Empty replacements still carry source boundaries. This closes a synthetic-idle-cursor gap.

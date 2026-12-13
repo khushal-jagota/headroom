@@ -37,9 +37,11 @@ A background pass later turns edges into deliveries, so several commits stay dis
 
 Backlog suppresses Ticket approval, assignment, and pending-answer alerts, including queued delivery. Resume restores eligibility for the current obligation. Unread-message and failure alerts still describe real events.
 
-A conversation's flags come from its whole history of events. Panels keeps each conversation's current answer, with the last event it covers, and writes it in the same transaction as each new event. A start reads that kept answer and applies only the newer events, so the start does not grow with history. A kept answer made under older rules, or one that no longer fits its conversation, is computed again from the history. After each start, a background pass also replays every conversation and compares. A difference is corrected and logged.
+Panels saves each conversation’s flags with the last event they cover. At startup, Panels reads only newer events unless the saved result is outdated or invalid. A background check replays the full history, corrects differences and logs them.
 
-The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. An ask awaits an answer only while its turn is open. When the turn ends, its unanswered asks clear, so the next ask can raise a new edge.
+The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends.
+
+[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](credentials.md). The switch controls only the alert, which contains no request details.
 
 A message push names its sender and shows a short plain-text preview. An approval push names the Ticket and the stage that waits. Both native and browser push use these words. Text limits preserve complete visible characters. The source write saves this context with its edge, so later messages or stage changes do not replace it. If context creation fails, the core write still commits and the alert uses generic text. A push also carries a link and one replacement tag per subject. A newer push replaces the older one on the device. The link opens the Ticket, Chief, or Manager it is about.
 
