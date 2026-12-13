@@ -1,4 +1,5 @@
 import { normalizeDefaultBranch } from '../../projects/logic/index.ts';
+import { same_principal } from '../logic/review_transfer.ts';
 import { validate_recap } from '../logic/recap.ts';
 import { require_usable_model } from '../../conversation/backend_state.ts';
 /** Ticket transitions receive the caller's transaction and never open a second writer. */
@@ -26,8 +27,9 @@ import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
-import { StoredTicketIntegrityError } from '../contracts.ts';
+import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
+import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
 import * as review from '../logic/rules/review.ts';
 import * as turns from '../logic/rules/turns.ts';
@@ -82,12 +84,6 @@ function holder(sql: ReadSql, p: Principal) {
   if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
     throw new PlannerError('validation', 'ceiling holder does not exist', { holder: p });
 }
-function eligible(p: Principal, kind: string, id: string | null) {
-  return (
-    p.kind === 'owner' ||
-    (kind === 'chief' ? p.kind === 'chief' : p.kind === 'manager' && p.id === id)
-  );
-}
 function review_holder(
   sql: ReadSql,
   p: Principal,
@@ -96,7 +92,7 @@ function review_holder(
   manager_id: string | null,
 ) {
   holder(sql, p);
-  if (!eligible(p, manager_kind, manager_id))
+  if (!review.eligible_holder(p, manager_kind, manager_id))
     throw new PlannerError(
       'validation',
       "ceiling holder must be the user or the Ticket's direct manager; name an eligible holder explicitly",
@@ -147,7 +143,12 @@ type Stored = Record<string, unknown> & {
 };
 export function _ticket_row(sql: ReadSql, id: string): Stored {
   const row = sql.get<Stored>(
-    `SELECT ${TICKET_STORED_COLUMNS.map((c) => 'tickets.' + c).join(',')},CASE WHEN tickets.manager_id IS NOT NULL THEN managers.project_id ELSE tickets.project_id END effective_project_id,projects.name project_name,managers.title manager_title,EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id WHERE ticket_blocks.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker FROM tickets LEFT JOIN managers ON managers.id=tickets.manager_id LEFT JOIN projects ON projects.id=CASE WHEN tickets.manager_id IS NOT NULL THEN managers.project_id ELSE tickets.project_id END WHERE tickets.id=?`,
+    `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
+       ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title,
+       EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
+              WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
+     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
+     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
     [id],
   );
   if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
@@ -390,7 +391,13 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
     context = resolve_ticket_creation_context(tx, o),
     initial = workflow.stages[0]!.id;
   let stage = initial;
-  const p = o.stated_holder ?? o.principal;
+  const p = o.stated_holder ?? (review.eligible_holder(o.principal, kind, m) ? o.principal : null);
+  if (!p)
+    throw new PlannerError(
+      'validation',
+      "Set ceiling_holder to the owner or the Ticket's direct supervisor.",
+      { missing: ['ceiling_holder'] },
+    );
   review_holder(tx, p, id, kind, m);
   const ceiling =
     o.stated_ceiling == null ? initial : review.resolve_ceiling(workflow, o.stated_ceiling);
@@ -455,6 +462,7 @@ export function _apply_decision(
   now: number,
   o: {
     newly_filed_proposal?: boolean;
+    title?: string;
   } = {},
 ): Ticket {
   holder(tx, d.ceiling_holder);
@@ -478,8 +486,9 @@ export function _apply_decision(
         );
   const stored = _ticket_row(tx, t.id);
   tx.run(
-    'UPDATE tickets SET field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
+    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
+      o.title ?? t.title,
       codec.replace_declared_values(stored.field_values, d.field_values, field_ids(t)),
       codec.replace_declared_approvals(stored.field_approvals, d.field_approvals, field_ids(t)),
       codec.proposal_to_json(d.pending_proposal),
@@ -589,6 +598,7 @@ function require_parked(t: Ticket, proposal_id: number | bigint): void {
 }
 export interface AcceptOptions {
   field?: string;
+  kickoff_title?: string;
   principal: Principal;
   now: number;
   next_ceiling?: string | null;
@@ -631,13 +641,15 @@ export function accept_proposal(
     approval: explicit_approval(tx, o.principal),
   });
   review_holder(tx, d.ceiling_holder, id, t.manager_kind, t.manager_id);
+  if (o.kickoff_title !== undefined && o.kickoff_title !== t.title)
+    admission.validate_title(o.kickoff_title, TITLE_MAX_CHARS);
   const note = decision_messages.note_text(tx, t, {
     action: 'approved',
     field,
     principal: o.principal,
     message: o.message ?? null,
   });
-  _apply_decision(tx, t, d, o.now);
+  _apply_decision(tx, t, d, o.now, { title: o.kickoff_title });
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   record_approval(tx, {
     ticket_id: id,
@@ -726,14 +738,39 @@ export function set_ticket_backlog(
     ]);
   return load_ticket_for_write(tx, id);
 }
-function release_holder(tx: TransactionSql, id: string, now: number) {
-  const t = read_ticket(tx, id);
-  if (eligible(t.ceiling_holder, t.manager_kind, t.manager_id)) return;
-  tx.run('UPDATE tickets SET ceiling_holder=?,updated_at=? WHERE id=?', [
-    principal_to_json(OWNER),
-    now,
-    id,
-  ]);
+function write_ticket_edit(
+  tx: TransactionSql,
+  t: Ticket,
+  now: number,
+  changes: Record<string, SqlValue>,
+  { manager_kind, manager_id }: Pick<Ticket, 'manager_kind' | 'manager_id'>,
+  requested_holder?: Principal,
+): Ticket {
+  if (manager_kind !== t.manager_kind) changes.manager_kind = manager_kind;
+  if (manager_id !== t.manager_id) changes.manager_id = manager_id;
+
+  let next_holder = t.ceiling_holder;
+  if (requested_holder) {
+    review_holder(tx, requested_holder, t.id, manager_kind, manager_id);
+    next_holder = requested_holder;
+  } else if (
+    manager_id !== t.manager_id &&
+    !review.eligible_holder(next_holder, manager_kind, manager_id)
+  ) {
+    next_holder = OWNER;
+  }
+  if (!same_principal(next_holder, t.ceiling_holder)) {
+    changes.ceiling_holder = principal_to_json(next_holder);
+    if (t.pending_proposal) changes.proposal_id = t.proposal_id + 1;
+  }
+  if (!Object.keys(changes).length) return t;
+  tx.run(
+    `UPDATE tickets SET ${Object.keys(changes)
+      .map((k) => k + '=?')
+      .join(',')},updated_at=? WHERE id=?`,
+    [...Object.values(changes), now, t.id],
+  );
+  return load_ticket_for_write(tx, t.id);
 }
 export function edit_ticket(
   tx: TransactionSql,
@@ -789,8 +826,6 @@ export function edit_ticket(
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
     ['project_id', old, stored],
-    ['manager_id', t.manager_id, manager_id],
-    ['manager_kind', t.manager_kind, manager_kind],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {
@@ -833,23 +868,7 @@ export function edit_ticket(
       changes.ceiling = d.ceiling;
     }
   }
-  if (e.ceiling_holder) {
-    review_holder(tx, e.ceiling_holder, id, manager_kind, manager_id);
-    if (!equal(e.ceiling_holder, t.ceiling_holder))
-      changes.ceiling_holder = principal_to_json(e.ceiling_holder);
-  }
-  const readdress = !!t.pending_proposal && 'ceiling_holder' in changes;
-  if (readdress) changes.proposal_id = t.proposal_id + 1;
-  if (!Object.keys(changes).length) return t;
-  tx.run(
-    `UPDATE tickets SET ${Object.keys(changes)
-      .map((k) => k + '=?')
-      .join(',')},updated_at=? WHERE id=?`,
-    [...Object.values(changes), o.now, id],
-  );
-  if (!e.ceiling_holder && 'manager_id' in changes) release_holder(tx, id, o.now);
-  const u = load_ticket_for_write(tx, id);
-  return u;
+  return write_ticket_edit(tx, t, o.now, changes, { manager_kind, manager_id }, e.ceiling_holder);
 }
 export function classify_ticket(
   tx: TransactionSql,
@@ -864,13 +883,13 @@ export function classify_ticket(
   if (!tx.get('SELECT project_id FROM managers WHERE id=?', [o.manager_id]))
     throw new PlannerError('not_found', 'manager not found', { manager_id: o.manager_id });
   if (t.manager_id === o.manager_id) return t;
-  tx.run(
-    "UPDATE tickets SET manager_id=?,manager_kind='manager',project_id=NULL,updated_at=? WHERE id=?",
-    [o.manager_id, o.now, id],
+  return write_ticket_edit(
+    tx,
+    t,
+    o.now,
+    { project_id: null },
+    { manager_kind: 'manager', manager_id: o.manager_id },
   );
-  release_holder(tx, id, o.now);
-  const u = load_ticket_for_write(tx, id);
-  return u;
 }
 export function unclassify_ticket(
   tx: TransactionSql,
@@ -889,13 +908,13 @@ export function unclassify_ticket(
   if (t.manager_id === null) return t;
   if (t.manager_id !== o.manager_id)
     throw new PlannerError('validation', 'Ticket has a different Manager');
-  tx.run(
-    "UPDATE tickets SET manager_id=NULL,manager_kind='chief',project_id=?,updated_at=? WHERE id=?",
-    [m.project_id, o.now, id],
+  return write_ticket_edit(
+    tx,
+    t,
+    o.now,
+    { project_id: m.project_id },
+    { manager_kind: 'chief', manager_id: null },
   );
-  release_holder(tx, id, o.now);
-  const u = load_ticket_for_write(tx, id);
-  return u;
 }
 /** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
 export function ticket_run_choice(t: Ticket): RunChoice {

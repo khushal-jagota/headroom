@@ -106,20 +106,47 @@ test('a proposal for a Stage the Ticket has left is refused and files nothing', 
   expect(file(t.stage).filed_stage).toBe(t.stage);
 });
 
-test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent', () => {
+test('only an accepted Brief changes the title supplied with approval, even on replay', () => {
   const db = fixture();
-  let t = create(db, { title: 'Proposed title', brief: 'proposed note', settle_kickoff: false });
-  t = edit(db, t, { title: 'Approved title' });
+  const original = create(db, { brief: 'proposed note', settle_kickoff: false });
+  const t = edit(db, original, { title: 'Independent title' });
+  expect(t.pending_proposal).toEqual(original.pending_proposal);
   expect(t.stage).toBe('needs_brief');
-  expect(t.pending_proposal).not.toBeNull();
-  t = accept(db, t, 'brief', 'none');
-  expect(t).toMatchObject({
+  const approve = (id: string, next_ceiling: string, kickoff_title = 'Approved title') =>
+    db.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        t.id,
+        id,
+        {
+          decision: 'approve',
+          field: 'brief',
+          proposal_id: t.proposal_id,
+          next_holder: OWNER,
+          next_ceiling,
+          kickoff_title,
+        },
+        OWNER,
+        now,
+      ),
+    );
+  expect(approve('bad-ceiling', 'unknown').receipt?.error?.code).toBe('scope_invalid');
+  expect(approve('bad-title', 'none', 'x'.repeat(201)).receipt?.error?.code).toBe('title_too_long');
+  expect(read(db, t.id)).toEqual(t);
+  const result = approve('accepted', 'none');
+  const approved = read(db, t.id);
+  expect(approved).toMatchObject({
     stage: 'needs_what_changes',
     ticket_status: 'empty',
     title: 'Approved title',
     pending_proposal: null,
     field_values: { brief: 'proposed note' },
   });
+  const renamed = edit(db, approved, { title: 'Later title' });
+  expect(approve('accepted', 'none')).toEqual(result);
+  expect(read(db, t.id)).toEqual(renamed);
+  expect(() => approve('accepted', 'none', 'Different title')).toThrow('different content');
 });
 test('a07_closeout_routing', () => {
   const db = fixture();

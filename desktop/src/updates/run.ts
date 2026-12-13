@@ -2,7 +2,10 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { MachineUpdateState, UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
 import { UpdateConnectionError, type DesktopServerStatus, type DesktopUpdateRun,
   type DesktopUpdateServer, type DesktopUpdateView, type MacUpdateOffer } from './contracts';
+import { serverUpdateNotice } from './logic';
 import { RUN_POLL_MS } from './configuration';
+
+const macCheckError = 'The Mac app could not check for updates.';
 
 type Step = Extract<DesktopUpdateView, { phase: 'running' | 'late' }>['step'];
 
@@ -35,7 +38,7 @@ export function desktopUpdateRun({
     show({ phase: late ? 'late' : 'running', step, status });
   }
   function macCheckFailed(): void {
-    show({ phase: 'failed', status, restored: false, detail: 'The Mac app could not check for updates.', retry: true, mac: true });
+    show({ phase: 'failed', status, restored: false, detail: macCheckError, retry: true, mac: true });
   }
 
   async function reachableStatus(api: DesktopUpdateServer, signal: AbortSignal): Promise<DesktopServerStatus> {
@@ -162,19 +165,19 @@ export function desktopUpdateRun({
       const request = ++offerRequest;
       const signal = operation.signal;
       const api = server();
-      const [latest, macOffer] = await Promise.all([
-        api?.status(signal).catch(() => null) ?? null,
-        checkMac().then<MacUpdateOffer>(available => available ? 'available' : 'current')
-          .catch(() => 'check_failed' as const),
-      ]);
+      const [serverCheck, macCheck] = await Promise.allSettled([api?.status(signal) ?? null, checkMac()]);
       if (signal.aborted || active || request !== offerRequest) return;
-      status = latest;
-      mac = macOffer;
-      const withServer = !!latest?.available && latest.allowed_actions.includes('update');
+      status = serverCheck.status === 'fulfilled' ? serverCheck.value : null;
+      mac = macCheck.status === 'rejected' ? 'check_failed' : macCheck.value ? 'available' : 'current';
+      const withServer = !!status?.available && status.allowed_actions.includes('update');
       serverForRun = withServer ? api : null;
-      selected = withServer ? latest : null;
-      if (withServer || mac === 'available') show({ phase: 'offer', status: latest, withServer, mac });
-      else if (mac === 'check_failed') macCheckFailed();
+      selected = withServer ? status : null;
+      const warning = [
+        api && !withServer ? serverUpdateNotice(serverCheck) : null,
+        mac === 'check_failed' ? macCheckError : null,
+      ].filter(Boolean).join(' ');
+      if (withServer || mac === 'available') show({ phase: 'offer', status, withServer, mac, warning: warning || null });
+      else if (warning) show({ phase: 'check_issue', status, detail: warning, retry: mac === 'check_failed' });
       else show({ phase: 'unavailable', status: null });
     },
     confirm: () => {
@@ -185,7 +188,7 @@ export function desktopUpdateRun({
       begin(false);
     },
     retry: () => {
-      if (view.phase !== 'failed' || !view.retry) return;
+      if ((view.phase !== 'failed' && view.phase !== 'check_issue') || !view.retry) return;
       if (!active) {
         active = true;
         changed();

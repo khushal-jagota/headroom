@@ -77,9 +77,11 @@ A link pop-up names what the link opens. It says where the link opens when it le
 
 The Mac app checks the desktop release feed in the background. It checks again while a verified ZIP waits. It checks the ZIP checksum, the bundle version, and the same signing requirement as the running app. A newer ZIP replaces the waiting ZIP after those checks pass. The app gives macOS the exact verified ZIP only when it is ready to install.
 
-Update in the sidebar and the bundled server update screen checks the Mac release feed as soon as the offer opens. One confirmation covers the available updates. The native process keeps the run through screen reloads and follows the server's recorded attempt and its selected machines. When those updates finish, the app installs the verified Mac build if one is available. If the Mac check fails, the server and machines can still finish. Try again retries the Mac part and keeps the completed updates.
+Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
 
-The app checks for Mac releases at startup and every six hours when it has no offer. Check for Updates in the Mac menu opens the same offer as the sidebar at any time. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
+One confirmation covers all offers. The app follows the server and its selected machines across screen reloads, then installs any verified Mac update. If the Mac check fails, the server and machines can still finish. Try again retries only the Mac part.
+
+The app checks for Mac releases at startup and every six hours when it has no offer. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
 
 The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and updater metadata on GitHub Releases. Manual runs produce private proof builds. See the [private update proof](../ops/desktop/private-update-proof.md).
 

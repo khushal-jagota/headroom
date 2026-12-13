@@ -1,4 +1,4 @@
-import type { DesktopRelease, UpdateLifecycle } from './contracts';
+import { UpdateConnectionError, type DesktopRelease, type DesktopServerStatus, type UpdateLifecycle } from './contracts';
 
 export function desktopRelease(tag: string, draft: boolean, prerelease: boolean): DesktopRelease | null {
   const match = /^desktop-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
@@ -23,4 +23,18 @@ export function newestDesktopRelease(releases: readonly DesktopRelease[]): Deskt
 export function installDelay(state: UpdateLifecycle, now: number, delay: number): number | null {
   if (!state.downloaded || state.noWindowSince === null) return null;
   return Math.max(0, state.noWindowSince + delay - now);
+}
+
+export function serverUpdateNotice(result: PromiseSettledResult<DesktopServerStatus | null>): string | null {
+  if (result.status === 'rejected') return result.reason instanceof UpdateConnectionError
+    ? 'Panels cannot reach its server.' : 'Panels could not read the server’s update status.';
+  const status = result.value;
+  switch (status?.state) {
+    case 'up_to_date': return null;
+    case 'check_unavailable': return 'The server could not check for updates.';
+    case 'updating': return 'The server update is in progress.';
+    case 'failed': return ['The server update failed.', status.card?.detail ?? status.detail].join(' ').trim();
+    case 'available': return status.card?.title ?? 'A server update is available.';
+    default: return 'The server has no update check result yet.';
+  }
 }

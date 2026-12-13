@@ -52,6 +52,17 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
   );
 }
 
+/** Key requests outlive their turn. Their card events refresh both Review and alerts. */
+export function conversation_awaiting_answer(
+  sql: ReadSql,
+  conversation_id: string,
+  open_ask: boolean,
+): boolean {
+  return (
+    open_ask || pendingCredentialConversations(sql, new Set([conversation_id])).has(conversation_id)
+  );
+}
+
 const identity = () => randomUUID().replaceAll('-', '');
 
 function sync<T>(work: () => T): T {
@@ -131,10 +142,6 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     if (!durable) return null;
     if (!this.turn) throw new Error('Signal runtime is not bound');
     const turn = this.turn(id);
-    // A key request waits on the owner as an ask or a question does, and it outlives the turn
-    // that made it. Creating or settling one appends its card event to the conversation, and
-    // that append marks the conversation dirty, so this is read again whenever it changes.
-    const key_pending = pendingCredentialConversations(tx, new Set([id])).has(id);
     const open_ask =
       turn !== null &&
       (turn.pending_permission_ask_ids.size > 0 || turn.pending_user_input_questions.size > 0);
@@ -151,7 +158,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },
-      awaiting_answer: key_pending || open_ask,
+      awaiting_answer: conversation_awaiting_answer(tx, id, open_ask),
       last_turn_failed: durable.last_turn_failed,
     };
   }

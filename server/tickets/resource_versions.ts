@@ -3,6 +3,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { TicketChange } from './core/apply.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { TICKET_PROJECT_ID } from './data/project.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
 import * as step_attempts from './data/step_attempts.ts';
 
@@ -17,7 +18,8 @@ export class TicketWorkspaceResources implements ResourceProvider {
       return { revision, read: () => workspace_field(sql, ticket_id, field) };
     }
     const row = sql.get<{ manager_id: string | null; project_id: string | null }>(
-      'SELECT t.manager_id,CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END project_id FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?',
+      `SELECT t.manager_id, ${TICKET_PROJECT_ID} AS project_id
+       FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?`,
       [ticket_id],
     );
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });

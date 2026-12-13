@@ -29,6 +29,7 @@ const DATA_READS = new Set([
   'LIVE_BLOCKER_PREDICATE',
   'StepOpenerOutcome',
   'TicketIntegrityAuditFailure',
+  'TICKET_PROJECT_ID',
   'TICKET_STORED_COLUMNS',
   'TicketImage',
   'audit_ticket_registry_integrity',

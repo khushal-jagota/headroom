@@ -9,7 +9,10 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { forget_notification_subject } from '../notifications/attention.ts';
+import {
+  capture_ticket_attention,
+  forget_notification_subject,
+} from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type {
@@ -259,12 +262,20 @@ export function set_manager_settled(
   options: { settled: boolean; principal: Principal; clock: Clock },
 ): Manager {
   if (id === 'chief') throw new PlannerError('validation', 'Chief can never be settled');
-  read_manager(tx, id);
+  const manager = read_manager(tx, id).item;
   requireAbove(tx, options.principal, { kind: 'manager', id });
+  const now = options.clock.nowUnix();
   tx.run('UPDATE managers SET settled=?, updated_at=? WHERE id=?', [
     Number(options.settled),
-    options.clock.nowUnix(),
+    now,
     id,
   ]);
+  // The parent changes whether its current conversations need an answer, even without a new event.
+  if (manager.settled !== options.settled)
+    for (const ticket of tx.all<{ id: string }>(
+      "SELECT id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",
+      [id],
+    ))
+      capture_ticket_attention(tx, ticket.id, now);
   return read_manager(tx, id).item;
 }
